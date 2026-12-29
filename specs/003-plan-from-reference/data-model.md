@@ -1,0 +1,92 @@
+# Data Model: Plan Paints from a Reference Picture
+
+Nothing is stored. `Colour`, `PaintRef`, `ResolvedPaint`, recipes and verdicts are defined in
+[feature 001](../001-find-paint-recipe/data-model.md).
+
+## Request
+
+### PlanRequest
+
+| Field | Rules |
+| :---- | :---- |
+| `picture` | Required. Full path to a JPEG, PNG or WebP file |
+| `areas` | Required, at least one |
+
+### PlanArea
+
+| Field | Rules |
+| :---- | :---- |
+| `name` | Required, unique in the request, not empty |
+| `outlines` | Polygons, each with at least 3 points `[x, y]` from 0 to 1 of the upright picture. Required unless `colours.base` or `paint` is given |
+| `colours` | Optional. `shadow`, `base` and `highlight`, each a `Colour`. Not together with `paint` |
+| `paint` | Optional. A known paint. If mixable, it is the base; otherwise the only step |
+| `surface` | Optional. `textured` or `flat` |
+| `steps` | Optional, at least one of `shadow`, `base`, `highlight`. Wins over every default. Not with a paint that cannot be mixed |
+| `share` | Optional. Above 0, at most 1: share of the whole miniature. All given shares together at most 1 |
+
+## Calculated values
+
+### Share
+
+A given `share` is used as it is. The rest of 1 is divided between areas with outlines by their number of pixels. An
+area with neither gets the average of the others, is marked `estimated` and never counts as small.
+
+### Choosing steps
+
+1. `steps`, if given.
+2. Otherwise by surface and size:
+
+| Surface | Share below 5% | Other |
+| :---- | :---- | :---- |
+| Textured | base, highlight | shadow, base, highlight |
+| Flat | base | base; shadow and highlight optional |
+| Not given | base | shadow, base, highlight |
+
+### Colour of a step, first that applies
+
+1. the given colour or mixable paint,
+2. the measured colour, unless the base was given,
+3. worked out from the base: a highlight in a textured area, any step in `steps`, or any step when the base was given.
+   Not used if it is closer than delta E00 5 to the base,
+4. otherwise the step is left out, with a note if it was in `steps`.
+
+## Result
+
+### AreaPlan
+
+| Field | Values |
+| :---- | :---- |
+| `name`, `surface` | As given; `surface` is empty if not given |
+| `share`, `size` | `size` is `small` or `normal` |
+| `steps` | In painting order: shadow, base, highlight |
+| `paints` | Different owned paints its recommended recipes use |
+| `warnings` | `several_colours`, `steps_alike` (with the steps), `share_estimated` |
+
+### PlanStep
+
+| Field | Values |
+| :---- | :---- |
+| `step` | `shadow`, `base` or `highlight` |
+| `source` | `measured`, `given` or `worked_out` |
+| `optional` | True for shadow and highlight of a flat area, unless chosen with `steps` |
+| `picture_colour` | Colour measured in the picture, if `source` is `measured` |
+| `aim` | Colour the recipe aims for |
+| `less_vivid` | True if `aim` is less vivid than `picture_colour` |
+| `picture_delta_e` | From the predicted colour to `picture_colour` |
+| recipe fields | As one result of `recipe_find`. `verdict` and `delta_e` refer to `aim` |
+
+### PaintPlan
+
+| Field | Values |
+| :---- | :---- |
+| `areas` | AreaPlan in the order of the request |
+| `not_planned` | Areas with a problem: name and message |
+| `shopping_list` | `needed` and `optional`; `for` names area and step, such as "cloak highlight" |
+| `take_from_shelf` | All owned paints used by recommended recipes that are not optional |
+| `alike` | Pairs of areas whose planned base colours differ in lightness by less than 5 |
+
+The planned base colour is the predicted colour of the recommended recipe, otherwise the colour of the paint to use or
+buy. For a paint that cannot be mixed, it is the paint's own measured colour, otherwise the colour of the area in the
+picture, never the chart colour. Without either, the area is left out of `alike` and drawn without a colour.
+
+A paint is `needed` if a step that is not optional needs it under research.md section 4. Everything else is `optional`.

@@ -17,6 +17,8 @@
   gets a highlight, whatever its size. For flat areas the user has not decided: highlights there often look awkward.
 - Q: In what order does the user paint? → A: The darkest tone over the whole area first, then the base, then the
   lighter tone on edges or by dry brushing.
+- Q: How closely should the plan follow the picture? → A: Loosely. It is usually a render, which looks very different
+  from paint in natural light, and the user does not always follow it.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -39,8 +41,8 @@ each with a recipe from owned paints or purchase advice, and one shopping list.
    its name, its measured colours from dark to light, and a recipe or advice for each.
 2. **Given** an area of one even colour, **When** it is planned, **Then** it gets one step instead of three
    almost equal ones.
-3. **Given** a colour that the shelf cannot reach, **When** the plan is made, **Then** the paint to buy
-   appears once in the shopping list, with every area and step it is for.
+3. **Given** a render colour too vivid for the user's paints, **When** the plan is made, **Then** it uses a less vivid
+   colour of the same hue that the shelf can mix, and any paint that comes closer to the picture is only optional.
 4. **Given** an area that shows real metal, **When** it is planned, **Then** the agent proposes a metallic paint
    for it, an owned one if there is one, and no mixing recipe is made for that area.
 5. **Given** a step that a paint already used in the same area can mix almost as closely, **When** the plan is made,
@@ -58,7 +60,7 @@ each with a recipe from owned paints or purchase advice, and one shopping list.
 The user looks at the picture with the outlined areas and says what is wrong or different: "the belt is missing",
 "the cloak and the hood are separate", "make the cloak the colour of 72.024", "the armour is flat", "leave out the base".
 
-**Why this priority**: the agent can misread a picture, and the user's miniature often differs from it.
+**Why this priority**: the agent can misread a picture, and the user does not always want what it shows.
 
 **Independent Test**: make a plan, change one area and add another. Only those areas change in the new plan,
 together with the shopping list.
@@ -93,8 +95,10 @@ picture shows them alike and the text names them.
 
 ### Edge Cases
 
-- **Coloured or dramatic light in the picture**: the colours are measured as they appear, because the plan aims
-  for the look of the picture. The user is told that light is part of the measured colours.
+- **Coloured or dramatic light in the picture**: the colours are measured as they appear, and the user is told that
+  light is part of them. If the user wants another colour, they say so.
+- **The shelf has nothing near the hue of an area**: the plan says so and names a paint to buy as needed.
+- **Two steps of an area come out almost alike in the user's paints**: the user is told.
 - **Outline drawings, black lines, small reflections, or an outline that spills over an edge**: small parts that
   differ from the rest of an area have little effect on its colours.
 - **An area with a pattern or several colours**: the user is told, and the agent proposes to split it.
@@ -122,8 +126,8 @@ which areas are textured, says what it assumed, and the user corrects it if thei
 **What the user sees, in order**:
 
 1. The area picture: the reference with every area outlined and named, next to its black-and-white copy.
-2. The plan picture: per area, its steps from shadow to highlight, as measured and as the recipes would look, on
-   the same shaded sphere. Areas are shown in their approximate share of the miniature, never as equal squares,
+2. The plan picture: per area, its steps from shadow to highlight, as the recipes would look, with the
+   colour in the picture beside it, on the same shaded sphere. Areas are shown in their approximate share of the miniature, never as equal squares,
    with a black-and-white copy.
 3. The shopping list, or that nothing needs to be bought.
 4. Per area, in painting order (shadow, base, highlight): the recipe in whole drops, or the advice to buy a paint. Optional
@@ -169,8 +173,8 @@ of a colour is not reliable. There is no desktop interface in this feature.
 - **FR-004**: Each measured area MUST get up to three steps, shadow, base and highlight, ordered by lightness. Steps
   too close to tell apart MUST be merged, except as FR-023 says. The limit is a named value set in the plan.
 - **FR-005**: An area with clearly different hues MUST be reported, so that it can be split.
-- **FR-006**: Colours MUST be used as they appear in the picture, without correcting its light, and the result MUST
-  say so.
+- **FR-006**: The picture MUST be treated as a starting point, not as a target to match exactly. Its light MUST NOT be
+  corrected, and the result MUST say that light is part of the measured colours.
 - **FR-007**: A problem with one area MUST NOT prevent results for the others.
 
 **Choosing the steps**
@@ -185,8 +189,10 @@ of a colour is not reliable. There is no desktop interface in this feature.
   | Flat | Base | Base; shadow and highlight are optional |
   | Not given | Base | Shadow, base and highlight |
 
-- **FR-023**: Unless the user chooses the steps, a textured area MUST have a highlight. If the picture shows none, the tool MUST work out a lighter
-  version of the base by a named amount set in the plan, and mark it as not measured.
+- **FR-023**: A step without a measured or given colour MUST be worked out from the base, darker or lighter by a named
+  amount set in the plan, and marked as such, when the area is textured (highlight only), when the user chose the step,
+  or when the base was given instead of measured. Otherwise it is left out. It is also left out when it cannot be told
+  apart from the base, such as a highlight on white.
 - **FR-026**: Steps MUST be listed in the order the user paints them: shadow over the whole area, then base, then
   highlight. Steps that an area does not have are skipped.
 - **FR-024**: Paints needed only for optional steps MUST be listed as optional in the shopping list.
@@ -195,12 +201,18 @@ of a colour is not reliable. There is no desktop interface in this feature.
 **Recipes and buying**
 
 - **FR-008**: Each step MUST get a recipe and advice under the same rules as a single recipe request, including
-  owned paints only, whole drops, measured colours of paints, verdict and purchase advice.
+  owned paints only, whole drops, measured colours of paints and verdict, except as FR-011, FR-027 and FR-028 say.
 - **FR-009**: The plan MUST have one shopping list for all areas under the existing shopping list rules. Each paint
   MUST name the areas and steps it is for.
-- **FR-010**: An area MUST accept a colour or a known paint instead of a position. A given colour is the base; other
-  steps are added only when FR-023 requires them or the user gives their colours. A paint
-  that cannot be mixed, such as a metallic, MUST be used as it is if owned, or put on the shopping list if not.
+- **FR-010**: An area MUST accept given colours or a known paint instead of measured colours, with or without a
+  position. A given colour or a mixable paint is the base. A paint that cannot be mixed, such as a metallic, is the
+  only step of its area: it MUST be used as it is if owned, or put on the shopping list if not.
+- **FR-027**: When the shelf has no near match for a colour from the picture, the tool MUST aim for a less vivid colour
+  with the same hue and lightness that it can mix. The result MUST show the colour in the picture, the colour aimed
+  for and the predicted colour, with the error to both.
+- **FR-028**: A paint that only brings a step closer to the picture MUST be optional in the shopping list. It MUST be
+  needed only when no less vivid colour is within reach either. Given colours and paints follow the existing rules.
+- **FR-029**: Neighbouring steps of an area whose predicted colours are too close to tell apart MUST be named.
 - **FR-011**: Within one area, a recipe that shares paints with the area's other steps MUST be recommended when its
   error is within a named margin of the closest recipe and its verdict is the same. The margin is set in the plan. The
   closest recipe MUST stay visible as an alternative.
@@ -247,14 +259,15 @@ of a colour is not reliable. There is no desktop interface in this feature.
 - **SC-006**: Changing one area, without changing which others count as small, leaves the measured colours and offered recipes of all others unchanged, in all tests.
 - **SC-007**: In a walk-through with a real reference picture, the user recognises every area in the area picture and
   can start painting from the plan without asking what a step means.
-- **SC-008**: Every textured area has a highlight, and every small area without texture has only a base, in all tests
+- **SC-008**: Every textured area that can be lighter has a highlight, and every small area without texture has only a base, in all tests
   where the user did not choose the steps.
+- **SC-009**: For test colours too vivid for the shelf, the planned colours differ from the picture in hue by at most
+  15 degrees whenever a less vivid colour is within reach.
 
 ## Assumptions
 
 - The highlight goes on edges or is dry brushed. The user decides which; the plan gives only its colour.
-- The picture is a target look, not a measurement. Screens, cameras and light change colours, and artwork can show
-  colours that paint cannot reach.
+- The picture is usually a render. It shows colours and light that paint in natural light cannot reach.
 - A default for flat areas is not settled. Shadow and highlight stay optional there until the user has tried more.
 - Three steps per area are enough for a first version. Further steps, such as edge highlights, can come later.
 - The plan is not saved, because projects are a separate feature. It stays in the conversation, and the same request
