@@ -1,0 +1,112 @@
+## tiles
+With one reference area, light that changes across the card is not seen. Name one at each end next time.
+Vallejo 72.023 Electric Blue: too dark in the photo to measure. Take the photo with more light
+Vallejo 72.051 Black: overexposed. Take the photo with less light, or avoid the glare
+Vallejo 72.005 Moon Yellow: area [0.5, 0.5, 0.51, 0.51] is too small. Its inner part must have at least 8 × 8 pixels, but has 3 × 3
+Vallejo 72.008 Orange Fire: area [0.5, 0.5, 0.4, 0.6] is not valid. Give [left, top, right, bottom] as fractions from 0 to 1 of the upright photo, for example [0.41, 0.49, 0.56, 0.55]
+tile 6 (Vallejo 99.999): no paint matches "Vallejo 99.999". Closest: Vallejo 70.999 Copper (Model Color Metallic). To add a paint that is not in the catalogue, use shelf_add with details
+tile 9 (Black): "Black" matches 14 paints: Vallejo 28.012 Black (Hobby Paint); Vallejo 62.020 Black (Premium Airbrush Color); Vallejo 70.602 Black (Surface Primer); Vallejo 70.642 Black (Mecha Color Fluorescent); Vallejo 70.950 Black (Model Color); Vallejo 71.057 Black (Model Air); Vallejo 72.051 Black (Game Color); Vallejo 72.094 Black (Game Ink); Vallejo 73.201 Black (Game Wash); Vallejo 73.602 Black (Surface Primer); Vallejo 74.602 Black (Surface Primer); Vallejo 76.051 Black (Game Air); Vallejo 76.518 Black (Wash FX); Vallejo 85.120 Black (Arte Deco). Give the code
+
+## no tile
+no tile can be measured.
+tile 1: too dark in the photo to measure. Take the photo with more light
+
+## nothing to save
+nothing to save, and nothing was changed. tile 1: which paint is it?
+
+## warnings
+The colour of the reference (paper) is an estimate. A reference with a known colour helps next time.
+The light is uneven across the card. Turn the card or move the lamp away next time.
+
+## chart reference
+The colour of Vallejo 72.050 Neutral Grey is only known from its chart. Measure it with a grey card, or set its measured_colour.
+With one reference area, light that changes across the card is not seen. Name one at each end next time.
+Vallejo 72.050 Neutral Grey: this paint is a reference of the photo, so it cannot be measured here
+
+## reference: no reference
+no reference given. Name an area that is neutral grey, white or black: a known paint with {"paint": {"vendor": …, "code": …}, "area": […]}, or anything else with {"colour": "#C0C0C0", "label": "grey card", "area": […]}. Add "estimated": true if the colour is a guess
+
+## reference: dark reference
+reference 1 (colour given) is too dark. Use a lighter neutral area
+
+## reference: dark in the photo
+reference 1 (colour given) is too dark in the photo. Take the photo with more light
+
+## reference: bright in the photo
+reference 1 (colour given) is overexposed. Take the photo with less light or a shorter exposure
+
+## reference: small reference
+reference 1 (colour given): area [0.5, 0.5, 0.51, 0.51] is too small. Its inner part must have at least 8 × 8 pixels, but has 3 × 3
+
+## reference: colourful
+reference 1 (Vallejo 72.008 Orange Fire) is not neutral: its chroma is 79.7, and at most 10 is allowed. Use a grey, white or black area
+
+## reference: without colour
+reference 1 (Vallejo 70.520 Matt Varnish) has no colour value. Give colour instead of paint, or set its measured_colour with shelf_update
+
+## reference: unknown
+reference 1: no paint matches "Vallejo 99.999". Closest: Vallejo 70.999 Copper (Model Color Metallic). To add a paint that is not in the catalogue, use shelf_add with details
+
+## reference: neither
+reference 1: give exactly one of paint and colour
+
+## reference: both
+reference 1: label and estimated are only allowed with colour
+
+## no tiles
+no tiles given. Example: {"paint": {"vendor": "Vallejo", "code": "72.021"}, "area": [0.41, 0.49, 0.56, 0.55]}
+
+## picture missing.png
+cannot open DIR/missing.png: No such file or directory (os error 2)
+
+## picture photo.heic
+DIR/photo.heic is not in a supported format. Use JPEG, PNG or WebP. Export a HEIC photo as JPEG first
+
+## picture half.png
+cannot read the picture in DIR/half.png: unexpected end of file
+
+## saved reading [200, 20, 20]
+the reference Vallejo 72.050 Neutral Grey is not neutral: its chroma is 81.4, and at most 10 is allowed. Use a grey, white or black area
+
+## saved reading [5, 5, 5]
+the reference Vallejo 72.050 Neutral Grey is too dark. Use a lighter neutral area
+
+## remove from nothing
+no photo matches "nothing". Saved photos: 040f5bfa69e9 (card.png, TODAY)
+
+## remove from card.png
+Vallejo 72.008 Orange Fire has no reading in card.png. It has: Vallejo 72.021
+
+## nothing to change
+nothing to change. Give owned, measured_colour or details
+
+## unknown paint
+no paint matches "Vallejo 99.999". Closest: Vallejo 70.999 Copper (Model Color Metallic). To add a paint that is not in the catalogue, use shelf_add with details
+
+## missing details
+[{"outcome":"unknown","missing":["vendor","code","name","product_type","chart_colour"],"closest":[]}]
+
+## damaged shelf.json
+DIR/shelf/shelf.json is not valid: EOF while parsing an object at line 1 column 1. Correct the file and try again
+
+## damaged swatches.json
+DIR/shelf/swatches.json is not valid: EOF while parsing an object at line 1 column 1. Correct the file and try again
+
+## copy of front
+PROJECTS/knight-TODAY/pictures/9c223938d436ea9f.png was changed or damaged. Adding the original file again repairs it
+
+## copy of back
+cannot open PROJECTS/knight-TODAY/pictures/ad6c5c858cca20ec.png: No such file or directory (os error 2). Adding the original file again repairs it
+
+## old revision
+"Knight" was changed since it was read, or the revision is wrong. Nothing was changed. Open it again with project_open
+
+## save Knight
+there is already a project "Knight" with 0 of 10 steps done. Nothing was saved. Choose another name. To replace a project with a new plan, use project_save with replace and its revision REVISION
+
+## find elf
+there is no project "elf". The projects are: "Knight", "dragon"
+
+## find n
+"n" matches several projects: "Knight", "dragon". Give the full name
+
