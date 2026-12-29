@@ -1,0 +1,473 @@
+//! The painting desk: a window that shows what the core knows.
+
+use std::{collections::HashMap, path::Path, path::PathBuf, sync::Arc, time::Duration};
+
+use futures::{StreamExt as _, channel::mpsc};
+use gpui_kit::{
+    AnyElement, App, Bounds, Context, FocusHandle, KeyBinding, Pixels, RenderImage, ScrollHandle,
+    SharedString, Task, Window, WindowBounds, WindowHandle, WindowOptions, actions,
+    assets::Assets,
+    component::{Root, Theme, ThemeMode},
+    div, point,
+    prelude::*,
+    px, size,
+};
+use image::{Frame as Page, RgbImage, RgbaImage};
+use paint_core::message::PictureProblem;
+
+pub mod look;
+pub mod memory;
+pub mod state;
+mod views;
+pub mod words;
+pub mod work;
+
+use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
+use state::{Notice, Place, State};
+use words::{Language, Words, choose};
+use work::{Ask, PictureKey, PictureSize, Told, Wake, Work};
+
+/// Not translated, because it is a name.
+pub const NAME: &str = "Paint Helper";
+const SMALLEST: f32 = 480.0;
+/// How long the window must rest before its place is remembered.
+const REST: Duration = Duration::from_millis(500);
+
+const QUIT: &str = if cfg!(target_os = "macos") {
+    "cmd-q"
+} else {
+    "ctrl-q"
+};
+
+actions!(desk, [Next, Previous, Quit]);
+
+enum Shown {
+    Asked,
+    Ready(Arc<RenderImage>),
+    Failed(PictureProblem),
+}
+
+pub struct Desk {
+    pub state: State,
+    pub words: Words,
+    work: Work,
+    pictures: HashMap<PictureKey, Shown>,
+    areas: Vec<FocusHandle>,
+    recipes: ScrollHandle,
+    frame: Option<Frame>,
+    remember_frame: Option<Task<()>>,
+}
+
+/// What the desk starts with.
+pub struct Start {
+    pub memory: Memory,
+    pub problem: Option<MemoryProblem>,
+    pub system_language: Option<String>,
+}
+
+impl Start {
+    pub fn read(data_dir: &Path) -> Self {
+        let (memory, problem) = MemoryFile::new(data_dir).load();
+        Self {
+            memory,
+            problem,
+            system_language: sys_locale::get_locale(),
+        }
+    }
+}
+
+impl Desk {
+    pub fn new(data_dir: &Path, start: Start, wake: Wake, cx: &mut Context<Self>) -> Self {
+        let Start {
+            memory,
+            problem,
+            system_language,
+        } = start;
+        let language = choose(memory.language.as_deref(), system_language.as_deref());
+        let work = Work::start(data_dir, wake);
+        let mut state = State::new(memory.project.clone());
+        if let Some(problem) = problem {
+            state.notify(Notice::MemoryDamaged(problem));
+        }
+        if let Some(folder) = memory.project {
+            work.ask(Ask::Project(folder));
+        }
+        work.ask(Ask::Projects);
+        cx.on_app_quit(|desk, _| {
+            desk.finish();
+            async {}
+        })
+        .detach();
+        Self {
+            state,
+            words: Words::new(language),
+            work,
+            pictures: HashMap::new(),
+            areas: Vec::new(),
+            recipes: ScrollHandle::new(),
+            frame: memory.window,
+            remember_frame: None,
+        }
+    }
+
+    /// Saves what is still waiting to be saved.
+    fn finish(&mut self) {
+        if self.remember_frame.take().is_some()
+            && let Some(frame) = self.frame
+        {
+            self.work.ask(Ask::Remember(Remember::Window(frame)));
+        }
+        self.work.finish();
+    }
+
+    /// Takes over everything that the background threads have finished.
+    pub fn receive_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut changed = false;
+        while let Some(told) = self.work.next() {
+            changed = true;
+            match told {
+                Told::Projects(list) => {
+                    self.forget_failed();
+                    self.state.listed(list);
+                }
+                Told::Project(folder, project) => {
+                    self.forget_failed();
+                    self.state.loaded(&folder, project);
+                    if self.state.open.is_none() {
+                        self.work.ask(Ask::CloseProject);
+                        self.remember_project();
+                    }
+                }
+                Told::Picture(key, picture) => {
+                    let shown = match picture {
+                        Ok(picture) => Shown::Ready(Arc::new(on_screen(&picture))),
+                        Err(problem) => Shown::Failed(problem),
+                    };
+                    // Not kept if the project was left in the meantime.
+                    if self.pictures.contains_key(&key) {
+                        self.pictures.insert(key, shown);
+                    }
+                }
+                Told::NotRemembered(problem) => {
+                    self.state.notify(Notice::MemoryNotSaved(problem));
+                }
+            }
+        }
+        if changed {
+            self.shown_changed(window, cx);
+        }
+    }
+
+    /// Whether something that is shown is still being read.
+    pub fn is_waiting(&self) -> bool {
+        let is_open = |o: &state::Open| o.loaded.is_some() || o.error.is_some();
+        let is_loading = match self.state.place {
+            Place::Projects => self.state.list.is_none(),
+            Place::Project => !self.state.open.as_ref().is_some_and(is_open),
+        };
+        is_loading || self.pictures.values().any(|p| matches!(p, Shown::Asked))
+    }
+
+    /// Pictures that failed are tried again after a change.
+    fn forget_failed(&mut self) {
+        self.pictures.retain(|_, p| !matches!(p, Shown::Failed(_)));
+    }
+
+    fn shown_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let areas = self.state.open.as_ref().map_or(0, |o| o.areas().len());
+        self.areas
+            .resize_with(areas, || cx.focus_handle().tab_stop(true));
+        self.ask_pictures();
+        window.set_window_title(&self.title());
+        cx.notify();
+    }
+
+    fn title(&self) -> String {
+        match self.state.place {
+            Place::Projects => NAME.to_owned(),
+            Place::Project => format!("{} – {NAME}", self.project_name()),
+        }
+    }
+
+    /// The pictures of the shown place that are not there yet. Of a project, one at a time and the
+    /// shown one first.
+    fn ask_pictures(&mut self) {
+        let asked =
+            |p: &HashMap<PictureKey, Shown>, id: &str, size| p.contains_key(&(id.to_owned(), size));
+        let mut needed = Vec::new();
+        if let Some(open) = &self.state.open
+            && let Some(loaded) = &open.loaded
+        {
+            let waiting = |(key, shown): (&PictureKey, &Shown)| {
+                key.1 == PictureSize::Large && matches!(shown, Shown::Asked)
+            };
+            let is_busy = self.pictures.iter().any(waiting);
+            let shown = open.picture();
+            let next = shown.filter(|p| !asked(&self.pictures, &p.id, PictureSize::Large));
+            let mut others = open.pictures().iter();
+            let mut other = || others.find(|p| !asked(&self.pictures, &p.id, PictureSize::Large));
+            let next = next.or_else(|| if is_busy { None } else { other() });
+            needed.extend(next.map(|p| (loaded.stored.clone(), p.clone(), PictureSize::Large)));
+        }
+        if self.state.place == Place::Projects
+            && let Some(Ok(list)) = &self.state.list
+        {
+            for stored in &list.projects {
+                let first = stored.project.pictures.first();
+                let first = first.filter(|p| !asked(&self.pictures, &p.id, PictureSize::Small));
+                let stored = || Arc::new(stored.clone());
+                needed.extend(first.map(|p| (stored(), p.clone(), PictureSize::Small)));
+            }
+        }
+        for (stored, picture, size) in needed {
+            self.pictures
+                .insert((picture.id.clone(), size), Shown::Asked);
+            self.work.ask_picture(&stored, &picture, size);
+        }
+    }
+
+    fn remember_project(&self) {
+        let folder = self.state.open.as_ref().map(|o| o.folder.clone());
+        self.work.ask(Ask::Remember(Remember::Project(folder)));
+    }
+
+    // What the user does
+
+    pub fn open_project(&mut self, folder: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let is_other = self.state.open.as_ref().is_none_or(|o| o.folder != folder);
+        self.state.open_project(folder);
+        if is_other {
+            let large = self
+                .pictures
+                .extract_if(|key, _| key.1 == PictureSize::Large);
+            for (_, shown) in large {
+                if let Shown::Ready(image) = shown {
+                    cx.drop_image(image, Some(window));
+                }
+            }
+            self.work.ask(Ask::Project(folder.to_owned()));
+            self.remember_project();
+            self.recipes.set_offset(point(px(0.0), px(0.0)));
+        }
+        self.shown_changed(window, cx);
+    }
+
+    fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.go(place);
+        self.shown_changed(window, cx);
+    }
+
+    fn change(
+        &mut self,
+        cx: &mut Context<Self>,
+        window: &mut Window,
+        change: impl FnOnce(&mut state::Open),
+    ) {
+        if let Some(open) = &mut self.state.open {
+            let before = open.chosen();
+            change(open);
+            if open.chosen() != before {
+                self.recipes.set_offset(point(px(0.0), px(0.0)));
+            }
+        }
+        self.shown_changed(window, cx);
+    }
+
+    pub fn choose_area(&mut self, area: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(cx, window, |open| open.choose(area));
+    }
+
+    pub fn pick_picture(&mut self, label: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(cx, window, |open| open.pick_picture(label));
+    }
+
+    pub fn choose_language(&mut self, language: &'static Language, cx: &mut Context<Self>) {
+        self.words = Words::new(language);
+        let code = language.code.to_owned();
+        self.work.ask(Ask::Remember(Remember::Language(code)));
+        cx.notify();
+    }
+
+    fn window_moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.frame = Some(frame_of(window.window_bounds()));
+        self.remember_frame = Some(cx.spawn(async move |desk, cx| {
+            cx.background_executor().timer(REST).await;
+            let _ = desk.update(cx, |desk, _| {
+                desk.remember_frame = None;
+                if let Some(frame) = desk.frame {
+                    desk.work.ask(Ask::Remember(Remember::Window(frame)));
+                }
+            });
+        }));
+    }
+
+    fn project_name(&self) -> String {
+        let open = self.state.open.as_ref();
+        let loaded = open.and_then(|o| o.loaded.as_ref());
+        loaded.map(|l| l.view.name.clone()).unwrap_or_default()
+    }
+}
+
+impl Render for Desk {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        look::start();
+        let width = f32::from(window.viewport_size().width);
+        let place: AnyElement = match self.state.place {
+            Place::Projects => self.projects_page(cx).into_any_element(),
+            Place::Project => self.project_page(width, cx).into_any_element(),
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(look::grey(look::GROUND))
+            .text_color(look::grey(look::TEXT))
+            .text_size(px(look::SMALL_TEXT))
+            .line_height(px(look::SMALL_TEXT + 6.0))
+            .child(self.top_bar(cx))
+            .children(self.notices(cx))
+            .child(place)
+            .child(self.reminder())
+    }
+}
+
+/// In the order of the channels that the window needs.
+fn on_screen(picture: &RgbImage) -> RenderImage {
+    let (width, height) = picture.dimensions();
+    let pixels = picture.pixels().flat_map(|p| [p[2], p[1], p[0], 255]);
+    let buffer = RgbaImage::from_raw(width, height, pixels.collect()).expect("4 bytes per pixel");
+    RenderImage::new(vec![Page::new(buffer)])
+}
+
+fn frame_of(bounds: WindowBounds) -> Frame {
+    let is_large = !matches!(bounds, WindowBounds::Windowed(_));
+    let own = bounds.get_bounds();
+    Frame {
+        x: own.origin.x.into(),
+        y: own.origin.y.into(),
+        width: own.size.width.into(),
+        height: own.size.height.into(),
+        maximised: is_large,
+    }
+}
+
+fn window_bounds(frame: Option<Frame>, cx: &App) -> WindowBounds {
+    let screens: Vec<[f32; 4]> = cx
+        .displays()
+        .iter()
+        .map(|display| {
+            let Bounds { origin, size } = display.bounds();
+            [origin.x, origin.y, size.width, size.height].map(f32::from)
+        })
+        .collect();
+    let Some(frame) = frame.filter(|f| f.is_on(&screens)) else {
+        let usual = size(px(1400.0), px(900.0));
+        return WindowBounds::Windowed(Bounds::centered(None, usual, cx));
+    };
+    let bounds = Bounds::<Pixels> {
+        origin: point(px(frame.x), px(frame.y)),
+        size: size(
+            px(frame.width.max(SMALLEST)),
+            px(frame.height.max(SMALLEST)),
+        ),
+    };
+    if frame.maximised {
+        WindowBounds::Maximized(bounds)
+    } else {
+        WindowBounds::Windowed(bounds)
+    }
+}
+
+/// Prepares colours and keys. Call it once before the first window.
+pub fn prepare(cx: &mut App) {
+    gpui_kit::init(cx);
+    Theme::change(ThemeMode::Dark, None, cx);
+    cx.bind_keys([
+        KeyBinding::new("tab", Next, None),
+        KeyBinding::new("shift-tab", Previous, None),
+        KeyBinding::new(QUIT, Quit, None),
+    ]);
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    // For the whole app, so they also work when nothing has the focus.
+    cx.on_action(|_: &Next, cx| move_focus(cx, Window::focus_next));
+    cx.on_action(|_: &Previous, cx| move_focus(cx, Window::focus_prev));
+}
+
+fn move_focus(cx: &mut App, to: fn(&mut Window, &mut App)) {
+    cx.defer(move |cx| {
+        if let Some(window) = cx.active_window() {
+            // Fails only if the window was closed in the meantime.
+            let _ = window.update(cx, |_, window, cx| to(window, cx));
+        }
+    });
+}
+
+fn open(data_dir: &Path, cx: &mut App) -> Task<gpui_kit::Result<WindowHandle<Root>>> {
+    let start = Start::read(data_dir);
+    let options = WindowOptions {
+        window_bounds: Some(window_bounds(start.memory.window, cx)),
+        window_min_size: Some(size(px(SMALLEST), px(SMALLEST))),
+        titlebar: Some(gpui_kit::TitlebarOptions {
+            title: Some(SharedString::from(NAME)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let (waker, mut woken) = mpsc::unbounded();
+    let wake: Wake = Arc::new(move || {
+        let _ = waker.unbounded_send(());
+    });
+    let data_dir = data_dir.to_owned();
+    cx.open_window(options, move |window, cx| {
+        let desk = cx.new(|cx| {
+            cx.observe_window_bounds(window, Desk::window_moved)
+                .detach();
+            cx.spawn_in(window, async move |desk, cx| {
+                while woken.next().await.is_some() {
+                    if desk.update_in(cx, Desk::receive_all).is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+            Desk::new(&data_dir, start, wake, cx)
+        });
+        cx.new(|cx| Root::new(desk, window, cx))
+    })
+}
+
+/// Shows the app until its window is closed. Call it on the main thread.
+pub fn run(data_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    if gpui_kit::guess_compositor() == "headless" {
+        return Err("no screen was found: neither WAYLAND_DISPLAY nor DISPLAY is set".into());
+    }
+    let failure = Arc::new(std::sync::Mutex::new(None));
+    let report = failure.clone();
+    gpui_kit::application().with_assets(Assets).run(move |cx| {
+        prepare(cx);
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        let opened = open(&data_dir, cx);
+        cx.spawn(async move |cx| {
+            let opened = opened.await;
+            cx.update(|cx| match opened {
+                Ok(_) => cx.activate(true),
+                Err(problem) => {
+                    *report.lock().expect("used only here") = Some(problem.to_string());
+                    cx.quit();
+                }
+            });
+        })
+        .detach();
+    });
+    let problem = failure.lock().expect("used only here").take();
+    match problem {
+        Some(problem) => Err(format!("the window could not be opened: {problem}").into()),
+        None => Ok(()),
+    }
+}

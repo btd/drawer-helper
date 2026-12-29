@@ -139,6 +139,17 @@ impl Picture {
         })
     }
 
+    /// The upright picture, at most `longest` pixels on its longer side.
+    pub fn reduced(&self, longest: u32) -> RgbImage {
+        let (width, height) = self.image.dimensions();
+        if width.max(height) <= longest {
+            return self.image.clone();
+        }
+        let scale = f64::from(longest) / f64::from(width.max(height));
+        let side = |v: u32| ((f64::from(v) * scale).round() as u32).max(1);
+        image::imageops::thumbnail(&self.image, side(width), side(height))
+    }
+
     pub(crate) fn sample(&self, area: &Area) -> Result<Sample, AreaProblem> {
         area.check()?;
         let inner = area.inner();

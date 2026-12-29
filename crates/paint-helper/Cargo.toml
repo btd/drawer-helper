@@ -5,8 +5,14 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+default = ["desktop"]
+# The window. Without it, only the agent is served.
+desktop = ["dep:paint-desktop"]
+
 [dependencies]
 paint-core.workspace = true
+paint-desktop = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true

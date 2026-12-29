@@ -1,0 +1,107 @@
+mod common;
+
+use std::fs;
+
+use common::*;
+use gpui_kit::TestAppContext;
+use paint_desktop::state::Place;
+
+#[gpui_kit::test]
+fn without_projects_it_says_how_to_start(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = start(cx, &data(&knight));
+    screen.wait_for(cx, "No projects yet");
+    let labels = screen.labels(cx);
+    assert!(labels.iter().any(|l| l.starts_with("Send your agent")));
+}
+
+#[gpui_kit::test]
+fn lists_projects_with_progress_and_finished_ones_last(cx: &mut TestAppContext) {
+    let knight = knight();
+    let done = knight.save_simple("Dragon");
+    mark(&knight, &done, "cloak");
+    let stored = change(&knight, &knight.store.find("Dragon").unwrap(), |p| {
+        p.finished = true
+    });
+    assert!(stored.project.finished);
+    let started = knight.save();
+    mark(&knight, &started, "belt");
+    let screen = start(cx, &data(&knight));
+    screen.wait_for(cx, "Picture of Knight");
+    screen.wait_for(cx, "Picture of Dragon");
+    let progress = knight.store.find("Knight").unwrap().project.progress();
+    let labels = screen.labels(cx);
+    let at = |text: String| labels.iter().position(|l| *l == text).expect(&text);
+    let state = format!("{} of {} steps done", progress.done, progress.total);
+    assert!(at(format!("Knight. {state}")) < at("Dragon. Finished".into()));
+}
+
+#[gpui_kit::test]
+fn opens_a_project_and_goes_back(cx: &mut TestAppContext) {
+    let knight = knight();
+    let folder = knight.save().folder();
+    let screen = start(cx, &data(&knight));
+    screen.wait_for(cx, "Picture of Knight");
+    screen.click(cx, &format!("project-{folder}"));
+    screen.wait_for(cx, "Shadow");
+    screen.click(cx, "back");
+    screen.sees(cx, &["Picture of Knight"]);
+}
+
+#[gpui_kit::test]
+fn a_damaged_project_does_not_hide_the_others(cx: &mut TestAppContext) {
+    let knight = knight();
+    knight.save();
+    let broken = knight.projects().join("broken");
+    fs::create_dir(&broken).unwrap();
+    fs::write(broken.join("project.json"), "{ not json").unwrap();
+    let screen = start(cx, &data(&knight));
+    screen.wait_for(cx, "Picture of Knight");
+    let labels = screen.labels(cx);
+    let told = |l: &String| l.contains("broken") && l.contains("is damaged");
+    assert!(labels.iter().any(told), "{labels:#?}");
+}
+
+#[gpui_kit::test]
+fn starts_with_the_last_project(cx: &mut TestAppContext) {
+    let knight = knight();
+    let folder = knight.save().folder();
+    let first = start(cx, &data(&knight));
+    first.wait_for(cx, "Picture of Knight");
+    first.click(cx, &format!("project-{folder}"));
+    let file = data(&knight).join("desktop.json");
+    first.wait_until(cx, "remembering", |_, _| {
+        fs::read_to_string(&file).is_ok_and(|text| text.contains(&folder))
+    });
+    let second = start(cx, &data(&knight));
+    second.wait_for(cx, "Shadow");
+    second.sees_not(cx, &["Picture of"]);
+}
+
+#[gpui_kit::test]
+fn says_when_the_last_project_is_gone(cx: &mut TestAppContext) {
+    let knight = knight();
+    let text = r#"{ "version": 1, "project": "gone-2026-01-01" }"#;
+    fs::write(data(&knight).join("desktop.json"), text).unwrap();
+    let screen = start(cx, &data(&knight));
+    screen.wait_for(cx, "The project you opened last no longer exists.");
+    let place = cx.read(|cx| screen.desk.read(cx).state.place);
+    assert_eq!(place, Place::Projects);
+    screen.click(cx, "close-0");
+    screen.sees_not(cx, &["no longer exists"]);
+}
+
+#[gpui_kit::test]
+fn the_language_changes_at_once_and_is_remembered(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = start(cx, &data(&knight));
+    screen.wait_for(cx, "No projects yet");
+    screen.click(cx, "language-ru");
+    screen.sees(cx, &["Проектов пока нет"]);
+    let file = data(&knight).join("desktop.json");
+    screen.wait_until(cx, "remembering", |_, _| {
+        fs::read_to_string(&file).is_ok_and(|text| text.contains("\"ru\""))
+    });
+    let next = start(cx, &data(&knight));
+    next.wait_for(cx, "Проектов пока нет");
+}

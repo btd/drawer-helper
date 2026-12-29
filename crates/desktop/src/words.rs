@@ -1,0 +1,417 @@
+//! Texts of the app, and the texts for values of the core. Knows no window.
+
+use std::borrow::Cow;
+
+use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
+use paint_core::{
+    catalogue::{ProductType, ResolvedPaint},
+    colour::{Difference, Direction, Strength},
+    measure::TileWarning,
+    message::{
+        AreaProblem, MeasureWarning, Missing, NoMatch, PictureProblem, Problem, ReadingProblem,
+        ReferenceProblem, TileProblem,
+    },
+    plan::Step,
+    project::ShelfChange,
+    projects::DataError,
+};
+use unic_langid::LanguageIdentifier;
+
+/// A language of the app. To add one, add its file here.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Language {
+    pub code: &'static str,
+    /// Its own name.
+    pub name: &'static str,
+    texts: &'static str,
+    /// Marks each text and makes it longer, to find texts that are not translated or do not fit.
+    artificial: bool,
+}
+
+pub static LANGUAGES: [Language; 2] = [
+    Language {
+        code: "en",
+        name: "English",
+        texts: include_str!("../texts/en.ftl"),
+        artificial: false,
+    },
+    Language {
+        code: "ru",
+        name: "Русский",
+        texts: include_str!("../texts/ru.ftl"),
+        artificial: false,
+    },
+];
+
+/// Only for tests.
+pub static ARTIFICIAL: Language = Language {
+    code: "en-XA",
+    name: "[Artificial]",
+    texts: include_str!("../texts/en.ftl"),
+    artificial: true,
+};
+
+pub fn language(code: &str) -> Option<&'static Language> {
+    let found = LANGUAGES.iter().find(|l| l.code == code);
+    found.or((code == ARTIFICIAL.code).then_some(&ARTIFICIAL))
+}
+
+/// The chosen language, else that of the system, else English.
+pub fn choose(chosen: Option<&str>, system: Option<&str>) -> &'static Language {
+    let of_system = || language(system?.split(['-', '_', '.']).next()?);
+    chosen
+        .and_then(language)
+        .or_else(of_system)
+        .unwrap_or(&LANGUAGES[0])
+}
+
+type Bundle = FluentBundle<FluentResource>;
+
+pub struct Words {
+    pub language: &'static Language,
+    texts: Bundle,
+    english: Bundle,
+}
+
+/// A text with what the system or a file reports, which is never translated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    pub text: String,
+    pub detail: Option<String>,
+}
+
+impl From<String> for Told {
+    fn from(text: String) -> Self {
+        Self { text, detail: None }
+    }
+}
+
+fn bundle(code: &str, texts: &str) -> Bundle {
+    let id: LanguageIdentifier = code.parse().expect("a valid language code");
+    let mut bundle = FluentBundle::new(vec![id]);
+    bundle.set_use_isolating(false);
+    let resource = FluentResource::try_new(texts.to_owned());
+    let resource = resource.unwrap_or_else(|(readable, _)| readable);
+    bundle.add_resource_overriding(resource);
+    bundle
+}
+
+fn format(bundle: &Bundle, key: &str, args: Option<&FluentArgs>) -> Option<String> {
+    let pattern = bundle.get_message(key)?.value()?;
+    let text = bundle.format_pattern(pattern, args, &mut Vec::new());
+    Some(text.into_owned())
+}
+
+impl Words {
+    pub fn new(language: &'static Language) -> Self {
+        Self::with_texts(language, language.texts)
+    }
+
+    /// With other texts than those of the language, to test what happens if one is missing.
+    pub fn with_texts(language: &'static Language, texts: &str) -> Self {
+        Self {
+            language,
+            texts: bundle(language.code, texts),
+            english: bundle(LANGUAGES[0].code, LANGUAGES[0].texts),
+        }
+    }
+
+    fn text(&self, key: &str, args: Option<&FluentArgs>) -> String {
+        let text = format(&self.texts, key, args)
+            .or_else(|| format(&self.english, key, args))
+            .unwrap_or_else(|| key.to_owned());
+        if self.language.artificial {
+            let more = text.chars().count() * 2 / 5;
+            return format!("⟦{text}{}⟧", "~".repeat(more));
+        }
+        text
+    }
+
+    pub fn get(&self, key: &str) -> String {
+        self.text(key, None)
+    }
+
+    pub fn with<'a, const N: usize>(
+        &self,
+        key: &str,
+        args: [(&'static str, FluentValue<'a>); N],
+    ) -> String {
+        let args: FluentArgs<'a> = args
+            .into_iter()
+            .map(|(k, v)| (Cow::Borrowed(k), v))
+            .collect();
+        self.text(key, Some(&args))
+    }
+
+    pub fn count(&self, key: &str, count: usize) -> String {
+        self.with(key, [("count", count.into())])
+    }
+
+    /// A date such as `2026-12-29`. Anything else is shown as it is.
+    pub fn date(&self, date: &str) -> String {
+        let day = date.split('T').next().unwrap_or_default();
+        let parts: Option<Vec<u32>> = day.split('-').map(|p| p.parse().ok()).collect();
+        match parts.as_deref() {
+            Some([year, month @ 1..=12, day]) => self.with(
+                "date",
+                [
+                    // As texts, because numbers would get separators in some languages.
+                    ("year", year.to_string().into()),
+                    ("month", (*month).into()),
+                    ("day", (*day).into()),
+                ],
+            ),
+            _ => date.to_owned(),
+        }
+    }
+
+    // Values of the core
+
+    pub fn step(&self, step: Step) -> String {
+        self.get(match step {
+            Step::Shadow => "step-shadow",
+            Step::Base => "step-base",
+            Step::Highlight => "step-highlight",
+        })
+    }
+
+    pub fn product_type(&self, product_type: ProductType) -> String {
+        self.get(match product_type {
+            ProductType::Matte => "type-matte",
+            ProductType::Satin => "type-satin",
+            ProductType::Metallic => "type-metallic",
+            ProductType::Wash => "type-wash",
+            ProductType::Ink => "type-ink",
+            ProductType::Primer => "type-primer",
+            ProductType::Varnish => "type-varnish",
+            ProductType::Effect => "type-effect",
+            ProductType::Contrast => "type-contrast",
+            ProductType::Airbrush => "type-airbrush",
+            ProductType::Fluorescent => "type-fluorescent",
+            ProductType::Other => "type-other",
+        })
+    }
+
+    /// Manufacturer, range and type. A type that the range already names is not repeated.
+    pub fn origin(&self, paint: &ResolvedPaint) -> String {
+        let mut text = paint.vendor.clone();
+        let range = paint.range.as_deref().unwrap_or_default();
+        if !range.is_empty() {
+            text += " ";
+            text += range;
+        }
+        let named = range.to_lowercase().contains(paint.product_type.name());
+        if !named && paint.product_type != ProductType::Other {
+            text += ", ";
+            text += &self.product_type(paint.product_type);
+        }
+        text
+    }
+
+    /// For example "a, b and c".
+    pub fn list(&self, items: &[String]) -> String {
+        match items {
+            [rest @ .., last] if !rest.is_empty() => {
+                let rest = rest.join(", ");
+                self.with(
+                    "list-and",
+                    [("rest", rest.into()), ("last", last.as_str().into())],
+                )
+            }
+            _ => items.concat(),
+        }
+    }
+
+    pub fn difference(&self, difference: &Difference) -> String {
+        if difference.0.is_empty() {
+            return self.get("almost-same");
+        }
+        let part = |(strength, direction): &(Strength, Direction)| {
+            let key = match direction {
+                Direction::Lighter => "lighter",
+                Direction::Darker => "darker",
+                Direction::MoreColourful => "more-colourful",
+                Direction::Duller => "duller",
+                Direction::Pinker => "pinker",
+                Direction::Redder => "redder",
+                Direction::MoreOrange => "more-orange",
+                Direction::Yellower => "yellower",
+                Direction::Greener => "greener",
+                Direction::Bluer => "bluer",
+                Direction::MorePurple => "more-purple",
+            };
+            let strength = match strength {
+                Strength::Slightly => "slightly",
+                Strength::Plain => "plain",
+                Strength::Much => "much",
+            };
+            self.with(key, [("strength", strength.into())])
+        };
+        self.list(&difference.0.iter().map(part).collect::<Vec<_>>())
+    }
+
+    pub fn shelf_change(&self, change: &ShelfChange, used: bool) -> String {
+        match change {
+            ShelfChange::PaintMissing(paints) => {
+                let names: Vec<_> = paints.iter().map(ResolvedPaint::label).collect();
+                self.with("change-missing", [("paints", self.list(&names).into())])
+            }
+            ShelfChange::PaintBought(paint) if used => {
+                self.with("change-bought-used", [("paint", paint.label().into())])
+            }
+            ShelfChange::PaintBought(paint) => {
+                self.with("change-bought", [("paint", paint.label().into())])
+            }
+            ShelfChange::ColourMoved(_) => self.get("change-moved"),
+        }
+    }
+
+    fn file(&self, key: &str, file: &str, detail: Option<&str>) -> Told {
+        Told {
+            text: self.with(key, [("file", file.into())]),
+            detail: detail.map(str::to_owned),
+        }
+    }
+
+    pub fn picture_problem(&self, problem: &PictureProblem) -> Told {
+        match problem {
+            PictureProblem::NotOpened {
+                file,
+                linux_path: true,
+                ..
+            } => self.file("picture-linux-path", file, None),
+            PictureProblem::NotOpened { file, detail, .. } => {
+                self.file("picture-not-opened", file, Some(detail))
+            }
+            PictureProblem::Unsupported { file } => self.file("picture-unsupported", file, None),
+            PictureProblem::Unreadable { file, detail } => {
+                self.file("picture-unreadable", file, Some(detail))
+            }
+            PictureProblem::CopyChanged { file } => self.file("picture-changed", file, None),
+            PictureProblem::CopyMissing { file, detail } => {
+                self.file("picture-missing", file, Some(detail))
+            }
+            PictureProblem::Skipped => self.get("picture-skipped").into(),
+        }
+    }
+
+    pub fn damaged(&self, file: &str, problem: &str) -> Told {
+        self.file("file-invalid", file, Some(problem))
+    }
+
+    pub fn data_error(&self, error: &DataError) -> Told {
+        match error {
+            DataError::Invalid { file, problem } => self.damaged(file, problem),
+            DataError::Read { file, source } => {
+                self.file("file-not-read", file, Some(&source.to_string()))
+            }
+            DataError::Changed { file } => self.file("file-changed", file, None),
+            DataError::Save { source, .. } if source.kind() == std::io::ErrorKind::WouldBlock => {
+                self.get("file-busy").into()
+            }
+            DataError::Save { file, source, .. } => {
+                self.file("file-not-saved", file, Some(&source.to_string()))
+            }
+            DataError::Request(problem) => self.problem(problem),
+        }
+    }
+
+    pub fn problem(&self, problem: &Problem) -> Told {
+        match problem {
+            Problem::Picture(problem) => self.picture_problem(problem),
+            Problem::Reference { name, problem, .. } => self
+                .reference_problem(name.as_deref().unwrap_or("?"), problem)
+                .into(),
+            Problem::NoMatch(problem) => self.no_match(problem).into(),
+            Problem::NoTileMeasured(_) => self.get("no-tile-measured").into(),
+            Problem::NothingToSave(_) => self.get("nothing-to-save").into(),
+            Problem::ProjectChanged(name) => self
+                .with("project-changed", [("project", name.as_str().into())])
+                .into(),
+            Problem::Call(text) => Told {
+                text: self.get("request-refused"),
+                detail: Some(text.clone()),
+            },
+        }
+    }
+
+    pub fn no_match(&self, problem: &NoMatch) -> String {
+        match problem {
+            NoMatch::Several { wanted, paints } => self.with(
+                "several-paints",
+                [
+                    ("wanted", wanted.as_str().into()),
+                    ("paints", paints.join(", ").into()),
+                ],
+            ),
+            NoMatch::Unknown { wanted, .. } => {
+                self.with("no-paint", [("wanted", wanted.as_str().into())])
+            }
+        }
+    }
+
+    fn area_problem(&self, problem: &AreaProblem) -> String {
+        self.get(match problem {
+            AreaProblem::Invalid(_) => "spot-invalid",
+            AreaProblem::TooSmall { .. } => "spot-small",
+        })
+    }
+
+    pub fn reference_problem(&self, name: &str, problem: &ReferenceProblem) -> String {
+        let key = match problem {
+            ReferenceProblem::Area(problem) => return self.area_problem(problem),
+            ReferenceProblem::NoMatch(problem) => return self.no_match(problem),
+            ReferenceProblem::OverexposedInPhoto => "neutral-bright",
+            ReferenceProblem::DarkInPhoto => "neutral-dark",
+            ReferenceProblem::NoColour | ReferenceProblem::Input(_) => "neutral-no-colour",
+            ReferenceProblem::NotNeutral(_) => "neutral-not-neutral",
+            ReferenceProblem::TooDark => "neutral-too-dark",
+        };
+        self.with(key, [("name", name.into())])
+    }
+
+    pub fn reading_problem(&self, problem: &ReadingProblem) -> String {
+        self.reference_problem(&problem.reference, &problem.problem)
+    }
+
+    pub fn tile_problem(&self, problem: &TileProblem) -> String {
+        self.get(match problem {
+            TileProblem::Area(problem) => return self.area_problem(problem),
+            TileProblem::NoMatch(problem) => return self.no_match(problem),
+            TileProblem::Overexposed => "spot-bright",
+            TileProblem::TooDark => "spot-dark",
+            TileProblem::IsReference => "spot-is-reference",
+        })
+    }
+
+    pub fn tile_warning(&self, warning: TileWarning) -> String {
+        self.get(match warning {
+            TileWarning::Uneven => "tile-uneven",
+            TileWarning::SpecialFinish => "tile-special",
+        })
+    }
+
+    pub fn measure_warning(&self, warning: &MeasureWarning) -> String {
+        match warning {
+            MeasureWarning::OtherProfile => self.get("warn-profile"),
+            MeasureWarning::ChartReference(name) => {
+                self.with("warn-chart-reference", [("name", name.as_str().into())])
+            }
+            MeasureWarning::EstimatedReference(name) => {
+                self.with("warn-estimated-reference", [("name", name.as_str().into())])
+            }
+            MeasureWarning::UnevenLight => self.get("warn-uneven-light"),
+            MeasureWarning::OneReference => self.get("warn-one-reference"),
+        }
+    }
+
+    pub fn missing(&self, missing: Missing) -> String {
+        self.get(match missing {
+            Missing::Vendor => "missing-vendor",
+            Missing::Code => "missing-code",
+            Missing::Name => "missing-name",
+            Missing::ProductType => "missing-type",
+            Missing::ChartColour => "missing-colour",
+        })
+    }
+}

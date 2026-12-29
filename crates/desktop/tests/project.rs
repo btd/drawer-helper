@@ -1,0 +1,255 @@
+mod common;
+
+use common::{
+    core::knight::{CLOAK, on},
+    *,
+};
+use gpui_kit::TestAppContext;
+use paint_core::{
+    advice::Advice,
+    colour::Colour,
+    plan::Step,
+    project::{Project, ProjectArea, ProjectStep},
+};
+use serde_json::{Value, json};
+
+fn colour(name: &str, base: &str) -> Value {
+    json!({ "name": name, "colours": { "base": base }, "steps": ["base"] })
+}
+
+fn only(project: &Project) -> &ProjectStep {
+    &project.areas[0].steps[0]
+}
+
+/// What the file says to paint an area with, in its order.
+fn recipes(area: &ProjectArea) -> Vec<String> {
+    let mut texts = Vec::new();
+    for step in &area.steps {
+        if step.advice == Advice::Buy {
+            texts.push(step.suggested.as_ref().unwrap().name.clone());
+            continue;
+        }
+        for ingredient in &step.recipe.as_ref().unwrap().ingredients {
+            texts.push(ingredient.drops.to_string());
+            texts.push(ingredient.paint.name.clone());
+            texts.push(ingredient.paint.code.clone());
+        }
+    }
+    texts
+}
+
+#[gpui_kit::test]
+fn shows_the_recipes_of_one_area_from_dark_to_light(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = open(cx, &knight, &stored);
+    let labels = screen.labels(cx);
+    let at = |text: &str| labels.iter().position(|l| l == text).expect(text);
+    assert!(at("Shadow") < at("Base") && at("Base") < at("Highlight"));
+    for area in ["cloak", "armour", "belt", "pack"] {
+        at(area);
+    }
+    for (index, area) in stored.project.areas.iter().enumerate() {
+        screen.click(cx, &format!("area-{index}"));
+        assert!(screen.is_current(cx, &format!("area-{index}")));
+        let labels = screen.labels(cx);
+        let mut left = labels.iter();
+        for text in recipes(area) {
+            assert!(
+                left.any(|l| *l == text),
+                "{text} is not there in {labels:?}"
+            );
+        }
+    }
+    assert!(!screen.is_current(cx, "area-0"));
+    screen.sees(cx, &["Vallejo Game Color, matte"]);
+}
+
+#[gpui_kit::test]
+fn a_single_step_has_no_name(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = save_areas(&knight, "One", json!([colour("cloak", "#2F6F73")]));
+    let screen = open(cx, &knight, &stored);
+    screen.sees_not(cx, &["Base", "Shadow", "Highlight", "Done", "Optional"]);
+}
+
+#[gpui_kit::test]
+fn marks_done_and_optional_steps(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = mark(&knight, &knight.save(), "cloak");
+    change(&knight, &stored, |p| p.areas[1].steps[0].optional = true);
+    let screen = open(cx, &knight, &stored);
+    let labels = screen.labels(cx);
+    let done = labels.iter().filter(|l| *l == "✓ Done").count();
+    assert_eq!(done, stored.project.areas[0].steps.len());
+    assert!(labels.iter().any(|l| l == "cloak. ✓ Done"));
+    screen.click(cx, "area-1");
+    screen.sees(cx, &["Optional"]);
+}
+
+#[gpui_kit::test]
+fn labels_paints_that_are_not_owned(cx: &mut TestAppContext) {
+    let knight = knight();
+    let silver = json!({ "name": "sword", "paint": { "code": "72.052" } });
+    let stored = save_areas(&knight, "Sword", json!([silver]));
+    let screen = open(cx, &knight, &stored);
+    screen.sees(cx, &["Not owned", "Use it as it is, without mixing."]);
+    screen.sees_not(cx, &["Wanted"]);
+    // Bought now: it is used without asking.
+    own(&knight, &["72.052"]);
+    screen.wait_until(cx, "the purchase", |s, cx| !s.shows(cx, "Not owned"));
+    let labels = screen.labels(cx);
+    let told = |l: &String| l.starts_with("You own") && l.ends_with("so it is used.");
+    assert!(labels.iter().any(told), "{labels:#?}");
+}
+
+#[gpui_kit::test]
+fn shows_the_wanted_colour_only_if_it_cannot_be_reached(cx: &mut TestAppContext) {
+    let knight = knight();
+    let plain = save_areas(&knight, "Plain", json!([colour("cloak", "#2F6F73")]));
+    let screen = open(cx, &knight, &plain);
+    screen.sees_not(cx, &["Wanted", "Less vivid", "As close as"]);
+
+    let duller = save_areas(&knight, "Duller", json!([colour("cloak", "#2F6F73")]));
+    let duller = change(&knight, &duller, |p| {
+        p.areas[0].steps[0].original_colour = Some(Colour::Rgb([0, 130, 140]));
+    });
+    let screen = open(cx, &knight, &duller);
+    let less = "Less vivid than the picture. Your paints cannot reach it.";
+    screen.sees(cx, &["This mix", "Wanted", "Colour #00828C", less]);
+
+    let far = save_areas(&knight, "Far", json!([colour("cloak", "#8000FF")]));
+    assert_eq!(only(&far.project).advice, Advice::NotReachable);
+    let screen = open(cx, &knight, &far);
+    screen.sees(cx, &["This mix", "Wanted", "Colour #8000FF"]);
+    let labels = screen.labels(cx);
+    assert!(
+        labels
+            .iter()
+            .any(|l| l.starts_with("As close as your paints get: "))
+    );
+}
+
+#[gpui_kit::test]
+fn shows_the_paint_to_buy_if_nothing_else_helps(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = save_areas(&knight, "Buy", json!([colour("gem", "#00B050")]));
+    let stored = change(&knight, &stored, |p| {
+        let step = &mut p.areas[0].steps[0];
+        step.advice = Advice::Buy;
+        step.suggested = Some(paint_core::project::SavedPaint {
+            vendor: "Vallejo".into(),
+            code: "72.030".into(),
+            name: "Goblin Green".into(),
+        });
+    });
+    let recipe = only(&stored.project).recipe.clone().unwrap();
+    let screen = open(cx, &knight, &stored);
+    screen.sees(
+        cx,
+        &[
+            "Your paints cannot mix this. It needs this paint:",
+            "Goblin Green",
+            "Not owned",
+        ],
+    );
+    screen.sees_not(cx, &["drop"]);
+    for ingredient in recipe.ingredients {
+        screen.sees_not(cx, &[&ingredient.paint.name]);
+    }
+}
+
+#[gpui_kit::test]
+fn shows_notes_alternatives_and_shelf_changes_only_where_they_apply(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let count = |at: usize| {
+        let steps = stored.project.areas[at].steps.iter();
+        steps.filter(|s| !s.alternatives.is_empty()).count()
+    };
+    let stored = change(&knight, &stored, |p| {
+        p.set_note(Some("cloak"), "Two thin coats").unwrap();
+        p.set_note(None, "For Anna").unwrap();
+    });
+    let screen = open(cx, &knight, &stored);
+    screen.sees(cx, &["Note: Two thin coats", "About the project: For Anna"]);
+    for at in 0..4 {
+        screen.click(cx, &format!("area-{at}"));
+        let labels = screen.labels(cx);
+        let shown = labels
+            .iter()
+            .filter(|l| l.contains("saved. Ask your agent"));
+        assert_eq!(shown.count(), count(at), "area {at}");
+    }
+    screen.sees_not(cx, &["Two thin coats", "No longer on your shelf"]);
+    screen.sees(cx, &["About the project: For Anna"]);
+}
+
+#[gpui_kit::test]
+fn a_rough_colour_is_marked(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = save_areas(&knight, "One", json!([colour("cloak", "#2F6F73")]));
+    let first = only(&stored.project);
+    let paint = &first.recipe.as_ref().unwrap().ingredients[0].paint;
+    let screen = open(cx, &knight, &stored);
+    screen.sees_not(cx, &["Rough colour"]);
+
+    // A photo with a neutral area whose colour is a guess.
+    let place = |column| core::cell(column, 0);
+    let photo = core::Card::new()
+        .patch(place(0), [200; 3])
+        .patch(place(2), [120, 60, 50])
+        .save(knight.dir.path(), "card.png");
+    let mut grey = core::grey_reference(place(0), 200);
+    grey.estimated = Some(true);
+    let store = core::store_in(&data(&knight));
+    let request = core::request(&photo, vec![grey], vec![core::tile(place(2), &paint.code)]);
+    store.save_photo(&request).unwrap();
+    screen.wait_for(cx, "Rough colour");
+}
+
+#[gpui_kit::test]
+fn never_shows_a_delta_e(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = open(cx, &knight, &stored);
+    for at in 0..4 {
+        screen.click(cx, &format!("area-{at}"));
+        screen.sees_not(cx, &["delta", "Delta", "ΔE"]);
+    }
+}
+
+#[gpui_kit::test]
+fn arrows_move_through_the_areas(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = open(cx, &knight, &stored);
+    screen.press(cx, "tab");
+    screen.press(cx, "tab");
+    assert_eq!(screen.find(cx, "area-0").focused(), Some(true));
+    screen.press(cx, "down");
+    screen.press(cx, "down");
+    screen.press(cx, "up");
+    assert!(screen.is_current(cx, "area-1"));
+    assert_eq!(screen.find(cx, "area-1").focused(), Some(true));
+}
+
+#[gpui_kit::test]
+fn the_recipe_is_shown_before_the_picture(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save_as(
+        "Early",
+        &knight.request(
+            knight.front_and_back(),
+            json!([on("front", "cloak", CLOAK)]),
+        ),
+    );
+    let screen = open(cx, &knight, &stored.unwrap());
+    screen.sees(
+        cx,
+        &[Step::Shadow, Step::Base].map(|s| match s {
+            Step::Shadow => "Shadow",
+            _ => "Base",
+        }),
+    );
+}

@@ -95,6 +95,12 @@ impl Stored {
         }
     }
 
+    /// Name of its folder. It stays when the project is renamed.
+    pub fn folder(&self) -> String {
+        let name = self.folder.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    }
+
     pub fn check_revision(&self, revision: &str) -> Result<(), DataError> {
         if self.revision == revision.trim() {
             return Ok(());
@@ -190,6 +196,11 @@ impl ProjectStore {
         };
         let project = Project::parse(&bytes).map_err(|problem| file.invalid(problem))?;
         Ok(Some(Stored::at(folder, &bytes, project)))
+    }
+
+    /// The project in a folder of the projects. `None` if there is none.
+    pub fn open(&self, folder: &str) -> Result<Option<Stored>, DataError> {
+        self.read(self.folder.join(folder))
     }
 
     pub fn list(&self) -> Result<Listing, DataError> {

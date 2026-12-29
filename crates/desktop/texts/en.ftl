@@ -1,0 +1,198 @@
+# English is the reference: other languages have the same keys and variables.
+
+# Places
+projects = Projects
+back-to = ‹ { $place }
+language = Language
+loading = Loading…
+screen-colours = Colours on a screen are estimates. A dry swatch decides.
+close = Close
+
+# Projects
+steps-done = { $done } of { $total } steps done
+finished = Finished
+project-picture = Picture of { $project }
+no-projects = No projects yet
+no-projects-how = Send your agent a picture of a miniature and say: “I want to paint this. Plan it and save it as a project.”
+
+# A project
+areas = Areas
+area-picture = { $picture }, with { $area } outlined
+picture = { $picture }
+step-shadow = Shadow
+step-base = Base
+step-highlight = Highlight
+done = ✓ Done
+optional = Optional
+not-owned = Not owned
+rough = Rough colour
+predicted = This mix
+wanted = Wanted
+sample = Colour { $colour }
+sample-none = No colour
+drops = { $count ->
+    [one] drop
+   *[other] drops
+}
+use-as-it-is = Use it as it is, without mixing.
+to-buy = Your paints cannot mix this. It needs this paint:
+no-recipe = None of your paints comes near this colour.
+less-vivid = Less vivid than the picture. Your paints cannot reach it.
+out-of-reach = As close as your paints get: { $difference } than wanted.
+alternatives = { $count ->
+    [one] { $count } more recipe is saved. Ask your agent.
+   *[other] { $count } more recipes are saved. Ask your agent.
+}
+note = Note: { $note }
+project-note = About the project: { $note }
+change-missing = No longer on your shelf: { $paints }. The saved recipe is unchanged.
+change-bought-used = You own { $paint } now, so it is used.
+change-bought = You own { $paint } now. The saved recipe is unchanged. Ask your agent to update it.
+change-moved = The colours of your paints have changed, so this mix now comes out different. Ask your agent to update the recipe.
+no-picture = No picture belongs to this area.
+picture-failed = This picture cannot be shown.
+
+# Messages
+recipe-changed = The recipe for { $area } was changed: { $steps }.
+area-gone = { $area } is no longer in this project.
+project-gone = The project { $project } no longer exists.
+last-project-gone = The project you opened last no longer exists.
+memory-damaged = The settings of this app cannot be read, so it starts with the usual ones. They are written again when you change something.
+memory-failed = The settings of this app could not be saved.
+
+# Types of paint
+type-matte = matte
+type-satin = satin
+type-metallic = metallic
+type-wash = wash
+type-ink = ink
+type-primer = primer
+type-varnish = varnish
+type-effect = effect
+type-contrast = contrast
+type-airbrush = airbrush
+type-fluorescent = fluorescent
+type-other = other
+
+# Differences between colours. The strength is slightly, plain or much.
+almost-same = almost the same
+list-and = { $rest } and { $last }
+lighter = { $strength ->
+    [slightly] slightly lighter
+    [much] much lighter
+   *[plain] lighter
+}
+darker = { $strength ->
+    [slightly] slightly darker
+    [much] much darker
+   *[plain] darker
+}
+more-colourful = { $strength ->
+    [slightly] slightly more vivid
+    [much] much more vivid
+   *[plain] more vivid
+}
+duller = { $strength ->
+    [slightly] slightly duller
+    [much] much duller
+   *[plain] duller
+}
+pinker = { $strength ->
+    [slightly] slightly pinker
+    [much] much pinker
+   *[plain] pinker
+}
+redder = { $strength ->
+    [slightly] slightly redder
+    [much] much redder
+   *[plain] redder
+}
+more-orange = { $strength ->
+    [slightly] slightly more orange
+    [much] much more orange
+   *[plain] more orange
+}
+yellower = { $strength ->
+    [slightly] slightly yellower
+    [much] much yellower
+   *[plain] yellower
+}
+greener = { $strength ->
+    [slightly] slightly greener
+    [much] much greener
+   *[plain] greener
+}
+bluer = { $strength ->
+    [slightly] slightly bluer
+    [much] much bluer
+   *[plain] bluer
+}
+more-purple = { $strength ->
+    [slightly] slightly more purple
+    [much] much more purple
+   *[plain] more purple
+}
+
+# Pictures
+picture-not-opened = { $file } cannot be opened. Check that it is still there.
+picture-linux-path = { $file } is a Linux path, but this is the Windows program. Choose the file in Windows.
+picture-unsupported = { $file } is not a picture that can be read here. Use JPEG, PNG or WebP. Export a HEIC photo as JPEG first.
+picture-unreadable = The picture { $file } is damaged and cannot be read. Use another copy of it.
+picture-changed = { $file } was changed or damaged. Give your agent the original picture again.
+picture-missing = { $file } is missing. Give your agent the original picture again.
+picture-skipped = This picture was not opened.
+
+# Files
+file-invalid = { $file } is damaged and was left as it is. Correct the file, or ask your agent to.
+file-not-read = { $file } cannot be read. Check that you may open it.
+file-changed = { $file } was changed elsewhere at the same moment. Nothing was saved. Try again.
+file-not-saved = { $file } could not be saved. Everything is as it was. Check free space and permissions, then try again.
+file-busy = Another program is saving to the data folder. Nothing was saved. Try again.
+request-refused = This was not possible, and nothing was changed.
+no-paint = No paint matches “{ $wanted }”. Check the code or name.
+several-paints = Several paints match “{ $wanted }”: { $paints }. Type the whole code.
+project-changed = { $project } was changed elsewhere. Nothing was changed.
+nothing-to-save = There is nothing to save yet. Measure at least one paint.
+no-tile-measured = No place in the photo could be measured.
+
+# Details of a new paint
+missing-vendor = Manufacturer is missing.
+missing-code = Code is missing.
+missing-name = Name is missing.
+missing-type = Type is missing.
+missing-colour = Matte and satin paints need a colour code, such as #2F6F73.
+
+# Measuring
+spot-invalid = This place is outside the photo.
+spot-small = This place is too small to measure. Use a larger photo.
+spot-bright = This place is too bright. Avoid glare, or take the photo with less light.
+spot-dark = This place is too dark. Take the photo with more light.
+spot-is-reference = This paint is the neutral area of the photo, so it cannot be measured here.
+neutral-bright = { $name } is too bright in the photo. Take the photo with less light.
+neutral-dark = { $name } is too dark in the photo. Take the photo with more light.
+neutral-no-colour = The colour of { $name } is not known. Choose something else.
+neutral-not-neutral = { $name } is not grey, white or black. Choose something neutral.
+neutral-too-dark = { $name } is too dark to correct the light with. Choose something lighter.
+warn-profile = The photo does not use the usual colours of a screen (sRGB), so the results can be off. Export it as sRGB next time.
+warn-chart-reference = The colour of { $name } is only known from its chart. Something with a known grey helps next time.
+warn-estimated-reference = The colour of { $name } is a guess, so the results are rough. Recipes use them only until there is a better measurement.
+warn-uneven-light = The light is uneven in this photo. Click something neutral in another corner too.
+warn-one-reference = With one neutral place, uneven light is not noticed. Click a second one if you can.
+tile-uneven = This place is uneven. Click the middle of the colour.
+tile-special = One colour does not describe this kind of paint. Compare it with the real swatch.
+
+# Dates
+date = { $month ->
+    [1] January
+    [2] February
+    [3] March
+    [4] April
+    [5] May
+    [6] June
+    [7] July
+    [8] August
+    [9] September
+    [10] October
+    [11] November
+   *[12] December
+} { $day }, { $year }

@@ -27,6 +27,8 @@ claude plugin install paint-helper@paint-helper-local
 
 Start a new Claude session. To update the program, run the first command again.
 
+- **Windows and WSL**: add `--no-default-features` to the first command. The window is not ready there yet, the
+  agent works.
 - **Windows**: use the same commands in PowerShell, or build the program on macOS (below) and set
   `PAINT_HELPER_BIN` to the full path of `paint-helper.exe`.
 - **WSL**: set `PAINT_HELPER_BIN=/mnt/c/path/to/paint-helper.exe`, so that Windows and WSL use the same shelf.
@@ -37,8 +39,8 @@ Start a new Claude session. To update the program, run the first command again.
 Build for Linux and Windows on macOS, after `brew install mingw-w64`:
 
 ```bash
-cargo build --release --target x86_64-unknown-linux-musl
-cargo build --release --target x86_64-pc-windows-gnu
+cargo build --release -p paint-helper --target x86_64-unknown-linux-musl --no-default-features
+cargo build --release -p paint-helper --target x86_64-pc-windows-gnu --no-default-features
 ```
 
 ## Measuring swatches

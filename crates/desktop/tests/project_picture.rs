@@ -1,0 +1,140 @@
+mod common;
+
+use std::fs;
+
+use common::{
+    core::knight::{ARMOUR, CLOAK, on},
+    *,
+};
+use gpui_kit::{TestAppContext, point, test::TestWindowExt as _};
+use paint_core::plan::PictureInput;
+use serde_json::json;
+
+/// Clicks a place of the shown picture. The pictures are square.
+fn click_at(screen: &Screen, cx: &mut TestAppContext, x: f32, y: f32) {
+    let space = screen.find(cx, "picture").bounds().size;
+    let side = space.width.min(space.height);
+    let at = |place: f32, whole| (whole - side) / 2.0 + side * place;
+    let offset = point(at(x, space.width), at(y, space.height));
+    screen.update(cx, |window, cx| window.click_at("picture", offset, cx));
+    screen.refresh(cx);
+}
+
+#[gpui_kit::test]
+fn an_area_brings_its_picture_with_its_outline(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.wait_for(cx, "front, with cloak outlined");
+    screen.click(cx, "area-3");
+    screen.wait_for(cx, "back, with pack outlined");
+    assert!(screen.is_current(cx, "picture-back"));
+}
+
+#[gpui_kit::test]
+fn an_area_is_chosen_in_the_picture(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.wait_for(cx, "front, with cloak outlined");
+    click_at(&screen, cx, 0.8, 0.3);
+    screen.sees(cx, &["front, with armour outlined"]);
+    click_at(&screen, cx, 0.7, 0.95);
+    screen.sees(cx, &["front, with belt outlined"]);
+    // Nothing is outlined here, so nothing changes.
+    click_at(&screen, cx, 0.95, 0.95);
+    screen.sees(cx, &["front, with belt outlined"]);
+}
+
+#[gpui_kit::test]
+fn the_smaller_of_two_overlapping_areas_is_chosen(cx: &mut TestAppContext) {
+    let knight = knight();
+    let areas = json!([
+        on("front", "cloak", CLOAK),
+        on("front", "clasp", [0.1, 0.1, 0.3, 0.3]),
+        on("front", "armour", ARMOUR),
+    ]);
+    let request = knight.request(knight.front_and_back(), areas);
+    let stored = knight.save_as("Overlap", &request).unwrap();
+    let screen = open(cx, &knight, &stored);
+    screen.wait_for(cx, "front, with cloak outlined");
+    click_at(&screen, cx, 0.2, 0.2);
+    screen.sees(cx, &["front, with clasp outlined"]);
+    click_at(&screen, cx, 0.2, 0.6);
+    screen.sees(cx, &["front, with cloak outlined"]);
+}
+
+#[gpui_kit::test]
+fn another_picture_keeps_the_recipes_and_has_no_outline(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let photo = core::Card::new().save(knight.dir.path(), "photo.png");
+    let input = json!([{ "label": "my model", "file": photo, "kind": "own_model" }]);
+    let input = serde_json::from_value::<Vec<PictureInput>>(input).unwrap();
+    let mut pictures = stored.pictures(|_| false);
+    pictures.add_all(&input).unwrap();
+    let mut project = stored.project.clone();
+    project.add_pictures(&pictures);
+    let stored = knight
+        .store
+        .save_change(&stored, project, &pictures)
+        .unwrap();
+    let screen = open(cx, &knight, &stored);
+    let recipes = |labels: Vec<String>| -> Vec<String> {
+        let start = labels.iter().position(|l| l == "Shadow").unwrap();
+        let skip =
+            |l: &String| !l.contains("front") && !l.contains("back") && !l.contains("my model");
+        labels.into_iter().skip(start).filter(skip).collect()
+    };
+    screen.wait_for(cx, "front, with cloak outlined");
+    let before = recipes(screen.labels(cx));
+    for (id, label) in [("picture-back", "back"), ("picture-my model", "my model")] {
+        screen.click(cx, id);
+        screen.wait_until(cx, label, |s, cx| {
+            // The button and the picture.
+            s.labels(cx).iter().filter(|l| *l == label).count() == 2
+        });
+        assert_eq!(recipes(screen.labels(cx)), before);
+        assert!(screen.is_current(cx, "area-0"));
+    }
+}
+
+#[gpui_kit::test]
+fn an_area_without_a_picture_keeps_the_one_before(cx: &mut TestAppContext) {
+    let knight = knight();
+    let areas = json!([
+        on("back", "cloak", CLOAK),
+        { "name": "gem", "colours": { "base": "#2F6F73" } },
+    ]);
+    let request = knight.request(knight.front_and_back(), areas);
+    let screen = open(cx, &knight, &knight.save_as("Gem", &request).unwrap());
+    screen.wait_for(cx, "back, with cloak outlined");
+    screen.click(cx, "area-1");
+    assert!(screen.is_current(cx, "picture-back"));
+    screen.sees_not(cx, &["outlined"]);
+}
+
+#[gpui_kit::test]
+fn a_missing_or_damaged_picture_is_explained_beside_the_recipe(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let file = |at: usize| {
+        let folder = knight.projects().join(stored.folder());
+        let name = &stored.project.pictures[at].file;
+        [folder.join("pictures").join(name), folder.join(name)]
+            .into_iter()
+            .find(|p| p.exists())
+            .unwrap()
+    };
+    fs::remove_file(file(0)).unwrap();
+    fs::write(file(1), "not a picture").unwrap();
+    let screen = open(cx, &knight, &stored);
+    let says = |s: &Screen, cx: &mut TestAppContext, text: &str| {
+        let labels = s.labels(cx);
+        labels
+            .iter()
+            .any(|l| l.contains("cannot be shown") && l.contains(text))
+    };
+    screen.wait_until(cx, "missing", |s, cx| says(s, cx, "is missing"));
+    screen.sees(cx, &["Shadow", "Base"]);
+    screen.click(cx, "area-3");
+    screen.wait_until(cx, "damaged", |s, cx| says(s, cx, "changed or damaged"));
+}
