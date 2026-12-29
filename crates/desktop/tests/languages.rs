@@ -205,6 +205,59 @@ fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
     }
 }
 
+/// Another recipe and colour, and an own mix.
+#[gpui_kit::test]
+fn mixing_is_translated_and_fits(cx: &mut TestAppContext) {
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let knight = knight();
+        let mut own: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        let names = ["Knight", "front", "back", "cloak", "armour", "belt", "pack"];
+        own.extend(names.map(String::from));
+        let stored = knight.save();
+        let memory = json!({ "version": 1, "language": "en-XA", "project": stored.folder() });
+        fs::write(data(&knight).join("desktop.json"), memory.to_string()).unwrap();
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
+        screen.settle(cx);
+        screen.reach_and_press(cx, "step-base");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "step-point");
+        screen.settle(cx);
+        check(cx);
+        screen.press(cx, "escape");
+        screen.reach_and_press(cx, "step-paint");
+        check(cx);
+        screen.input(cx, "72.056");
+        screen.press(cx, "enter");
+        check(cx);
+        screen.press(cx, "escape");
+        screen.reach_and_press(cx, "mix-own");
+        check(cx);
+        let code = screen.desk.read_with(cx, |desk, _| {
+            let mixing = desk.state.step.as_ref().unwrap().mixing.as_ref();
+            mixing.unwrap().parts[0].paint.code.clone()
+        });
+        screen.reach(cx, &format!("plus-Vallejo-{code}"));
+        for _ in 0..6 {
+            screen.press(cx, "enter");
+        }
+        check(cx);
+        screen.reach_and_press(cx, &format!("minus-Vallejo-{code}"));
+        screen.reach_and_press(cx, "add-to-mix");
+        check(cx);
+        screen.press(cx, "escape");
+        screen.reach_and_press(cx, "use-mix");
+        screen.settle(cx);
+        check(cx);
+        screen.click(cx, "back");
+        screen.reach_and_press(cx, "done-base");
+        screen.settle(cx);
+        screen.reach_and_press(cx, "step-base");
+        check(cx);
+    }
+}
+
 #[gpui_kit::test]
 fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
     let knight = knight();

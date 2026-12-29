@@ -105,8 +105,9 @@ no-recipe = None of your paints comes near this colour.
 less-vivid = Less vivid than the picture. Your paints cannot reach it.
 out-of-reach = As close as your paints get: { $difference } than wanted.
 alternatives = { $count ->
-    [one] { $count } more recipe is saved. Ask your agent.
-   *[other] { $count } more recipes are saved. Ask your agent.
+    [0] Press the colour to change it.
+    [one] { $count } more recipe. Press the colour.
+   *[other] { $count } more recipes. Press the colour.
 }
 note = Note: { $note }
 project-note = About the project: { $note }
@@ -116,6 +117,38 @@ change-bought = You own { $paint } now. The saved recipe is unchanged. Ask your 
 change-moved = The colours of your paints have changed, so this mix now comes out different. Ask your agent to update the recipe.
 no-picture = No picture belongs to this area.
 picture-failed = This picture cannot be shown.
+
+# One step
+other-recipes = Other recipes and colours
+recipes-ready = Recipes from your paints
+in-use = In use
+recipe-use = Use { $paints }
+recipe-used = In use: { $paints }
+another-colour = Another colour
+step-is-done = This step is done, so its colour stays. You can still save what you used.
+only-whole-area = { $paint } cannot be mixed, so it can only be used for a whole area. Choose it under “Edit area”.
+no-paint-colour = The colour of { $paint } is not known. Choose another paint.
+
+# An own mix
+mix-own = I mixed my own
+mix-yourself = Mix it yourself: { $step }
+your-mix = Your mix
+use-mix = Use this mix
+start-again = Start again
+add-to-mix = Add a paint from your shelf
+one-more = One more drop would give
+more-of = One more drop of { $paint }
+less-of = One drop less of { $paint }
+plus = +
+minus = −
+almost-wanted = Almost the wanted colour.
+compared-with-wanted = Compared with the wanted colour: { $difference }.
+limit-drops = A mix has at most { $most } drops. Take one away first.
+limit-paints = A mix has at most { $most } paints. Take one away first.
+limit-last = At least one drop stays.
+unfit-not-owned = { $paint } is not on your shelf.
+unfit-not-mixable = { $paint } cannot be mixed with other paints.
+take-away-first = Take it away to go on with this mix.
 
 # Editing a project
 edit = Edit

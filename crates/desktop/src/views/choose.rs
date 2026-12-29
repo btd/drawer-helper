@@ -4,7 +4,11 @@ use gpui_kit::{Context, Div, Window, prelude::*};
 use paint_core::catalogue::ResolvedPaint;
 
 use super::{column, row};
-use crate::{Desk, look, state::Named, work::PaintId};
+use crate::{
+    Desk, look,
+    state::{Named, Place, Unfit, colour_of},
+    work::PaintId,
+};
 
 /// More would not be looked through. More digits find the paint sooner.
 const MOST: usize = 6;
@@ -61,7 +65,7 @@ impl Desk {
             Some(Ok(paints)) if !is_typed => paints.as_slice(),
             _ => &[],
         };
-        let mut own: Vec<_> = own.iter().filter(|p| p.owned).collect();
+        let mut own: Vec<_> = own.iter().filter(|p| p.owned && self.fits(p)).collect();
         own.sort_by(|a, b| (&a.code, &a.vendor).cmp(&(&b.code, &b.vendor)));
         let own = own.into_iter().map(|p| self.candidate(p, true, cx));
         let own: Vec<_> = own.collect();
@@ -69,6 +73,18 @@ impl Desk {
             .gap_4()
             .child(field)
             .child(column().gap_2().children(own))
+    }
+
+    /// Whether the paint can be used for what is chosen now.
+    fn fits(&self, paint: &ResolvedPaint) -> bool {
+        match self.state.place {
+            Place::Step => colour_of(paint).is_ok(),
+            Place::Mixing => {
+                let is_new = self.mixing().is_none_or(|m| !m.has(paint));
+                is_new && Unfit::of(paint).is_none()
+            }
+            _ => true,
+        }
     }
 
     fn candidate(

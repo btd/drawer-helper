@@ -11,6 +11,7 @@ use crate::{
 
 mod choose;
 mod create;
+mod mixing;
 mod outline;
 mod paint;
 mod project;
@@ -18,6 +19,7 @@ mod projects;
 mod refine;
 mod settings;
 mod shelf;
+mod step;
 
 /// What was not possible, and below it what the system or the file reports.
 fn told(told: Told) -> Div {
@@ -70,8 +72,11 @@ fn beside(picture: Div, panel: Div, window: &Window) -> Div {
 
 impl Desk {
     pub(crate) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
+        let is_step = self.state.place == Place::Step;
         let back = self.state.back().map(|place| {
             let name = match place {
+                Place::Project if is_step && !self.is_only_step() => self.area_of_step(),
+                Place::Step | Place::Mixing => self.step_name(),
                 Place::Projects => self.words.get("projects"),
                 Place::Project | Place::Outline => self.open_name(),
                 Place::Shelf => self.words.get("shelf"),
@@ -90,10 +95,15 @@ impl Desk {
             Place::Settings => self.words.get("edit-project"),
             Place::Shelf => self.words.get("shelf"),
             Place::Refine => self.refine_title(),
+            Place::Step => self.step_name(),
+            Place::Mixing => {
+                let args = [("step", self.step_name().into())];
+                self.words.with("mix-yourself", args)
+            }
         };
         let has_shelf = matches!(
             self.state.place,
-            Place::Projects | Place::Project | Place::Outline
+            Place::Projects | Place::Project | Place::Outline | Place::Step | Place::Mixing
         );
         let can_edit = self.state.place == Place::Project && self.stored().is_some();
         let edit = can_edit.then(|| {

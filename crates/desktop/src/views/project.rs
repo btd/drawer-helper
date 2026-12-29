@@ -7,11 +7,9 @@ use gpui_kit::{
     SharedString, TestSupportExt as _, Window, canvas, div, prelude::*, px, size,
 };
 use paint_core::{
-    advice::{Advice, Wanted},
-    colour::difference,
-    plan::{AreaPlan, PlanStep, RecipeFrom, Size, Step},
+    advice::Wanted,
+    plan::{AreaPlan, PlanStep, Size, Step},
     project::{ProjectArea, ShelfChange},
-    solver::Verdict,
 };
 
 use super::{column, row, told, warning};
@@ -20,7 +18,7 @@ use crate::{
     correcting::NOTE_BUTTON,
     drawing::{fitted, paint_outline},
     look::{self, grey},
-    state::{Open, Text, paints_of},
+    state::{Open, Text, paints_of, waits_for_paint},
     words::Told,
     work::{Loaded, PictureSize},
 };
@@ -41,6 +39,14 @@ fn done_id(step: Step) -> &'static str {
         Step::Shadow => "done-shadow",
         Step::Base => "done-base",
         Step::Highlight => "done-highlight",
+    }
+}
+
+fn more_id(step: Step) -> &'static str {
+    match step {
+        Step::Shadow => "step-shadow",
+        Step::Base => "step-base",
+        Step::Highlight => "step-highlight",
     }
 }
 
@@ -434,85 +440,78 @@ impl Desk {
         let changes =
             own.map(|(_, change)| look::text(words.shelf_change(change, is_used(change))));
         let alternatives = step.result.alternatives.len();
-        let alternatives =
-            (alternatives > 0).then(|| look::dim(words.count("alternatives", alternatives)));
+        let alternatives = (alternatives > 0 || !step.done)
+            .then(|| look::dim(words.count("alternatives", alternatives)));
 
         column()
             .gap_3()
             .pt_3()
             .child(title)
-            .child(self.how(step))
+            .child(self.how(&area.name, step, is_only, cx))
             .children(changes)
             .children(alternatives)
     }
 
-    /// The colour of a step, and what it is painted with.
-    fn how(&self, step: &PlanStep) -> Div {
+    /// The colour of a step, and what it is painted with. The colour leads to other ones.
+    fn how(&self, area: &str, step: &PlanStep, is_only: bool, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
         let result = &step.result;
-        let beside = |colour, paints: Div| {
-            let sample = look::sample(words, colour, look::SAMPLE_BIG);
-            div()
-                .flex()
-                .items_start()
-                .gap_4()
-                .child(sample)
-                .child(paints.flex_1())
+        let (name, own) = (area.to_owned(), step.step);
+        let label = words.get("other-recipes");
+        let label = if is_only {
+            label
+        } else {
+            format!("{}. {label}", words.step(own))
         };
-        let one = |paints| beside(step.planned_colour, paints);
+        let more = |colour| {
+            look::control(more_id(own), label, cx)
+                .flex_none()
+                .self_start()
+                .child(look::sample(words, colour, look::SAMPLE_BIG))
+                .on_click(cx.listener(move |desk, _, window, cx| {
+                    desk.open_step(&name, own, window, cx);
+                }))
+        };
+        let beside = |sample, paints: Div| {
+            let both = div().flex().items_start().gap_3();
+            both.child(sample).child(paints.flex_1())
+        };
         if let Wanted::Paint(paint) = &result.target.wanted {
             let line = look::paint_line(words, paint, None);
             let as_it_is = look::dim(words.get("use-as-it-is"));
-            return one(column().gap_3().child(line).child(as_it_is));
+            let about = column().gap_3().child(line).child(as_it_is);
+            return beside(more(step.planned_colour), about);
         }
         let helpful = result.suggested.as_ref().filter(|_| waits_for_paint(step));
         if let (Some(suggested), None) = (helpful, &result.recommended) {
             let line = look::paint_line(words, &suggested.paint, None);
             let to_buy = look::text(words.get("to-buy"));
-            return beside(
-                suggested.paint.lab(),
-                column().gap_3().child(to_buy).child(line),
-            );
+            let about = column().gap_3().child(to_buy).child(line);
+            return beside(more(suggested.paint.lab()), about);
         }
         let Some(recipe) = &result.recommended else {
-            return one(column().child(look::text(words.get("no-recipe"))));
+            let none = column().child(look::text(words.get("no-recipe")));
+            return beside(more(step.planned_colour), none);
         };
-        let is_far = result.verdict == Some(Verdict::OutOfReach);
-        let Some(wanted) = step.original_colour.filter(|_| step.less_vivid || is_far) else {
-            return one(look::paints(words, recipe));
+        let Some((wanted, reason)) = self.not_reached(step, recipe) else {
+            return beside(more(step.planned_colour), look::paints(words, recipe));
         };
-        let sample = |colour, key| {
-            column()
-                .gap_1()
-                .child(look::sample(words, Some(colour), look::SAMPLE_BIG))
-                .child(look::dim(words.get(key)))
+        let titled = |sample: AnyElement, key| {
+            let title = look::dim(words.get(key));
+            column().gap_1().child(sample).child(title)
         };
-        let reason = if step.less_vivid {
-            words.get("less-vivid")
-        } else {
-            let difference = words.difference(&difference(wanted, recipe.predicted));
-            words.with("out-of-reach", [("difference", difference.into())])
-        };
-        let both = div().flex().flex_wrap().gap_4();
+        let wanted = look::sample(words, Some(wanted), look::SAMPLE_BIG);
+        let wanted = div().p(px(3.0)).child(wanted).into_any_element();
+        let mix = more(Some(recipe.predicted)).into_any_element();
+        let both = div().flex().flex_wrap().gap_3();
         column()
             .gap_3()
             .child(
-                both.child(sample(recipe.predicted, "predicted"))
-                    .child(sample(wanted, "wanted")),
+                both.child(titled(mix, "predicted"))
+                    .child(titled(wanted, "wanted")),
             )
             .child(look::text(reason))
             .child(look::paints(words, recipe))
-            .children(helpful.map(|helpful| {
-                let line = look::paint_line(words, &helpful.paint, None);
-                let sample = look::sample(words, helpful.paint.lab(), look::SAMPLE_SMALL);
-                let both = div().flex().gap_4().child(sample).child(line.flex_1());
-                let title = look::text(words.get("paint-helps"));
-                column().gap_2().pt_2().child(title).child(both)
-            }))
+            .children(self.helpful(step))
     }
-}
-
-/// Only a paint that is not owned helps, and the user did not choose a recipe instead.
-fn waits_for_paint(step: &PlanStep) -> bool {
-    step.result.advice == Advice::Buy && step.recipe_from == RecipeFrom::Tool
 }

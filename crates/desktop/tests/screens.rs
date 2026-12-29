@@ -346,6 +346,7 @@ fn main() {
             refine(&mut camera, &shot, &photo, name);
             begin(&mut camera, language, width);
             correct(&mut camera, language, width);
+            choose(&mut camera, language, width);
         }
     }
     let faults = camera.faults.0;
@@ -514,6 +515,38 @@ fn correct(camera: &mut Camera, language: &str, width: f32) {
     camera.save(&shot, &name("edit-area-end"));
     camera.update(&shot, Desk::open_settings);
     camera.save(&shot, &name("settings"));
+}
+
+fn choose(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    let folder = knight.save().folder();
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_project(&folder, window, cx)
+    });
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_step("cloak", Step::Base, window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("step"));
+    camera.update(&shot, |desk, window, cx| {
+        let picture = desk.state.open.as_ref().unwrap().pictures()[0].id.clone();
+        desk.choose_step_colour(Some(Choosing::Point(picture)), window, cx);
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("step-point"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.choose_step_colour(Some(Choosing::Paint), window, cx);
+    });
+    camera.save(&shot, &name("step-paint"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.choose_step_colour(None, window, cx);
+        desk.start_mixing(window, cx);
+    });
+    camera.save(&shot, &name("mixing"));
 }
 
 /// Goes through the states of refining. The places to press are in `places.txt` beside the photo:

@@ -30,6 +30,7 @@ use paint_core::{
     shelf::{Details, NewPaint},
 };
 
+mod choosing;
 mod correcting;
 pub mod drawing;
 pub mod look;
@@ -41,6 +42,7 @@ mod views;
 pub mod words;
 pub mod work;
 
+use choosing::{MIX_OWN, POINT};
 use correcting::NOTE_BUTTON;
 use drawing::View;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
@@ -100,6 +102,9 @@ pub struct Desk {
     project_note: Entity<TextareaState>,
     area_note: Entity<TextareaState>,
     settings: ScrollHandle,
+    step_page: ScrollHandle,
+    mix_page: ScrollHandle,
+    mix_panel: ScrollHandle,
     /// The photo in which colours are measured.
     photo: Option<Arc<RenderImage>>,
     refining: ScrollHandle,
@@ -287,6 +292,9 @@ impl Desk {
             project_note,
             area_note,
             settings: ScrollHandle::new(),
+            step_page: ScrollHandle::new(),
+            mix_page: ScrollHandle::new(),
+            mix_panel: ScrollHandle::new(),
             photo: None,
             refining: ScrollHandle::new(),
             view: View::default(),
@@ -326,11 +334,22 @@ impl Desk {
                 Told::Changed(number, outcome) => {
                     let did = outcome.as_ref().map(|c| c.did.clone()).unwrap_or_default();
                     let had_note = self.state.note_draft().is_some();
+                    let left = self.state.step.as_ref().and_then(|s| {
+                        let choosing = s.choosing.is_some().then_some(POINT);
+                        s.mixing.is_some().then_some(MIX_OWN).or(choosing)
+                    });
                     if let Some(finished) = self.state.changed(number, outcome) {
                         self.work.sketch(Sketch::Close(finished));
                     }
                     if had_note && self.state.note_draft().is_none() {
                         look::focus_of(&NOTE_BUTTON.into(), cx).focus(window, cx);
+                    }
+                    let is_step = self.state.place == Place::Step;
+                    let step = self.state.step.as_ref().filter(|_| is_step);
+                    if step.is_some_and(|s| s.choosing.is_none())
+                        && let Some(left) = left
+                    {
+                        look::focus_of(&left.into(), cx).focus(window, cx);
                     }
                     self.picture_added(number, &did, cx);
                 }
@@ -402,7 +421,7 @@ impl Desk {
         let is_loading = match self.state.place {
             Place::Projects => self.state.list.is_none(),
             Place::Project => !self.state.open.as_ref().is_some_and(is_open),
-            Place::Settings => false,
+            Place::Settings | Place::Step | Place::Mixing => false,
             Place::Create => self
                 .state
                 .create
@@ -447,7 +466,7 @@ impl Desk {
     fn title(&self) -> String {
         match self.state.place {
             Place::Projects => NAME.to_owned(),
-            Place::Project | Place::Outline | Place::Settings => {
+            Place::Project | Place::Outline | Place::Settings | Place::Step | Place::Mixing => {
                 format!("{} – {NAME}", self.open_name())
             }
             Place::Create => format!("{} – {NAME}", self.words.get("new-project")),
@@ -569,7 +588,7 @@ impl Desk {
     pub fn undo_change(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let is_there = matches!(
             self.state.place,
-            Place::Project | Place::Outline | Place::Settings
+            Place::Project | Place::Outline | Place::Settings | Place::Step
         );
         if is_there
             && !self.state.is_saving()
@@ -725,6 +744,7 @@ impl Desk {
         match self.state.place {
             Place::Refine => return self.leave_place(window, cx),
             Place::Outline => return self.leave_outline(window, cx),
+            Place::Step | Place::Mixing => return self.leave_step(window, cx),
             Place::Create => return self.go(Place::Projects, window, cx),
             Place::Settings => return self.go(Place::Project, window, cx),
             Place::Project if self.state.note_draft().is_some() => {
@@ -791,6 +811,8 @@ impl Render for Desk {
             Place::Refine => self.refine_page(window, cx),
             Place::Create => self.create_page(window, cx).into_any_element(),
             Place::Outline => self.outline_page(window, cx),
+            Place::Step => self.step_page(window, cx),
+            Place::Mixing => self.mixing_page(window, cx).into_any_element(),
         };
         div()
             .size_full()

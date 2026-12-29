@@ -13,7 +13,7 @@ use paint_core::{
     edit::Did,
     message::{Missing, Problem},
     plan::{PlanStep, Step},
-    project::{ProjectArea, ProjectPicture},
+    project::{ProjectArea, ProjectPicture, StepAt},
     projects::{DataError, Listing, Stored},
     shelf::{AddOutcome, Updated},
     swatches::{PaintReadings, Removed, Restored, SavedPhoto},
@@ -26,13 +26,17 @@ use crate::{
 
 mod create;
 mod draft;
+mod mixing;
 mod outline;
 mod refine;
+mod step;
 
 pub use create::*;
 pub use draft::*;
+pub use mixing::*;
 pub use outline::*;
 pub use refine::*;
+pub use step::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Place {
@@ -45,6 +49,10 @@ pub enum Place {
     Outline,
     /// Name, note and areas of the open project.
     Settings,
+    /// The recipes and the colour of one step.
+    Step,
+    /// A mix is put together.
+    Mixing,
     Shelf,
     /// Colours are measured in a photo.
     Refine,
@@ -173,6 +181,8 @@ pub struct State {
     outlinings: HashMap<OutliningKey, Outlining>,
     /// The one that is shown.
     outlined: Option<OutliningKey>,
+    /// The step that is shown, also while the user looks at the shelf in between.
+    pub step: Option<StepView>,
     /// It was opened because the project has no areas, not by the user.
     is_first_area: bool,
     pub shelf: ShelfView,
@@ -373,6 +383,7 @@ impl State {
 
     pub fn open_project(&mut self, folder: &str) {
         self.place = Place::Project;
+        self.step = None;
         if self.open.as_ref().is_none_or(|o| o.folder != folder) {
             self.drafts.clear();
             self.open = Some(Open {
@@ -386,6 +397,11 @@ impl State {
     pub fn go(&mut self, place: Place) {
         if self.place != place {
             self.place = place;
+            match (place, &mut self.step) {
+                (Place::Mixing | Place::Shelf | Place::Refine, _) => {}
+                (Place::Step, Some(step)) => step.mixing = None,
+                _ => self.step = None,
+            }
             self.leave_messages();
         }
     }
@@ -395,7 +411,16 @@ impl State {
         match self.place {
             Place::Projects => None,
             Place::Refine => Some(Place::Shelf),
-            Place::Settings => Some(Place::Project),
+            Place::Settings | Place::Step => Some(Place::Project),
+            Place::Mixing => Some(Place::Step),
+            Place::Shelf if self.step.is_some() => {
+                let is_mixing = self.step.as_ref().is_some_and(|s| s.mixing.is_some());
+                Some(if is_mixing {
+                    Place::Mixing
+                } else {
+                    Place::Step
+                })
+            }
             Place::Shelf if self.outlined.is_some() => Some(Place::Outline),
             Place::Shelf if self.open.is_some() => Some(Place::Project),
             Place::Outline if self.open.as_ref().is_some_and(|o| !o.areas().is_empty()) => {
@@ -553,20 +578,74 @@ impl State {
     pub fn changed(&mut self, number: u64, outcome: Outcome<Box<Changed>>) -> Option<u64> {
         self.saving.remove(&number);
         let (is_outlining, finished) = self.outlining_saved(number, &outcome);
-        let is_own = is_outlining || self.draft_saved(number, &outcome);
+        let is_own =
+            is_outlining || self.draft_saved(number, &outcome) || self.step_saved(number, &outcome);
         self.notices
             .retain(|n| !matches!(n, Notice::ProjectNotSaved(_)));
         match outcome {
             Ok(changed) => {
                 let folder = changed.loaded.stored.folder();
                 if let Some(open) = self.open.as_mut().filter(|o| o.folder == folder) {
+                    for did in &changed.did {
+                        if let Did::AreaRenamed { former, name } = did
+                            && let Some(step) = &mut self.step
+                            && step.at.area == *former
+                        {
+                            step.at.area.clone_from(name);
+                        }
+                    }
                     open.change(*changed);
                 }
+                self.leave_lost_step();
             }
             Err(_) if is_own => {}
             Err(error) => self.notify(Notice::ProjectNotSaved(Failure(error))),
         }
         finished
+    }
+
+    // One step
+
+    /// Shows the recipes of this step of the open project.
+    pub fn open_step(&mut self, at: StepAt) {
+        let view = StepView::new(at);
+        self.go(Place::Step);
+        self.step = Some(view);
+        self.leave_lost_step();
+    }
+
+    /// The opened step as it is now.
+    pub fn plan_step(&self) -> Option<&PlanStep> {
+        let at = &self.step.as_ref()?.at;
+        let plan = &self.open.as_ref()?.loaded.as_ref()?.view.plan;
+        let area = plan.areas.iter().find(|a| a.name == at.area)?;
+        area.steps.iter().find(|s| s.step == at.step)
+    }
+
+    /// A step that is gone cannot be shown.
+    fn leave_lost_step(&mut self) {
+        if self.step.is_some() && self.plan_step().is_none() {
+            self.step = None;
+            if matches!(self.place, Place::Step | Place::Mixing) {
+                self.place = Place::Project;
+            }
+        }
+    }
+
+    /// Whether this change belongs to the opened step.
+    fn step_saved(&mut self, number: u64, outcome: &Outcome<Box<Changed>>) -> bool {
+        let Some(step) = self.step.as_mut().filter(|s| s.saving == Some(number)) else {
+            return false;
+        };
+        if let Err(error) = outcome {
+            step.refused(error.clone());
+            return true;
+        }
+        *step = StepView::new(step.at.clone());
+        if self.place == Place::Mixing {
+            self.place = Place::Step;
+        }
+        true
     }
 
     // Texts
@@ -905,8 +984,9 @@ impl State {
                 self.open = None;
                 let was_shown = matches!(
                     self.place,
-                    Place::Project | Place::Outline | Place::Settings
+                    Place::Project | Place::Outline | Place::Settings | Place::Step | Place::Mixing
                 );
+                self.step = None;
                 self.drafts.clear();
                 self.outlined = None;
                 self.outlinings.retain(|key, _| key.0 != folder);
@@ -942,5 +1022,6 @@ impl State {
                 self.notify(Notice::AreaGone(area));
             }
         }
+        self.leave_lost_step();
     }
 }

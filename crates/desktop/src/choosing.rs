@@ -1,0 +1,266 @@
+//! What the user does with one step: another recipe, another colour, or an own mix.
+
+use gpui_kit::{Context, Focusable as _, Window};
+use paint_core::{plan::Step, project::StepAt};
+use serde_json::Value;
+
+use crate::{
+    CANVAS, Desk, look,
+    state::{
+        Choosing, Mixing, Part, Place, StepProblem, StepView, Unfit, colour_at, colour_change,
+        colour_of, is_in_use, parts_of, ready_recipes, recipe_change, waits_for_paint,
+    },
+    work::PaintId,
+};
+
+pub(crate) const POINT: &str = "step-point";
+pub(crate) const MIX_OWN: &str = "mix-own";
+pub(crate) const ADD_TO_MIX: &str = "add-to-mix";
+
+pub(crate) fn plus_id(paint: &PaintId) -> String {
+    format!("plus-{}-{}", paint.vendor, paint.code)
+}
+
+impl Desk {
+    pub fn open_step(
+        &mut self,
+        area: &str,
+        step: Step,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.finish_note(window, cx);
+        let area = area.to_owned();
+        self.state.open_step(StepAt { area, step });
+        self.step_page.set_offset(Default::default());
+        self.shown_changed(window, cx);
+    }
+
+    /// The step, unless its last change is still being saved.
+    fn free_step(&mut self) -> Option<&mut StepView> {
+        self.state.step.as_mut().filter(|s| s.saving.is_none())
+    }
+
+    /// Uses one of the ready recipes, by its place in the list.
+    pub fn use_recipe(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(step) = self.state.plan_step() else {
+            return;
+        };
+        let recipes = ready_recipes(step);
+        let Some((recipe, is_used)) = recipes.get(index) else {
+            return;
+        };
+        if !is_used || waits_for_paint(step) {
+            let parts = parts_of(recipe);
+            self.save_recipe(&parts, cx);
+        }
+    }
+
+    fn save_recipe(&mut self, parts: &[Part], cx: &mut Context<Self>) {
+        let Some(stored) = self.stored() else { return };
+        let Some(step) = self.free_step() else { return };
+        step.problem = None;
+        let change = recipe_change(&stored, &step.at, parts);
+        let number = self.change_project(change, cx);
+        if let Some(step) = &mut self.state.step {
+            step.saving = number;
+        }
+    }
+
+    // Another colour
+
+    /// Starts to point at a colour, in the picture that belongs to the area.
+    pub(crate) fn point_for_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.state.open.as_ref();
+        let picture = open.and_then(|o| o.picture().or(o.pictures().first()));
+        let id = picture.map(|p| p.id.clone()).unwrap_or_default();
+        self.choose_step_colour(Some(Choosing::Point(id)), window, cx);
+    }
+
+    pub fn choose_step_colour(
+        &mut self,
+        choosing: Option<Choosing>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(step) = self.free_step() else { return };
+        step.problem = None;
+        step.choosing.clone_from(&choosing);
+        match choosing {
+            Some(Choosing::Paint) => self.ask_paint(window, cx),
+            Some(Choosing::Point(_)) => {
+                self.view.reset();
+                look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+            }
+            None => look::focus_of(&POINT.into(), cx).focus(window, cx),
+        }
+        self.step_page.set_offset(Default::default());
+        self.ask_pictures();
+        cx.notify();
+    }
+
+    fn ask_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.naming
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.naming.focus_handle(cx).focus(window, cx);
+        look::follow_focus();
+    }
+
+    fn save_colour(&mut self, colour: Value, cx: &mut Context<Self>) {
+        let Some(stored) = self.stored() else { return };
+        let Some(step) = self.free_step() else { return };
+        step.problem = None;
+        let Some(change) = colour_change(&stored, &step.at, colour) else {
+            return;
+        };
+        let number = self.change_project(change, cx);
+        if let Some(step) = &mut self.state.step {
+            step.saving = number;
+        }
+    }
+
+    /// The colour at this place of the shown picture.
+    pub(crate) fn point_step_at(&mut self, at: [f64; 2], cx: &mut Context<Self>) {
+        if let Some(colour) = self.outline_picture().map(|p| colour_at(p, at)) {
+            self.save_colour(colour, cx);
+        }
+    }
+
+    pub(crate) fn take_step_paint(&mut self, paint: &PaintId, cx: &mut Context<Self>) {
+        let Some(colour) = self.state.paint(paint).map(colour_of) else {
+            return;
+        };
+        match colour {
+            Ok(colour) => self.save_colour(colour, cx),
+            Err(problem) => self.step_problem(Some(problem), cx),
+        }
+    }
+
+    pub(crate) fn step_problem(&mut self, problem: Option<StepProblem>, cx: &mut Context<Self>) {
+        if let Some(step) = &mut self.state.step {
+            step.problem = problem;
+            cx.notify();
+        }
+    }
+
+    // An own mix
+
+    pub fn start_mixing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(result) = self.state.plan_step().map(|s| Mixing::from(&s.result)) else {
+            return;
+        };
+        let Some(step) = self.free_step() else { return };
+        let is_choosing = result.is_choosing;
+        step.mixing = Some(result);
+        self.mix_page.set_offset(Default::default());
+        self.mix_panel.set_offset(Default::default());
+        self.go(Place::Mixing, window, cx);
+        if is_choosing {
+            self.ask_paint(window, cx);
+        }
+    }
+
+    pub(crate) fn mixing(&self) -> Option<&Mixing> {
+        self.state.step.as_ref()?.mixing.as_ref()
+    }
+
+    fn mixing_mut(&mut self) -> Option<&mut Mixing> {
+        self.free_step()?.mixing.as_mut()
+    }
+
+    pub(crate) fn choose_mix_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mixing) = self.mixing_mut() {
+            mixing.choose_paint();
+            if mixing.is_choosing {
+                self.ask_paint(window, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn keep_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mixing) = self.mixing_mut() {
+            mixing.is_choosing = false;
+            mixing.problem = None;
+            look::focus_of(&ADD_TO_MIX.into(), cx).focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// One more drop of a paint, which may be a new one.
+    pub fn more_of(&mut self, paint: &PaintId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(known) = self.state.paint(paint).cloned() else {
+            return;
+        };
+        let Some(mixing) = self.mixing_mut() else {
+            return;
+        };
+        let was_choosing = mixing.is_choosing;
+        mixing.more(&known);
+        if was_choosing && !mixing.is_choosing {
+            look::focus_of(&plus_id(paint).into(), cx).focus(window, cx);
+            look::follow_focus();
+        }
+        cx.notify();
+    }
+
+    pub fn less_of(&mut self, paint: &PaintId, window: &mut Window, cx: &mut Context<Self>) {
+        let is_fit = self.state.paint(paint).and_then(Unfit::of).is_none();
+        let Some(mixing) = self.mixing_mut() else {
+            return;
+        };
+        let was_choosing = mixing.is_choosing;
+        mixing.less(paint, is_fit);
+        let is_there = mixing.parts.iter().any(|p| p.paint == *paint);
+        let is_choosing = mixing.is_choosing;
+        if is_choosing && !was_choosing {
+            self.ask_paint(window, cx);
+        } else if !is_there {
+            look::focus_of(&ADD_TO_MIX.into(), cx).focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn start_mix_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mixing) = self.mixing_mut() {
+            mixing.start_again();
+            if mixing.is_choosing {
+                self.ask_paint(window, cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn use_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(parts) = self.mixing().map(|m| m.parts.clone()) else {
+            return;
+        };
+        if self.state.plan_step().is_some_and(|s| is_in_use(s, &parts)) {
+            self.leave_mixing(window, cx);
+        } else {
+            self.save_recipe(&parts, cx);
+        }
+    }
+
+    fn leave_mixing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Place::Step, window, cx);
+        look::focus_of(&MIX_OWN.into(), cx).focus(window, cx);
+    }
+
+    /// Escape: closes a choice, or leads back.
+    pub(crate) fn leave_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let step = self.state.step.as_ref();
+        if self.state.place == Place::Mixing {
+            let is_open = self.mixing().is_some_and(|m| m.is_choosing);
+            if is_open && self.mixing().is_some_and(|m| !m.parts.is_empty()) {
+                self.keep_mix(window, cx);
+            } else {
+                self.leave_mixing(window, cx);
+            }
+        } else if step.is_some_and(|s| s.choosing.is_some()) {
+            self.choose_step_colour(None, window, cx);
+        } else {
+            self.go(Place::Project, window, cx);
+        }
+    }
+}

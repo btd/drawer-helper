@@ -133,15 +133,15 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 3
 
-- [ ] T035 [P] [US3] Write tests in `crates/desktop/src/state/mixing.rs` and `crates/desktop/src/state/step.rs`, without GPUI: plus, minus, adding and removing a paint; both limits named; the last drop stays; "Start again"; a paint that is no longer owned; the start of a mix
-- [ ] T036 [P] [US3] Write screen tests in `crates/desktop/tests/mixing.rs`: ready recipes with the one in use marked; choosing one, with the former still available; another colour from a picture, also one added there, or a paint; a colour that no recipe comes close to, as in T019; mixing and "Use this mix", also for a done step; leaving without saving; everything with the keyboard; sizes from contracts/desktop.md
-- [ ] T037 [P] [US3] Write parity tests in `crates/paint-helper/tests/parity.rs` for choosing a recipe, an own mix, a new colour of a step, and the colours of a mix and of one more drop
+- [X] T035 [P] [US3] Write tests in `crates/desktop/src/state/mixing.rs` and `crates/desktop/src/state/step.rs`, without GPUI: plus, minus, adding and removing a paint; both limits named; the last drop stays; "Start again"; a paint that is no longer owned; the start of a mix
+- [X] T036 [P] [US3] Write screen tests in `crates/desktop/tests/mixing.rs`: ready recipes with the one in use marked; choosing one, with the former still available; another colour from a picture, also one added there, or a paint; a colour that no recipe comes close to, as in T019; mixing and "Use this mix", also for a done step; leaving without saving; everything with the keyboard; sizes from contracts/desktop.md
+- [X] T037 [P] [US3] Write parity tests in `crates/paint-helper/tests/parity.rs` for choosing a recipe, an own mix, a new colour of a step, and the colours of a mix and of one more drop
 
 ### Implementation for User Story 3
 
-- [ ] T038 [US3] Add requests for recipes of a step and for its new colour or recipe to `crates/desktop/src/work.rs`. An own mix is saved in lowest terms, and the former recipe stays (FR-024)
-- [ ] T039 [US3] Implement the step in `crates/desktop/src/state/step.rs` and `crates/desktop/src/views/step.rs`, with `crates/desktop/src/views/choose.rs` (FR-019, FR-020), and a colour that no recipe comes close to shown as in T028
-- [ ] T040 [US3] Implement mixing in `crates/desktop/src/state/mixing.rs` and `crates/desktop/src/views/mixing.rs`, following `data-model.md`, "State of the app", "Mixing", with `try_mix` called directly (FR-021 to FR-023, FR-025)
+- [X] T038 [US3] Add requests for recipes of a step and for its new colour or recipe to `crates/desktop/src/work.rs`. An own mix is saved in lowest terms, and the former recipe stays (FR-024)
+- [X] T039 [US3] Implement the step in `crates/desktop/src/state/step.rs` and `crates/desktop/src/views/step.rs`, with `crates/desktop/src/views/choose.rs` (FR-019, FR-020), and a colour that no recipe comes close to shown as in T028
+- [X] T040 [US3] Implement mixing in `crates/desktop/src/state/mixing.rs` and `crates/desktop/src/views/mixing.rs`, following `data-model.md`, "State of the app", "Mixing", with `try_mix` called directly (FR-021 to FR-023, FR-025)
 
 **Checkpoint**: every recipe can be replaced, with the result visible first.
 

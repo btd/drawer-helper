@@ -17,7 +17,7 @@ use crate::{
     look, on_screen,
     state::{
         Choosing, Create, FileProblem, OutlineProblem, Outlining, Place, Ready, RefineProblem,
-        Tool, label_of,
+        StepProblem, Tool, label_of,
     },
     work::{Ask, Change, Outcome, PaintId, PictureSize, Preview, ProjectChange, Sketch},
 };
@@ -32,8 +32,8 @@ pub(crate) enum Files {
     Photo,
     /// A new project.
     Create,
-    /// The open project, while an area is outlined.
-    Outline,
+    /// The open project, where a colour or an area is chosen in its pictures.
+    Open,
 }
 
 impl Desk {
@@ -46,7 +46,7 @@ impl Desk {
     ) {
         let prompt = match files {
             Files::Photo => "choose-photo",
-            Files::Create | Files::Outline => "add-picture",
+            Files::Create | Files::Open => "add-picture",
         };
         let chosen = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -80,7 +80,7 @@ impl Desk {
                     refine.problem = Some(RefineProblem::NoDialog(detail));
                 }
             }
-            Files::Create | Files::Outline => {
+            Files::Create | Files::Open => {
                 self.file_problem(files, Some(FileProblem::NoDialog(detail)));
             }
         }
@@ -91,7 +91,7 @@ impl Desk {
         let files = if self.state.place == Place::Create {
             Files::Create
         } else {
-            Files::Outline
+            Files::Open
         };
         self.take_file(files, file, cx);
     }
@@ -111,6 +111,8 @@ impl Desk {
             if let Some(create) = &mut self.state.create {
                 create.file_problem = problem;
             }
+        } else if let Some(step) = &mut self.state.step {
+            step.problem = problem.map(StepProblem::File);
         } else if let Some(own) = self.state.outlining_mut() {
             own.problem = problem.map(OutlineProblem::File);
         }
@@ -269,12 +271,19 @@ impl Desk {
         look::focus_of(&CANVAS.into(), cx).focus(window, cx);
     }
 
-    /// The picture that is shown while outlining.
+    /// The picture that is shown while outlining, or while pointing at a colour.
     pub(crate) fn outline_picture(&self) -> Option<&ProjectPicture> {
-        let own = self.state.outlining()?;
-        let id = match &own.choosing {
-            Some(Choosing::Point(id)) => id,
-            _ => &own.picture,
+        let id = if let Some(step) = &self.state.step {
+            match step.choosing.as_ref()? {
+                Choosing::Point(id) => id,
+                Choosing::Paint => return None,
+            }
+        } else {
+            let own = self.state.outlining()?;
+            match &own.choosing {
+                Some(Choosing::Point(id)) => id,
+                _ => &own.picture,
+            }
         };
         let open = self.state.open.as_ref()?;
         open.pictures().iter().find(|p| p.id == *id)
@@ -283,6 +292,15 @@ impl Desk {
     /// Outlines in this picture, or points at a colour in it.
     pub fn show_picture(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(stored) = self.stored() else { return };
+        if let Some(step) = &mut self.state.step {
+            if let Some(Choosing::Point(shown)) = &mut step.choosing {
+                id.clone_into(shown);
+                self.view.reset();
+                self.ask_pictures();
+                cx.notify();
+            }
+            return;
+        }
         let Some(own) = self.state.outlining_mut() else {
             return;
         };
@@ -324,6 +342,9 @@ impl Desk {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.state.step.is_some() {
+            return self.point_step_at(at, cx);
+        }
         let Some(own) = self.state.outlining() else {
             return;
         };

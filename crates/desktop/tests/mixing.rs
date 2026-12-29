@@ -1,0 +1,463 @@
+//! Another recipe, another colour, and own mixes.
+
+mod common;
+
+use common::{
+    core::knight::{Knight, step},
+    *,
+};
+use gpui_kit::{TestAppContext, px};
+use paint_core::{
+    advice::Advice,
+    catalogue::PaintRef,
+    colour::{delta_e, screen_hex},
+    plan::Step,
+    project::ProjectStep,
+    projects::Stored,
+    shelf::PaintChange,
+};
+use paint_desktop::{
+    state::{Place, ready_recipes},
+    work::PaintId,
+};
+use serde_json::json;
+
+const FIRST: &str = "72.021";
+const ORANGE: &str = "72.008";
+
+fn place(screen: &Screen, cx: &TestAppContext) -> Place {
+    cx.read(|cx| screen.desk.read(cx).state.place)
+}
+
+fn saved(knight: &Knight) -> Stored {
+    knight.store.list().unwrap().projects.remove(0)
+}
+
+fn base_of(knight: &Knight, area: &str) -> ProjectStep {
+    step(&saved(knight).project, area, Step::Base).clone()
+}
+
+fn base(knight: &Knight) -> ProjectStep {
+    base_of(knight, "cloak")
+}
+
+fn keeps(step: &ProjectStep, former: &ProjectStep) -> bool {
+    let former = &former.recipe.as_ref().unwrap().ingredients;
+    step.alternatives.iter().any(|r| r.ingredients == *former)
+}
+
+/// Codes and drops of the recipe of a step.
+fn recipe(step: &ProjectStep) -> Vec<(String, u8)> {
+    let parts = step.recipe.iter().flat_map(|r| &r.ingredients);
+    parts.map(|i| (i.paint.code.clone(), i.drops)).collect()
+}
+
+/// Codes and drops of the mix on the screen.
+fn mix(screen: &Screen, cx: &TestAppContext) -> Vec<(String, u8)> {
+    cx.read(|cx| {
+        let step = screen.desk.read(cx).state.step.as_ref().unwrap();
+        let parts = step.mixing.as_ref().unwrap().parts.iter();
+        parts.map(|p| (p.paint.code.clone(), p.drops)).collect()
+    })
+}
+
+/// The project with the base of its cloak opened.
+fn open_base(cx: &mut TestAppContext, knight: &Knight) -> Screen {
+    let stored = knight.save();
+    let screen = open(cx, knight, &stored);
+    screen.reach_and_press(cx, "step-base");
+    screen.settle(cx);
+    assert_eq!(place(&screen, cx), Place::Step);
+    screen
+}
+
+/// The base of the armour, which owned paints mix well.
+fn open_armour(cx: &mut TestAppContext, knight: &Knight) -> Screen {
+    let stored = knight.save();
+    let screen = open(cx, knight, &stored);
+    screen.click(cx, "area-1");
+    screen.reach_and_press(cx, "step-base");
+    screen.settle(cx);
+    screen
+}
+
+/// An own mix that starts with one drop of this paint.
+fn start_with(cx: &mut TestAppContext, screen: &Screen, code: &str) {
+    screen.update(cx, |window, cx| {
+        screen.desk.update(cx, |desk, cx| {
+            desk.start_mixing(window, cx);
+            let id = |code: &str| PaintId {
+                vendor: "Vallejo".into(),
+                code: code.into(),
+            };
+            let mixing = desk.state.step.as_mut().unwrap().mixing.as_mut().unwrap();
+            mixing.parts.clear();
+            mixing.is_choosing = true;
+            desk.more_of(&id(code), window, cx);
+        });
+    });
+    screen.refresh(cx);
+    assert_eq!(mix(screen, cx), [(code.to_owned(), 1)]);
+}
+
+#[track_caller]
+fn is_large(cx: &mut TestAppContext, screen: &Screen, id: &str, side: f32) {
+    let size = screen.find(cx, id).bounds().size;
+    assert!(
+        size.width >= px(side) && size.height >= px(side),
+        "{id}: {size:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_ready_recipe_is_chosen_and_the_former_stays(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_armour(cx, &knight);
+    screen.sees(
+        cx,
+        &["‹ armour", "Base", "Recipes from your paints", "In use"],
+    );
+    let before = base_of(&knight, "armour");
+    let (used, others) = cx.read(|cx| {
+        let state = &screen.desk.read(cx).state;
+        let recipes = ready_recipes(state.plan_step().unwrap());
+        let used = recipes.iter().position(|(_, used)| *used).unwrap();
+        (used, recipes.len())
+    });
+    assert!(others > 1, "the test needs another recipe");
+    for index in 0..others {
+        let id = format!("recipe-{index}");
+        screen.reach(cx, &id);
+        assert_eq!(screen.is_current(cx, &id), index == used);
+        is_large(cx, &screen, &id, 120.0);
+    }
+    // The one in use changes nothing.
+    screen.reach_and_press(cx, &format!("recipe-{used}"));
+    screen.settle(cx);
+    assert_eq!(base_of(&knight, "armour"), before);
+
+    let other = (used + 1) % others;
+    screen.reach_and_press(cx, &format!("recipe-{other}"));
+    screen.settle(cx);
+    assert_eq!(place(&screen, cx), Place::Step);
+    screen.sees(cx, &["armour – Base has another recipe.", "Undo"]);
+    assert!(screen.is_current(cx, &format!("recipe-{other}")));
+    assert!(
+        !screen.is_current(cx, &format!("recipe-{used}")),
+        "it stays in its place"
+    );
+    let after = base_of(&knight, "armour");
+    assert_ne!(recipe(&after), recipe(&before));
+    assert!(keeps(&after, &before));
+
+    screen.click(cx, "undo");
+    screen.settle(cx);
+    assert_eq!(recipe(&base_of(&knight, "armour")), recipe(&before));
+    assert!(screen.is_current(cx, &format!("recipe-{used}")));
+    screen.click(cx, "back");
+    assert_eq!(place(&screen, cx), Place::Project);
+}
+
+#[gpui_kit::test]
+fn another_colour_comes_from_a_picture(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_base(cx, &knight);
+    let before = saved(&knight).project;
+    screen.reach_and_press(cx, "step-point");
+    screen.sees(cx, &["Point at the colour"]);
+    screen.press(cx, "escape");
+    assert_eq!(place(&screen, cx), Place::Step);
+    screen.sees(cx, &["Recipes from your paints"]);
+
+    // The armour is grey, the cloak is blue.
+    screen.reach_and_press(cx, "step-point");
+    screen.settle(cx);
+    screen.click_in(cx, "canvas", 0.75, 0.5);
+    screen.settle(cx);
+    screen.sees(cx, &["Recipes from your paints", "Undo"]);
+    let after = saved(&knight).project;
+    let new = step(&after, "cloak", Step::Base);
+    let colour = new.original_colour.as_ref().unwrap().lab();
+    assert!(colour.b.abs() < 8.0, "{colour:?}");
+    for own in [Step::Shadow, Step::Highlight] {
+        let of = |project| step(project, "cloak", own).original_colour.clone().unwrap();
+        let distance = delta_e(of(&after).lab(), of(&before).lab());
+        assert!(distance < 0.1, "{own:?} moved by {distance}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_picture_is_added_to_point_in(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_base(cx, &knight);
+    let file = knight.file("red.png");
+    let red = image::RgbImage::from_pixel(60, 60, image::Rgb([170, 30, 30]));
+    red.save(&file).unwrap();
+    screen.reach_and_press(cx, "step-point");
+    screen.settle(cx);
+    screen.choose_files(cx, "add-picture", &[file]);
+    screen.wait_until(cx, "the picture", |s, cx| {
+        let elements = s.elements(cx);
+        let mut elements = elements.iter().filter(|e| e.label() == Some("red"));
+        elements.any(|e| e.selected() == Some(true))
+    });
+    screen.settle(cx);
+    screen.sees(cx, &["Point at the colour"]);
+    assert_eq!(saved(&knight).project.pictures.len(), 3);
+    screen.click_in(cx, "canvas", 0.5, 0.5);
+    screen.settle(cx);
+    let colour = base(&knight).original_colour.unwrap();
+    assert_eq!(screen_hex(colour.lab()), "#AA1E1E");
+    screen.sees(cx, &["Another colour"]);
+}
+
+#[gpui_kit::test]
+fn a_paint_gives_its_colour(cx: &mut TestAppContext) {
+    let knight = knight();
+    own(&knight, &["72.056"]);
+    let screen = open_base(cx, &knight);
+    let before = base(&knight);
+    screen.reach_and_press(cx, "step-paint");
+    // Glorious Gold is owned, but cannot be mixed.
+    screen.sees_not(cx, &["Glorious Gold"]);
+    screen.input(cx, "72.056");
+    screen.press(cx, "enter");
+    assert!(screen.mentions(cx, "it can only be used for a whole area"));
+    assert_eq!(base(&knight), before);
+    screen.replace(cx, ORANGE);
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    let after = base(&knight);
+    assert_eq!(recipe(&after), [(ORANGE.to_owned(), 1)]);
+    assert_eq!(place(&screen, cx), Place::Step);
+}
+
+#[gpui_kit::test]
+fn a_colour_out_of_reach_names_a_paint(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = save_areas(
+        &knight,
+        "One",
+        json!([{ "name": "cloak", "colours": { "base": "#2F6F73" } }]),
+    );
+    let screen = open(cx, &knight, &stored);
+    screen.reach_and_press(cx, "step-base");
+    screen.reach_and_press(cx, "step-paint");
+    screen.input(cx, "72.013");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    let after = saved(&knight).project.areas.remove(0).steps.remove(0);
+    assert_ne!(
+        after.advice,
+        Advice::Mix,
+        "the test needs a colour that is missing"
+    );
+    let helps = [
+        "This paint would come closer:",
+        "Your paints cannot mix this. It needs this paint:",
+    ];
+    assert!(
+        helps.iter().any(|text| screen.shows(cx, text)),
+        "{:?}",
+        screen.labels(cx)
+    );
+    screen.sees(cx, &["Not owned"]);
+}
+
+#[gpui_kit::test]
+fn a_mix_is_put_together_and_used(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_armour(cx, &knight);
+    let before = base_of(&knight, "armour");
+    screen.reach_and_press(cx, "mix-own");
+    assert_eq!(place(&screen, cx), Place::Mixing);
+    screen.sees(
+        cx,
+        &["‹ Base", "Mix it yourself: Base", "Your mix", "Wanted"],
+    );
+    assert_eq!(
+        mix(&screen, cx),
+        recipe(&before),
+        "it starts with the recipe"
+    );
+    screen.sees_not(cx, &["Start again"]);
+
+    start_with(cx, &screen, FIRST);
+    let plus = format!("plus-Vallejo-{FIRST}");
+    let minus = format!("minus-Vallejo-{FIRST}");
+    for id in [&plus, &minus] {
+        is_large(cx, &screen, id, 56.0);
+    }
+    is_large(cx, &screen, &format!("one-more-Vallejo-{FIRST}"), 80.0);
+    screen.reach_and_press(cx, &minus);
+    screen.sees(cx, &["At least one drop stays."]);
+    screen.reach_and_press(cx, &plus);
+    assert_eq!(mix(&screen, cx), [(FIRST.to_owned(), 2)]);
+    screen.sees_not(cx, &["At least one drop stays."]);
+
+    for code in ["72.001", "72.051"] {
+        screen.reach_and_press(cx, "add-to-mix");
+        screen.input(cx, code);
+        screen.press(cx, "enter");
+    }
+    assert_eq!(mix(&screen, cx).len(), 3);
+    screen.reach_and_press(cx, "add-to-mix");
+    screen.sees(cx, &["A mix has at most 3 paints. Take one away first."]);
+    screen.reach_and_press(cx, &format!("one-more-Vallejo-{FIRST}"));
+    screen.reach_and_press(cx, &plus);
+    screen.sees_not(cx, &["One more drop would give"]);
+    screen.reach_and_press(cx, &plus);
+    screen.sees(cx, &["A mix has at most 6 drops. Take one away first."]);
+    assert_eq!(mix(&screen, cx)[0].1, 4);
+    screen.reach_and_press(cx, "minus-Vallejo-72.051");
+    let own = [(FIRST.to_owned(), 4), ("72.001".to_owned(), 1)];
+    assert_eq!(mix(&screen, cx), own);
+    assert_eq!(base_of(&knight, "armour"), before, "nothing is saved yet");
+
+    screen.reach_and_press(cx, "use-mix");
+    screen.settle(cx);
+    assert_eq!(place(&screen, cx), Place::Step);
+    screen.sees(cx, &["armour – Base has another recipe."]);
+    let after = base_of(&knight, "armour");
+    assert_eq!(recipe(&after), own);
+    assert!(keeps(&after, &before));
+}
+
+#[gpui_kit::test]
+fn an_unused_mix_is_not_saved(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_armour(cx, &knight);
+    let before = base_of(&knight, "armour");
+    screen.reach_and_press(cx, "mix-own");
+    let start = mix(&screen, cx);
+    let (code, _) = &start[0];
+    screen.reach_and_press(cx, &format!("minus-Vallejo-{code}"));
+    screen.click(cx, "start-again");
+    assert_eq!(mix(&screen, cx), start);
+
+    // The mix waits while the user looks at the shelf.
+    screen.reach_and_press(cx, &format!("minus-Vallejo-{code}"));
+    let changed = mix(&screen, cx);
+    screen.click(cx, "shelf");
+    screen.click(cx, "back");
+    assert_eq!(place(&screen, cx), Place::Mixing);
+    assert_eq!(mix(&screen, cx), changed);
+    screen.press(cx, "escape");
+    assert_eq!(place(&screen, cx), Place::Step);
+    screen.press(cx, "escape");
+    assert_eq!(place(&screen, cx), Place::Project);
+    assert_eq!(base_of(&knight, "armour"), before);
+}
+
+#[gpui_kit::test]
+fn a_done_step_records_what_was_used(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    mark(&knight, &stored, "cloak");
+    let screen = open(cx, &knight, &saved(&knight));
+    screen.reach_and_press(cx, "step-base");
+    screen.sees_not(cx, &["Another colour"]);
+    assert!(screen.mentions(cx, "This step is done, so its colour stays."));
+    start_with(cx, &screen, FIRST);
+    screen.reach_and_press(cx, "use-mix");
+    screen.settle(cx);
+    let after = base(&knight);
+    assert_eq!(recipe(&after), [(FIRST.to_owned(), 1)]);
+    assert!(after.done);
+}
+
+#[gpui_kit::test]
+fn a_paint_that_left_the_shelf_can_only_be_taken_away(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_base(cx, &knight);
+    start_with(cx, &screen, FIRST);
+    let store = common::core::store_in(&data(&knight));
+    let paint = PaintRef {
+        code: Some(FIRST.into()),
+        ..Default::default()
+    };
+    let gone = PaintChange {
+        owned: Some(false),
+        ..Default::default()
+    };
+    store.update(&paint, gone).unwrap();
+    screen.wait_until(cx, "the news", |s, cx| {
+        s.mentions(cx, "is not on your shelf")
+    });
+    screen.sees(cx, &["Take it away to go on with this mix."]);
+    screen.sees_not(cx, &["Use this mix"]);
+    screen.reach_and_press(cx, &format!("minus-Vallejo-{FIRST}"));
+    assert!(mix(&screen, cx).is_empty());
+    screen.sees(cx, &["Add a paint from your shelf"]);
+}
+
+#[gpui_kit::test]
+fn a_step_that_is_gone_is_left(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = open(cx, &knight, &stored);
+    screen.reach_and_press(cx, "step-base");
+    screen.reach_and_press(cx, "mix-own");
+    change(&knight, &stored, |p| {
+        p.areas.remove(0);
+    });
+    screen.wait_until(cx, "the project", |s, cx| place(s, cx) == Place::Project);
+    screen.sees(cx, &["cloak is no longer in this project."]);
+}
+
+#[gpui_kit::test]
+fn the_keyboard_is_enough_to_mix(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = open(cx, &knight, &stored);
+    screen.reach_and_press(cx, "step-base");
+    assert_eq!(place(&screen, cx), Place::Step);
+    screen.reach_and_press(cx, "step-point");
+    screen.settle(cx);
+    screen.press(cx, "right");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    let colour = base(&knight).original_colour;
+    assert_ne!(
+        colour,
+        step(&stored.project, "cloak", Step::Base).original_colour
+    );
+    screen.reach_and_press(cx, "mix-own");
+    let (code, drops) = mix(&screen, cx).remove(0);
+    let button = if drops < 6 && mix(&screen, cx).iter().map(|p| p.1).sum::<u8>() < 6 {
+        "plus"
+    } else {
+        "minus"
+    };
+    screen.reach_and_press(cx, &format!("{button}-Vallejo-{code}"));
+    let own = mix(&screen, cx);
+    screen.reach_and_press(cx, "use-mix");
+    screen.settle(cx);
+    assert_eq!(place(&screen, cx), Place::Step);
+    assert_eq!(recipe(&base(&knight)).len(), own.len());
+    assert_eq!(screen.find(cx, "mix-own").try_focused(), Ok(Some(true)));
+}
+
+#[gpui_kit::test]
+fn both_colours_stay_in_view_in_a_narrow_window(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let memory = json!({ "version": 1, "project": stored.folder() });
+    std::fs::write(data(&knight).join("desktop.json"), memory.to_string()).unwrap();
+    let screen = start_in(cx, &data(&knight), "en", (700.0, 700.0));
+    screen.wait_until(cx, "the project", |s, cx| s.shows(cx, "Base"));
+    screen.settle(cx);
+    screen.reach_and_press(cx, "step-base");
+    screen.reach_and_press(cx, "mix-own");
+    screen.reach_and_press(cx, "add-to-mix");
+    let top = |screen: &Screen, cx: &mut TestAppContext| {
+        let elements = screen.elements(cx);
+        let own = elements.iter().find(|e| e.label() == Some("Your mix"));
+        own.unwrap().bounds().origin.y
+    };
+    let before = top(&screen, cx);
+    for _ in 0..12 {
+        screen.press(cx, "tab");
+    }
+    assert_eq!(top(&screen, cx), before);
+}

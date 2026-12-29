@@ -26,7 +26,7 @@ impl Desk {
         let picture = column()
             .gap_3()
             .p_4()
-            .child(self.canvas(own, window, cx))
+            .child(self.canvas(Some(own), window, cx))
             .child(self.canvas_pictures(cx));
         let panel = match &own.choosing {
             None => self.outline_panel(own, window, cx),
@@ -36,7 +36,13 @@ impl Desk {
         beside(picture, panel, window).into_any_element()
     }
 
-    fn canvas(&self, own: &Outlining, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The shown picture. Without an area, a colour is pointed at in it.
+    pub(super) fn canvas(
+        &self,
+        own: Option<&Outlining>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let words = &self.words;
         let middle = |content: AnyElement| {
             let space = div().flex_1().min_h_0().w_full();
@@ -54,18 +60,19 @@ impl Desk {
             }
             _ => return middle(look::dim(words.get("loading")).into_any_element()),
         };
-        let is_pointing = own.choosing.is_some();
-        let sheet = own.sheet().filter(|_| own.picture == picture.id);
+        let tool = own.filter(|o| o.choosing.is_none()).map(|o| o.tool);
+        let sheet = own.filter(|o| o.picture == picture.id);
+        let sheet = sheet.and_then(Outlining::sheet);
         let outlines = sheet.map(|s| s.outlines.clone()).unwrap_or_default();
         let corners = sheet.map(|s| s.corners.clone()).unwrap_or_default();
         let pending = sheet.map(|s| s.pending.clone()).unwrap_or_default();
         let args = [("picture", picture.label.as_str().into())];
-        let label = match own.tool {
-            _ if is_pointing => words.with("canvas-point", args),
-            Tool::Draw => words.with("canvas-draw", args),
-            Tool::Add | Tool::TakeAway => words.with("canvas-brush", args),
+        let label = match tool {
+            None => words.with("canvas-point", args),
+            Some(Tool::Draw) => words.with("canvas-draw", args),
+            Some(Tool::Add | Tool::TakeAway) => words.with("canvas-brush", args),
         };
-        let brushes = !is_pointing && own.tool != Tool::Draw;
+        let brushes = tool.is_some_and(|t| t != Tool::Draw);
         let drawing = Drawing {
             id: CANVAS,
             label,
@@ -80,7 +87,7 @@ impl Desk {
                 paint_corners(&corners, bounds, window);
             }),
             on_press: |desk, (at, press), window, cx| desk.press_canvas(at, press, window, cx),
-            on_stroke: brushes.then_some((own.tool == Tool::Add, |desk, points, _, cx| {
+            on_stroke: brushes.then_some((tool == Some(Tool::Add), |desk, points, _, cx| {
                 desk.mark_picture(points, cx);
             })),
             on_key: Some(|desk, key, _, cx| {
@@ -96,7 +103,7 @@ impl Desk {
         self.drawing(drawing, window, cx).flex_1()
     }
 
-    fn canvas_pictures(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn canvas_pictures(&self, cx: &mut Context<Self>) -> Div {
         let shown = self.outline_picture().map(|p| p.id.as_str());
         let open = self.state.open.as_ref();
         let pictures = open.map(|o| o.pictures()).unwrap_or_default();
@@ -109,7 +116,7 @@ impl Desk {
         });
         let buttons: Vec<_> = buttons.collect();
         let add = look::button("add-picture", self.words.get("add-picture"), cx).on_click(
-            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Outline, window, cx)),
+            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)),
         );
         row()
             .flex_none()

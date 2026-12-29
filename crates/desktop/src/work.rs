@@ -19,10 +19,11 @@ use paint_core::{
     colour::Lab,
     measure::{Measurement, ReferenceInput, TileInput},
     message::{PictureProblem, Problem},
+    mix::{self, Mix},
     mixer::KubelkaMunk,
     photo::Picture,
     plan::{PictureInput, Pictures},
-    project::{Project, ProjectPicture, Shelf, View},
+    project::{OwnIngredient, Project, ProjectPicture, Shelf, View},
     projects::{DataError, Listing, ProjectStore, Stored},
     reference::Outline,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
@@ -172,6 +173,15 @@ impl Loaded {
             view: Arc::new(view),
         }
     }
+}
+
+/// The colour of a mix. Reads no files, so the window calls it directly.
+pub fn try_mix(
+    paints: &[ResolvedPaint],
+    ingredients: &[OwnIngredient],
+    wanted: Option<Lab>,
+) -> Result<Mix, String> {
+    mix::try_mix(&KubelkaMunk, &Shelf::new(paints), ingredients, wanted)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

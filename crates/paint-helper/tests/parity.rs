@@ -19,16 +19,20 @@ use paint_core::{
     colour::{Colour, screen_hex},
     edit::ProjectEdit,
     measure::{Measurement, ReferenceInput, TileInput},
+    mix::Compared,
     photo::Area,
     plan::{PictureInput, PictureKind, PlanStep, Step, Surface},
-    project::View,
+    project::{StepAt, View},
     projects::Stored,
     replan::Replan,
     shelf::{Details, NewPaint},
 };
 use paint_desktop::{
     memory::Remember,
-    state::{AreaColour, Draft as TextDraft, Outlining, Ready, State, Text},
+    state::{
+        AreaColour, Draft as TextDraft, Mixing, Outlining, Part as MixPart, Ready, State, Text,
+        colour_at, colour_change, colour_of, parts_of, recipe_change,
+    },
     work::{
         Ask, Change, Draft, Loaded, NewProject, Opened, PaintId, Part, PictureSize, ProjectChange,
         Sketch, Told, Touched, Work,
@@ -580,6 +584,109 @@ async fn correcting_a_project_is_the_same() {
     session.call("project_undo", input).await;
     app.saved_the_same_as(&session);
     assert_eq!(undone.loaded.stored.project.areas.len(), 3);
+}
+
+/// Changes of one step, and the colours of a mix before it is used.
+#[tokio::test]
+async fn recipes_and_mixes_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let front = knight(&session);
+    let new = json!({
+        "name": "Knight", "pictures": [{ "file": front, "label": "knight" }],
+        "areas": [area("cloak", CLOAK, json!({})), area("armour", ARMOUR, json!({}))],
+    });
+    let mut theirs = session.call("project_save", new).await;
+    let app = App::beside(&session);
+    let folders = fs::read_dir(session.dir.path().join("projects")).unwrap();
+    let mut folders = folders.map(|f| f.unwrap()).filter(|f| f.path().is_dir());
+    let folder = folders.next().unwrap().file_name();
+    let mut now = app.project(folder.to_str().unwrap());
+    let paints = app.paints();
+    let at = StepAt {
+        area: "cloak".into(),
+        step: Step::Base,
+    };
+    let part = |code: &str, drops| MixPart {
+        paint: id(code),
+        drops,
+    };
+    let list = |parts: &[MixPart]| -> Value {
+        let one = |p: &MixPart| json!({ "paint": vallejo(&p.paint.code), "drops": p.drops });
+        parts.iter().map(one).collect()
+    };
+    let own = [part("72.021", 2), part("72.001", 2), part("72.051", 1)];
+
+    // Before anything is saved.
+    let step = now.view.plan.areas[0].steps.iter();
+    let step = step.clone().find(|s| s.step == Step::Base).unwrap();
+    let mix = Mixing::new(own.to_vec());
+    let mix = mix.result(&paints, step.result.target.lab()).unwrap();
+    let wanted = json!({ "project": "Knight", "area": "cloak", "step": "base" });
+    let input = json!({ "ingredients": list(&own), "wanted": wanted });
+    let tried = session.call("mix_try", input).await.data;
+    let same = |predicted, compared: &Option<Compared>, tool: &Value| {
+        let compared = compared.as_ref().unwrap();
+        assert_eq!(json!(screen_hex(predicted)), tool["predicted_hex"]);
+        assert_eq!(json!(compared.verdict), tool["verdict"]);
+        let words = compared.difference.as_ref().map(ToString::to_string);
+        assert_eq!(json!(words), tool["difference"]);
+    };
+    same(mix.predicted, &mix.compared, &tried);
+    assert_eq!(
+        json!(screen_hex(mix.wanted.unwrap())),
+        tried["wanted"]["hex"]
+    );
+    let more = tried["one_more_drop"].as_array().unwrap();
+    assert_eq!((mix.one_more.len(), more.len()), (3, 3));
+    for (app, tool) in mix.one_more.iter().zip(more) {
+        assert_eq!(json!(app.paint.label()), tool["paint"]);
+        same(app.predicted, &app.compared, tool);
+    }
+
+    let ready = parts_of(&step.result.alternatives[0]);
+    let recipe = |parts: &[MixPart]| json!({ "recipes": [{ "area": "cloak", "step": "base", "ingredients": list(parts) }] });
+    let point = [0.75, 0.5];
+    for number in 1..=4 {
+        let stored = &now.stored;
+        let (change, tool, mut input) = match number {
+            1 => (
+                recipe_change(stored, &at, &ready),
+                "project_update",
+                recipe(&ready),
+            ),
+            2 => (
+                recipe_change(stored, &at, &own),
+                "project_update",
+                recipe(&own),
+            ),
+            _ => {
+                let colour = if number == 3 {
+                    colour_at(&stored.project.pictures[0], point)
+                } else {
+                    colour_of(id("72.008").find(&paints).unwrap()).unwrap()
+                };
+                let mut colours = json!({});
+                for step in &stored.project.areas[0].steps {
+                    let name = json!(step.step);
+                    colours[name.as_str().unwrap()] = json!(step.original_colour);
+                }
+                colours["base"] = colour.clone();
+                let areas = json!([{ "name": "cloak", "colours": colours }]);
+                (
+                    colour_change(stored, &at, colour).unwrap(),
+                    "project_replan",
+                    json!({ "areas": areas }),
+                )
+            }
+        };
+        input["project"] = json!("Knight");
+        input["revision"] = theirs.data["revision"].clone();
+        now = app.change(change);
+        theirs = session.call(tool, input).await;
+        app.saved_the_same_as(&session);
+        let opened = session.call("project_open", json!({ "project": "Knight" }));
+        same_project(&now.view, &opened.await.data);
+    }
 }
 
 /// Both sides work on the same files.

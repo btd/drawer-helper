@@ -174,9 +174,7 @@ fn shows_notes_alternatives_and_shelf_changes_only_where_they_apply(cx: &mut Tes
     for at in 0..4 {
         screen.click(cx, &format!("area-{at}"));
         let labels = screen.labels(cx);
-        let shown = labels
-            .iter()
-            .filter(|l| l.contains("saved. Ask your agent"));
+        let shown = labels.iter().filter(|l| l.contains("Press the colour."));
         assert_eq!(shown.count(), count(at), "area {at}");
     }
     screen.sees_not(cx, &["Two thin coats", "No longer on your shelf"]);
