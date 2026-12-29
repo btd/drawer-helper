@@ -52,7 +52,7 @@ the mixing model does not cover. They stay searchable and can be owned, and matc
     },
     {
       "vendor": "Vallejo",
-      "code": "74.601",
+      "code": "74.699",
       "owned": true,
       "details": { "name": "Grey Primer", "product_type": "primer" }
     }

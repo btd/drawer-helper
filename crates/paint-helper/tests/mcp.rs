@@ -468,8 +468,8 @@ async fn adds_a_mixed_batch_and_reports_each_paint() {
             { "vendor": "Vallejo", "code": "72.001" },
             { "vendor": "Vallejo", "name": "Black" },
             { "vendor": "Vallejo", "code": "99.999" },
-            { "vendor": "Vallejo", "code": "74.601", "details": { "name": "Grey Primer", "product_type": "primer" } },
-            { "vendor": "Vallejo", "code": "74.602", "details": { "name": "X", "product_type": "glitter" } }
+            { "vendor": "Vallejo", "code": "74.699", "details": { "name": "Grey Primer", "product_type": "primer" } },
+            { "vendor": "Vallejo", "code": "74.698", "details": { "name": "X", "product_type": "glitter" } }
         ] }))
         .await;
     let outcomes: Vec<_> = answer.data["paints"]
@@ -509,7 +509,7 @@ async fn adds_a_mixed_batch_and_reports_each_paint() {
         .iter()
         .map(|p| &p["code"])
         .collect();
-    assert_eq!(codes, ["72.001", "72.021", "74.601"]);
+    assert_eq!(codes, ["72.001", "72.021", "74.699"]);
     assert_eq!(list.data["mixable_count"], 2);
 }
 

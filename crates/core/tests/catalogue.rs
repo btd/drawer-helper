@@ -92,3 +92,19 @@ fn suggests_similar_paints_for_an_unknown_one() {
     };
     assert!(matches!(look_up(&paints, &wrong_name), Lookup::None(_)));
 }
+
+#[test]
+fn lists_large_primer_bottles_like_the_small_ones() {
+    let paint = |code: &str| built_in().iter().find(|p| p.code == code);
+    for (small, name) in [("70.600", "White"), ("70.601", "Grey"), ("70.602", "Black")] {
+        let small = paint(small).unwrap();
+        for prefix in ["73", "74"] {
+            let code = small.code.replace("70", prefix);
+            let large = paint(&code).unwrap_or_else(|| panic!("{code} missing"));
+            assert_eq!(large.name, name);
+            assert_eq!(large.product_type, ProductType::Primer);
+            assert_eq!(large.chart_colour, small.chart_colour);
+            assert!(!large.discontinued);
+        }
+    }
+}

@@ -65,6 +65,13 @@ fn read_colours(text: &str) -> HashMap<String, String> {
         .collect()
 }
 
+/// Larger bottles of a paint, which have their own codes and are missing from both sources.
+const LARGE_BOTTLES: [(&str, [&str; 2]); 3] = [
+    ("70.600", ["73.600", "74.600"]),
+    ("70.601", ["73.601", "74.601"]),
+    ("70.602", ["73.602", "74.602"]),
+];
+
 fn main() -> Result<(), Box<dyn Error>> {
     let colours = read_colours(&fs::read_to_string("data/sources/arcturus-vallejo.md")?);
     let mut paints = BTreeMap::new();
@@ -82,6 +89,23 @@ fn main() -> Result<(), Box<dyn Error>> {
             };
             if let Some(other) = paints.insert(paint.code.clone(), paint) {
                 return Err(format!("code {} is used twice", other.code).into());
+            }
+        }
+    }
+
+    for (small, large) in LARGE_BOTTLES {
+        let small = paints
+            .get(small)
+            .ok_or(format!("{small} is missing"))?
+            .clone();
+        for code in large {
+            let paint = CataloguePaint {
+                code: code.into(),
+                discontinued: false,
+                ..small.clone()
+            };
+            if paints.insert(code.into(), paint).is_some() {
+                return Err(format!("{code} is now in the source").into());
             }
         }
     }

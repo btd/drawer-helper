@@ -88,7 +88,7 @@ fn a_paint_outside_the_catalogue_needs_details() {
         };
         store
             .add(vec![NewPaint {
-                paint: code("74.601"),
+                paint: code("74.699"),
                 details,
             }])
             .unwrap()
@@ -100,7 +100,7 @@ fn a_paint_outside_the_catalogue_needs_details() {
         add(Some(ProductType::Primer), None),
         AddOutcome::Added { .. }
     ));
-    assert_eq!(owned(&store), ["74.601"]);
+    assert_eq!(owned(&store), ["74.699"]);
 }
 
 #[test]

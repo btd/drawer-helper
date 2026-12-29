@@ -79,7 +79,7 @@ Put one or more paints on the user's shelf.
 ```json
 { "paints": [
   { "vendor": "Vallejo", "code": "72.021" },
-  { "vendor": "Vallejo", "code": "74.601",
+  { "vendor": "Vallejo", "code": "74.699",
     "details": { "name": "Grey Primer", "product_type": "primer" } }
 ] }
 ```

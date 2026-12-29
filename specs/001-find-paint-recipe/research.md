@@ -27,7 +27,7 @@ paintdex is identical to Arcturus on all 55 shared paints, so it is not a separa
 (median lightness 37, against 46 and 52). Being central does not prove it is right, but no source could be
 proven right, and the user corrects colours anyway.
 
-**Coverage** [data]: 850 of 944 current Vallejo paints, including every Game Color standard, fluorescent,
+**Coverage** [data]: 850 of 944 current Vallejo paints in the sources, including every Game Color standard, fluorescent,
 metallic, ink, wash and effect paint. Not covered: Squidmar Color, 7 Model Color paints, some varnishes,
 primers and weathering washes. These stay in the catalogue without a chart colour.
 
@@ -37,8 +37,12 @@ Licence is not a criterion: the tool is for private use.
 
 **Cleaning needed on import** [data]: nine names contain a broken "fi" or "fl" ("Elfi c Flesh" 72.098, "Elfi c
 Blue" 72.117, "Pacifi c Green" 70.757, and six
-"Camoufl age" names). Product types are mapped by range (see data-model.md). 74.601 Grey
-Primer from the user's notes is in neither source and can be added by hand.
+"Camoufl age" names). Product types are mapped by range (see data-model.md).
+
+**Large primer bottles** [data]: each bottle size has its own code, and both sources list only the 17 ml
+one. The import adds White, Grey and Black (70.600 to 70.602) as 60 ml (`73.60x`) and 200 ml (`74.60x`),
+with the colour of the small bottle. Shop listings confirm these six codes. Other primers are also sold
+in 60 ml; no complete list was found, so they are added by hand.
 
 ## 2. How reliable chart colours are
 

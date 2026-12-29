@@ -31,7 +31,7 @@ fn combines_catalogue_corrections_and_measured_colour() {
         &json!({ "version": 1, "paints": [
             { "vendor": "vallejo", "code": "72.021", "owned": true, "measured_colour": "#1F4E9A" },
             { "vendor": "Vallejo", "code": "72.051", "owned": true, "details": { "product_type": "satin" } },
-            { "vendor": "Vallejo", "code": "74.601", "owned": true,
+            { "vendor": "Vallejo", "code": "74.699", "owned": true,
               "details": { "name": "Grey Primer", "product_type": "primer" } }
         ] })
         .to_string(),
@@ -50,8 +50,8 @@ fn combines_catalogue_corrections_and_measured_colour() {
 
     assert_eq!(paint("72.051").product_type.name(), "satin");
     assert_eq!(paint("72.051").name, "Black");
-    assert_eq!(paint("74.601").name, "Grey Primer");
-    assert!(!paint("74.601").mixable && paint("74.601").colour().is_none());
+    assert_eq!(paint("74.699").name, "Grey Primer");
+    assert!(!paint("74.699").mixable && paint("74.699").colour().is_none());
     assert!(!paint("72.001").owned);
 }
 

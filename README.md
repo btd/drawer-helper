@@ -8,7 +8,7 @@ sense. You talk to an agent such as Claude; the agent uses this program.
 - "Add these", with photos of your paint pots, puts them on your shelf after you confirm.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
-The built-in catalogue has 1,408 Vallejo paints. Only matte and satin paints are mixed. Results are
+The built-in catalogue has 1,414 Vallejo paints. Only matte and satin paints are mixed. Results are
 estimates from chart colours, so check a dry swatch before you paint the model.
 
 ## Setup
