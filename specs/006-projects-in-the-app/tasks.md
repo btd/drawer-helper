@@ -26,7 +26,7 @@ implementation and see them fail first. Add empty functions or types where neede
 ## Phase 1: Setup
 
 - [X] T001 Record what today's program returns for the shelf, all recipes of the measured colours and all projects of the real data folder, reading only, in the scratch folder, for T067 (`~/paint-helper`)
-- [ ] T002 [P] Move the figure renders with known edges and the simulated user from `specs/006-projects-in-the-app/prototype/outline.rs` into test helpers in `crates/core/tests/figures/mod.rs`
+- [X] T002 [P] Move the figure renders with known edges and the simulated user from `specs/006-projects-in-the-app/prototype/outline.rs` into test helpers in `crates/core/tests/figures/mod.rs`
 
 ---
 
@@ -83,15 +83,15 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 1
 
-- [ ] T017 [P] [US1] Write tests in `crates/core/tests/outline.rs` with the figures of T002: outline after 1, 3 and 5 strokes; a marked place stays as marked after later marks (FR-006); "Take away"; undo of each mark; several pieces; a hole; small islands dropped; saved outlines as the start; a shape added and taken away; a mark at the edge and outside the picture. Marked to run only when asked, in release: SC-003 (near for at least 85 % of the steps, none missing) and SC-004 (each stroke within 0.1 seconds)
+- [X] T017 [P] [US1] Write tests in `crates/core/tests/outline.rs` with the figures of T002: outline after 1, 3 and 5 strokes; a marked place stays as marked after later marks (FR-006); "Take away"; undo of each mark; several pieces; a hole; small islands dropped; saved outlines as the start; a shape added and taken away; a mark at the edge and outside the picture. Marked to run only when asked, in release: SC-003 (near for at least 85 % of the steps, none missing) and SC-004 (each stroke within 0.1 seconds)
 - [ ] T018 [P] [US1] Write tests in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/state/create.rs`, without GPUI: tools, name missing, too long or used, nothing outlined, the unfinished area kept when the user leaves and returns, marks made while an outline is worked out, late results dropped, colour from a picture or a paint
 - [ ] T019 [P] [US1] Write screen tests in `crates/desktop/tests/start.rs`: from "New project" to recipes with the brush, with single clicks only, and with the keyboard only (FR-007, SC-011); "Draw"; the second area in another picture; a project with only a grey render, where each area gets its colour from a paint before its recipes are shown; a picture added while choosing a colour, with the outline kept; a colour that no recipe comes close to, with the paint that would help labelled "not owned"; a used name; a damaged, too large or unknown picture; the same picture twice; an empty shelf; the agent changing the project meanwhile; saving that fails
 - [ ] T020 [P] [US1] Write parity tests in `crates/paint-helper/tests/parity.rs` for creating a project, adding an area, and a colour from another picture or a paint, with the colour read at the same point on both sides, and one project that is started in the app and continued through the tools (FR-004, SC-006)
 
 ### Implementation for User Story 1
 
-- [ ] T021 [US1] Implement `Canvas`, `Mark` and `Selection` in `crates/core/src/outline.rs`, following `data-model.md`, "Outlining", `Canvas`, `Mark` and `Selection`, and research.md section 1, with `CANVAS`, `REACH`, `TAKE_AWAY` and `STROKE_COLOURS` as named values
-- [ ] T022 [US1] Turn the chosen pixels into outlines in `crates/core/src/outline.rs`, following `data-model.md`, "Outlining", `Outline`, and research.md section 2, and skip edges that also run backwards in `crates/core/src/render.rs`
+- [X] T021 [US1] Implement `Canvas`, `Mark` and `Selection` in `crates/core/src/outline.rs`, following `data-model.md`, "Outlining", `Canvas`, `Mark` and `Selection`, and research.md section 1, with `CANVAS`, `REACH`, `TAKE_AWAY` and `STROKE_COLOURS` as named values
+- [X] T022 [US1] Turn the chosen pixels into outlines in `crates/core/src/outline.rs`, following `data-model.md`, "Outlining", `Outline`, and research.md section 2, and skip edges that also run backwards in `crates/core/src/render.rs`
 - [ ] T023 [US1] Add the thread for outlines and the requests for creating a project and adding an area to `crates/desktop/src/work.rs`
 - [ ] T024 [US1] Implement the picture that can be enlarged 1, 2 and 4 times and moved, with strokes, outline and keyboard cross, in `crates/desktop/src/drawing.rs`, following contracts/desktop.md, "Outlining" (FR-010). Build clicks and the cross first, then the brush. Use it in `crates/desktop/src/views/refine.rs` in place of the cross there
 - [ ] T025 [US1] Implement "New project" in `crates/desktop/src/state/create.rs` and `crates/desktop/src/views/create.rs`, reached from `crates/desktop/src/views/projects.rs`, also as the main action of an empty list (FR-001, FR-002)

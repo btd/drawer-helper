@@ -108,7 +108,11 @@ fn too_small(
 }
 
 /// Calls `visit` with the index of each pixel whose centre is inside an outline, once per outline.
-fn each_pixel(outlines: &[Outline], (width, height): (u32, u32), mut visit: impl FnMut(usize)) {
+pub(crate) fn each_pixel(
+    outlines: &[Outline],
+    (width, height): (u32, u32),
+    mut visit: impl FnMut(usize),
+) {
     let first_centre_after = |at: f64, size: u32| ((at - 0.5).ceil().max(0.0) as u32).min(size);
     for outline in outlines {
         let corners: Vec<[f64; 2]> = outline

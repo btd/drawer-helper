@@ -273,6 +273,25 @@ fn the_area_picture_outlines_and_names_every_area() {
 }
 
 #[test]
+fn a_cut_to_a_hole_is_not_drawn() {
+    let mut plan = planned((600, 900));
+    let shown = &mut plan.pictures[0];
+    shown.outlined.truncate(1);
+    let corners = |all: &[[f64; 2]]| all.iter().map(|c| c.to_vec()).collect();
+    let outside = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]];
+    let hole = [[0.3, 0.3], [0.3, 0.6], [0.6, 0.6], [0.6, 0.3], [0.3, 0.3]];
+    let joined = [&outside[..1], &hole[..], &outside[..]].concat();
+    shown.outlined[0].outlines = vec![corners(&joined)];
+    let svg = area_outlines_svg(shown);
+    let line = svg.lines().find(|l| l.contains(r#"class="area""#)).unwrap();
+    assert_eq!(
+        (line.matches('M').count(), line.matches('Z').count()),
+        (2, 2)
+    );
+    assert_eq!(line.matches('L').count(), 6, "{line}");
+}
+
+#[test]
 fn the_area_picture_has_a_greyscale_copy_of_equal_lightness() {
     for (picture, beside) in [
         ((600, 900), true),

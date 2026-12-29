@@ -10,6 +10,7 @@ use gpui_kit::{
 use paint_core::{
     advice::{Advice, Wanted},
     colour::difference,
+    outline::drawn_lines,
     plan::{AreaPlan, PlanStep, RecipeFrom},
     project::{ProjectArea, ShelfChange},
     reference::Outline,
@@ -45,17 +46,21 @@ pub(super) fn fitted(space: Bounds<Pixels>, picture: Size<Pixels>) -> Bounds<Pix
 fn paint_outline(outline: &Outline, bounds: Bounds<Pixels>, window: &mut Window) {
     for (width, colour) in [(6.0, look::EDGE_DARK), (2.5, look::EDGE_LIGHT)] {
         let mut path = PathBuilder::stroke(px(width));
-        for (index, corner) in outline.iter().enumerate() {
-            let x = bounds.size.width * corner[0] as f32;
-            let y = bounds.size.height * corner[1] as f32;
-            let at = bounds.origin + point(x, y);
-            if index == 0 {
-                path.move_to(at);
-            } else {
-                path.line_to(at);
+        for line in drawn_lines(outline) {
+            for (index, [x, y]) in line.iter().enumerate() {
+                let across = bounds.size.width * *x as f32;
+                let down = bounds.size.height * *y as f32;
+                let at = bounds.origin + point(across, down);
+                if index == 0 {
+                    path.move_to(at);
+                } else {
+                    path.line_to(at);
+                }
+            }
+            if line.first() == line.last() {
+                path.close();
             }
         }
-        path.close();
         if let Ok(path) = path.build() {
             window.paint_path(path, grey(colour));
         }

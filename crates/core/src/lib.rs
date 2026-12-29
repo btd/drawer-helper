@@ -9,6 +9,7 @@ pub mod measure;
 pub mod message;
 pub mod mix;
 pub mod mixer;
+pub mod outline;
 pub mod photo;
 pub mod plan;
 pub mod point;

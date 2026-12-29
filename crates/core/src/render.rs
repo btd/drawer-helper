@@ -10,6 +10,7 @@ use crate::{
     colour::{Colour, Lab, fits_screen, linear_rgb, screen_hex},
     measure::{Measurement, Outcome, Tile},
     mix::{Compared, Mix},
+    outline::drawn_lines,
     photo::{Area, Picture},
     plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface},
     point::PointPicture,
@@ -672,12 +673,18 @@ pub fn area_outlines_svg(shown: &PlanPicture) -> String {
             .map(|o| o.iter().map(|c| place(c)).collect())
             .collect();
         let mut path = String::new();
-        for shape in &shapes {
-            for (n, [x, y]) in shape.iter().enumerate() {
+        for line in area.outlines.iter().flat_map(drawn_lines) {
+            let (end, corners) = line.split_last().expect("a line has two corners");
+            let is_closed = *end == line[0];
+            let corners = if is_closed { corners } else { &line[..] };
+            for (n, corner) in corners.iter().enumerate() {
+                let [x, y] = place(corner);
                 let command = if n == 0 { 'M' } else { 'L' };
                 write!(path, "{command}{x:.1} {y:.1} ").expect("writing to a string");
             }
-            path.push_str("Z ");
+            if is_closed {
+                path.push_str("Z ");
+            }
         }
         let (class, dash, name) = if area.planned {
             ("area", "", area.name.clone())
