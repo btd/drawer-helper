@@ -14,17 +14,17 @@ the software is; the user will add more and more photos over time, so measured c
 ### User Story 1 - Get measured colours from one photo (Priority: P1)
 
 The user photographs a card with painted, labelled tiles and sends it to an agent. The agent reads the
-article codes, the tool measures the tiles and corrects the light with the grey-primed tiles. The user
-checks one picture, confirms, and recipes use the measured colours from then on.
+article codes, the tool measures the tiles and corrects the light with a reference of known colour in
+the photo. The user checks one picture, confirms, and recipes use the measured colours from then on.
 
 **Why this priority**: recipes currently rely only on chart colours. One photo can replace up to 20 of them.
 
-**Independent Test**: send one photo of a card with known codes and at least one grey-primed tile. After one
+**Independent Test**: send one photo of a card with known codes and a reference of known colour. After one
 confirmation, each confirmed paint has a measured colour and the next recipe uses it.
 
 **Acceptance Scenarios**:
 
-1. **Given** a photo of a card with readable codes and a grey-primed tile, **When** the user asks to
+1. **Given** a photo of a card with readable codes and a reference, **When** the user asks to
    measure it, **Then** they see every tile with its code, name, measured colour and chart colour, and
    nothing is saved yet.
 2. **Given** that result, **When** the user confirms, **Then** the colours are saved and the next recipe
@@ -80,32 +80,34 @@ it had from the other photo alone.
 
 ---
 
-### User Story 4 - Correct the grey reference later (Priority: P4)
+### User Story 4 - Correct a reference later (Priority: P4)
 
-The real colour of the grey primer is not known yet, only its chart colour. When the user learns a better
-value, they set it once and all saved readings that used it are corrected, without new photos.
+The colour of a reference may only be known roughly at first, for example from a chart. When the user learns a
+better value, they set it once and all saved readings that used it are corrected, without new photos.
 
 **Why this priority**: it lets the user start now with an uncertain reference and lose nothing.
 
-**Independent Test**: save readings, change the measured colour of the primer, and check that the paints
+**Independent Test**: save readings, change the colour of the paint used as reference, and check that the paints
 measured against it change without a photo being sent again.
 
 **Acceptance Scenarios**:
 
-1. **Given** saved readings that used 74.601 Grey, **When** the user sets a lighter colour for that primer,
+1. **Given** saved readings that used a primer as reference, **When** the user sets a lighter colour for it,
    **Then** the measured colours based on it become lighter.
 
 ### Edge Cases
 
-- **No reference tile in the photo**: nothing is measured. The user is told to include a primed tile, or to
-  name another tile on the card whose colour is known.
-- **Reference or paint tile is overexposed or almost black in the photo**: that tile is not measured, and
+- **No reference in the photo**: nothing is measured. The user is told what can serve as one: any neutral
+  area of known colour, such as a primed tile, a grey card or a painted grey tile.
+- **It is unclear what the reference is**: the agent asks once, together with its other questions.
+- **Reference area or paint tile is overexposed or almost black in the photo**: that tile is not measured, and
   the reason is given.
-- **Light is uneven across the card**: with several reference tiles, the change between them is taken into
+- **Light is uneven across the card**: with several reference areas, the change between them is taken into
   account. With one, or when they differ too much, the user is warned.
 - **Streaky or thin coat, glare or shadow on a tile**: the tile is measured but marked as uneven.
-- **Metallic, wash, varnish and other unmixable paints**: skipped with a note, because recipes do not use
-  them. A primed tile can still be the reference.
+- **Metallic, wash, ink, varnish and other special paints**: measured like any other, with a note on what one
+  colour cannot show: shine changes with the angle, and see-through paints depend on what is under them.
+  They still do not enter recipes.
 - **The same paint on two tiles of one photo**: both count as one reading for that photo.
 - **Code not in the catalogue or on the shelf**: listed as unsure, with how to add the paint.
 - **Paint that is not owned or is used up**: its colour is saved, and it stays not owned.
@@ -119,14 +121,15 @@ measured against it change without a photo being sent again.
 **Situation and goal**: the user has painted cards on the desk and a phone. They want better recipes
 without learning colour measurement or arranging a photo studio.
 
-**Shortest path**: one photo and "measure these", then one confirmation. The primer 74.601 Grey is assumed for
-unpainted tiles and is not asked for.
+**Shortest path**: one photo and "measure these", then one confirmation. The reference used
+for the previous photo is proposed again, so it is named only for the first photo or when it changes.
 
 **What the user sees, in order**:
 
 1. The check picture: the photo with every tile outlined and labelled with its code. Beside it, for each
    tile, the measured colour next to the chart colour on the same shaded sphere.
-2. A short list: paints ready to save, unsure ones with possible matches, and skipped ones with reasons.
+2. A short list: paints ready to save, unsure ones with possible matches, and tiles that could not be
+   measured, with reasons. It names the reference used.
 3. Warnings about the photo, at most one line each, with what would help next time.
 4. One question: save these?
 5. After saving: how many paints were updated, and which colours moved most from their previous value.
@@ -147,11 +150,11 @@ The user recognises a wrong tile or code in the picture. They never enter coordi
 
 | User action | Agent access | Input | Result |
 | :---- | :---- | :---- | :---- |
-| Measure a card | Tool `swatch_measure`: "Measure paint tiles in a photo. Saves nothing" | Photo file; for each tile its position and paint; positions of reference tiles | Colour per tile, warnings, check picture |
+| Measure a card | Tool `swatch_measure`: "Measure paint tiles in a photo. Saves nothing" | Photo file; for each tile its position and paint; positions of the reference areas and what they are | Colour per tile, warnings, check picture |
 | Save the measured colours | Tool `swatch_save`: "Save confirmed readings from a photo" | The same input, limited to confirmed tiles | Per paint, the colour before and after |
 | See how well a paint is known | Tool `swatch_list`: "List readings by paint or photo" | Optional paint or photo | Readings, spread, measured and chart colour |
 | Remove a reading or a photo | Tool `swatch_remove`: "Remove saved readings" | Photo, optionally one paint | Per paint, the colour before and after |
-| Correct the grey reference | Existing tool `shelf_update` | The primer and its colour | The primer before and after, and how many paints changed |
+| Correct a reference paint | Existing tool `shelf_update` | The paint and its colour | The paint before and after, and how many others changed |
 | Do all this from a photo | Skill `measure-swatches` in the Claude plugin | Photo, then one confirmation | The steps above |
 
 The agent finds the tiles and reads the handwriting. The tool measures the colours, because an agent's
@@ -168,14 +171,17 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
   use a colour estimated by the agent.
 - **FR-003**: Each tile's colour MUST be one representative value that small flaws, such as scratches or
   dust, do not change noticeably.
-- **FR-004**: Colours MUST be corrected for brightness and colour cast using at least one tile of known
+- **FR-004**: Colours MUST be corrected for brightness and colour cast using at least one area of known
   neutral colour in the same photo. Without one, nothing is measured.
-- **FR-005**: The reference MUST be 74.601 Grey by default, and the user MUST be able to name another
-  neutral paint. Its measured colour is used if set, otherwise its chart colour.
-- **FR-006**: With several reference tiles, the correction MUST account for light changing across the card.
+- **FR-005**: The reference MUST be chosen per photo: any known paint, or any other object given with its
+  colour value. No paint, vendor or card layout MUST be built in as the reference. For a paint, its
+  measured colour is used if set, otherwise its chart colour. The reference of the last saved photo MUST be
+  available, so that the agent can propose it. A clearly coloured reference MUST be refused with the reason.
+- **FR-006**: With several reference areas, the correction MUST account for light changing across the card.
 - **FR-007**: Overexposed or too dark tiles MUST be left out with a reason. Uneven tiles, uneven light and
   a reference known only by its chart colour MUST each give a warning.
-- **FR-008**: Only matte and satin paints MUST be measured. Others are skipped with a note.
+- **FR-008**: Paints of every product type MUST be measurable. For types whose look one colour cannot
+  describe, such as metallics and washes, the result MUST say so. Which types recipes may use does not change.
 - **FR-009**: A problem with one tile MUST NOT prevent results for the others.
 - **FR-010**: The result MUST include the check picture described in UX Design.
 
@@ -216,7 +222,7 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
 
 - **Swatch photo**: a picture of one or more cards, recognised by its content, with file name and date.
 - **Tile**: a painted area in the photo, with its position and paint.
-- **Reference tile**: a tile of known neutral colour, by default primed with 74.601 Grey.
+- **Reference**: a neutral area of known colour in the photo: a paint, or another object with a colour value.
 - **Reading**: what one photo says about one paint, before correction, with the reference it depends on.
 - **Measured colour**: the colour of a paint given by hand, or worked out from its readings. Kept apart from
   the chart colour.
@@ -229,7 +235,7 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
   confirmation.
 - **SC-002**: For computer-made test photos with known colours, known light and no camera effects, every
   measured colour is within delta E00 1 of the true one, including with light that changes evenly across the
-  card and four reference tiles.
+  card and four reference areas.
 - **SC-003**: A photo with 20 tiles is measured, including the check picture, within 5 seconds.
 - **SC-004**: With three readings where one is off by delta E00 20 and the others are within 2 of the true
   colour, the measured colour is within 3 of the true one.
@@ -246,10 +252,10 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
   reference colour or the same lamp every time.
 - Cards are white plastic with raised tiles, one paint per tile, dry, with the code handwritten beside it.
   Other layouts work too, because the agent gives the tile positions.
-- Unpainted tiles are primed with 74.601 Grey, confirmed by the user. Its chart colour `#C0C0C2` is used
-  until a better value is known.
+- The user's current cards have unpainted tiles primed with 74.601 Grey, which can serve as reference. This
+  is an example, not a rule of the tool.
 - Photos come from a phone in any light, including a table light. Indirect daylight is recommended but not
-  required. The bare card is not used as a reference, because its exact white is unknown.
+  required.
 - One reference corrects brightness and colour cast. It cannot correct a lamp that distorts some colours
   more than others.
 - The agent can see the photo and give the tool a file it can open.
@@ -257,4 +263,4 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
 
 **Out of scope**: swatches of mixed paints and correcting how strongly black or other paints affect a mix,
 finding tiles without an agent, colour charts with many fields, colour meters beyond typing in their
-value, metallic and transparent paints, and a desktop interface.
+value, showing metallic shine or transparency, using more product types in recipes, and a desktop interface.
