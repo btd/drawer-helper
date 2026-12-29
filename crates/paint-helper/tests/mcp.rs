@@ -380,6 +380,12 @@ async fn searches_the_catalogue() {
     assert!(answer.data["total"].as_u64().unwrap() > 3 && answer.text.contains("more"));
 
     let answer = session
+        .call("paint_search", json!({ "query": "wash black" }))
+        .await;
+    let paints = answer.data["paints"].as_array().unwrap();
+    assert!(paints.iter().any(|p| p["product_type"] == "wash"));
+
+    let answer = session
         .call("paint_search", json!({ "query": "unobtainium" }))
         .await;
     assert_eq!(answer.data, json!({ "paints": [], "total": 0 }));

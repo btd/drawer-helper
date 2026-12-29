@@ -29,6 +29,17 @@ use paint_core::{
 use paint_desktop::{Desk, Start, prepare, words::ARTIFICIAL};
 use serde_json::{Value, json};
 
+/// Leads to the search of the shelf.
+pub const FIND: &str = if cfg!(target_os = "macos") {
+    "cmd-f"
+} else {
+    "ctrl-f"
+};
+const SELECT_ALL: &str = if cfg!(target_os = "macos") {
+    "cmd-a"
+} else {
+    "ctrl-a"
+};
 const PATIENCE: Duration = Duration::from_secs(8);
 
 /// A knight whose shelf is in the data folder too.
@@ -102,7 +113,7 @@ pub fn new_desk(
     if language == ARTIFICIAL.code {
         start.memory.language = Some(language.into());
     }
-    let desk = cx.new(|cx| Desk::new(data, start, Arc::new(|| ()), cx));
+    let desk = cx.new(|cx| Desk::new(data, start, Arc::new(|| ()), window, cx));
     let root = Root::new(desk.clone(), window, cx);
     (desk, root)
 }
@@ -117,6 +128,17 @@ pub fn open(cx: &mut TestAppContext, knight: &Knight, stored: &Stored) -> Screen
         let labels = s.labels(cx);
         // The title of the recipes, and at least one more text for the button in the list.
         labels.iter().filter(|l| l.starts_with(area)).count() >= 2
+    });
+    screen
+}
+
+/// Opens the shelf and waits for its paints.
+pub fn shelf(cx: &mut TestAppContext, data: &Path) -> Screen {
+    let screen = start(cx, data);
+    screen.refresh(cx);
+    screen.press(cx, FIND);
+    screen.wait_until(cx, "the shelf", |s, cx| {
+        s.desk.read_with(cx, |desk, _| !desk.is_waiting())
     });
     screen
 }
@@ -238,6 +260,24 @@ impl Screen {
     pub fn press(&self, cx: &mut TestAppContext, key: &str) {
         self.update(cx, |window, cx| window.press(key, cx));
         self.refresh(cx);
+    }
+
+    /// Types into what has the focus.
+    pub fn input(&self, cx: &mut TestAppContext, text: &str) {
+        self.update(cx, |window, cx| window.input(text, cx));
+        self.refresh(cx);
+    }
+
+    /// Fills a field of the form for a new paint.
+    pub fn desk_input(&self, cx: &mut TestAppContext, field: &str, text: &str) {
+        self.click(cx, &format!("field-{field}"));
+        self.press(cx, SELECT_ALL);
+        self.input(cx, text);
+    }
+
+    /// Whether a text contains this one.
+    pub fn mentions(&self, cx: &mut TestAppContext, text: &str) -> bool {
+        self.labels(cx).iter().any(|l| l.contains(text))
     }
 
     pub fn find(&self, cx: &mut TestAppContext, id: &str) -> ElementSnapshot {

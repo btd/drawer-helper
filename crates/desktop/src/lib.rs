@@ -3,17 +3,26 @@
 use std::{collections::HashMap, path::Path, path::PathBuf, sync::Arc, time::Duration};
 
 use futures::{StreamExt as _, channel::mpsc};
+use gpui_kit::component;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, FocusHandle, KeyBinding, Pixels, RenderImage, ScrollHandle,
-    SharedString, Task, Window, WindowBounds, WindowHandle, WindowOptions, actions,
+    AnyElement, App, Bounds, Context, Entity, Focusable as _, KeyBinding, Pixels, RenderImage,
+    ScrollHandle, SharedString, Task, Window, WindowBounds, WindowHandle, WindowOptions, actions,
     assets::Assets,
-    component::{Root, Theme, ThemeMode},
+    component::{
+        Root, Theme, ThemeMode,
+        input::{InputEvent, InputState},
+    },
     div, point,
     prelude::*,
     px, size,
 };
 use image::{Frame as Page, RgbImage, RgbaImage};
-use paint_core::message::PictureProblem;
+use paint_core::{
+    catalogue::{PaintRef, ProductType},
+    colour::Colour,
+    message::PictureProblem,
+    shelf::{Details, NewPaint},
+};
 
 pub mod look;
 pub mod memory;
@@ -23,9 +32,9 @@ pub mod words;
 pub mod work;
 
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
-use state::{Notice, Place, State};
+use state::{FormProblem, Notice, Place, Side, State};
 use words::{Language, Words, choose};
-use work::{Ask, PictureKey, PictureSize, Told, Wake, Work};
+use work::{Ask, PaintId, PictureKey, PictureSize, Told, Wake, Work};
 
 /// Not translated, because it is a name.
 pub const NAME: &str = "Paint Helper";
@@ -33,13 +42,14 @@ const SMALLEST: f32 = 480.0;
 /// How long the window must rest before its place is remembered.
 const REST: Duration = Duration::from_millis(500);
 
-const QUIT: &str = if cfg!(target_os = "macos") {
-    "cmd-q"
+/// Quit and find.
+const KEYS: [&str; 2] = if cfg!(target_os = "macos") {
+    ["cmd-q", "cmd-f"]
 } else {
-    "ctrl-q"
+    ["ctrl-q", "ctrl-f"]
 };
 
-actions!(desk, [Next, Previous, Quit]);
+actions!(desk, [Next, Previous, Quit, Find, Leave]);
 
 enum Shown {
     Asked,
@@ -52,10 +62,51 @@ pub struct Desk {
     pub words: Words,
     work: Work,
     pictures: HashMap<PictureKey, Shown>,
-    areas: Vec<FocusHandle>,
     recipes: ScrollHandle,
+    area_list: ScrollHandle,
+    project_list: ScrollHandle,
+    paint_list: ScrollHandle,
+    side: ScrollHandle,
+    search: Entity<InputState>,
+    form: Form,
     frame: Option<Frame>,
     remember_frame: Option<Task<()>>,
+}
+
+/// A paint that is not in the catalogue.
+struct Form {
+    vendor: Entity<InputState>,
+    code: Entity<InputState>,
+    name: Entity<InputState>,
+    colour: Entity<InputState>,
+    kind: Option<ProductType>,
+}
+
+impl Form {
+    fn inputs(&self) -> [&Entity<InputState>; 4] {
+        [&self.vendor, &self.code, &self.name, &self.colour]
+    }
+
+    /// Fails if the colour code is not one.
+    fn read(&self, cx: &App) -> Result<NewPaint, FormProblem> {
+        let [vendor, code, name, colour] = self.inputs().map(|input| {
+            let text = input.read(cx).value().trim().to_owned();
+            (!text.is_empty()).then_some(text)
+        });
+        let with_hash = |c: String| format!("#{}", c.trim_start_matches('#'));
+        let chart_colour = colour
+            .map(|c| Colour::parse(&with_hash(c).into()))
+            .transpose()
+            .map_err(|_| FormProblem::InvalidColour)?;
+        Ok(NewPaint {
+            paint: PaintRef { vendor, code, name },
+            details: Details {
+                product_type: self.kind,
+                chart_colour,
+                ..Default::default()
+            },
+        })
+    }
 }
 
 /// What the desk starts with.
@@ -77,7 +128,13 @@ impl Start {
 }
 
 impl Desk {
-    pub fn new(data_dir: &Path, start: Start, wake: Wake, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        data_dir: &Path,
+        start: Start,
+        wake: Wake,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let Start {
             memory,
             problem,
@@ -98,13 +155,47 @@ impl Desk {
             async {}
         })
         .detach();
+        let words = Words::new(language);
+        component::set_locale(language.code);
+        let mut input = || cx.new(|cx| InputState::new(window, cx));
+        let search = input();
+        let form = Form {
+            vendor: input(),
+            code: input(),
+            name: input(),
+            colour: input(),
+            kind: None,
+        };
+        search.update(cx, |search, cx| {
+            search.set_placeholder(words.get("find"), window, cx);
+        });
+        cx.subscribe_in(&search, window, |desk, _, event, window, cx| match event {
+            InputEvent::Change => desk.search_changed(cx),
+            InputEvent::PressEnter { .. } => desk.add_only_match(window, cx),
+            _ => {}
+        })
+        .detach();
+        for input in form.inputs() {
+            cx.subscribe_in(input, window, |desk, _, event, _, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    desk.add_new(cx);
+                }
+            })
+            .detach();
+        }
+        listen(window, cx);
         Self {
             state,
-            words: Words::new(language),
+            words,
             work,
             pictures: HashMap::new(),
-            areas: Vec::new(),
             recipes: ScrollHandle::new(),
+            area_list: ScrollHandle::new(),
+            project_list: ScrollHandle::new(),
+            paint_list: ScrollHandle::new(),
+            side: ScrollHandle::new(),
+            search,
+            form,
             frame: memory.window,
             remember_frame: None,
         }
@@ -148,6 +239,13 @@ impl Desk {
                         self.pictures.insert(key, shown);
                     }
                 }
+                Told::Shelf(paints) => self.state.shelf_read(paints),
+                Told::Added(outcome) => {
+                    if self.state.added(outcome) && self.state.place == Place::Shelf {
+                        self.to_search(window, cx);
+                    }
+                }
+                Told::Owned(outcome) => self.state.owned(outcome),
                 Told::NotRemembered(problem) => {
                     self.state.notify(Notice::MemoryNotSaved(problem));
                 }
@@ -164,6 +262,7 @@ impl Desk {
         let is_loading = match self.state.place {
             Place::Projects => self.state.list.is_none(),
             Place::Project => !self.state.open.as_ref().is_some_and(is_open),
+            Place::Shelf => self.state.shelf.paints.is_none() || self.state.shelf.is_saving,
         };
         is_loading || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
@@ -174,9 +273,6 @@ impl Desk {
     }
 
     fn shown_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let areas = self.state.open.as_ref().map_or(0, |o| o.areas().len());
-        self.areas
-            .resize_with(areas, || cx.focus_handle().tab_stop(true));
         self.ask_pictures();
         window.set_window_title(&self.title());
         cx.notify();
@@ -186,6 +282,7 @@ impl Desk {
         match self.state.place {
             Place::Projects => NAME.to_owned(),
             Place::Project => format!("{} – {NAME}", self.project_name()),
+            Place::Shelf => format!("{} – {NAME}", self.words.get("shelf")),
         }
     }
 
@@ -254,6 +351,9 @@ impl Desk {
 
     fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         self.state.go(place);
+        if place == Place::Shelf && self.state.shelf.paints.is_none() {
+            self.work.ask(Ask::Shelf);
+        }
         self.shown_changed(window, cx);
     }
 
@@ -281,8 +381,137 @@ impl Desk {
         self.change(cx, window, |open| open.pick_picture(label));
     }
 
-    pub fn choose_language(&mut self, language: &'static Language, cx: &mut Context<Self>) {
+    pub fn open_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Place::Shelf, window, cx);
+    }
+
+    /// To the search, from any place.
+    fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_shelf(window, cx);
+        self.to_search(window, cx);
+    }
+
+    /// Ready for the next paint: what is typed replaces the text.
+    fn to_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |search, cx| {
+            search.focus(window, cx);
+            search.select_all_from_edit_menu(window, cx);
+        });
+    }
+
+    fn search_changed(&mut self, cx: &mut Context<Self>) {
+        self.state.shelf.query = self.search.read(cx).value().to_string();
+        self.paint_list.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |search, cx| search.set_value("", window, cx));
+        self.search_changed(cx);
+        self.to_search(window, cx);
+    }
+
+    fn add_only_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let found = self.state.found(|kind| self.words.product_type(kind));
+        if let Some([paint]) = found.as_ref().map(|f| f.not_owned.as_slice()) {
+            let paint = PaintId::of(paint);
+            self.add(&paint, window, cx);
+        }
+    }
+
+    pub fn add(&mut self, paint: &PaintId, _: &mut Window, cx: &mut Context<Self>) {
+        let new = NewPaint {
+            paint: paint.to_ref(),
+            ..Default::default()
+        };
+        self.save_paint(new, cx);
+    }
+
+    fn save_paint(&mut self, new: NewPaint, cx: &mut Context<Self>) {
+        if !self.state.shelf.is_saving {
+            self.state.shelf.is_saving = true;
+            self.work.ask(Ask::Add(Box::new(new)));
+            cx.notify();
+        }
+    }
+
+    /// Adds or removes a paint without losing what is known about it.
+    pub fn own(&mut self, paint: PaintId, owned: bool, cx: &mut Context<Self>) {
+        if !self.state.shelf.is_saving {
+            self.state.shelf.is_saving = true;
+            self.work.ask(Ask::Own(paint, owned));
+            cx.notify();
+        }
+    }
+
+    pub fn open_paint(&mut self, paint: PaintId, cx: &mut Context<Self>) {
+        self.open_side(Some(Side::Paint(paint)), cx);
+    }
+
+    fn open_side(&mut self, side: Option<Side>, cx: &mut Context<Self>) {
+        self.state.shelf.side = side;
+        self.side.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    /// The form for a paint that is not in the catalogue, with what was searched for.
+    fn describe_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let searched = self.state.shelf.query.trim().to_owned();
+        let is_code = searched.chars().any(|c| c.is_ascii_digit());
+        let empty = String::new();
+        let (code, name) = if is_code {
+            (&searched, &empty)
+        } else {
+            (&empty, &searched)
+        };
+        let texts = [&empty, code, name, &empty].map(String::clone);
+        for (input, text) in self.form.inputs().into_iter().zip(texts) {
+            input.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+        self.form.kind = None;
+        self.form
+            .vendor
+            .update(cx, |vendor, cx| vendor.focus(window, cx));
+        self.open_side(Some(Side::New(None)), cx);
+    }
+
+    fn add_new(&mut self, cx: &mut Context<Self>) {
+        match self.form.read(cx) {
+            Ok(new) => self.save_paint(new, cx),
+            Err(problem) => {
+                self.state.shelf.side = Some(Side::New(Some(problem)));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Escape: clears the search, or closes what is opened.
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.place != Place::Shelf {
+            return;
+        }
+        let is_searching = self.search.focus_handle(cx).is_focused(window);
+        let has_text = !self.state.shelf.query.is_empty();
+        if has_text && (is_searching || self.state.shelf.side.is_none()) {
+            self.clear_search(window, cx);
+        } else {
+            self.open_side(None, cx);
+        }
+    }
+
+    pub fn choose_language(
+        &mut self,
+        language: &'static Language,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.words = Words::new(language);
+        component::set_locale(language.code);
+        let find = self.words.get("find");
+        self.search
+            .update(cx, |search, cx| search.set_placeholder(find, window, cx));
+        window.set_window_title(&self.title());
         let code = language.code.to_owned();
         self.work.ask(Ask::Remember(Remember::Language(code)));
         cx.notify();
@@ -314,6 +543,7 @@ impl Render for Desk {
         let width = f32::from(window.viewport_size().width);
         let place: AnyElement = match self.state.place {
             Place::Projects => self.projects_page(cx).into_any_element(),
+            Place::Shelf => self.shelf_page(width, window, cx),
             Place::Project => self.project_page(width, cx).into_any_element(),
         };
         div()
@@ -385,7 +615,9 @@ pub fn prepare(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", Next, None),
         KeyBinding::new("shift-tab", Previous, None),
-        KeyBinding::new(QUIT, Quit, None),
+        KeyBinding::new(KEYS[0], Quit, None),
+        KeyBinding::new(KEYS[1], Find, None),
+        KeyBinding::new("escape", Leave, None),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
     // For the whole app, so they also work when nothing has the focus.
@@ -393,11 +625,33 @@ pub fn prepare(cx: &mut App) {
     cx.on_action(|_: &Previous, cx| move_focus(cx, Window::focus_prev));
 }
 
+/// For the whole app, so they also work when nothing has the focus.
+fn listen(window: &Window, cx: &mut Context<Desk>) {
+    let on = |desk: gpui_kit::WeakEntity<Desk>,
+              act: fn(&mut Desk, &mut Window, &mut Context<Desk>)| {
+        let window = window.window_handle();
+        move |cx: &mut App| {
+            let desk = desk.clone();
+            cx.defer(move |cx| {
+                // Fails only if the window was closed in the meantime.
+                let _ = window.update(cx, |_, window, cx| {
+                    desk.update(cx, |desk, cx| act(desk, window, cx))
+                });
+            });
+        }
+    };
+    let find = on(cx.weak_entity(), Desk::find);
+    let leave = on(cx.weak_entity(), Desk::leave);
+    App::on_action(cx, move |_: &Find, cx| find(cx));
+    App::on_action(cx, move |_: &Leave, cx| leave(cx));
+}
+
 fn move_focus(cx: &mut App, to: fn(&mut Window, &mut App)) {
     cx.defer(move |cx| {
         if let Some(window) = cx.active_window() {
             // Fails only if the window was closed in the meantime.
             let _ = window.update(cx, |_, window, cx| to(window, cx));
+            look::follow_focus();
         }
     });
 }
@@ -430,7 +684,7 @@ fn open(data_dir: &Path, cx: &mut App) -> Task<gpui_kit::Result<WindowHandle<Roo
                 }
             })
             .detach();
-            Desk::new(&data_dir, start, wake, cx)
+            Desk::new(&data_dir, start, wake, window, cx)
         });
         cx.new(|cx| Root::new(desk, window, cx))
     })

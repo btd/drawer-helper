@@ -52,6 +52,47 @@ change-moved = The colours of your paints have changed, so this mix now comes ou
 no-picture = No picture belongs to this area.
 picture-failed = This picture cannot be shown.
 
+# Shelf
+shelf = Shelf
+to-shelf = Go to your shelf
+find = Find or add: name, code or type
+only-for = Only for { $project }
+not-on-shelf = Not on your shelf
+count-shown = { $shown } of { $total } are shown. Type more to narrow it down.
+no-matches = No matches
+clear-search = Clear search
+add-other = Add a paint that is not in the list
+empty-shelf = Your shelf is empty
+empty-shelf-how = Type the code or name of a paint you own, then press Enter to add it.
+add = Add
+add-paint = Add { $paint }
+add-to-shelf = Add to shelf
+remove = Remove from shelf
+undo = Undo
+said-added = { $paint } is on your shelf.
+said-owned = { $paint } was already on your shelf.
+said-removed = { $paint } is no longer on your shelf.
+
+# One paint
+colour-photos = { $count ->
+    [one] The colour comes from { $count } photo.
+   *[other] The colour comes from { $count } photos.
+}
+colour-measured = This colour was given by hand.
+colour-chart = This colour comes from the chart of the manufacturer.
+colour-none = The colour is not known.
+chart = Chart
+yours = Yours
+compared-with-chart = Compared with the chart: { $difference }.
+new-paint = New paint
+field-vendor = Manufacturer
+field-code = Code
+field-name = Name
+field-type = Type
+field-colour = Colour code, needed for matte and satin
+colour-invalid = This is not a colour code. It looks like this: #2F6F73.
+code-taken = This code belongs to { $paint } already.
+
 # Messages
 recipe-changed = The recipe for { $area } was changed: { $steps }.
 area-gone = { $area } is no longer in this project.

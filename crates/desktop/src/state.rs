@@ -1,16 +1,20 @@
 //! What is shown: places, choices and messages. Knows no window and no files.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use paint_core::{
+    advice::Wanted,
+    catalogue::{ProductType, ResolvedPaint, search_with},
+    message::Missing,
     plan::{PlanStep, Step},
     project::{ProjectArea, ProjectPicture},
     projects::{DataError, Listing},
+    shelf::{AddOutcome, Updated},
 };
 
 use crate::{
     memory::MemoryProblem,
-    work::{Loaded, Outcome},
+    work::{Loaded, Outcome, PaintId},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,6 +22,7 @@ pub enum Place {
     #[default]
     Projects,
     Project,
+    Shelf,
 }
 
 /// A message that stays until it is closed, or until it no longer applies.
@@ -29,6 +34,64 @@ pub enum Notice {
     LastProjectGone,
     MemoryDamaged(MemoryProblem),
     MemoryNotSaved(MemoryProblem),
+    ShelfNotSaved(Failure),
+}
+
+/// Why something failed. Equal only to itself.
+#[derive(Clone, Debug)]
+pub struct Failure(pub Arc<DataError>);
+
+impl PartialEq for Failure {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Failure {}
+
+/// What happened last on the shelf.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    Added(String),
+    AlreadyOwned(String),
+    /// Can be undone.
+    Removed(PaintId, String),
+}
+
+/// What is wrong with a paint that is not in the catalogue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormProblem {
+    Missing(Vec<Missing>),
+    InvalidColour,
+    /// The code belongs to another paint.
+    Taken(String),
+}
+
+/// What is opened beside the list of paints.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Side {
+    Paint(PaintId),
+    New(Option<FormProblem>),
+}
+
+#[derive(Debug, Default)]
+pub struct ShelfView {
+    pub paints: Option<Outcome<Arc<Vec<ResolvedPaint>>>>,
+    pub query: String,
+    /// Only paints of the open project.
+    pub only_project: bool,
+    pub side: Option<Side>,
+    pub said: Option<Said>,
+    /// A change is being saved.
+    pub is_saving: bool,
+}
+
+/// The paints that fit the search.
+#[derive(Debug, Default)]
+pub struct Found<'a> {
+    /// Owned ones by type, in the order of their codes.
+    pub groups: Vec<(ProductType, Vec<&'a ResolvedPaint>)>,
+    pub not_owned: Vec<&'a ResolvedPaint>,
 }
 
 #[derive(Debug, Default)]
@@ -50,6 +113,7 @@ pub struct State {
     pub place: Place,
     pub list: Option<Outcome<Listing>>,
     pub open: Option<Open>,
+    pub shelf: ShelfView,
     pub notices: Vec<Notice>,
 }
 
@@ -142,6 +206,17 @@ fn is_inside(corners: &[Vec<f64>], x: f64, y: f64) -> bool {
     crossed.count() % 2 == 1
 }
 
+/// The paints that a step is painted with.
+pub fn paints_of(step: &PlanStep) -> impl Iterator<Item = &ResolvedPaint> {
+    let recipe = step.result.recommended.iter();
+    let as_it_is = match &step.result.target.wanted {
+        Wanted::Paint(paint) => Some(paint),
+        Wanted::Colour(_) => None,
+    };
+    let mixed = recipe.flat_map(|r| r.ingredients.iter().map(|i| &i.paint));
+    mixed.chain(as_it_is)
+}
+
 /// What a step is painted with, to find out whether it changed.
 fn recipe_of(step: &PlanStep) -> impl PartialEq + use<> {
     let recipe = step.result.recommended.as_ref();
@@ -216,14 +291,140 @@ impl State {
     pub fn back(&self) -> Option<Place> {
         match self.place {
             Place::Projects => None,
-            Place::Project => Some(Place::Projects),
+            Place::Shelf if self.open.is_some() => Some(Place::Project),
+            Place::Project | Place::Shelf => Some(Place::Projects),
         }
     }
 
     /// Messages about a place do not follow the user to another one. Errors do.
     fn leave_messages(&mut self) {
+        self.notices.retain(|n| {
+            matches!(
+                n,
+                Notice::MemoryDamaged(_) | Notice::MemoryNotSaved(_) | Notice::ShelfNotSaved(_)
+            )
+        });
+        self.shelf.said = None;
+    }
+
+    // Shelf
+
+    /// The paints that fit the search, with the words for a type in the language of the app.
+    pub fn found(&self, type_words: impl Fn(ProductType) -> String) -> Option<Found<'_>> {
+        let Some(Ok(paints)) = &self.shelf.paints else {
+            return None;
+        };
+        let is_searching = !self.shelf.query.trim().is_empty();
+        let fitting = if is_searching {
+            search_with(paints, &self.shelf.query, type_words)
+        } else {
+            paints.iter().filter(|p| p.owned).collect()
+        };
+        let (mut owned, not_owned): (Vec<_>, Vec<_>) = fitting.into_iter().partition(|p| p.owned);
+        if let Some(needed) = self.only_needed() {
+            owned.retain(|p| needed.contains(&PaintId::of(p)));
+        }
+        owned.sort_by(|a, b| (&a.code, &a.vendor).cmp(&(&b.code, &b.vendor)));
+        let groups = ProductType::ALL.into_iter().filter_map(|kind| {
+            let own = owned.iter().filter(|p| p.product_type == kind);
+            let own: Vec<_> = own.copied().collect();
+            (!own.is_empty()).then_some((kind, own))
+        });
+        Some(Found {
+            groups: groups.collect(),
+            not_owned,
+        })
+    }
+
+    pub fn has_paints(&self) -> bool {
+        matches!(&self.shelf.paints, Some(Ok(paints)) if paints.iter().any(|p| p.owned))
+    }
+
+    /// The paints of the chosen recipes, if the shelf is limited to them.
+    fn only_needed(&self) -> Option<HashSet<PaintId>> {
+        let loaded = self.open.as_ref()?.loaded.as_ref()?;
+        self.shelf.only_project.then(|| {
+            let steps = loaded.view.plan.areas.iter().flat_map(|a| &a.steps);
+            steps.flat_map(paints_of).map(PaintId::of).collect()
+        })
+    }
+
+    /// The paint that is opened, as it is now.
+    pub fn opened_paint(&self) -> Option<&ResolvedPaint> {
+        match (&self.shelf.side, &self.shelf.paints) {
+            (Some(Side::Paint(id)), Some(Ok(paints))) => id.find(paints),
+            _ => None,
+        }
+    }
+
+    pub fn shelf_read(&mut self, paints: Outcome<Arc<Vec<ResolvedPaint>>>) {
+        self.shelf.paints = Some(paints);
+        let is_gone = matches!(self.shelf.paints, Some(Ok(_)))
+            && matches!(self.shelf.side, Some(Side::Paint(_)))
+            && self.opened_paint().is_none();
+        if is_gone {
+            self.shelf.side = None;
+        }
+    }
+
+    fn saved(&mut self) {
+        self.shelf.is_saving = false;
         self.notices
-            .retain(|n| matches!(n, Notice::MemoryDamaged(_) | Notice::MemoryNotSaved(_)));
+            .retain(|n| !matches!(n, Notice::ShelfNotSaved(_)));
+    }
+
+    fn not_saved(&mut self, error: Arc<DataError>) {
+        self.shelf.is_saving = false;
+        self.notify(Notice::ShelfNotSaved(Failure(error)));
+    }
+
+    /// Whether the paint is on the shelf now.
+    pub fn added(&mut self, outcome: Outcome<Box<AddOutcome>>) -> bool {
+        let outcome = match outcome {
+            Ok(outcome) => *outcome,
+            Err(error) => {
+                self.not_saved(error);
+                return false;
+            }
+        };
+        self.saved();
+        let (said, paint) = match outcome {
+            AddOutcome::Added { paint } => (Said::Added(paint.label()), paint),
+            AddOutcome::AlreadyOwned { paint } => (Said::AlreadyOwned(paint.label()), paint),
+            AddOutcome::Ambiguous { matches } => {
+                let names: Vec<_> = matches.iter().map(ResolvedPaint::label).collect();
+                self.shelf.side = Some(Side::New(Some(FormProblem::Taken(names.join(", ")))));
+                return false;
+            }
+            AddOutcome::Unknown { missing, closest } => {
+                let problem = match closest.first() {
+                    Some(taken) if missing.is_empty() => FormProblem::Taken(taken.label()),
+                    _ => FormProblem::Missing(missing),
+                };
+                self.shelf.side = Some(Side::New(Some(problem)));
+                return false;
+            }
+        };
+        self.shelf.said = Some(said);
+        if matches!(self.shelf.side, Some(Side::New(_))) {
+            self.shelf.side = Some(Side::Paint(PaintId::of(&paint)));
+        }
+        true
+    }
+
+    pub fn owned(&mut self, outcome: Outcome<Box<Updated>>) {
+        match outcome {
+            Ok(updated) => {
+                self.saved();
+                let paint = &updated.after;
+                self.shelf.said = Some(if paint.owned {
+                    Said::Added(paint.label())
+                } else {
+                    Said::Removed(PaintId::of(paint), paint.label())
+                });
+            }
+            Err(error) => self.not_saved(error),
+        }
     }
 
     pub fn notify(&mut self, notice: Notice) {

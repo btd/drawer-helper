@@ -1,6 +1,6 @@
 //! Known vendor paints, and finding a paint by vendor, code or name.
 
-use std::sync::LazyLock;
+use std::{collections::HashMap, sync::LazyLock};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -209,18 +209,36 @@ pub fn look_up<'a>(paints: &'a [ResolvedPaint], wanted: &PaintRef) -> Lookup<'a>
     }
 }
 
-/// Paints whose vendor, code, name or range contain every word of the query. Exact codes and names
-/// come first, then current paints before discontinued ones.
+/// Paints whose vendor, code, name, range or type contain every word of the query. Exact codes and
+/// names come first, then current paints before discontinued ones.
 pub fn search<'a>(paints: &'a [ResolvedPaint], query: &str) -> Vec<&'a ResolvedPaint> {
+    search_with(paints, query, |_| String::new())
+}
+
+/// Like [`search`], with further words for each type, for example in another language.
+pub fn search_with<'a>(
+    paints: &'a [ResolvedPaint],
+    query: &str,
+    type_words: impl Fn(ProductType) -> String,
+) -> Vec<&'a ResolvedPaint> {
     let words: Vec<String> = query.split_whitespace().map(simplify).collect();
     let words: Vec<_> = words.into_iter().filter(|w| !w.is_empty()).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
     let whole = simplify(query);
+    let mut types: HashMap<ProductType, String> = HashMap::new();
     let mut found: Vec<_> = paints
         .iter()
         .filter(|p| {
             let range = p.range.as_deref().unwrap_or_default();
             let fields = [&p.vendor, &p.code, &p.name, range].map(simplify);
-            !words.is_empty() && words.iter().all(|w| fields.iter().any(|f| f.contains(w)))
+            let kind = types.entry(p.product_type).or_insert_with(|| {
+                let kind = p.product_type;
+                format!("{} {}", kind.name(), simplify(&type_words(kind)))
+            });
+            let fields = fields.iter().chain([&*kind]);
+            words.iter().all(|w| fields.clone().any(|f| f.contains(w)))
         })
         .collect();
     found.sort_by_key(|p| {

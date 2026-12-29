@@ -14,7 +14,7 @@ use std::{
 use gpui_kit::{
     Entity, HeadlessAppContext, WindowHandle, assets::Assets, component::Root, platform, px, size,
 };
-use paint_desktop::{Desk, prepare, state::Place};
+use paint_desktop::{Desk, prepare, state::Place, work::PaintId};
 
 struct Camera {
     cx: HeadlessAppContext,
@@ -128,6 +128,14 @@ fn main() {
             camera.save(&shot, &name("project"));
             camera.update(&shot, |desk, window, cx| desk.choose_area(1, window, cx));
             camera.save(&shot, &name("project-other-area"));
+            camera.update(&shot, |desk, window, cx| desk.open_shelf(window, cx));
+            camera.save(&shot, &name("shelf"));
+            camera.update(&shot, |desk, _, cx| {
+                let code = "72.021".into();
+                let vendor = "Vallejo".into();
+                desk.open_paint(PaintId { vendor, code }, cx);
+            });
+            camera.save(&shot, &name("shelf-paint"));
         }
     }
 }

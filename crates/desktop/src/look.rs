@@ -1,10 +1,17 @@
 //! Greys, sizes and the parts that all places share.
 
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 
 use gpui_kit::{
-    Div, FontWeight, PathBuilder, Rgba, Role, SharedString, Stateful, TestSupportExt as _, canvas,
-    div, point, prelude::*, px, rgb,
+    App, Bounds, Div, Entity, FocusHandle, Focusable as _, FontWeight, PathBuilder, Pixels, Rgba,
+    Role, ScrollHandle, SharedString, Stateful, TestSupportExt as _, Window, canvas,
+    component::input::{Input, InputState},
+    div, point,
+    prelude::*,
+    px, rgb,
 };
 use paint_core::{
     catalogue::ResolvedPaint,
@@ -43,6 +50,70 @@ pub fn grey(colour: u32) -> Rgba {
 
 thread_local! {
     static TEXTS: Cell<usize> = const { Cell::new(0) };
+    static FOCUS: RefCell<HashMap<SharedString, FocusHandle>> = RefCell::default();
+    static FOLLOW: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The focus of the control with this id.
+pub fn focus_of(id: &SharedString, cx: &App) -> FocusHandle {
+    FOCUS.with_borrow_mut(|all| {
+        let new = || cx.focus_handle().tab_stop(true);
+        all.entry(id.clone()).or_insert_with(new).clone()
+    })
+}
+
+/// Scrolls to the control that has the focus, the next time the window is drawn. Only for a focus
+/// that the keyboard moved, so that nobody is pulled back while scrolling.
+pub fn follow_focus() {
+    FOLLOW.set(true);
+}
+
+/// Reports the place of a control that the keyboard has just moved to.
+fn followed(focus: FocusHandle) -> impl IntoElement + use<> {
+    let report = move |bounds, window: &mut Window, _: &mut App| {
+        if focus.is_focused(window) && FOLLOW.take() {
+            window.request_autoscroll(bounds);
+        }
+    };
+    canvas(report, |_, (), _, _| ()).absolute().inset_0()
+}
+
+/// Scrolls vertically, and follows the focus.
+pub fn scroller(id: &'static str, handle: &ScrollHandle, content: impl IntoElement) -> Div {
+    const SPACE: Pixels = px(8.0);
+    let own = handle.clone();
+    let follow = move |_, window: &mut Window, cx: &mut App| {
+        let Some(target) = window.take_autoscroll() else {
+            return;
+        };
+        let (view, mut offset) = (own.bounds(), own.offset());
+        if target.top() < view.top() + SPACE {
+            offset.y += view.top() + SPACE - target.top();
+        } else if target.bottom() > view.bottom() - SPACE {
+            offset.y -= target.bottom() + SPACE - view.bottom();
+        } else {
+            return;
+        }
+        offset.y = offset.y.min(px(0.0));
+        own.set_offset(offset);
+        window.defer(cx, |window, _| window.refresh());
+    };
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .min_h_0()
+        .child(
+            div()
+                .id(id)
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(handle)
+                .child(content),
+        )
+        .child(canvas(follow, |_, (), _, _| ()).absolute().size_0())
 }
 
 /// Numbers the texts of a picture of the window anew. Call it before drawing.
@@ -75,16 +146,21 @@ pub fn dim(content: impl Into<SharedString>) -> impl IntoElement + Styled {
 }
 
 /// What can be pressed. The label is for screen readers.
-pub fn control(
-    id: impl Into<SharedString>,
-    label: impl Into<SharedString>,
-) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder {
+pub fn control<I: Into<SharedString>, L: Into<SharedString>>(
+    id: I,
+    label: L,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L>
+{
+    let id = id.into();
+    let focus = focus_of(&id, cx);
     div()
-        .id(id.into())
+        .id(id)
+        .relative()
         .role(Role::Button)
         .aria_label(label.into())
         .test_support()
-        .tab_index(0)
+        .track_focus(&focus)
         .min_h(px(CONTROL))
         .min_w(px(CONTROL))
         .rounded(px(8.0))
@@ -93,19 +169,87 @@ pub fn control(
         .border_color(grey(GROUND).alpha(0.0))
         .hover(|s| s.bg(grey(RAISED)))
         .focus_visible(|s| s.border_color(grey(ACCENT)))
+        .child(followed(focus))
 }
 
 /// A button with a frame and a text.
-pub fn button(
-    id: impl Into<SharedString>,
-    label: impl Into<SharedString>,
-) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder {
+pub fn button<I: Into<SharedString>, L: Into<SharedString>>(
+    id: I,
+    label: L,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L>
+{
     let label = label.into();
-    control(id, label.clone())
+    control(id, label.clone(), cx)
         .flex()
         .items_center()
         .justify_center()
         .child(framed().px_3().child(label))
+}
+
+/// The one button for what is most likely wanted. At most one per place.
+pub fn main_button<I: Into<SharedString>, L: Into<SharedString>>(
+    id: I,
+    label: L,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L>
+{
+    let label = label.into();
+    let face = framed()
+        .px_3()
+        .justify_center()
+        .bg(grey(TEXT))
+        .text_color(grey(GROUND))
+        .font_weight(FontWeight::SEMIBOLD);
+    control(id, label.clone(), cx)
+        .flex()
+        .child(face.child(label))
+}
+
+/// One of several choices. The chosen one is marked by shape and colour.
+pub fn choice<I: Into<SharedString>, L: Into<SharedString>>(
+    id: I,
+    label: L,
+    is_chosen: bool,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L>
+{
+    let label = label.into();
+    let face = framed()
+        .gap_2()
+        .px_3()
+        .when(is_chosen, |d| d.child(current_bar()))
+        .child(label.clone());
+    control(id, label, cx)
+        .aria_selected(is_chosen)
+        .when(is_chosen, |d| d.bg(grey(RAISED)))
+        .child(face)
+}
+
+/// A field for one line of text.
+pub fn field(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    state: &Entity<InputState>,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let focus = state.focus_handle(cx);
+    let is_focused = focus.is_focused(window);
+    let input = Input::new(state)
+        .id(id)
+        .aria_label(label)
+        .appearance(false)
+        .text_size(px(SMALL_TEXT + 2.0));
+    let face = framed().bg(grey(GROUND)).px_1().child(input);
+    div()
+        .relative()
+        .min_h(px(CONTROL))
+        .rounded(px(8.0))
+        .border(px(RING))
+        .border_color(grey(ACCENT).alpha(if is_focused { 1.0 } else { 0.0 }))
+        .child(face)
+        .child(followed(focus))
 }
 
 /// The frame of a control lies inside the ring of the focus, so both are visible.
@@ -169,10 +313,7 @@ pub fn sample(words: &Words, colour: Option<Lab>, side: f32) -> Stateful<Div> {
 }
 
 fn cross() -> impl IntoElement {
-    let paint = |bounds: gpui_kit::Bounds<gpui_kit::Pixels>,
-                 (),
-                 window: &mut gpui_kit::Window,
-                 _: &mut gpui_kit::App| {
+    let paint = |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
         let mut line = PathBuilder::stroke(px(3.0));
         line.move_to(bounds.origin + point(px(0.0), bounds.size.height));
         line.line_to(bounds.origin + point(bounds.size.width, px(0.0)));
@@ -217,5 +358,5 @@ pub fn paint_line(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Di
             .child(big(n.to_string()))
             .child(dim(words.count("drops", n.into())))
     });
-    div().flex().gap_3().children(amount).child(about)
+    div().flex().min_w_0().gap_3().children(amount).child(about)
 }

@@ -4,7 +4,7 @@ mod common;
 
 use std::fs;
 
-use common::{Screen, data, knight, mark, start_in};
+use common::{FIND, Screen, data, knight, mark, start_in};
 use gpui_kit::{TestAppContext, px};
 use serde_json::json;
 
@@ -52,10 +52,36 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
             });
             check(cx, &screen, &own, width);
             if place.is_some() {
+                let shelf = |screen: &Screen, cx: &mut TestAppContext| {
+                    screen.press(cx, FIND);
+                    screen.wait_until(cx, "the shelf", |s, cx| {
+                        s.desk.read_with(cx, |desk, _| !desk.is_waiting())
+                    });
+                };
                 for area in 1..project.areas.len() {
                     screen.click(cx, &format!("area-{area}"));
                     check(cx, &screen, &own, width);
                 }
+                shelf(&screen, cx);
+                check(cx, &screen, &own, width);
+                screen.input(cx, "zzz");
+                check(cx, &screen, &own, width);
+                screen.click(cx, "add-other");
+                screen.click(cx, "add-new");
+                screen.wait_until(cx, "asking", |s, cx| {
+                    s.desk.read_with(cx, |desk, _| !desk.is_waiting())
+                });
+                check(cx, &screen, &own, width);
+                screen.press(cx, "escape");
+                screen.press(cx, "escape");
+                screen.click(cx, "paint-Vallejo-72.021");
+                check(cx, &screen, &own, width);
+                screen.click(cx, "remove");
+                screen.wait_until(cx, "removing", |s, cx| {
+                    s.desk.read_with(cx, |desk, _| !desk.is_waiting())
+                });
+                check(cx, &screen, &own, width);
+                screen.click(cx, "undo");
             }
         }
     }

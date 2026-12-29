@@ -54,6 +54,48 @@ change-moved = Цвета ваших красок изменились, поэт
 no-picture = У этого участка нет изображения.
 picture-failed = Это изображение нельзя показать.
 
+# Полка
+shelf = Полка
+to-shelf = Перейти к полке
+find = Название, код или тип краски
+only-for = Только для { $project }
+not-on-shelf = Нет на полке
+count-shown = Показано { $shown } из { $total }. Введите больше, чтобы сузить поиск.
+no-matches = Ничего не найдено
+clear-search = Очистить поиск
+add-other = Добавить краску, которой нет в списке
+empty-shelf = Полка пуста
+empty-shelf-how = Введите код или название своей краски и нажмите Enter, чтобы добавить её.
+add = Добавить
+add-paint = Добавить { $paint }
+add-to-shelf = Добавить на полку
+remove = Убрать с полки
+undo = Отменить
+said-added = Теперь на полке: { $paint }.
+said-owned = Уже была на полке: { $paint }.
+said-removed = Убрана с полки: { $paint }.
+
+# Одна краска
+colour-photos = { $count ->
+    [one] Цвет измерен по { $count } фотографии.
+    [few] Цвет измерен по { $count } фотографиям.
+   *[many] Цвет измерен по { $count } фотографиям.
+}
+colour-measured = Цвет указан вручную.
+colour-chart = Цвет из таблицы производителя.
+colour-none = Цвет неизвестен.
+chart = Таблица
+yours = Ваш
+compared-with-chart = По сравнению с таблицей: { $difference }.
+new-paint = Новая краска
+field-vendor = Производитель
+field-code = Код
+field-name = Название
+field-type = Тип
+field-colour = Код цвета, нужен для матовых и полуматовых
+colour-invalid = Это не код цвета. Он выглядит так: #2F6F73.
+code-taken = Этот код уже у другой краски: { $paint }.
+
 # Сообщения
 recipe-changed = Рецепт участка { $area } изменён: { $steps }.
 area-gone = Участка { $area } больше нет в этом проекте.

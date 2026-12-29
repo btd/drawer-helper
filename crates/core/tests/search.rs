@@ -2,7 +2,7 @@ mod common;
 
 use common::paints_with;
 use paint_core::{
-    catalogue::{PaintRef, ProductType, built_in, search},
+    catalogue::{PaintRef, ProductType, built_in, search, search_with},
     shelf::{Details, NewPaint, ShelfStore},
 };
 
@@ -54,4 +54,33 @@ fn finds_paints_added_by_hand() {
     store.add(vec![NewPaint { paint, details }]).unwrap();
     let paints = store.paints().unwrap();
     assert_eq!(search(&paints, "odd").len(), 1);
+}
+
+#[test]
+fn finds_by_type() {
+    let paints = paints_with(&[]);
+    let washes = search(&paints, "wash black");
+    assert!(washes.iter().any(|p| p.product_type == ProductType::Wash));
+    let all = search(&paints, "WASH");
+    let count = |of: &[_]| {
+        let is_wash =
+            |p: &&&paint_core::catalogue::ResolvedPaint| p.product_type == ProductType::Wash;
+        of.iter().filter(is_wash).count()
+    };
+    let every: Vec<_> = paints.iter().collect();
+    assert!(count(&every) > 0);
+    assert_eq!(count(&all), count(&every));
+}
+
+#[test]
+fn finds_by_type_in_the_language_of_the_client() {
+    let paints = paints_with(&[]);
+    let russian = |kind| match kind {
+        ProductType::Wash => "Проливка".to_owned(),
+        _ => String::new(),
+    };
+    assert!(search(&paints, "проливка").is_empty());
+    let found = search_with(&paints, "проливка", russian);
+    assert!(!found.is_empty());
+    assert!(found.iter().all(|p| p.product_type == ProductType::Wash));
 }

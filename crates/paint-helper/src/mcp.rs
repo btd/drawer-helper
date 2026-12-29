@@ -56,7 +56,7 @@ struct TargetInput {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PaintSearchInput {
-    /// Any words from vendor, article code, name or range, for example "game color blue".
+    /// Any words from vendor, article code, name, range or type, for example "game color blue" or "wash black".
     query: String,
     /// Most paints to return. Default 20.
     #[serde(default)]
@@ -336,7 +336,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Find paints in the catalogue and on the shelf by vendor, name or article code.",
+        description = "Find paints in the catalogue and on the shelf by vendor, name, article code, range or type.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn paint_search(

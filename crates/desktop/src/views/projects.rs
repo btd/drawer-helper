@@ -7,7 +7,6 @@ use super::{column, row, told};
 use crate::{
     Desk, Shown,
     look::{self, grey},
-    words::LANGUAGES,
     work::PictureSize,
 };
 
@@ -15,15 +14,7 @@ const PICTURE: f32 = 120.0;
 
 impl Desk {
     pub(crate) fn projects_page(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let page = div()
-            .id("projects")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p_6();
+        let page = column().min_h_full().gap_4().p_6();
         let page = match &self.state.list {
             None => page.child(look::dim(self.words.get("loading"))),
             Some(Err(error)) => page.child(told(self.words.data_error(error))),
@@ -33,17 +24,21 @@ impl Desk {
                     card().child(told(problem))
                 });
                 let is_empty = list.projects.is_empty() && list.damaged.is_empty();
+                let to_shelf = look::button("to-shelf", self.words.get("to-shelf"), cx)
+                    .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)));
                 let cards = list.projects.iter().map(|p| self.project_card(p, cx));
                 let cards: Vec<_> = cards.collect();
                 page.when(is_empty, |d| {
                     d.child(look::big(self.words.get("no-projects")))
                         .child(look::text(self.words.get("no-projects-how")))
+                        .child(row().child(to_shelf))
                 })
                 .children(damaged)
                 .child(div().flex().flex_wrap().gap_4().children(cards))
             }
         };
-        page.child(div().flex_1()).child(self.languages(cx))
+        let page = page.child(div().flex_1()).child(self.languages(cx));
+        look::scroller("projects", &self.project_list, page).flex_1()
     }
 
     fn project_card(&self, stored: &Stored, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -78,7 +73,7 @@ impl Desk {
             }
             _ => div().into_any_element(),
         };
-        look::control(format!("project-{folder}"), label)
+        look::control(format!("project-{folder}"), label, cx)
             .w(px(420.0))
             .max_w_full()
             .child(
@@ -106,30 +101,6 @@ impl Desk {
             .on_click(cx.listener(move |desk, _, window, cx| {
                 desk.open_project(&folder, window, cx);
             }))
-    }
-
-    /// Languages under their own names, so they can be found from any language.
-    fn languages(&self, cx: &mut Context<Self>) -> Div {
-        let buttons = LANGUAGES.iter().map(|language| {
-            let is_current = *language == *self.words.language;
-            look::control(format!("language-{}", language.code), language.name)
-                .aria_selected(is_current)
-                .when(is_current, |d| d.bg(grey(look::RAISED)))
-                .child(
-                    look::framed()
-                        .gap_2()
-                        .px_3()
-                        .when(is_current, |d| d.child(look::current_bar()))
-                        .child(language.name),
-                )
-                .on_click(cx.listener(move |desk, _, _, cx| desk.choose_language(language, cx)))
-        });
-        let buttons: Vec<_> = buttons.collect();
-        row()
-            .flex_wrap()
-            .gap_2()
-            .child(look::dim(self.words.get("language")))
-            .children(buttons)
     }
 }
 

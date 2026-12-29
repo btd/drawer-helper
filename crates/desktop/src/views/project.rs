@@ -4,11 +4,11 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, Corners, Div, KeyDownEvent, PathBuilder, Pixels,
-    RenderImage, Role, Size, TestSupportExt as _, Window, canvas, div, point, prelude::*, px, size,
+    RenderImage, Role, SharedString, Size, TestSupportExt as _, Window, canvas, div, point,
+    prelude::*, px, size,
 };
 use paint_core::{
     advice::{Advice, Recipe, Wanted},
-    catalogue::ResolvedPaint,
     colour::difference,
     plan::{AreaPlan, PlanStep, RecipeFrom},
     project::{ProjectArea, ShelfChange},
@@ -20,7 +20,7 @@ use super::{column, row, told};
 use crate::{
     Desk, Shown,
     look::{self, grey},
-    state::Open,
+    state::{Open, paints_of},
     words::Told,
     work::{Loaded, PictureSize},
 };
@@ -62,6 +62,10 @@ fn paint_outline(outline: &Outline, bounds: Bounds<Pixels>, window: &mut Window)
     }
 }
 
+fn area_id(index: usize) -> SharedString {
+    format!("area-{index}").into()
+}
+
 fn is_done(area: &ProjectArea) -> bool {
     let mut steps = area.steps.iter();
     steps.clone().any(|s| s.done) && steps.all(|s| s.done || s.optional)
@@ -84,17 +88,13 @@ impl Desk {
         let recipes = self.recipes(open, loaded);
         let page = div().flex_1().min_h_0().flex();
         if width >= WIDE {
-            let recipes = div()
-                .id("recipes")
-                .track_scroll(&self.recipes)
+            let recipes = look::scroller("recipes", &self.recipes, recipes)
                 .flex_none()
                 .w(px(RECIPES))
                 .h_full()
-                .overflow_y_scroll()
                 .bg(grey(look::PANEL))
                 .border_l_1()
-                .border_color(grey(look::LINE))
-                .child(recipes);
+                .border_color(grey(look::LINE));
             let picture = self.picture_part(open, cx).flex_1().h_full();
             return page
                 .child(areas)
@@ -103,17 +103,8 @@ impl Desk {
                 .into_any_element();
         }
         let picture = self.picture_part(open, cx).flex_none().h(px(PICTURE));
-        let below = div()
-            .id("recipes")
-            .track_scroll(&self.recipes)
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .child(recipes.flex_none())
-            .child(picture);
+        let both = column().child(recipes.flex_none()).child(picture);
+        let below = look::scroller("recipes", &self.recipes, both).flex_1();
         page.when(width < NARROW, |d| d.flex_col())
             .child(areas)
             .child(below)
@@ -127,17 +118,16 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let chosen = open.chosen();
-        let areas = open.areas().iter().zip(&self.areas).enumerate();
-        let buttons = areas.map(|(index, (area, focus))| {
+        let areas = open.areas().iter().enumerate();
+        let buttons = areas.map(|(index, area)| {
             let is_current = index == chosen;
             let done = is_done(area).then(|| self.words.get("done"));
             let label = match &done {
                 Some(done) => format!("{}. {done}", area.name()),
                 None => area.name().to_owned(),
             };
-            look::control(format!("area-{index}"), label)
+            look::control(area_id(index), label, cx)
                 .aria_selected(is_current)
-                .track_focus(focus)
                 .when(is_current, |d| d.bg(grey(look::RAISED)))
                 .flex()
                 .items_center()
@@ -162,22 +152,24 @@ impl Desk {
                 }))
         });
         let buttons: Vec<_> = buttons.collect();
-        div()
+        let list = div().flex().gap_1().p_2().children(buttons);
+        let list = if is_narrow {
+            list.flex_wrap()
+        } else {
+            list.flex_col()
+        };
+        look::scroller("areas-inside", &self.area_list, list)
             .id("areas")
             .role(Role::List)
             .aria_label(self.words.get("areas"))
             .test_support()
             .flex_none()
-            .flex()
-            .gap_1()
-            .p_2()
             .border_color(grey(look::LINE))
-            .overflow_y_scroll()
             .map(|d| {
                 if is_narrow {
-                    d.flex_wrap().max_h(px(170.0)).border_b_1()
+                    d.max_h(px(170.0)).border_b_1()
                 } else {
-                    d.flex_col().w(px(AREAS)).h_full().border_r_1()
+                    d.w(px(AREAS)).h_full().border_r_1()
                 }
             })
             .on_key_down(cx.listener(|desk, event: &KeyDownEvent, window, cx| {
@@ -190,11 +182,9 @@ impl Desk {
                 };
                 cx.stop_propagation();
                 desk.choose_area(next, window, cx);
-                if let Some(focus) = desk.areas.get(next) {
-                    focus.focus(window, cx);
-                }
+                look::focus_of(&area_id(next), cx).focus(window, cx);
+                look::follow_focus();
             }))
-            .children(buttons)
     }
 
     // Picture
@@ -205,19 +195,15 @@ impl Desk {
         let buttons = open.pictures().iter().map(|picture| {
             let is_current = Some(picture.label.as_str()) == label;
             let own = picture.label.clone();
-            look::control(format!("picture-{}", picture.label), own.clone())
-                .aria_selected(is_current)
-                .when(is_current, |d| d.bg(grey(look::RAISED)))
-                .child(
-                    look::framed()
-                        .gap_2()
-                        .px_3()
-                        .when(is_current, |d| d.child(look::current_bar()))
-                        .child(own.clone()),
-                )
-                .on_click(cx.listener(move |desk, _, window, cx| {
-                    desk.pick_picture(&own, window, cx);
-                }))
+            look::choice(
+                format!("picture-{}", picture.label),
+                own.clone(),
+                is_current,
+                cx,
+            )
+            .on_click(cx.listener(move |desk, _, window, cx| {
+                desk.pick_picture(&own, window, cx);
+            }))
         });
         let buttons: Vec<_> = buttons.collect();
         let key = shown.map(|p| (p.id.clone(), PictureSize::Large));
@@ -427,15 +413,4 @@ impl Desk {
 /// Only a paint that is not owned helps, and the user did not choose a recipe instead.
 fn waits_for_paint(step: &PlanStep) -> bool {
     step.result.advice == Advice::Buy && step.recipe_from == RecipeFrom::Tool
-}
-
-/// The paints that a step is painted with.
-fn paints_of(step: &PlanStep) -> impl Iterator<Item = &ResolvedPaint> {
-    let recipe = step.result.recommended.iter();
-    let as_it_is = match &step.result.target.wanted {
-        Wanted::Paint(paint) => Some(paint),
-        Wanted::Colour(_) => None,
-    };
-    let mixed = recipe.flat_map(|r| r.ingredients.iter().map(|i| &i.paint));
-    mixed.chain(as_it_is)
 }

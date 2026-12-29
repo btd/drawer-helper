@@ -54,3 +54,22 @@ fn recipes_and_pictures_come_soon(cx: &mut TestAppContext) {
     println!("recipes after {recipes:?}, picture after {picture:?}");
     assert!(recipes < Duration::from_secs(3) && picture < Duration::from_secs(5));
 }
+
+/// SC-004, with a shelf that is larger than usual.
+#[cfg_attr(debug_assertions, ignore = "measures a release build")]
+#[gpui_kit::test]
+fn a_search_answers_while_typing(cx: &mut TestAppContext) {
+    let knight = knight();
+    let catalogue = paint_core::catalogue::built_in().iter();
+    let codes: Vec<&str> = catalogue.take(300).map(|p| p.code.as_str()).collect();
+    own(&knight, &codes);
+    let screen = shelf(cx, &data(&knight));
+    let mut slowest = Duration::ZERO;
+    for letter in ["b", "l", "a", "c", "k", " ", "7"] {
+        let begin = Instant::now();
+        screen.input(cx, letter);
+        slowest = slowest.max(begin.elapsed());
+    }
+    println!("slowest letter {slowest:?}");
+    assert!(slowest < Duration::from_millis(100));
+}

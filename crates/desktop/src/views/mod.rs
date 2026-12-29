@@ -6,11 +6,13 @@ use crate::{
     Desk,
     look::{self, grey},
     state::{Notice, Place},
-    words::Told,
+    words::{LANGUAGES, Told},
 };
 
+mod paint;
 mod project;
 mod projects;
+mod shelf;
 
 /// What was not possible, and below it what the system or the file reports.
 fn told(told: Told) -> Div {
@@ -30,16 +32,23 @@ impl Desk {
     pub(crate) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let back = self.state.back().map(|place| {
             let name = match place {
-                Place::Projects | Place::Project => self.words.get("projects"),
+                Place::Projects => self.words.get("projects"),
+                Place::Project => self.project_name(),
+                Place::Shelf => self.words.get("shelf"),
             };
             let label = self.words.with("back-to", [("place", name.into())]);
-            look::button("back", label)
+            look::button("back", label, cx)
                 .on_click(cx.listener(move |desk, _, window, cx| desk.go(place, window, cx)))
         });
         let name = match self.state.place {
             Place::Projects => self.words.get("projects"),
             Place::Project => self.project_name(),
+            Place::Shelf => self.words.get("shelf"),
         };
+        let shelf = (self.state.place != Place::Shelf).then(|| {
+            look::button("shelf", self.words.get("shelf"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)))
+        });
         row()
             .flex_none()
             .gap_3()
@@ -51,6 +60,7 @@ impl Desk {
             .border_color(grey(look::LINE))
             .children(back)
             .child(look::big(name).flex_1())
+            .children(shelf)
     }
 
     /// Messages push the place down instead of covering it.
@@ -58,7 +68,7 @@ impl Desk {
         let notices = self.state.notices.iter().enumerate();
         notices
             .map(|(index, notice)| {
-                let close = look::button(format!("close-{index}"), self.words.get("close"));
+                let close = look::button(format!("close-{index}"), self.words.get("close"), cx);
                 row()
                     .flex_none()
                     .gap_3()
@@ -96,11 +106,29 @@ impl Desk {
                 text: words.get("memory-damaged"),
                 detail: Some(format!("{}: {}", problem.file, problem.detail)),
             },
+            Notice::ShelfNotSaved(failure) => words.data_error(&failure.0),
             Notice::MemoryNotSaved(problem) => Told {
                 text: words.get("memory-failed"),
                 detail: Some(format!("{}: {}", problem.file, problem.detail)),
             },
         }
+    }
+
+    /// Languages under their own names, so they can be found from any language.
+    fn languages(&self, cx: &mut Context<Self>) -> Div {
+        let buttons = LANGUAGES.iter().map(|language| {
+            let is_current = *language == *self.words.language;
+            let id = format!("language-{}", language.code);
+            look::choice(id, language.name, is_current, cx).on_click(
+                cx.listener(move |desk, _, window, cx| desk.choose_language(language, window, cx)),
+            )
+        });
+        let buttons: Vec<_> = buttons.collect();
+        row()
+            .flex_wrap()
+            .gap_2()
+            .child(look::dim(self.words.get("language")))
+            .children(buttons)
     }
 
     pub(crate) fn reminder(&self) -> Div {

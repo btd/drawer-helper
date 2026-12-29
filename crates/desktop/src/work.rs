@@ -14,12 +14,12 @@ use std::{
 
 use image::RgbImage;
 use paint_core::{
-    catalogue::{ResolvedPaint, built_in},
+    catalogue::{PaintRef, ResolvedPaint, built_in},
     message::PictureProblem,
     mixer::KubelkaMunk,
     project::{ProjectPicture, Shelf, View},
     projects::{DataError, Listing, ProjectStore, Stored},
-    shelf::ShelfStore,
+    shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     watch::Watch,
 };
 
@@ -39,9 +39,42 @@ pub enum Ask {
     /// Also reads it again after every change, until another one is asked for.
     Project(String),
     CloseProject,
+    /// Also reads it again after every change.
+    Shelf,
+    Add(Box<NewPaint>),
+    /// Whether the user has this paint.
+    Own(PaintId, bool),
     Remember(Remember),
     /// Reads everything again now, as after a change by someone else.
     Again,
+}
+
+/// Names one paint, as the shelf file does.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PaintId {
+    pub vendor: String,
+    pub code: String,
+}
+
+impl PaintId {
+    pub fn of(paint: &ResolvedPaint) -> Self {
+        Self {
+            vendor: paint.vendor.clone(),
+            code: paint.code.clone(),
+        }
+    }
+
+    pub fn find<'a>(&self, paints: &'a [ResolvedPaint]) -> Option<&'a ResolvedPaint> {
+        paints.iter().find(|p| p.is_same(&self.vendor, &self.code))
+    }
+
+    pub fn to_ref(&self) -> PaintRef {
+        PaintRef {
+            vendor: Some(self.vendor.clone()),
+            code: Some(self.code.clone()),
+            name: None,
+        }
+    }
 }
 
 /// A project with everything that depends on the shelf.
@@ -66,6 +99,10 @@ pub enum Told {
     /// `None` when there is no such project any more.
     Project(String, Outcome<Option<Loaded>>),
     Picture(PictureKey, Result<RgbImage, PictureProblem>),
+    /// Every known paint, also those that the user does not have.
+    Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
+    Added(Outcome<Box<AddOutcome>>),
+    Owned(Outcome<Box<Updated>>),
     NotRemembered(MemoryProblem),
 }
 
@@ -202,6 +239,7 @@ struct Core {
     memory: MemoryFile,
     answers: Answers,
     list_shown: bool,
+    shelf_shown: bool,
     project: Option<String>,
 }
 
@@ -214,6 +252,7 @@ impl Core {
             memory: MemoryFile::new(data_dir),
             answers,
             list_shown: false,
+            shelf_shown: false,
             project: None,
         }
     }
@@ -244,6 +283,26 @@ impl Core {
                 self.open_project();
             }
             Ask::CloseProject => self.project = None,
+            Ask::Shelf => {
+                self.shelf_shown = true;
+                self.read_shelf();
+            }
+            Ask::Add(new) => {
+                let added = self.shelf.add(vec![*new]).map_err(Arc::new);
+                self.again();
+                let added = added.map(|mut a| Box::new(a.pop().expect("one for each")));
+                self.answers.send(Told::Added(added));
+            }
+            Ask::Own(paint, owned) => {
+                let change = PaintChange {
+                    owned: Some(owned),
+                    ..Default::default()
+                };
+                let updated = self.shelf.update(&paint.to_ref(), change);
+                self.again();
+                let updated = updated.map(Box::new).map_err(Arc::new);
+                self.answers.send(Told::Owned(updated));
+            }
             Ask::Remember(change) => {
                 if let Err(problem) = self.memory.save(&change) {
                     self.answers.send(Told::NotRemembered(problem));
@@ -254,6 +313,9 @@ impl Core {
     }
 
     fn again(&self) {
+        if self.shelf_shown {
+            self.read_shelf();
+        }
         self.open_project();
         if self.list_shown {
             self.list();
@@ -263,6 +325,11 @@ impl Core {
     fn list(&self) {
         let list = self.projects.list().map_err(Arc::new);
         self.answers.send(Told::Projects(list));
+    }
+
+    fn read_shelf(&self) {
+        let paints = self.shelf.paints().map(Arc::new).map_err(Arc::new);
+        self.answers.send(Told::Shelf(paints));
     }
 
     fn open_project(&self) {
