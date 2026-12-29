@@ -194,6 +194,7 @@ impl SavedPaint {
             measured_colour: None,
             colour_used: None,
             photos: 0,
+            rough: false,
             discontinued: false,
         }
     }

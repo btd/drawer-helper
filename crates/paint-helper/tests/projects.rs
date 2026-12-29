@@ -889,3 +889,41 @@ async fn the_input_of_changes_is_described() {
     let nullable = change["properties"]["outlines"]["type"].clone();
     assert_eq!(nullable, json!(["array", "null"]));
 }
+
+#[tokio::test]
+async fn rough_colours_are_marked_in_plans_and_projects() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let before = session.open("Knight").await;
+    let code = first_code(&before.data, 0, 0);
+    let is_rough = |data: &Value| -> Vec<bool> {
+        recipes(data)
+            .iter()
+            .filter_map(|r| r["recommended"]["ingredients"].as_array().cloned())
+            .flatten()
+            .filter(|i| i["paint"]["code"] == json!(code))
+            .map(|i| i["paint"]["rough"].as_bool().unwrap())
+            .collect()
+    };
+    let ingredients = is_rough(&before.data);
+    assert!(!ingredients.is_empty() && ingredients.iter().all(|r| !r));
+    assert!(!before.text.contains("rough colour"));
+
+    let area = json!([0.1, 0.1, 0.4, 0.8]);
+    let photo = json!({
+        "photo": session.dir.path().join("knight.png"),
+        "references": [{ "colour": "#808080", "estimated": true, "area": [0.6, 0.1, 0.9, 0.8] }],
+        "tiles": [{ "paint": { "vendor": "Vallejo", "code": code }, "area": area }],
+    });
+    session.call("swatch_save", photo).await;
+    let after = session.open("Knight").await;
+    let ingredients = is_rough(&after.data);
+    assert!(!ingredients.is_empty() && ingredients.iter().all(|r| *r));
+    assert!(after.text.contains("(rough colour)"), "{}", after.text);
+
+    let request = json!({ "picture": knight(&session), "areas": areas() });
+    let plan = session.call("reference_plan", request).await;
+    let codes = is_rough(&plan.data);
+    assert!(codes.iter().all(|r| *r));
+    assert_eq!(plan.text.contains("(rough colour)"), !codes.is_empty());
+}

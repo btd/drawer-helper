@@ -624,3 +624,86 @@ fn readings_without_a_usable_reference_are_left_out() {
             .contains("no colour")
     );
 }
+
+// Rough readings
+
+fn guessed(value: f64) -> Value {
+    json!([{ "colour": "#C0C0C0", "estimated": true, "area": cell(0, 0), "raw": grey(value) }])
+}
+
+fn rough_and_used(store: &ShelfStore, code: &str) -> Vec<(bool, bool)> {
+    let all = store.readings().unwrap();
+    let own = all.iter().find(|r| r.paint.code == code).unwrap();
+    own.readings.iter().map(|r| (r.rough, r.used)).collect()
+}
+
+#[test]
+fn an_estimated_reference_makes_a_colour_rough() {
+    let (_dir, store) = with_photos(&[
+        saved(1, guessed(192.0), &[("72.021", grey(100.0))]),
+        saved(2, grey_card(), &[("72.008", grey(100.0))]),
+    ]);
+    assert!(paint(&store, "72.021").rough);
+    assert!(close(colour(&store, "72.021"), lab([100; 3])));
+    assert_eq!(rough_and_used(&store, "72.021"), [(true, true)]);
+    assert!(!paint(&store, "72.008").rough && !paint(&store, "72.001").rough);
+    set(&store, "72.021", Some("#1F4E9A"));
+    assert!(!paint(&store, "72.021").rough);
+}
+
+#[test]
+fn one_estimated_reference_among_others_is_enough() {
+    let mut both = grey_card().as_array().unwrap().clone();
+    both.extend(guessed(192.0).as_array().unwrap().clone());
+    let (_dir, store) = with_photos(&[saved(1, json!(both), &[("72.021", grey(100.0))])]);
+    assert!(paint(&store, "72.021").rough);
+}
+
+#[test]
+fn a_reference_known_only_roughly_passes_it_on() {
+    let on_primer = saved(2, primer(150.0), &[("72.021", grey(100.0))]);
+    let rough_primer = saved(1, guessed(192.0), &[(PRIMER, grey(150.0))]);
+    let (_a, chart) = with_photos(std::slice::from_ref(&on_primer));
+    assert!(!paint(&chart, "72.021").rough);
+    let (_b, rough) = with_photos(&[rough_primer.clone(), on_primer.clone()]);
+    assert!(paint(&rough, "72.021").rough);
+    let good_primer = saved(3, grey_card(), &[(PRIMER, grey(150.0))]);
+    let (_c, good) = with_photos(&[rough_primer, on_primer, good_primer]);
+    assert!(!paint(&good, "72.021").rough && !paint(&good, PRIMER).rough);
+}
+
+#[test]
+fn rough_readings_count_only_without_better_ones() {
+    let (_dir, store) = with_photos(&[
+        saved(1, guessed(192.0), &[("72.021", grey(40.0))]),
+        saved(2, guessed(192.0), &[("72.021", grey(60.0))]),
+        saved(3, grey_card(), &[("72.021", grey(200.0))]),
+    ]);
+    assert!(close(colour(&store, "72.021"), lab([200; 3])));
+    assert_eq!(
+        rough_and_used(&store, "72.021"),
+        [(true, false), (true, false), (false, true)]
+    );
+    let readings = store.readings().unwrap().remove(0);
+    assert_eq!(readings.spread, Some(0.0));
+    assert!(readings.readings.iter().all(|r| !r.odd));
+    let own = paint(&store, "72.021");
+    assert_eq!((own.photos, own.rough), (1, false));
+
+    store.remove_readings("card-3.jpg", None).unwrap();
+    let own = paint(&store, "72.021");
+    assert_eq!((own.photos, own.rough), (2, true));
+    let (a, b) = (lab([40; 3]), lab([60; 3]));
+    assert!((own.lab().unwrap().l - (a.l + b.l) / 2.0).abs() < 0.1);
+}
+
+#[test]
+fn photos_that_refer_to_each_other_end() {
+    let on = |code: &str| json!([{ "paint": { "vendor": "Vallejo", "code": code }, "area": cell(0, 0), "raw": grey(150.0) }]);
+    let (_dir, store) = with_photos(&[
+        saved(1, on(PRIMER), &[("70.992", grey(150.0))]),
+        saved(2, on("70.992"), &[(PRIMER, grey(150.0))]),
+    ]);
+    assert!(!paint(&store, PRIMER).rough);
+    assert!(!paint(&store, "70.992").rough);
+}

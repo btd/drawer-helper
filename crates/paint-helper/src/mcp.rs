@@ -682,7 +682,7 @@ fn readings_data(paint: &PaintReadings) -> Value {
         .iter()
         .map(|r| {
             let mut data =
-                json!({ "photo": r.photo, "file": r.file, "added": r.added, "odd": r.odd });
+                json!({ "photo": r.photo, "file": r.file, "added": r.added, "odd": r.odd, "rough": r.rough, "used": r.used });
             match (r.colour, &r.message) {
                 (Some(colour), _) => data["colour"] = json!(screen_hex(colour)),
                 (None, message) => {

@@ -18,3 +18,4 @@ pub mod shelf;
 pub mod solver;
 mod spectra;
 pub mod swatches;
+pub mod watch;

@@ -114,8 +114,10 @@ pub struct ResolvedPaint {
     /// Given by hand, otherwise worked out from photos.
     pub measured_colour: Option<Colour>,
     pub colour_used: Option<ColourUsed>,
-    /// How many photos have a usable reading of this paint.
+    /// How many photos the colour from photos comes from.
     pub photos: usize,
+    /// The colour used comes only from photos whose neutral area was estimated.
+    pub rough: bool,
     pub discontinued: bool,
 }
 

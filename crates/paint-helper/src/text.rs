@@ -25,6 +25,7 @@ fn join(values: &[impl ToString], between: &str) -> String {
 fn used(paint: &ResolvedPaint) -> &'static str {
     match paint.colour_used {
         Some(ColourUsed::Measured) => "measured colour",
+        Some(ColourUsed::Photo) if paint.rough => "rough colour",
         Some(ColourUsed::Photo) => "photo colour",
         Some(ColourUsed::Chart) => "chart colour",
         None => "no colour value",
@@ -50,7 +51,8 @@ fn describe(paint: &ResolvedPaint) -> String {
     parts.push(format!("chart {}", colour(&paint.chart_colour)));
     if paint.colour_used == Some(ColourUsed::Photo) {
         parts.push(format!(
-            "photo colour {} from {} (used)",
+            "{} {} from {} (used)",
+            used(paint),
             hex(paint),
             count(paint.photos, "photo")
         ));
@@ -627,6 +629,21 @@ pub fn photo_saved(saved: &SavedPhoto, readings: &[PaintReadings]) -> String {
         .filter(|p| p.readings.iter().any(|r| r.odd && r.photo == saved.id))
         .map(|p| p.paint.label())
         .collect();
+    let not_used: Vec<_> = readings
+        .iter()
+        .filter(|p| {
+            let mut own = p.readings.iter().filter(|r| r.photo == saved.id);
+            own.any(|r| r.rough && !r.used)
+        })
+        .map(|p| p.paint.label())
+        .collect();
+    if !not_used.is_empty() {
+        parts.push(format!(
+            "Saved, but not used for: {}. The reference in {} is only estimated, and there are better readings.",
+            not_used.join(", "),
+            saved.file
+        ));
+    }
     if !odd.is_empty() {
         parts.push(format!(
             "The reading from {} is far from the other photos for: {}. Check the tile, and correct or remove it if it is wrong.",
@@ -663,6 +680,9 @@ fn paint_readings(readings: &PaintReadings, in_detail: bool) -> String {
     let paint = &readings.paint;
     let mut line = format!("- {}: ", paint.label());
     line += &match readings.colour {
+        Some(colour) if readings.readings.iter().any(|r| r.used && r.rough) => {
+            format!("rough colour {}", screen_hex(colour))
+        }
         Some(colour) => format!("photo colour {}", screen_hex(colour)),
         None => "no usable reading".into(),
     };
@@ -687,8 +707,16 @@ fn paint_readings(readings: &PaintReadings, in_detail: bool) -> String {
             (None, Some(problem)) => format!("left out: {problem}"),
             (None, None) => "left out".into(),
         };
-        let odd = if r.odd { ", far from the others" } else { "" };
-        line += &format!("\n  - {} ({}): {what}{odd}", r.file, r.added);
+        let note = match (r.odd, r.rough, r.used) {
+            (_, true, false) if r.colour.is_some() => {
+                ", not used: rough, and there is a better reading"
+            }
+            (true, true, _) => ", rough, far from the others",
+            (true, false, _) => ", far from the others",
+            (false, true, true) => ", rough",
+            _ => "",
+        };
+        line += &format!("\n  - {} ({}): {what}{note}", r.file, r.added);
     }
     line
 }

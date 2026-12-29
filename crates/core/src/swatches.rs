@@ -299,7 +299,7 @@ impl Swatches {
 pub(crate) enum Source {
     Given { estimated: bool },
     ByHand,
-    Photos,
+    Photos { rough: bool },
     Chart,
 }
 
@@ -315,7 +315,8 @@ pub(crate) fn reference_name(reference: &Reference, paint: Option<&ResolvedPaint
 /// What is known about the true colours of references.
 pub(crate) struct Truth<'a> {
     paints: HashMap<Key, &'a ResolvedPaint>,
-    from_photos: HashMap<Key, Lab>,
+    /// The colour, and whether it comes only from rough readings.
+    from_photos: HashMap<Key, (Lab, bool)>,
 }
 
 impl<'a> Truth<'a> {
@@ -342,19 +343,20 @@ impl<'a> Truth<'a> {
             })
         };
         let photos = swatches.photos.iter().filter(|p| direct(p));
-        let mut colours: HashMap<Key, Vec<Lab>> = HashMap::new();
+        let mut colours: HashMap<Key, Vec<(Lab, bool)>> = HashMap::new();
         for photo in photos {
+            let rough = truth.is_rough(photo);
             for (paint, colour) in truth.colours(photo) {
                 if let Ok(colour) = colour
                     && used.contains(&paint)
                 {
-                    colours.entry(paint).or_default().push(colour);
+                    colours.entry(paint).or_default().push((colour, rough));
                 }
             }
         }
         truth.from_photos = colours
             .into_iter()
-            .map(|(paint, colours)| (paint, median(&colours)))
+            .filter_map(|(paint, colours)| Some((paint, best(&colours)?)))
             .collect();
         truth
     }
@@ -381,7 +383,10 @@ impl<'a> Truth<'a> {
                 let chart = || self.paints.get(&paint)?.chart_colour.as_ref();
                 self.by_hand(&paint)
                     .map(|c| (c, Source::ByHand))
-                    .or_else(|| self.from_photos.get(&paint).map(|c| (*c, Source::Photos)))
+                    .or_else(|| {
+                        let (colour, rough) = *self.from_photos.get(&paint)?;
+                        Some((colour, Source::Photos { rough }))
+                    })
                     .or_else(|| chart().map(|c| (c.lab(), Source::Chart)))
             }
             (None, None) => None,
@@ -391,6 +396,19 @@ impl<'a> Truth<'a> {
             Some(problem) => Err(problem),
             None => Ok((colour, source)),
         }
+    }
+
+    /// Whether a reference of the photo is only estimated, or known only from such photos.
+    fn is_rough(&self, photo: &Photo) -> bool {
+        photo.references.iter().any(|r| {
+            matches!(
+                self.of(r),
+                Ok((
+                    _,
+                    Source::Given { estimated: true } | Source::Photos { rough: true }
+                ))
+            )
+        })
     }
 
     fn light(&self, photo: &Photo) -> Result<Light, ReadingProblem> {
@@ -443,6 +461,15 @@ fn median(colours: &[Lab]) -> Lab {
     Lab::new(middle(|c| c.l), middle(|c| c.a), middle(|c| c.b))
 }
 
+/// The median of the readings that are not rough, or of the rough ones if there are no others.
+/// Also says whether it is rough.
+fn best(readings: &[(Lab, bool)]) -> Option<(Lab, bool)> {
+    let rough = readings.iter().all(|(_, rough)| *rough);
+    let used: Vec<_> = readings.iter().filter(|(_, r)| *r == rough).collect();
+    let colours: Vec<_> = used.into_iter().map(|(colour, _)| *colour).collect();
+    (!colours.is_empty()).then(|| (median(&colours), rough))
+}
+
 /// What one photo says about a paint.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhotoReading {
@@ -452,15 +479,19 @@ pub struct PhotoReading {
     /// `None` when the reference cannot be used. Then `message` says why.
     pub colour: Option<Lab>,
     pub message: Option<ReadingProblem>,
+    /// A reference of the photo is only estimated, or known only from such photos.
+    pub rough: bool,
+    /// Whether it counts for the colour of the paint.
+    pub used: bool,
     pub odd: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaintReadings {
     pub paint: ResolvedPaint,
-    /// The colour from all usable readings, also when a colour given by hand wins.
+    /// The colour from the used readings, also when a colour given by hand wins.
     pub colour: Option<Lab>,
-    /// The largest delta E between a reading and `colour`.
+    /// The largest delta E between a used reading and `colour`.
     pub spread: Option<f64>,
     pub readings: Vec<PhotoReading>,
 }
@@ -469,6 +500,7 @@ fn all_readings(swatches: &Swatches, paints: &[ResolvedPaint]) -> Vec<PaintReadi
     let truth = Truth::new(swatches, paints);
     let mut readings: BTreeMap<Key, Vec<PhotoReading>> = BTreeMap::new();
     for photo in &swatches.photos {
+        let rough = truth.is_rough(photo);
         for (paint, colour) in truth.colours(photo) {
             readings.entry(paint).or_default().push(PhotoReading {
                 photo: photo.id.clone(),
@@ -476,6 +508,8 @@ fn all_readings(swatches: &Swatches, paints: &[ResolvedPaint]) -> Vec<PaintReadi
                 added: photo.added.clone(),
                 colour: colour.as_ref().ok().copied(),
                 message: colour.err(),
+                rough,
+                used: false,
                 odd: false,
             });
         }
@@ -484,11 +518,15 @@ fn all_readings(swatches: &Swatches, paints: &[ResolvedPaint]) -> Vec<PaintReadi
         .into_iter()
         .filter_map(|(paint, mut readings)| {
             let paint = (*truth.paints.get(&paint)?).clone();
-            let colours: Vec<_> = readings.iter().filter_map(|r| r.colour).collect();
-            let colour = (!colours.is_empty()).then(|| median(&colours));
+            let colours: Vec<_> = readings
+                .iter()
+                .filter_map(|r| Some((r.colour?, r.rough)))
+                .collect();
+            let (colour, rough) = best(&colours).unzip();
             let mut spread = None;
             for reading in &mut readings {
-                if let (Some(own), Some(colour)) = (reading.colour, colour) {
+                reading.used = reading.colour.is_some() && Some(reading.rough) == rough;
+                if let (true, Some(own), Some(colour)) = (reading.used, reading.colour, colour) {
                     let distance = delta_e(own, colour);
                     reading.odd = distance > ODD_READING;
                     spread = Some(distance.max(spread.unwrap_or(0.0)));
@@ -517,17 +555,14 @@ pub(crate) fn apply(swatches: &Swatches, paints: &mut [ResolvedPaint]) {
         let Some(readings) = known.remove(&key(&paint.vendor, &paint.code)) else {
             continue;
         };
-        paint.photos = readings
-            .readings
-            .iter()
-            .filter(|r| r.colour.is_some())
-            .count();
+        paint.photos = readings.readings.iter().filter(|r| r.used).count();
         if let Some(colour) = readings.colour
             && paint.measured_colour.is_none()
         {
             let short = |v: f64| (v * 100.0).round() / 100.0;
             paint.measured_colour = Some(Colour::Lab([colour.l, colour.a, colour.b].map(short)));
             paint.colour_used = Some(ColourUsed::Photo);
+            paint.rough = readings.readings.iter().any(|r| r.used && r.rough);
         }
     }
 }

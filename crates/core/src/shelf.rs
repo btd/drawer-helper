@@ -201,6 +201,7 @@ fn resolve(paint: Option<&CataloguePaint>, entry: Option<&ShelfEntry>) -> Resolv
         chart_colour,
         measured_colour,
         photos: 0,
+        rough: false,
         discontinued: paint.is_some_and(|p| p.discontinued),
     }
 }

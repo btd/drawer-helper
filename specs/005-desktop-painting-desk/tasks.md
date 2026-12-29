@@ -25,7 +25,7 @@ implementation and see them fail first. Add empty functions or types where neede
 
 - [ ] T001 Add the crate `paint-desktop` with an empty `run(data_dir)` in `crates/desktop/Cargo.toml` and `crates/desktop/src/lib.rs`, the dependencies of plan.md with exact versions in `Cargo.toml`, and the feature `desktop`, on by default, in `crates/paint-helper/Cargo.toml`. On macOS, GPUI needs `font-kit` and `runtime_shaders` (research.md section 1). Check that `cargo tree -p paint-helper --no-default-features` contains no GPUI
 - [ ] T002 In the same change, add `--no-default-features` to the Linux (musl) and Windows builds and to the install command for Windows and WSL in `README.md`, and check that both builds and `cargo test -p paint-helper --no-default-features` pass. Without this, the documented Windows build fails as soon as T001 is in
-- [ ] T074 Record the 18 measured colours, all recipes for them and the projects of the real shelf as today's program returns them, reading only, in the scratch folder, for T072
+- [X] T074 Record the 18 measured colours, all recipes for them and the projects of the real shelf as today's program returns them, reading only, in the scratch folder, for T072
 
 ---
 
@@ -35,21 +35,21 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Core: messages as data
 
-- [ ] T003 Before changing them, record today's English texts that no test compares yet: differences, advice, warnings, picture problems, missing details, conflicts and damaged files, in `crates/core/tests/message.rs`
-- [ ] T004 Return `Difference` as data in `crates/core/src/colour.rs`, following `data-model.md`, "Values in place of texts", `Difference`; its `Display` gives today's text
-- [ ] T005 Add `MeasureWarning`, `TileProblem`, `ReadingProblem`, `PictureProblem` and `Missing` with their `Display` to `crates/core/src/message.rs`, following `data-model.md`, "Values in place of texts", `MeasureWarning` (without `Drift`, see T051), `TileProblem`, `ReadingProblem`, `PictureProblem` and `Missing`, and use them in `crates/core/src/measure.rs`, `crates/core/src/photo.rs`, `crates/core/src/shelf.rs`, `crates/core/src/swatches.rs`, `crates/core/src/project.rs` and `crates/core/src/projects.rs`
-- [ ] T006 Give `DataError` the kind of request problem as a value in `crates/core/src/file.rs`, following `data-model.md`, "Values in place of texts", `DataError`, and use it in `crates/core/src/shelf.rs`, `crates/core/src/swatches.rs`, `crates/core/src/project.rs` and `crates/core/src/projects.rs`. The detail of a JSON or system error stays available on its own (FR-053). All existing tests pass unchanged
+- [X] T003 Before changing them, record today's English texts that no test compares yet: differences, advice, warnings, picture problems, missing details, conflicts and damaged files, in `crates/core/tests/message.rs`
+- [X] T004 Return `Difference` as data in `crates/core/src/colour.rs`, following `data-model.md`, "Values in place of texts", `Difference`; its `Display` gives today's text
+- [X] T005 Add `MeasureWarning`, `TileProblem`, `ReadingProblem`, `PictureProblem` and `Missing` with their `Display` to `crates/core/src/message.rs`, following `data-model.md`, "Values in place of texts", `MeasureWarning` (without `Drift`, see T051), `TileProblem`, `ReadingProblem`, `PictureProblem` and `Missing`, and use them in `crates/core/src/measure.rs`, `crates/core/src/photo.rs`, `crates/core/src/shelf.rs`, `crates/core/src/swatches.rs`, `crates/core/src/project.rs` and `crates/core/src/projects.rs`
+- [X] T006 Give `DataError` the kind of request problem as a value in `crates/core/src/file.rs`, following `data-model.md`, "Values in place of texts", `DataError`, and use it in `crates/core/src/shelf.rs`, `crates/core/src/swatches.rs`, `crates/core/src/project.rs` and `crates/core/src/projects.rs`. The detail of a JSON or system error stays available on its own (FR-053). All existing tests pass unchanged
 
 ### Core and MCP: rough readings (FR-028)
 
-- [ ] T007 [P] Write tests in `crates/core/tests/swatches.rs`: an estimated reference makes a reading rough; so does a reference paint known only from rough readings, but not a chart colour; the median uses only readings that are not rough, and the rough ones if there are no others; spread and odd reading only from used readings; removing the only better reading brings the rough ones back; two photos that refer to each other's paints end without an endless loop
-- [ ] T008 [P] Write tests in `crates/paint-helper/tests/mcp.rs` and `crates/paint-helper/tests/projects.rs` for `rough` in `shelf_list`, `paint_search`, `recipe_find`, `project_open` and `reference_plan`, for `rough` and `used` in `swatch_list`, and for the texts in contracts/mcp-tools.md
-- [ ] T009 Implement rough readings in `crates/core/src/swatches.rs`, `crates/core/src/shelf.rs` and `crates/core/src/catalogue.rs`, following `data-model.md`, "Changes to calculated values", `ResolvedPaint.rough`, `PhotoReading.rough`, `PhotoReading.used`, "Photo colour of a paint" and "Spread, odd reading"
-- [ ] T010 Show them in `crates/paint-helper/src/mcp.rs`, `crates/paint-helper/src/text.rs`, `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`
+- [X] T007 [P] Write tests in `crates/core/tests/swatches.rs`: an estimated reference makes a reading rough; so does a reference paint known only from rough readings, but not a chart colour; the median uses only readings that are not rough, and the rough ones if there are no others; spread and odd reading only from used readings; removing the only better reading brings the rough ones back; two photos that refer to each other's paints end without an endless loop
+- [X] T008 [P] Write tests in `crates/paint-helper/tests/mcp.rs` and `crates/paint-helper/tests/projects.rs` for `rough` in `shelf_list`, `paint_search`, `recipe_find`, `project_open` and `reference_plan`, for `rough` and `used` in `swatch_list`, and for the texts in contracts/mcp-tools.md
+- [X] T009 Implement rough readings in `crates/core/src/swatches.rs`, `crates/core/src/shelf.rs` and `crates/core/src/catalogue.rs`, following `data-model.md`, "Changes to calculated values", `ResolvedPaint.rough`, `PhotoReading.rough`, `PhotoReading.used`, "Photo colour of a paint" and "Spread, odd reading"
+- [X] T010 Show them in `crates/paint-helper/src/mcp.rs`, `crates/paint-helper/src/text.rs`, `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`
 
 ### Core: noticing changes
 
-- [ ] T011 [P] Write tests for and implement `watch.rs` in `crates/core/src/watch.rs` and `crates/core/tests/watch.rs`, following research.md section 4: a changed, new, deleted and replaced file, a renamed project folder, a data folder that does not exist yet, and nothing reported without a change
+- [X] T011 [P] Write tests for and implement `watch.rs` in `crates/core/src/watch.rs` and `crates/core/tests/watch.rs`, following research.md section 4: a changed, new, deleted and replaced file, a renamed project folder, a data folder that does not exist yet, and nothing reported without a change
 
 ### App: frame
 

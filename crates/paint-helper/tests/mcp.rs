@@ -1523,3 +1523,61 @@ async fn plans_from_several_pictures() {
             .contains("no picture")
     );
 }
+
+#[tokio::test]
+async fn rough_colours_are_marked_and_give_way_to_better_ones() {
+    let session = with_paints(&["72.021"]).await;
+    let first = usual_card(&session, "first.png");
+    let second = card(
+        &session,
+        "second.png",
+        &[((0, 0), GREY), ((2, 2), [40, 100, 170])],
+    );
+    let third = card(
+        &session,
+        "third.png",
+        &[((0, 0), GREY), ((2, 2), [50, 110, 180])],
+    );
+    let blue = || tiles(&[("72.021", (2, 2))]);
+    let paper = || json!([{ "colour": "#C0C0C0", "label": "paper", "estimated": true, "area": cell(0, 0) }]);
+
+    let saved = session
+        .call("swatch_save", swatches(&first, paper(), blue()))
+        .await;
+    assert_eq!(saved.data["saved"][0]["after"]["rough"], true);
+    assert_eq!(saved.data["saved"][0]["before"]["rough"], false);
+    let shelf = session.call("shelf_list", json!({})).await;
+    assert_eq!(shelf.data["paints"][0]["rough"], true);
+    assert!(shelf.text.contains("rough colour #"), "{}", shelf.text);
+    let found = session
+        .call("paint_search", json!({ "query": "72.021" }))
+        .await;
+    assert_eq!(found.data["paints"][0]["rough"], true);
+    let recipe = session.find(json!([{ "colour": "#1E6AA0" }])).await;
+    let used = &recipe.data["results"][0]["recommended"]["ingredients"][0];
+    assert_eq!(used["paint"]["rough"], true);
+    assert!(recipe.text.contains("(rough colour)"), "{}", recipe.text);
+
+    session
+        .call("swatch_save", swatches(&second, grey_card(), blue()))
+        .await;
+    let list = session
+        .call("swatch_list", json!({ "paint": vallejo("72.021") }))
+        .await;
+    let readings = &list.data["paints"][0]["readings"];
+    assert_eq!(readings[0]["rough"], true);
+    assert_eq!(readings[0]["used"], false);
+    assert_eq!(readings[1]["rough"], false);
+    assert_eq!(readings[1]["used"], true);
+    assert_eq!(list.data["paints"][0]["paint"]["rough"], false);
+    assert!(
+        list.text
+            .contains("not used: rough, and there is a better reading"),
+        "{}",
+        list.text
+    );
+    let late = session
+        .call("swatch_save", swatches(&third, paper(), blue()))
+        .await;
+    assert!(late.text.contains("not used for"), "{}", late.text);
+}
