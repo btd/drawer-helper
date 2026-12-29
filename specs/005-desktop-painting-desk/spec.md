@@ -8,6 +8,14 @@
 
 **Input**: User description: "desktop painting desk: open projects, see the next step with its picture and recipe, mark steps as done, view the shelf. Keep UI colors and all elements clearly distinguashable, also remember UX"
 
+## Clarifications
+
+### Session 2026-12-29
+
+- Q: When is the app checked on Windows? → A: Later. No Windows machine is available now, so this does not hold up the feature.
+- Q: Where is the project itself, and how does the user switch pictures? → A: The project is its own place, with its name as heading and
+  three views: paint, all steps and colours, pictures. Pictures are switched with one press, next to the recipe and in the large view.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See what to paint next (Priority: P1)
@@ -30,7 +38,10 @@ asking the agent.
    shown at its next step.
 4. **Given** an open project, **When** the user picks any other step, **Then** that step is shown in the same way, and one action leads
    back to the next step.
-5. **Given** a step whose paint is no longer owned, **When** it is shown, **Then** the paint is labelled "not owned", and the
+5. **Given** a project with several pictures, **When** the user presses the name of another picture next to the recipe, **Then** that picture is
+   shown there, and the recipe stays. The picture in which the area was measured is marked.
+6. **Given** an open project, **When** the user wants another one, **Then** they reach it with two presses: "Projects", then its name.
+7. **Given** a step whose paint is no longer owned, **When** it is shown, **Then** the paint is labelled "not owned", and the
    saved recipe is unchanged.
 
 ---
@@ -70,8 +81,8 @@ paints to put on the desk.
    without colour.
 2. **Given** an open project, **When** the user opens its overview, **Then** the base colours are shown in the
    proportions of the areas, together with a black-and-white copy.
-3. **Given** a project measured in several pictures, **When** the user looks at its pictures, **Then** each can be shown large with its outlines,
-   and added pictures are shown too.
+3. **Given** a project with several pictures, **When** the user opens "Pictures" or presses "Show large", **Then** one is shown large with its
+   outlines, all others can be reached with one press by their label, and outlines can be hidden. Added photos are among them.
 4. **Given** open steps, **When** the user looks at the paints, **Then** paints to take from the shelf and paints to buy are listed apart.
 
 ---
@@ -122,19 +133,32 @@ screen is about an arm's length away. They look up for a few seconds, need one r
 
 **Shortest path**: start the app, read the recipe, paint, press "Done". No click is needed before the recipe is visible.
 
-**Sketch**: [ux-sketch.html](ux-sketch.html) shows the desk with an invented project. It fixes what is shown and what is most
-prominent, not exact sizes.
+**Sketch**: [ux-sketch.html](ux-sketch.html) is clickable, with two invented projects. It fixes the places, how to move between them and
+what is most prominent, not exact sizes.
+
+**Places and ways between them**
+
+| Place | Shows | Leads to |
+| :---- | :---- | :---- |
+| Projects | All projects with progress | A project, at its next step |
+| Project: Paint | The step, its picture and the list of steps | Any step; any picture; the large picture |
+| Project: All steps and colours | All areas and steps, colours together, paints | Any step, in "Paint" |
+| Project: Pictures | One picture large, labels of all others | Any picture |
+| Shelf | Owned paints and search | – |
+
+"Projects", the open project by its name, and "Shelf" are always reachable at the top.
 
 **What the user sees**
 
-- **Always**: three places, "Desk", "Projects" and "Shelf". The current one is clearly marked.
-- **Desk**, most prominent first:
+- **Always**: "Projects", the name of the open project, and "Shelf". The current one is clearly marked.
+- **Project**: its name as heading, its progress, and its three views "Paint", "All steps and colours" and "Pictures".
+- **Paint** (the desk), most prominent first:
   1. Area and step, such as "Cloak – base".
   2. The recipe: one line per paint with drops as number and as dots, the paint's colour, code and name.
   3. The predicted colour next to the wanted one, as spheres, with the difference in words. The delta E is smaller.
-  4. The picture with the outlined area.
-  5. "Done", the largest control. After it is pressed, "Undo" appears next to it and stays until the next mark.
-  6. Beside this, all areas and steps with their state, and the progress, such as "2 of 17".
+  4. The picture with the outlined area. Below it, all pictures of the project by label, and "Show large".
+  5. "Done", the largest control. After it is pressed, "Undo" appears next to it, names the step, and stays until the next mark.
+  6. Beside this, all areas and steps with their state.
   7. Notes, alternatives and what changed on the shelf, when there are any.
 - **Projects**: name, progress and last change, unfinished ones first.
 - **Shelf**: search on top, paints grouped by range, in the order of their codes.
@@ -191,6 +215,10 @@ Choosing another step to look at, returning to the last project and searching wh
 - **FR-007**: The recipe, next step, progress, texts about differences and shelf changes MUST be the same as those the agent gets.
 - **FR-008**: The desk MUST show the picture in which the area is measured, with this area outlined. For an area without a picture, it MUST
   show the area by its colours alone.
+- **FR-033**: The open project MUST be shown by name, with its progress, in all its views. Projects, the open project and the shelf MUST each be
+  reachable with one press from everywhere.
+- **FR-034**: Next to the recipe, the user MUST be able to switch to any other picture of the project with one press. The picture in which the area
+  was measured MUST be marked, and MUST be shown again when another step is opened. An outline MUST be drawn only in that picture.
 - **FR-009**: The user MUST be able to open any step of the project and to return to the next step with one action.
 - **FR-010**: Notes of the project and the area, saved alternatives and shelf changes that affect the step MUST be shown when there are any.
 - **FR-011**: Paints that are not owned MUST be labelled as such everywhere.
@@ -270,8 +298,8 @@ Choosing another step to look at, returning to the last project and searching wh
 - Colours are shown for a normal screen (sRGB). The screen is not calibrated by the app.
 - The language is English, as in all other texts of the tool.
 - One project is open at a time in one window.
-- The app has not been checked on Windows and Linux yet, and neither has the existing program. A first start on Windows is the first thing to
-  check in this feature.
+- The app is built for Windows and Linux, but checked on macOS first. A check on Windows follows when a machine is available, together with the
+  open check of the existing program.
 - This feature builds on feature 004 and changes no project data. It reads the shelf of feature 001 and the readings of feature 002.
 
 **Out of scope**: planning or changing a plan, outlining areas, choosing or recording recipes, editing notes, adding or removing paints and pictures,
