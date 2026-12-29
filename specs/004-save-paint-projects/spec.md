@@ -33,8 +33,8 @@ cannot be found again cannot be repeated.
 
 1. **Given** a finished plan, **When** the user asks to save it under a name, **Then** it is saved with the
    recipes that were shown, unless the shelf changed in between. Then the agent says what differs.
-2. **Given** a saved project, **When** the user asks for it in a new conversation, **Then** its areas, recipes, notes and
-   its area and plan pictures are shown, without the original conversation or picture file.
+2. **Given** a saved project, **When** the user asks for it in a new conversation, **Then** its areas, recipes, notes,
+   area pictures and plan picture are shown, without the original conversation or picture file.
 3. **Given** several projects, **When** the user asks which ones there are, **Then** each is listed with its name, its
    progress and when it was last changed.
 4. **Given** a plan in which the user prefers an offered alternative for a step, **When** it is saved, **Then** that
@@ -128,14 +128,14 @@ Before ordering, the user asks "what do I need for all my projects?" and gets on
   mixed, because their light differs.
 - **Areas from pictures with different scale or light**: their sizes in the pictures cannot be compared, so the agent gives their
   approximate share of the miniature. The user is told that contrast between areas from different pictures is less certain.
-- **A picture that areas are measured in is removed**: the user is told which areas, and confirms first. These areas keep their
-  colours and recipes, but have no outline until they get a new picture.
-
+- **A picture that areas are measured in is removed**: it stays, and the user is told which areas. They can be taken
+  from another picture or get a colour first.
 - **The original picture was moved or deleted**: the project still opens with all its pictures.
 - **A paint of a recipe is no longer owned**: the step keeps its recipe, is marked, and the paint is on the shopping list.
 - **A paint's measured colour changed**: the recipe stays, and the user is told how far its predicted colour moved
   if the difference is visible.
-- **An area with done steps is removed or replaced**: the user is told which done steps would be lost, and confirms first.
+- **An area with done steps is removed, or the whole project is replaced**: the user is told which done steps would be lost, and
+  confirms first. Any other change keeps them.
 - **The user changes the recipe of a done step**: allowed when they name that step, because it records what was used.
 - **A recipe of the user's own that breaks the drop rules**: it is saved as a note.
 - **A name that matches several projects, or none**: the possible projects are listed.
@@ -187,11 +187,12 @@ to save a plan once, when the user seems happy with it, and never saves without 
 | User action | Agent access | Input | Result |
 | :---- | :---- | :---- | :---- |
 | Plan from several pictures | Tool `reference_plan` of feature 003, extended | As before, and for each area which picture it is measured in | One plan, with one area picture per picture |
-| Save a plan, or change the plan of a project | Tool `project_save` | Name; the plan request; optionally chosen alternatives; whether to replace; whether to only show the changes | The saved project, or what would change |
+| Save a plan | Tool `project_save` | Name; the plan request; optionally chosen recipes; whether to replace | The saved project |
+| Change the plan of a project | Tool `project_replan` | Name; only what changes; whether to only show the changes | What would change or was changed |
 | List projects | Tool `project_list` | None | Names, progress, dates, damaged files |
 | Open a project, ask what is next | Tool `project_open` | Name | The project, its next step, shelf changes, area pictures and plan picture |
-| Mark steps, add notes, rename, finish or reopen | Tool `project_update` | Name and the changes | What changed and the next step |
-| Update to today's shelf | Tool `project_save` with the project's own request | Name; whether to only show the changes | What would change or was changed |
+| Mark steps, choose or record a recipe, add notes, rename, finish or reopen | Tool `project_update` | Name and the changes | What changed and the next step |
+| Update to today's shelf | Tool `project_replan` | Name; whether to only show the changes | What would change or was changed |
 | See what to buy for all projects | Tool `project_shopping` | Optionally some project names | One list, needed and optional |
 | Add, relabel or remove a picture | Tool `project_update` | Name; picture file, kind and label, or which picture to change or remove | What changed |
 | Look at an added picture | Tool `project_picture` | Name and which picture | The picture |
@@ -225,7 +226,7 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
 - **FR-010**: The next step MUST be the first step that is neither done nor optional: areas in the order of the plan, and
   within an area shadow, base, highlight. Open optional steps of the same area that come before it MUST be named. If only
   optional steps are open, the result MUST say so and name them.
-- **FR-011**: The user MUST be able to replace the recipe of a step with their own from known paints, within the rules for
+- **FR-011**: The user MUST be able to replace the recipe of a step with their own from owned paints, within the rules for
   drops and number of paints. The tool MUST give its predicted colour and error. It MUST be shown as the user's own.
 - **FR-012**: Notes MUST be possible on a project and on an area.
 - **FR-013**: The user MUST be able to mark a project as finished and to reopen it.
@@ -237,8 +238,8 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
 - **FR-028**: The project MUST keep an unchanged full-size copy of each added picture. The original MUST NOT be changed.
 - **FR-029**: Opening a project MUST list the added pictures without showing them. Each MUST be shown on request, upright and,
   if needed, reduced for display.
-- **FR-030**: The user MUST be able to change the kind and label of an added picture and to remove it. The agent MUST ask for
-  confirmation before removing.
+- **FR-030**: The user MUST be able to change the kind and label of an added picture and to remove it, unless areas are
+  measured in it. The agent MUST ask for confirmation before removing.
 - **FR-031**: Adding a picture alone MUST NOT change colours, recipes or progress. They change only when an area is measured in it.
 - **FR-032**: Each measured area MUST be measured in exactly one picture, and different areas of a plan MAY use different ones. This
   MUST work with and without a project. A request with one picture MUST give the same plan as before.
