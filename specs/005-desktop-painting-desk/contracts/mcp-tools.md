@@ -9,7 +9,9 @@ Everything not named here stays as in features 001 to 004.
 | `paint_search` | Words also match the type, in English: "wash black" |
 | `shelf_list`, `paint_search`, `recipe_find`, `project_open`, `reference_plan` | Each paint has `rough`. The text of a recipe says "rough colour" at such a paint |
 | `swatch_measure` | New warning when most colours moved the same way: "13 of 18 colours are bluer than their chart. The reference (…) may have another colour than assumed. Compare a dry swatch with the image before saving" |
-| `swatch_list` | Each reading has `rough` and `used`. The text says why a reading is not used: "not used: rough, and there is a better reading" |
+| `swatch_measure` | New image after the outlined photo: the same part of the photo in corrected colours. `photo` has `revision` if it was saved before |
+| `swatch_save` | New input `revision`, required if the photo was saved before. If it is missing or old, nothing is saved, and the error says to look at the saved state with `swatch_list` first. The result has the new `revision` |
+| `swatch_list` | With a photo, the result has its `revision`. Each reading has `rough` and `used`. The text says why a reading is not used: "not used: rough, and there is a better reading" |
 | `swatch_remove` | The result has `removed`, in the form that `swatch_restore` takes, and the text says how to take it back |
 
 ## `swatch_restore` (new)
@@ -37,7 +39,8 @@ idempotent.
 | Remove a paint, take it back | `shelf_update` with `owned` | exists |
 | Mix or buy | `recipe_find` with `paint` | exists, plus `rough` |
 | Measure with warnings | `swatch_measure` | plus the new warning |
-| Save measured colours | `swatch_save` | exists |
+| The photo in corrected colours | `swatch_measure` | new image |
+| Save measured colours | `swatch_save` | plus `revision` |
 | Measurements of a paint; what was saved from a photo | `swatch_list` | plus `rough`, `used` |
 | Remove a measurement | `swatch_remove` | plus `removed` |
 | Take that back | `swatch_restore` | new |

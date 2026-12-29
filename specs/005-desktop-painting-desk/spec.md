@@ -238,7 +238,8 @@ exact sizes. Its shelf is the owner's real shelf; its projects are invented. Whe
 | Remove a paint, take that back | Tool `shelf_update` |
 | See the mix for a paint, or that buying makes more sense | Tool `recipe_find` |
 | Measure colours in a photo, with warnings | Tool `swatch_measure`. New for both: the warning that most colours moved in the same direction |
-| Save measured colours | Tool `swatch_save` |
+| See the photo in corrected colours | Tool `swatch_measure`, new image |
+| Save measured colours | Tool `swatch_save`. New: refused if the photo was changed in the meantime |
 | See the photos of a paint and what was saved from a photo | Tool `swatch_list` |
 | Remove a measurement | Tool `swatch_remove` |
 | Take that back | Tool `swatch_restore`, new |
@@ -287,7 +288,8 @@ change what is on screen.
 - **FR-021**: The user MUST be able to add a paint that is not in the catalogue. The app MUST ask for what is missing by the same rules as for the
   agent.
 - **FR-022**: The user MUST be able to remove an owned paint and to undo that with one press. Its details and measured colours MUST be kept.
-- **FR-023**: With an open project, the user MUST be able to limit the shelf to the paints of its recipes.
+- **FR-023**: With an open project, the user MUST be able to limit the shelf to the paints of its chosen recipes, without those of
+  saved alternatives.
 - **FR-024**: The page of a paint MUST say whether its colour comes from photos, was given by hand, comes from the chart, or is missing.
 - **FR-025**: For a matte or satin paint that is not owned, its page MUST show the best mix from owned paints with the difference in words, and whether mixing
   or buying makes more sense.
@@ -297,7 +299,7 @@ change what is on screen.
 - **FR-026**: The user MUST be able to choose a photo or another picture on the computer, from the shelf for several paints or from the page of one paint.
 - **FR-027**: The app MUST ask for at least one neutral area before it measures, and what it is: a known paint, white paper, or something that only looks
   neutral. It MUST propose the one used last, and MUST NOT choose the place in the photo by itself.
-- **FR-028**: With a guessed neutral colour, the results MUST be marked as rough, before and after saving. Recipes MUST use a rough colour only while the
+- **FR-028**: With a guessed neutral colour, which includes white paper, the results MUST be marked as rough, before and after saving. Recipes MUST use a rough colour only while the
   paint has no measurement with a known neutral colour. The same rule MUST apply to the agent.
 - **FR-029**: After the neutral area is chosen, the photo MUST be shown in corrected colours.
 - **FR-030**: The user MUST be able to add further neutral areas. Measured colours MUST follow at once.
@@ -354,7 +356,7 @@ change what is on screen.
 **Safety**
 
 - **FR-056**: A change MUST be shown as saved only after it was saved. If saving fails, everything MUST stay as it was, with the cause shown.
-- **FR-057**: The app MUST NOT overwrite a change made elsewhere.
+- **FR-057**: The app MUST NOT overwrite a change made elsewhere. The agent MUST NOT overwrite one made in the app.
 - **FR-058**: The app MUST ask before unsaved measurements are discarded.
 - **FR-059**: Errors MUST state the cause, name the file if one is involved, and say what to do.
 

@@ -139,8 +139,11 @@ The corrected photo is worked out per pixel on the reduced picture with the same
 
 ## 10. Saving a photo that was changed elsewhere
 
-**Decision**: the app gives the saved state it started from. If the photo has another one by now, nothing is saved, and the app offers to load it; the user's own new
-tiles stay on screen. The agent's `swatch_save` keeps replacing everything, as its description says.
+**Decision**: every saved photo has a revision, worked out from its saved content, as projects have. Both clients give the one they started from. If the photo has
+another one by now, nothing is saved. The app offers to load it; the user's own new tiles stay on screen. The agent gets an error that points to `swatch_list`.
+A photo that was never saved needs none.
+
+**Rejected**: leaving `swatch_save` as it is. The agent would delete tiles that the user saved in the app (principle V).
 
 ## 11. Look
 

@@ -21,7 +21,8 @@ Builds on features [001](../001-find-paint-recipe/data-model.md), [002](../002-m
 | `project` | Optional. Folder of the project opened last. It does not change when a project is renamed. If it is gone, the list is shown |
 | `window` | Optional. Ignored if it is not on any connected screen |
 
-It is written when one of the values changes. With two windows, the last one wins, because nothing of value is lost. If the file is damaged, the app starts with
+It is written when one of the values changes. Before writing, the file is read again and only the changed value is replaced, so
+that two windows do not undo each other's changes. If the file is damaged, the app starts with
 defaults, says so with the file and the problem, and replaces it only when the user next changes something.
 
 ## Changes to calculated values
@@ -39,11 +40,16 @@ defaults, says so with the file and the problem, and replaces it only when the u
 | :---- | :---- |
 | `Difference` | Up to three parts, largest first, each with a strength (slightly, plain, much) and a direction (lighter, darker, more colourful, duller, or one of seven hues) |
 | `MeasureWarning` | Other colour profile, chart-only reference, estimated reference, uneven light, single reference, `Drift` with its direction |
+| `TileProblem` | Why a tile was not measured or not settled: too bright, too dark, outside the photo, unknown paint, several paints, the same paint twice |
+| `ReadingProblem` | Why a saved reading cannot be used: its reference is unknown, has no colour, or depends on itself |
 | `PictureProblem` | Cannot be opened, not a supported format, cannot be read, too small, too bright, too dark, not neutral, copy changed or missing |
 | `Missing` | Manufacturer, code, name, type, chart colour |
 | `DataError` | As today, with the kind of request problem as a value: no match, several matches, changed elsewhere, nothing to save |
 
 Every value has its English text (`Display`), equal to today's.
+
+These are values already and only need their texts in the app: `Advice`, `Verdict`, `Step`, `PictureKind`, `PlanWarning`, `ShelfChange`, `TileWarning` and
+`ProductType`. `PictureState.problem` becomes a `PictureProblem`. If the code has further cases, they are added to the value they belong to.
 
 ## Removed readings
 

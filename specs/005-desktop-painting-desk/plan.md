@@ -49,7 +49,7 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | VII. MCP Is a First-Class Interface | ✅ | ✅ | Every new outcome gets its tool first; see the parity list in the [contract](./contracts/mcp-tools.md) |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | Spec and clickable sketch; sizes and keys in the [app contract](./contracts/desktop.md) |
 
-**To be confirmed by the project owner before `/speckit-implement`**: the crate layout below, the files in [data-model.md](./data-model.md), and the
+**Confirmed by the project owner on 2026-12-29**: the crate layout below, the files in [data-model.md](./data-model.md), and the
 tools in [contracts/mcp-tools.md](./contracts/mcp-tools.md).
 
 ## Project Structure
@@ -93,7 +93,7 @@ crates/
 │   ├── src/views/         # projects.rs, project.rs, shelf.rs, paint.rs, refine.rs
 │   ├── texts/en.ftl, ru.ftl
 │   ├── shaders/           # 16 finished Windows shader files of GPUI 0.3.0, and the hash of their source
-│   └── tests/             # one file per place, look.rs, words.rs, keyboard.rs, performance.rs
+│   └── tests/             # files as named in tasks.md; screens.rs has its own main and saves the pictures
 └── paint-helper/
     ├── Cargo.toml         # feature `desktop`, on by default
     ├── src/main.rs        # no subcommand: desktop
