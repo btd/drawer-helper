@@ -12,7 +12,7 @@ button{font:inherit;color:inherit;background:none;border:1px solid var(--frame);
 button:hover{background:var(--up)}button:focus-visible,input:focus-visible,[data-area]:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .dim{color:var(--dim)}h1{font-size:30px;line-height:36px;margin:0;letter-spacing:-.01em}
 .top{display:flex;align-items:center;gap:12px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}.top b{font-size:18px;flex:1}
-.desk{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr) 370px}
+.desk{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr) 430px}
 .areas{padding:12px 8px;border-right:1px solid var(--line);overflow:auto}
 .areas button{display:flex;align-items:center;width:100%;border-color:transparent;font-size:18px;margin-bottom:4px}.areas span{flex:1}
 [aria-current=true]{background:var(--up)!important;box-shadow:inset 4px 0 var(--acc)}
@@ -29,17 +29,20 @@ svg [data-area]{cursor:pointer}
 .card{display:flex;gap:14px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}button.card{border-color:var(--frame)}.card .tile{padding:7px;border-radius:9px}.card .tile i{width:36px;height:36px}.card svg{width:70px;height:100px;border-radius:6px}
 .find{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}input{font:inherit;color:inherit;background:var(--panel);min-height:44px;padding:8px 14px;border:1px solid var(--frame);border-radius:8px;width:300px}
 @media(max-width:900px){.desk{display:block;overflow:auto}.areas{display:flex;flex-wrap:wrap;border:0}.areas button{width:auto;gap:10px}.recipe{border:0}.view svg{height:380px;flex:none}}
-.shelf{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}.shelf.open{grid-template-columns:minmax(0,1fr) 370px}
+.shelf{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}.shelf.open{grid-template-columns:minmax(0,1fr) 430px}
 .shelf h2{font-size:18px;margin:28px 0 0}.find input{flex:1 1 280px;max-width:460px;font-size:18px}
 .card.pick{padding:0;border-color:var(--line);overflow:hidden}.card.pick>button{border:0;display:flex;gap:14px;align-items:center;flex:1;padding:12px;border-radius:0}.card.pick .add{flex:none;align-self:stretch;border-left:1px solid var(--line);font-weight:600}
 .big .tile i{height:120px}.big{margin:16px 0}.wide{display:block;width:100%;text-align:center;margin-top:12px}.main{background:var(--text);color:#161616;font-weight:650}.main:hover{background:#d5d5d5}
 .recipe h2{font-size:18px;line-height:24px;margin:24px 0 12px}.recipe label{display:block;margin-top:14px}.recipe input,.recipe select{font:inherit;color:inherit;background:var(--bg);width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--frame);border-radius:8px}
 .move{display:grid;grid-template-columns:1fr 1fr;gap:12px}.read{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.read span{flex:1}.read .tile{padding:5px;border-radius:7px}.read .tile i{width:26px;height:26px}
-.measure{grid-template-columns:minmax(0,1fr) 370px}
+.measure{grid-template-columns:minmax(0,1fr) 430px}
 @media(max-width:900px){.shelf.open{display:block;overflow:auto}}
 .tile .none{background:linear-gradient(to top right,#0000 47%,#111 47%,#111 53%,#0000 53%),#fff}
 .sub{color:var(--dim);display:block;font-size:15px;line-height:20px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cmp{display:grid;grid-template-columns:76px 76px 1fr;gap:10px;padding:12px 0;border-top:1px solid var(--line)}.cmp .tile{padding:7px}.cmp .tile i{height:48px}.view canvas{max-width:100%;max-height:100%;border-radius:8px}
+.step{grid-template-columns:136px 1fr}.step .tile{padding:8px}.step .tile i{height:120px}
+.card .tile{padding:7px}.card .tile i{width:84px;height:84px}.cards{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}.card.pick>button{padding:10px}
+.cmp{grid-template-columns:112px 112px 1fr}.cmp .tile i{height:92px}.big .tile i{height:170px}.read .tile i{width:44px;height:44px}
 </style>
 <div id="app"></div>
 <script>
@@ -89,7 +92,8 @@ function panel(){const last=reads.length&&reads[reads.length-1];
  ${reads.length&&!spot?`<h2>3. Compare</h2>${shift()}<button class="wide main" style="margin:0 0 14px" data-save>Save ${reads.length} ${reads.length===1?'colour':'colours'}</button>${reads.slice().reverse().map(x=>`<div class="cmp"><div>${tile(P[x.k][2])}<span class="sub">Chart</span></div><div>${tile(x.c)}<span class="sub">Yours</span></div><div><b>${P[x.k][0]}</b><br>${P[x.k][1]}<span class="sub">${differs(P[x.k][2],x.c)}</span></div></div>`).join('')}`:''}`}
 const lin=v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4,srgb=v=>Math.round(255*Math.min(1,v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055)),rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),hex=a=>'#'+a.map(v=>Math.max(0,v).toString(16).padStart(2,'0')).join('');
 const lab=h=>{const [r,g,b]=rgb(h).map(lin),f=t=>t>.008856?Math.cbrt(t):7.787*t+16/116,x=f((.4124*r+.3576*g+.1805*b)/.9505),y=f(.2126*r+.7152*g+.0722*b),z=f((.0193*r+.1192*g+.9505*b)/1.089);return[116*y-16,500*(x-y),200*(y-z)]};
-function differs(a,b){if(!a)return 'No chart colour';const p=lab(a),q=lab(b),l=q[0]-p[0],c=Math.hypot(q[1],q[2])-Math.hypot(p[1],p[2]),e=Math.hypot(l,q[1]-p[1],q[2]-p[2]);if(e<3)return 'Almost the same';const w=[],da=q[1]-p[1],db=q[2]-p[2],h=Math.sqrt(Math.max(0,da*da+db*db-c*c));if(h>4)w.push(Math.abs(da)>Math.abs(db)?da>0?'redder':'greener':db>0?'yellower':'bluer');if(Math.abs(l)>2)w.push(l>0?'lighter':'darker');if(Math.abs(c)>3)w.push(c>0?'more vivid':'duller');return (e<8?'Slightly ':'Clearly ')+(w.slice(0,2).join(' and ')||'different')}
+function hue(p,q){const A=v=>(Math.atan2(v[2],v[1])*180/Math.PI+360)%360,from=A(p),up=(A(q)-from+360)%360<180;return[['redder',25],['yellower',90],['greener',160],['bluer',280]].map(([n,h])=>[n,((up?h-from:from-h)+360)%360]).sort((a,b)=>a[1]-b[1])[0][0]}
+function differs(a,b){if(!a)return 'No chart colour';const p=lab(a),q=lab(b),l=q[0]-p[0],c=Math.hypot(q[1],q[2])-Math.hypot(p[1],p[2]),e=Math.hypot(l,q[1]-p[1],q[2]-p[2]);if(e<3)return 'Almost the same';const w=[],da=q[1]-p[1],db=q[2]-p[2],h=Math.sqrt(Math.max(0,da*da+db*db-c*c));if(h>4)w.push(hue(p,q));if(Math.abs(l)>2)w.push(l>0?'lighter':'darker');if(Math.abs(c)>3)w.push(c>0?'more vivid':'duller');return (e<8?'Slightly ':'Clearly ')+(w.slice(0,2).join(' and ')||'different')}
 function shift(){const d=reads.filter(x=>P[x.k][2]).map(x=>{const p=lab(P[x.k][2]),q=lab(x.c);return[q[1]-p[1],q[2]-p[2]]});if(d.length<5)return'';const m=i=>d.map(v=>v[i]).sort((a,b)=>a-b)[d.length>>1],a=m(0),b=m(1);if(Math.max(Math.abs(a),Math.abs(b))<4)return'';return `<p>⚠ Most colours moved towards ${Math.abs(a)>Math.abs(b)?a>0?'red':'green':b>0?'yellow':'blue'}. Perhaps the grey is not quite neutral. Compare one dry swatch with the screen before you save.</p>`}
 function example(){const c=document.createElement('canvas');c.width=720;c.height=520;const g=c.getContext('2d'),Y=v=>(v-.41)*1560;g.fillStyle='#4e4236';g.fillRect(0,0,720,520);g.fillStyle='#8e8b88';g.fillRect(20,14,680,490);g.font='20px cursive';for(const [n,x0,y0,x1,y1,f] of cardTiles){g.fillStyle=f;g.fillRect(x0*720,Y(y0),(x1-x0)*720,(y1-y0)*1560);g.fillStyle='#3b3b3b';g.fillText(n,x0*720+30,Y(y1)+24)}return c}
 function load(src,name){const c=document.createElement('canvas'),k=Math.min(1,1100/Math.max(src.width,src.height));c.width=src.width*k;c.height=src.height*k;c.getContext('2d').drawImage(src,0,0,c.width,c.height);img=c;file=name;greys=[];reads=[];spot=null;draw()}
