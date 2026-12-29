@@ -23,6 +23,7 @@
 - Q: How should it look? → A: Modern, like the Zed editor, and dark only. The behaviour follows proven patterns such as those of the Cloudscape
   design system, without copying it.
 - Q: Can the app be translated? → A: Yes. The first version contains English and Russian.
+- Q: Should the app show delta E next to every recipe? → A: No. It uses words, and only when the difference matters. The agent always gives the number.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -268,6 +269,7 @@ change what is on screen.
 - **FR-012**: The user MUST be able to switch to any other picture of the project, including added photos, with one press, without changing the recipes.
 - **FR-013**: Notes, saved alternatives and shelf changes MUST be shown for the area they concern, only when there are any.
 - **FR-014**: When the paints cannot reach the wanted colour, the app MUST say so and MUST show the wanted colour next to the predicted one.
+  The app MUST NOT show delta E.
 - **FR-015**: The app MUST NOT change projects.
 
 **Paints and shelf**
@@ -393,9 +395,6 @@ change what is on screen.
 - The app is built for Windows and Linux, but checked on macOS first. A check on Windows follows when a machine is available, together with the
   open check of the existing program.
 - This feature builds on features 001 to 004.
-
-**Needs the owner's decision before the plan**: principle VI of the constitution says that every recipe reports its delta E. The app shows the difference in words
-instead, and only when it matters; the agent keeps reporting the number. The rule has to be amended for that, or the app has to show the number.
 
 **Out of scope**: everything that stays with the agent, a next step, a view of all colours of a project together, shopping lists, trying colours on a photo of the
 model, talking to the agent inside the app, taking photos, printing, touch gestures, phones and tablets, a light theme, and an installer.

@@ -71,7 +71,8 @@ One executable keeps both on the same version.
 
 ### VI. Honest Predictions
 
-- Every recipe MUST report its predicted colour and its delta E00 from the target.
+- Every recipe MUST report its predicted colour and its delta E00 from the target through MCP. The desktop app MUST
+  show the predicted colour. It MAY leave out the number, but MUST say in words when the difference matters.
 - When the shelf cannot reach a target, the result MUST say so explicitly, and the desktop app MUST
   show the target next to the best available mix.
 - Chart colour and calibrated colour MUST be stored separately. Calibration MUST NOT overwrite the
@@ -156,4 +157,4 @@ versions, belong in feature plans, not in this document.
   again before implementation. Any exception MUST be recorded in the plan with its reason and the
   simpler alternative that was rejected.
 
-**Version**: 1.4.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29
+**Version**: 1.5.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29
