@@ -15,6 +15,9 @@
 - Q: When is the app checked on Windows? → A: Later. No Windows machine is available now, so this does not hold up the feature.
 - Q: Where is the project itself, and how does the user switch pictures? → A: The project is its own place, with its name as heading and
   three views: paint, all steps and colours, pictures. Pictures are switched with one press, next to the recipe and in the large view.
+- Q: How should it look? → A: Modern, like the Zed editor: side bar, tabs, thin lines, compact status line, keys shown on controls. The behaviour
+  follows proven patterns such as those of the Cloudscape design system, without copying it.
+- Q: Can the app be translated? → A: Yes. All its texts can be translated from the start. The first version contains English.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -146,30 +149,40 @@ what is most prominent, not exact sizes.
 | Project: Pictures | One picture large, labels of all others | Any picture |
 | Shelf | Owned paints and search | – |
 
-"Projects", the open project by its name, and "Shelf" are always reachable at the top.
+"Projects", "Shelf" and the open project by its name are always reachable in the side bar.
 
 **What the user sees**
 
-- **Always**: "Projects", the name of the open project, and "Shelf". The current one is clearly marked.
-- **Project**: its name as heading, its progress, and its three views "Paint", "All steps and colours" and "Pictures".
+- **Side bar, always**: "Projects" and "Shelf" with their counts, then the open project with its name, progress, and all areas and steps with their
+  state. The current place is clearly marked. In a narrow window the steps are left out here; "All steps and colours" shows them.
+- **Status line, always**: whether the last change was saved, and the keys for the current view.
+- **Project**: three tabs, "Paint", "All steps and colours" and "Pictures".
 - **Paint** (the desk), most prominent first:
   1. Area and step, such as "Cloak – base".
   2. The recipe: one line per paint with drops as number and as dots, the paint's colour, code and name.
   3. The predicted colour next to the wanted one, as spheres, with the difference in words. The delta E is smaller.
   4. The picture with the outlined area. Below it, all pictures of the project by label, and "Show large".
   5. "Done", the largest control. After it is pressed, "Undo" appears next to it, names the step, and stays until the next mark.
-  6. Beside this, all areas and steps with their state.
-  7. Notes, alternatives and what changed on the shelf, when there are any.
+  6. Notes, alternatives and what changed on the shelf, when there are any.
 - **Projects**: name, progress and last change, unfinished ones first.
-- **Shelf**: search on top, paints grouped by range, in the order of their codes.
+- **Shelf**: search on top, paints grouped by range, in the order of their codes. The heading counts the paints, and while searching "3 of 57".
+  Without a match it says "No matches" and offers "Clear search".
+
+**Look**
+
+- Dark, strictly neutral grey surfaces in three brightness steps, thin lines between regions, slightly rounded corners, and one plain typeface.
+- Paint samples lie on a middle grey tile, never directly on the dark surface, because dark surroundings make a colour look lighter.
+- Each view has at most one filled button, the most important action. Its other buttons have only a frame.
+- Distances follow one scale in steps of 4. Things that belong together are closer to each other than to the rest.
+- Animations only show what changed, take at most 0.2 seconds, and are off when the system asks for reduced motion.
 
 **Colours and elements**
 
-- Paint colours are the only strong colours on screen. Everything around them is neutral grey, so that they can be judged and no control is
+- Paint colours are the only strong colours on screen. Everything around them is neutral grey, apart from one blue for the current place and the keyboard focus, so that they can be judged and no control is
   mistaken for a paint.
 - Colour samples always have the same shape: spheres for results, squares for pots. No control looks like either.
-- A state is never shown by colour alone. Done has a tick and the word, next has a thick frame and the word, optional has the word and a
-  dashed frame, "not owned" has the words and a crossed-out sample.
+- A state is never shown by colour alone. Done has a tick and the word, next has an arrow and the word in a filled label, optional has the word and a
+  dashed mark, "not owned" has the words and a crossed-out sample.
 - Controls look like controls: they have a frame and a text. Icons alone are not used for actions.
 
 **States**
@@ -194,7 +207,8 @@ what is most prominent, not exact sizes.
 | Mark as finished, reopen | Tool `project_update` with `finished` |
 | View and search the shelf | Tool `shelf_list`, `paint_search` |
 
-Choosing another step to look at, returning to the last project and searching while typing only change what is on screen.
+Choosing another step or picture to look at, returning to the last project, searching while typing and choosing the language of the app only
+change what is on screen.
 
 ## Requirements *(mandatory)*
 
@@ -212,7 +226,8 @@ Choosing another step to look at, returning to the last project and searching wh
 
 - **FR-006**: The desk MUST show for the current step: area, step, whether it is optional, the recipe in whole drops, predicted and wanted
   colour, and the difference in words and as delta E.
-- **FR-007**: The recipe, next step, progress, texts about differences and shelf changes MUST be the same as those the agent gets.
+- **FR-007**: The recipe, next step, progress, texts about differences and shelf changes MUST be the same as those the agent gets. In
+  another language they MUST have the same meaning and the same numbers.
 - **FR-008**: The desk MUST show the picture in which the area is measured, with this area outlined. For an area without a picture, it MUST
   show the area by its colours alone.
 - **FR-033**: The open project MUST be shown by name, with its progress, in all its views. Projects, the open project and the shelf MUST each be
@@ -259,17 +274,29 @@ Choosing another step to look at, returning to the last project and searching wh
 - **FR-029**: Controls for marking and moving between steps MUST be at least 44 by 44 points. Nothing MUST need hovering, double-clicking or dragging.
 - **FR-030**: No message MUST cover the recipe or disappear before it can be read. Errors stay until solved or closed.
 
+**Look and language**
+
+- **FR-035**: Every colour sample MUST lie on a middle grey tile that is the same in the whole app.
+- **FR-036**: After a mark or undo, the keyboard focus MUST stay on the control for marking. Otherwise the focus MUST move only when the user moves it.
+- **FR-037**: Every text of the app MUST be translatable, including differences between colours, states, shelf changes, errors, plurals, numbers and
+  dates. Adding a language MUST need only its texts, no change to the app's behaviour.
+- **FR-038**: The app MUST use the language of the system if it has it, otherwise English. The user MUST be able to choose another one, and
+  the app MUST remember it. A text that is missing in a language MUST appear in English.
+- **FR-039**: Paint names, codes, and texts written by the user or agent, such as names of projects and areas and notes, MUST be shown as they are.
+- **FR-040**: Every screen MUST stay readable and complete with texts that are 40 % longer than the English ones.
+- **FR-041**: The agent's access MUST stay in English. The language of the app MUST NOT change any saved data.
+
 **Safety**
 
-- **FR-031**: The app MUST NOT change anything except marks, whether a project is finished, and its own memory of the last project and
-  window.
+- **FR-031**: The app MUST NOT change anything except marks, whether a project is finished, and its own memory of the last project,
+  window and language.
 - **FR-032**: Errors MUST state the cause, name the file if one is involved, and say what to do.
 
 ### Key Entities
 
 - **Project, area, step, recipe, shelf change**: as in feature 004.
 - **Owned paint**: as in feature 001, with a measured colour from feature 002 if there is one.
-- **App memory**: which project was open last, and the size and place of the window. Losing it loses no work.
+- **App memory**: which project was open last, the size and place of the window, and the chosen language. Losing it loses no work.
 
 ## Success Criteria *(mandatory)*
 
@@ -288,15 +315,17 @@ Choosing another step to look at, returning to the last project and searching wh
 - **SC-007**: The user reads the recipe from 1 metre without leaning in.
 - **SC-008**: The user paints one session with the app alone, without asking the agent what is next.
 - **SC-009**: Every action in the app has been done with the keyboard alone.
+- **SC-010**: With an artificial test language, whose texts are all marked and 40 % longer, no English text remains on any screen except those
+  in FR-039, and nothing is cut off.
 
 ## Assumptions
 
 - Planning, changing recipes, adding paints and photos, notes and deleting stay with the agent in this first version. The app says so where the
   user might look for it.
 - The user mainly runs the app on Windows. In WSL they start the Windows program, so that both use the same shelf.
-- There is one look, neutral grey, whatever theme the system uses, because the surroundings change how a paint colour appears.
+- There is one look, dark neutral grey, whatever theme the system uses, because the surroundings change how a paint colour appears.
 - Colours are shown for a normal screen (sRGB). The screen is not calibrated by the app.
-- The language is English, as in all other texts of the tool.
+- The first version contains English only. Languages are written from left to right.
 - One project is open at a time in one window.
 - The app is built for Windows and Linux, but checked on macOS first. A check on Windows follows when a machine is available, together with the
   open check of the existing program.
