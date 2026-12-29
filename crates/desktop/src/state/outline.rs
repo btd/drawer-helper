@@ -1,0 +1,840 @@
+//! Outlining an area, new or existing, until it is saved.
+
+use std::{collections::HashMap, sync::Arc};
+
+use paint_core::{
+    colour::Lab,
+    message::PictureProblem,
+    outline::Mark,
+    plan::{PlanArea, Step, Surface},
+    project::{ProjectArea, ProjectPicture, StepAt},
+    projects::{DataError, Stored},
+    reference::Outline,
+    replan::{AreaRename, Replan},
+};
+use serde_json::{Map, Value, json};
+
+use super::{FileProblem, NameProblem};
+use crate::work::{Change, PaintId, ProjectChange, SheetKey, Sketch, Touched};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    #[default]
+    Add,
+    TakeAway,
+    /// A shape by its corners.
+    Draw,
+}
+
+/// Where the colour of the area comes from.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AreaColour {
+    /// From what is outlined.
+    Outlined,
+    /// What was given for the area before.
+    Saved,
+    Point(PointColour),
+    Paint(PaintId),
+}
+
+/// A place in a picture whose colour is wanted.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PointColour {
+    /// Tells answers apart.
+    number: u64,
+    /// Id of the picture.
+    pub picture: String,
+    pub at: [f64; 2],
+    /// `None` until it is read.
+    pub colour: Option<Lab>,
+}
+
+/// The colour is being chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Choosing {
+    /// In the picture with this id.
+    Point(String),
+    Paint,
+}
+
+/// The area as it was when it was opened.
+#[derive(Clone, Debug)]
+pub struct Opened {
+    pub seen: Arc<Stored>,
+    pub area: ProjectArea,
+}
+
+impl Opened {
+    /// Id of the picture that the area is outlined in.
+    fn picture(&self) -> Option<&String> {
+        let input = &self.area.input;
+        let pictures = &self.seen.project.pictures;
+        let own = match &input.picture {
+            Some(label) => pictures.iter().find(|p| p.label == *label),
+            None => pictures.first().filter(|_| pictures.len() == 1),
+        };
+        own.filter(|_| !input.outlines.is_empty()).map(|p| &p.id)
+    }
+}
+
+/// What is outlined in one picture.
+#[derive(Debug, Default)]
+pub struct Sheet {
+    pub outlines: Vec<Outline>,
+    /// Of a shape that is not closed yet.
+    pub corners: Vec<[f64; 2]>,
+    /// Marks whose outline is still being worked out.
+    pub pending: Vec<(u64, Mark)>,
+    /// `None` until the picture is prepared.
+    pub opened: Option<Result<(), PictureProblem>>,
+    /// How many marks can be taken back.
+    marks: usize,
+    asked: u64,
+    answered: u64,
+}
+
+impl Sheet {
+    pub fn can_undo(&self) -> bool {
+        self.marks > 0 || !self.corners.is_empty()
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        match &self.opened {
+            None => true,
+            Some(Ok(())) => self.answered < self.asked,
+            Some(Err(_)) => false,
+        }
+    }
+}
+
+/// Why the area cannot be saved, or its colour not be read.
+#[derive(Clone, Debug)]
+pub enum OutlineProblem {
+    NothingOutlined,
+    Data(Arc<DataError>),
+    File(FileProblem),
+    /// With the reason of the core.
+    Point(String),
+}
+
+/// The folder of the project, and the area unless it is a new one.
+pub type OutliningKey = (String, Option<String>);
+
+#[derive(Debug)]
+pub struct Outlining {
+    /// Tells this one from others in the thread that works out outlines.
+    pub id: u64,
+    /// `None` for a new area.
+    pub opened: Option<Opened>,
+    /// Id of the shown picture.
+    pub picture: String,
+    /// Id of the picture that was outlined in last.
+    marked: Option<String>,
+    sheets: HashMap<String, Sheet>,
+    pub tool: Tool,
+    pub name: String,
+    pub surface: Option<Surface>,
+    pub steps: Option<Vec<Step>>,
+    pub colour: AreaColour,
+    pub choosing: Option<Choosing>,
+    pub name_problem: Option<NameProblem>,
+    pub problem: Option<OutlineProblem>,
+    /// Number of the change that saves it.
+    pub saving: Option<u64>,
+    /// Save it as soon as the last mark is worked out.
+    pub wants_save: bool,
+    /// Asks before done steps are lost.
+    pub asks_removal: bool,
+    /// Someone else changed the area. The next attempt starts from its newest state.
+    is_outdated: bool,
+    last: u64,
+}
+
+fn has_colour(area: &PlanArea) -> bool {
+    area.paint.is_some() || !area.colours.is_empty()
+}
+
+impl Outlining {
+    pub fn new(id: u64, picture: &str) -> Self {
+        Self {
+            id,
+            opened: None,
+            picture: picture.to_owned(),
+            marked: None,
+            sheets: HashMap::new(),
+            tool: Tool::Add,
+            name: String::new(),
+            surface: None,
+            steps: None,
+            colour: AreaColour::Outlined,
+            choosing: None,
+            name_problem: None,
+            problem: None,
+            saving: None,
+            wants_save: false,
+            asks_removal: false,
+            is_outdated: false,
+            // Numbers are different in all outlinings.
+            last: id << 32,
+        }
+    }
+
+    pub fn of(id: u64, picture: &str, seen: &Arc<Stored>, area: &ProjectArea) -> Self {
+        let input = &area.input;
+        Self {
+            name: area.name().to_owned(),
+            surface: input.surface,
+            steps: input.steps.clone(),
+            colour: if has_colour(input) {
+                AreaColour::Saved
+            } else {
+                AreaColour::Outlined
+            },
+            opened: Some(Opened {
+                seen: seen.clone(),
+                area: area.clone(),
+            }),
+            ..Self::new(id, picture)
+        }
+    }
+
+    /// Whether the user did something that would be missed.
+    pub fn is_touched(&self) -> bool {
+        let as_opened = match &self.opened {
+            None => self.name.trim().is_empty() && self.colour == AreaColour::Outlined,
+            Some(Opened { area, .. }) => {
+                let colour = match self.colour {
+                    AreaColour::Saved => true,
+                    AreaColour::Outlined => !has_colour(&area.input),
+                    _ => false,
+                };
+                colour
+                    && self.name.trim() == area.name()
+                    && self.surface == area.input.surface
+                    && self.steps == area.input.steps
+            }
+        };
+        !as_opened || self.sheets.values().any(Sheet::can_undo)
+    }
+
+    pub fn sheet(&self) -> Option<&Sheet> {
+        self.sheets.get(&self.picture)
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        let reads = matches!(
+            &self.colour,
+            AreaColour::Point(PointColour { colour: None, .. })
+        );
+        reads || self.saving.is_some() || self.sheet().is_some_and(Sheet::is_waiting)
+    }
+
+    fn key(&self) -> SheetKey {
+        (self.id, self.picture.clone())
+    }
+
+    /// Outlines in this picture from now on. What is outlined in others stays there.
+    pub fn show(&mut self, stored: &Arc<Stored>, picture: &ProjectPicture) -> Option<Sketch> {
+        self.picture.clone_from(&picture.id);
+        self.problem = None;
+        if self.sheets.contains_key(&picture.id) {
+            return None;
+        }
+        let saved = match &self.opened {
+            Some(opened) if opened.picture() == Some(&picture.id) => {
+                self.marked = Some(picture.id.clone());
+                opened.area.input.outlines.clone()
+            }
+            _ => Vec::new(),
+        };
+        let sheet = Sheet {
+            outlines: saved.clone(),
+            ..Default::default()
+        };
+        self.sheets.insert(picture.id.clone(), sheet);
+        Some(Sketch::Open {
+            key: self.key(),
+            stored: stored.clone(),
+            picture: picture.clone(),
+            saved,
+        })
+    }
+
+    fn next(&mut self) -> Option<(u64, SheetKey, &mut Sheet)> {
+        self.problem = None;
+        self.marked = Some(self.picture.clone());
+        self.last += 1;
+        let key = self.key();
+        let sheet = self.sheets.get_mut(&self.picture)?;
+        sheet.asked = self.last;
+        Some((self.last, key, sheet))
+    }
+
+    /// A stroke or a click with the brush.
+    pub fn mark(&mut self, points: Vec<[f64; 2]>, radius: f64) -> Option<Sketch> {
+        let adds = self.tool != Tool::TakeAway;
+        let mark = Mark {
+            points,
+            radius,
+            adds,
+        };
+        let (number, key, sheet) = self.next()?;
+        sheet.marks += 1;
+        sheet.pending.push((number, mark.clone()));
+        Some(Sketch::Mark(key, number, mark))
+    }
+
+    /// One more corner of the shape that is drawn.
+    pub fn corner(&mut self, at: [f64; 2]) {
+        self.problem = None;
+        if let Some(sheet) = self.sheets.get_mut(&self.picture) {
+            sheet.corners.push(at);
+        }
+    }
+
+    pub fn can_close(&self) -> bool {
+        self.sheet().is_some_and(|s| s.corners.len() >= 3)
+    }
+
+    /// Adds the shape that was drawn.
+    pub fn close_shape(&mut self) -> Option<Sketch> {
+        if !self.can_close() {
+            return None;
+        }
+        let (number, key, sheet) = self.next()?;
+        sheet.marks += 1;
+        let corners = std::mem::take(&mut sheet.corners);
+        let shape: Outline = corners.iter().map(|c| c.to_vec()).collect();
+        // Stays visible until the outline is there.
+        sheet.outlines.push(shape.clone());
+        Some(Sketch::Draw(key, number, shape))
+    }
+
+    /// Takes back the last corner or mark.
+    pub fn undo(&mut self) -> Option<Sketch> {
+        let sheet = self.sheets.get_mut(&self.picture)?;
+        if sheet.corners.pop().is_some() || sheet.marks == 0 {
+            return None;
+        }
+        let (number, key, sheet) = self.next()?;
+        sheet.marks -= 1;
+        sheet.pending.pop();
+        Some(Sketch::Undo(key, number))
+    }
+
+    pub fn sheet_opened(&mut self, picture: &str, opened: Result<(), PictureProblem>) {
+        if let Some(sheet) = self.sheets.get_mut(picture) {
+            sheet.opened = Some(opened);
+        }
+    }
+
+    /// The outline after a mark. One that is older than what is shown is dropped.
+    pub fn outlined(&mut self, picture: &str, number: u64, outlines: Vec<Outline>) {
+        let Some(sheet) = self.sheets.get_mut(picture) else {
+            return;
+        };
+        if number > sheet.answered {
+            sheet.answered = number;
+            sheet.outlines = outlines;
+            sheet.pending.retain(|(own, _)| *own > number);
+        }
+    }
+
+    /// Reads the colour at a place of a picture for the area.
+    pub fn point(
+        &mut self,
+        stored: &Arc<Stored>,
+        picture: &ProjectPicture,
+        at: [f64; 2],
+    ) -> Sketch {
+        self.last += 1;
+        self.problem = None;
+        self.choosing = None;
+        self.colour = AreaColour::Point(PointColour {
+            number: self.last,
+            picture: picture.id.clone(),
+            at,
+            colour: None,
+        });
+        Sketch::Point {
+            number: self.last,
+            stored: stored.clone(),
+            picture: picture.clone(),
+            at,
+        }
+    }
+
+    /// An answer for a place that is no longer wanted is dropped.
+    pub fn point_read(&mut self, number: u64, read: Result<Lab, String>) {
+        let AreaColour::Point(point) = &mut self.colour else {
+            return;
+        };
+        if number != point.number {
+            return;
+        }
+        match read {
+            Ok(colour) => point.colour = Some(colour),
+            Err(problem) => {
+                self.colour = self.without_own();
+                self.problem = Some(OutlineProblem::Point(problem));
+            }
+        }
+    }
+
+    /// Where the colour came from at first.
+    fn without_own(&self) -> AreaColour {
+        let input = self.opened.as_ref().map(|o| &o.area.input);
+        if input.is_some_and(has_colour) {
+            AreaColour::Saved
+        } else {
+            AreaColour::Outlined
+        }
+    }
+
+    /// A paint that cannot be mixed is the only step of its area.
+    pub fn take_paint(&mut self, paint: PaintId, is_mixable: bool) {
+        if !is_mixable {
+            self.steps = None;
+        }
+        self.problem = None;
+        self.choosing = None;
+        self.colour = AreaColour::Paint(paint);
+    }
+
+    /// The colour of what is outlined.
+    pub fn take_outlined(&mut self) {
+        self.problem = None;
+        self.choosing = None;
+        self.colour = AreaColour::Outlined;
+    }
+
+    /// The picture and the outlines that the area gets: from the shown picture, unless only another
+    /// one has some.
+    fn used(&self) -> Option<(&String, &Vec<Outline>)> {
+        let of = |id: &String| {
+            let (id, sheet) = self.sheets.get_key_value(id)?;
+            (!sheet.outlines.is_empty()).then_some((id, &sheet.outlines))
+        };
+        of(&self.picture).or_else(|| of(self.marked.as_ref()?))
+    }
+
+    /// Nothing was saved. `is_outdated` if someone else changed the area.
+    pub fn refused(&mut self, error: Arc<DataError>, is_outdated: bool) {
+        self.saving = None;
+        self.is_outdated |= is_outdated;
+        self.problem = Some(OutlineProblem::Data(error));
+    }
+
+    /// What has to be saved, and nothing if something is missing, which is told then.
+    pub fn ready(&mut self, now: &Arc<Stored>) -> Ready {
+        let project = &now.project;
+        self.problem = None;
+        if self.is_outdated
+            && let Some(opened) = &mut self.opened
+        {
+            let mut areas = project.areas.iter();
+            let area = areas.find(|a| a.name() == opened.area.name());
+            match area.cloned() {
+                Some(area) => {
+                    opened.seen = now.clone();
+                    opened.area = area;
+                }
+                None => self.opened = None,
+            }
+        }
+        self.is_outdated = false;
+        let own = self.opened.as_ref().map(|o| o.area.name());
+        let others = project.areas.iter().map(ProjectArea::name);
+        self.name_problem = NameProblem::of(&self.name, others.filter(|n| Some(*n) != own));
+
+        let used = self.used().map(|(id, o)| (id.clone(), o.clone()));
+        if used.is_none() && self.colour == AreaColour::Outlined {
+            self.problem = Some(OutlineProblem::NothingOutlined);
+        }
+        if self.name_problem.is_some() || self.problem.is_some() || self.saving.is_some() {
+            return Ready::No;
+        }
+
+        let label = |id: &String| {
+            let mut pictures = project.pictures.iter();
+            pictures.find(|p| p.id == *id).map(|p| p.label.as_str())
+        };
+        let old = self.opened.as_ref().map(|o| &o.area.input);
+        let before = self.opened.as_ref().and_then(Opened::picture);
+        let name = self.name.trim().to_owned();
+        let mut fields = Map::new();
+        let mut set = |field: &str, value: Value| {
+            fields.insert(field.to_owned(), value);
+        };
+        match &used {
+            Some((id, outlines)) => {
+                if before != Some(id) || old.is_none_or(|o| o.outlines != *outlines) {
+                    set("picture", json!(label(id)));
+                    set("outlines", json!(outlines));
+                }
+            }
+            None if before.is_some() => {
+                set("picture", Value::Null);
+                set("outlines", Value::Null);
+            }
+            None => {}
+        }
+        if self.surface != old.and_then(|o| o.surface) {
+            set("surface", json!(self.surface));
+        }
+        if self.steps.as_ref() != old.and_then(|o| o.steps.as_ref()) {
+            set("steps", json!(self.steps));
+        }
+        match &self.colour {
+            AreaColour::Saved => {}
+            AreaColour::Outlined => {
+                if old.is_some_and(has_colour) {
+                    set("colours", Value::Null);
+                    set("paint", Value::Null);
+                }
+            }
+            AreaColour::Point(point) => {
+                let place = json!({ "picture": label(&point.picture), "at": point.at });
+                set("colours", json!({ "base": place }));
+                if old.is_some_and(|o| o.paint.is_some()) {
+                    set("paint", Value::Null);
+                }
+            }
+            AreaColour::Paint(paint) => {
+                set("paint", json!(paint.to_ref()));
+                if old.is_some_and(|o| !o.colours.is_empty()) {
+                    set("colours", Value::Null);
+                }
+            }
+        }
+        let is_renamed = self.opened.as_ref().is_some_and(|o| o.area.name() != name);
+        if old.is_some() && fields.is_empty() && !is_renamed {
+            return Ready::Unchanged;
+        }
+        let old_name = self.opened.as_ref().map(|o| o.area.name().to_owned());
+        let mut touches: Vec<_> = old_name.iter().cloned().map(Touched::Area).collect();
+        if old_name.as_ref() != Some(&name) {
+            touches.push(Touched::Area(name.clone()));
+        }
+        let mut plan = Replan::default();
+        if let Some(former) = old_name.clone().filter(|_| is_renamed) {
+            plan.rename_areas.push(AreaRename {
+                name: former,
+                new_name: name.clone(),
+            });
+        }
+        if !fields.is_empty() {
+            fields.insert("name".into(), json!(old_name.unwrap_or(name)));
+            let area = serde_json::from_value(Value::Object(fields));
+            plan.areas.push(area.expect("an object"));
+        }
+        let seen = self.opened.as_ref().map_or(now, |o| &o.seen);
+        Ready::Save(Box::new(ProjectChange {
+            seen: seen.clone(),
+            touches,
+            change: Change::Plan(Box::new(plan)),
+        }))
+    }
+
+    /// Steps of the area that are done.
+    pub fn done(&self) -> Vec<Step> {
+        let steps = self.opened.iter().flat_map(|o| &o.area.steps);
+        steps.filter(|s| s.done).map(|s| s.step).collect()
+    }
+
+    /// Removes the area, and with `lose_done` also what is done in it.
+    pub fn removal(&self, lose_done: bool) -> Option<ProjectChange> {
+        let Opened { seen, area } = self.opened.as_ref()?;
+        let name = area.name().to_owned();
+        let steps = area.steps.iter().map(|s| {
+            Touched::Step(StepAt {
+                area: name.clone(),
+                step: s.step,
+            })
+        });
+        let mut touches: Vec<_> = steps.collect();
+        touches.push(Touched::Area(name.clone()));
+        let plan = Replan {
+            remove_areas: vec![name],
+            lose_done,
+            ..Default::default()
+        };
+        Some(ProjectChange {
+            seen: seen.clone(),
+            touches,
+            change: Change::Plan(Box::new(plan)),
+        })
+    }
+
+    /// The area is gone, so what the user entered becomes a new one.
+    pub fn make_new(&mut self) {
+        self.opened = None;
+        self.asks_removal = false;
+        if self.colour == AreaColour::Saved {
+            self.colour = AreaColour::Outlined;
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum Ready {
+    /// Something is missing.
+    No,
+    /// There is nothing to save.
+    Unchanged,
+    Save(Box<ProjectChange>),
+}
+
+#[cfg(test)]
+mod tests {
+    use paint_core::{
+        colour::Lab,
+        message::Problem,
+        plan::{PictureKind, Pictures},
+        project::Project,
+        projects::ProjectStore,
+    };
+
+    use super::*;
+
+    const SQUARE: [[f64; 2]; 4] = [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5], [0.1, 0.5]];
+
+    fn square() -> Vec<Outline> {
+        vec![SQUARE.iter().map(|c| c.to_vec()).collect()]
+    }
+
+    fn picture(label: &str) -> ProjectPicture {
+        serde_json::from_value(json!({
+            "id": format!("id-{label}"), "label": label, "kind": PictureKind::Reference,
+            "file": format!("{label}.png"), "added": "2026-01-01T00:00:00Z",
+        }))
+        .unwrap()
+    }
+
+    fn area(input: Value) -> ProjectArea {
+        serde_json::from_value(json!({
+            "input": input, "steps": [], "share": 0.2, "share_estimated": false,
+            "size": "normal", "several_colours": false,
+        }))
+        .unwrap()
+    }
+
+    fn stored(areas: Vec<ProjectArea>) -> Arc<Stored> {
+        let dir = tempfile::tempdir().unwrap();
+        let project = Project::without_areas("Knight", None, &Pictures::default()).unwrap();
+        let store = ProjectStore::new(dir.path());
+        let mut stored = store.save_new(project, &Pictures::default(), None).unwrap();
+        stored.project.pictures = ["front", "back"].map(picture).into();
+        stored.project.areas = areas;
+        Arc::new(stored)
+    }
+
+    /// A new area in the front picture.
+    fn begin(stored: &Arc<Stored>) -> Outlining {
+        let mut own = Outlining::new(1, "id-front");
+        assert!(own.show(stored, &picture("front")).is_some());
+        own.sheet_opened("id-front", Ok(()));
+        own
+    }
+
+    /// The number of what is asked for.
+    fn number(ask: Option<Sketch>) -> u64 {
+        match ask.unwrap() {
+            Sketch::Mark(_, number, _) | Sketch::Draw(_, number, _) | Sketch::Undo(_, number) => {
+                number
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn outlined(own: &mut Outlining) {
+        let mark = number(own.mark(vec![[0.2, 0.2]], 0.01));
+        let picture = own.picture.clone();
+        own.outlined(&picture, mark, square());
+    }
+
+    fn change(ready: Ready) -> (Vec<Touched>, Replan) {
+        match ready {
+            Ready::Save(change) => match change.change {
+                Change::Plan(plan) => (change.touches, *plan),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn fields(plan: &Replan) -> String {
+        format!("{:?}", plan.areas)
+    }
+
+    fn cloak() -> ProjectArea {
+        area(json!({ "name": "cloak", "picture": "front", "outlines": square() }))
+    }
+
+    #[test]
+    fn what_is_missing_is_told() {
+        let stored = stored(vec![cloak()]);
+        let mut own = begin(&stored);
+        assert!(matches!(own.ready(&stored), Ready::No));
+        assert_eq!(own.name_problem, Some(NameProblem::Missing));
+        assert!(matches!(own.problem, Some(OutlineProblem::NothingOutlined)));
+        own.name = " Cloak".into();
+        outlined(&mut own);
+        assert!(own.problem.is_none(), "it is gone with the first mark");
+        assert!(matches!(own.ready(&stored), Ready::No));
+        assert_eq!(own.name_problem, Some(NameProblem::Used));
+        own.name = "x".repeat(81);
+        assert!(matches!(own.ready(&stored), Ready::No));
+        assert_eq!(own.name_problem, Some(NameProblem::TooLong));
+        own.name = " belt ".into();
+        let (touches, plan) = change(own.ready(&stored));
+        assert_eq!(touches, [Touched::Area("belt".into())]);
+        assert!(fields(&plan).contains("front"));
+    }
+
+    #[test]
+    fn tools_add_take_away_and_draw() {
+        let stored = stored(Vec::new());
+        let mut own = begin(&stored);
+        let adds = |own: &mut Outlining| match own.mark(vec![[0.2, 0.2]], 0.01) {
+            Some(Sketch::Mark(_, _, mark)) => mark.adds,
+            other => panic!("{other:?}"),
+        };
+        assert!(adds(&mut own));
+        own.tool = Tool::TakeAway;
+        assert!(!adds(&mut own));
+        own.tool = Tool::Draw;
+        for corner in &SQUARE[..2] {
+            own.corner(*corner);
+        }
+        assert!(own.close_shape().is_none(), "two corners are no shape");
+        own.corner(SQUARE[2]);
+        assert!(own.undo().is_none(), "only a corner is taken back");
+        assert_eq!(own.sheet().unwrap().corners.len(), 2);
+        own.corner(SQUARE[2]);
+        let Some(Sketch::Draw(_, _, shape)) = own.close_shape() else {
+            panic!("not closed");
+        };
+        assert_eq!(shape.len(), 3);
+        assert!(own.sheet().unwrap().corners.is_empty());
+        for _ in 0..3 {
+            assert!(matches!(own.undo(), Some(Sketch::Undo(..))));
+        }
+        assert!(own.undo().is_none() && !own.sheet().unwrap().can_undo());
+    }
+
+    #[test]
+    fn marks_stay_visible_until_their_outline_is_there() {
+        let stored = stored(Vec::new());
+        let mut own = begin(&stored);
+        let first = number(own.mark(vec![[0.2, 0.2]], 0.01));
+        let second = number(own.mark(vec![[0.3, 0.3]], 0.01));
+        assert_eq!(own.sheet().unwrap().pending.len(), 2);
+        own.outlined("id-front", first, square());
+        assert_eq!(own.sheet().unwrap().pending.len(), 1);
+        assert!(own.is_waiting());
+        own.outlined("id-front", second, Vec::new());
+        assert!(own.sheet().unwrap().pending.is_empty() && !own.is_waiting());
+        own.outlined("id-front", first, square());
+        assert!(own.sheet().unwrap().outlines.is_empty(), "it came too late");
+    }
+
+    #[test]
+    fn each_picture_keeps_what_is_outlined_in_it() {
+        let stored = stored(Vec::new());
+        let mut own = begin(&stored);
+        own.name = "cloak".into();
+        outlined(&mut own);
+        assert!(own.show(&stored, &picture("back")).is_some());
+        assert!(own.sheet().unwrap().outlines.is_empty());
+        let (_, plan) = change(own.ready(&stored));
+        assert!(fields(&plan).contains("front"), "nothing is outlined here");
+        outlined(&mut own);
+        let (_, plan) = change(own.ready(&stored));
+        assert!(fields(&plan).contains("back"));
+        assert!(own.show(&stored, &picture("front")).is_none());
+        assert_eq!(own.sheet().unwrap().outlines, square());
+    }
+
+    #[test]
+    fn a_colour_comes_from_a_place_or_a_paint() {
+        let stored = stored(Vec::new());
+        let mut own = begin(&stored);
+        own.name = "cloak".into();
+        let point = |own: &mut Outlining, at| match own.point(&stored, &picture("back"), at) {
+            Sketch::Point { number, .. } => number,
+            other => panic!("{other:?}"),
+        };
+        let first = point(&mut own, [0.1, 0.2]);
+        let second = point(&mut own, [0.3, 0.4]);
+        own.point_read(first, Ok(Lab::new(1.0, 0.0, 0.0)));
+        assert!(own.is_waiting(), "only the last place counts");
+        own.point_read(second, Ok(Lab::new(2.0, 0.0, 0.0)));
+        assert!(!own.is_waiting());
+        // Without an outline, the colour is enough.
+        let (_, plan) = change(own.ready(&stored));
+        let text = fields(&plan);
+        assert!(text.contains("back") && text.contains("0.4") && !text.contains("outlines"));
+        let gone = point(&mut own, [0.5, 0.5]);
+        own.point_read(gone, Err("too bright".into()));
+        assert_eq!(own.colour, AreaColour::Outlined);
+        assert!(matches!(&own.problem, Some(OutlineProblem::Point(p)) if p == "too bright"));
+
+        own.steps = Some(vec![Step::Base]);
+        let id = |code: &str| PaintId {
+            vendor: "Vallejo".into(),
+            code: code.into(),
+        };
+        own.take_paint(id("72.021"), true);
+        assert!(own.steps.is_some());
+        own.take_paint(id("72.056"), false);
+        assert!(own.steps.is_none(), "it is the only step");
+        let (_, plan) = change(own.ready(&stored));
+        assert!(fields(&plan).contains("72.056"));
+    }
+
+    #[test]
+    fn only_what_changed_in_an_area_is_saved() {
+        let painted = area(json!({
+            "name": "cloak", "picture": "front", "outlines": square(),
+            "paint": { "vendor": "Vallejo", "code": "72.021" },
+        }));
+        let stored = stored(vec![painted.clone()]);
+        let mut own = Outlining::of(1, "id-front", &stored, &painted);
+        own.show(&stored, &picture("front"));
+        assert!(!own.is_touched());
+        assert!(matches!(own.ready(&stored), Ready::Unchanged));
+        own.show(&stored, &picture("back"));
+        assert!(matches!(own.ready(&stored), Ready::Unchanged));
+        own.name = "cape".into();
+        own.surface = Some(Surface::Textured);
+        assert!(own.is_touched());
+        let (touches, plan) = change(own.ready(&stored));
+        let areas = ["cloak", "cape"].map(|a| Touched::Area(a.into()));
+        assert_eq!(touches, areas);
+        assert_eq!(plan.rename_areas[0].new_name, "cape");
+        let text = fields(&plan);
+        assert!(text.contains("textured") && !text.contains("outlines") && !text.contains("paint"));
+        own.point(&stored, &picture("back"), [0.5, 0.5]);
+        let (_, plan) = change(own.ready(&stored));
+        assert!(fields(&plan).contains("\"paint\": Null"));
+    }
+
+    #[test]
+    fn after_a_refusal_the_newest_state_counts() {
+        let before = stored(vec![cloak()]);
+        let mut own = Outlining::of(1, "id-front", &before, &before.project.areas[0]);
+        own.show(&before, &picture("front"));
+        own.surface = Some(Surface::Flat);
+        assert!(matches!(own.ready(&before), Ready::Save(_)));
+        own.saving = Some(5);
+        assert!(matches!(own.ready(&before), Ready::No), "it is being saved");
+        let error = DataError::Request(Problem::ProjectChanged("Knight".into()));
+        own.refused(Arc::new(error), true);
+        assert_eq!(own.surface, Some(Surface::Flat), "what was entered stays");
+        let mut newer = cloak();
+        newer.input.surface = Some(Surface::Flat);
+        let after = stored(vec![newer]);
+        assert!(matches!(own.ready(&after), Ready::Unchanged));
+    }
+}

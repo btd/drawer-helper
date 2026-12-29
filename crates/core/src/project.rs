@@ -29,7 +29,7 @@ use crate::{
 };
 
 const VERSION: u64 = 1;
-const LONGEST_NAME: usize = 80;
+pub const LONGEST_NAME: usize = 80;
 /// A recipe whose predicted colour moved at least this far looks different. Provisional.
 pub const MOVED_LIMIT: f64 = 2.0;
 

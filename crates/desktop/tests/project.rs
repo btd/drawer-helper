@@ -133,30 +133,28 @@ fn shows_the_wanted_colour_only_if_it_cannot_be_reached(cx: &mut TestAppContext)
 #[gpui_kit::test]
 fn shows_the_paint_to_buy_if_nothing_else_helps(cx: &mut TestAppContext) {
     let knight = knight();
-    let stored = save_areas(&knight, "Buy", json!([colour("gem", "#00B050")]));
+    let stored = save_areas(&knight, "Buy", json!([colour("gem", "#FF2020")]));
+    let step = only(&stored.project);
+    assert_eq!(step.advice, Advice::Buy);
+    let better = step.suggested.clone().unwrap().name;
+    let mixed = &step.recipe.as_ref().unwrap().ingredients;
+    let screen = open(cx, &knight, &stored);
+    let helps = "This paint would come closer:";
+    screen.sees(cx, &["This mix", "Wanted", helps, &better, "Not owned"]);
+    for ingredient in mixed {
+        screen.sees(cx, &[&ingredient.paint.name]);
+    }
+
     let stored = change(&knight, &stored, |p| {
         let step = &mut p.areas[0].steps[0];
-        step.advice = Advice::Buy;
-        step.suggested = Some(paint_core::project::SavedPaint {
-            vendor: "Vallejo".into(),
-            code: "72.030".into(),
-            name: "Goblin Green".into(),
-        });
+        step.recipe = None;
+        step.verdict = None;
+        step.alternatives.clear();
     });
-    let recipe = only(&stored.project).recipe.clone().unwrap();
     let screen = open(cx, &knight, &stored);
-    screen.sees(
-        cx,
-        &[
-            "Your paints cannot mix this. It needs this paint:",
-            "Goblin Green",
-            "Not owned",
-        ],
-    );
-    screen.sees_not(cx, &["drop"]);
-    for ingredient in recipe.ingredients {
-        screen.sees_not(cx, &[&ingredient.paint.name]);
-    }
+    let needs = "Your paints cannot mix this. It needs this paint:";
+    screen.sees(cx, &[needs, &better, "Not owned"]);
+    screen.sees_not(cx, &["drop", helps]);
 }
 
 #[gpui_kit::test]

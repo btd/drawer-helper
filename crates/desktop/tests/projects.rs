@@ -12,7 +12,9 @@ fn without_projects_it_says_how_to_start(cx: &mut TestAppContext) {
     let screen = start(cx, &data(&knight));
     screen.wait_for(cx, "No projects yet");
     let labels = screen.labels(cx);
-    assert!(labels.iter().any(|l| l.starts_with("Send your agent")));
+    assert!(labels.iter().any(|l| l.starts_with("Start with a picture")));
+    screen.click(cx, "new-project");
+    screen.sees(cx, &["New project"]);
 }
 
 #[gpui_kit::test]

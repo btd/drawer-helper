@@ -120,7 +120,7 @@ impl Desk {
             .max_w(px(560.0));
         let is_open = self.state.open.as_ref().is_some_and(|o| o.loaded.is_some());
         let only = is_open.then(|| {
-            let name = self.project_name();
+            let name = self.open_name();
             let label = self.words.with("only-for", [("project", name.into())]);
             look::choice("only-for", label, self.state.shelf.only_project, cx).on_click(
                 cx.listener(|desk, _, _, cx| {

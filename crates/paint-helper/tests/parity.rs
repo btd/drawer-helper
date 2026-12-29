@@ -19,14 +19,18 @@ use paint_core::{
     colour::{Colour, screen_hex},
     measure::{Measurement, ReferenceInput, TileInput},
     photo::Area,
-    plan::PlanStep,
+    plan::{PictureInput, PictureKind, PlanStep, Step},
     project::View,
+    projects::Stored,
     shelf::{Details, NewPaint},
 };
 use paint_desktop::{
     memory::Remember,
-    state::State,
-    work::{Ask, Draft, Loaded, Opened, PaintId, Part, PictureSize, Told, Work},
+    state::{AreaColour, Outlining, Ready, State},
+    work::{
+        Ask, Draft, Loaded, NewProject, Opened, PaintId, Part, PictureSize, ProjectChange, Sketch,
+        Told, Work,
+    },
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -68,6 +72,24 @@ fn saved(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         }
     }
     files
+}
+
+/// Leaves out the second of the last change, and the revision that depends on it.
+fn without_time(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.retain(|name, _| !["changed", "after"].contains(&name.as_str()));
+            fields.values_mut().for_each(without_time);
+        }
+        Value::Array(values) => values.iter_mut().for_each(without_time),
+        // The former file as text.
+        Value::String(text) if text.starts_with('{') => {
+            let mut inner = serde_json::from_str(text).unwrap();
+            without_time(&mut inner);
+            *value = inner;
+        }
+        _ => {}
+    }
 }
 
 impl App {
@@ -112,6 +134,35 @@ impl App {
         })
     }
 
+    fn change(&self, change: ProjectChange) -> Loaded {
+        self.ask(Ask::Change(1, change), |told| match told {
+            Told::Changed(1, changed) => Some(changed.unwrap().loaded),
+            _ => None,
+        })
+    }
+
+    /// Asks for a part of an outline, and gives the answer back.
+    fn sketch(&self, own: &mut Outlining, ask: Option<Sketch>) {
+        if let Some(ask) = ask {
+            self.work.sketch(ask);
+        }
+        while own.is_waiting() {
+            match self.wait(Some) {
+                Told::SheetOpened((_, picture), opened) => own.sheet_opened(&picture, opened),
+                Told::Outlined((_, picture), number, new) => own.outlined(&picture, number, new),
+                Told::PointRead(number, read) => own.point_read(number, read),
+                _ => {}
+            }
+        }
+    }
+
+    fn save_area(&self, own: &mut Outlining, now: &Arc<Stored>) -> Loaded {
+        let Ready::Save(change) = own.ready(now) else {
+            panic!("{own:?}");
+        };
+        self.change(*change)
+    }
+
     fn open_photo(&self) -> Opened {
         let photo = self.dir.path().join("card.png");
         self.ask(Ask::OpenPhoto(photo), |told| match told {
@@ -122,7 +173,18 @@ impl App {
 
     #[track_caller]
     fn saved_the_same_as(&self, session: &Session) {
-        assert!(saved(self.dir.path()) == saved(session.dir.path()));
+        let read = |dir: &Path| {
+            let mut files = saved(dir);
+            for (file, content) in &mut files {
+                if file.starts_with("projects") && file.extension().is_some_and(|e| e == "json") {
+                    let mut value = serde_json::from_slice(content).unwrap();
+                    without_time(&mut value);
+                    *content = value.to_string().into_bytes();
+                }
+            }
+            files
+        };
+        assert!(read(self.dir.path()) == read(session.dir.path()));
     }
 }
 
@@ -270,6 +332,167 @@ async fn projects_are_the_same() {
     // The agent's picture is a JPEG.
     assert!(pairs.into_iter().all(|(a, b)| a.abs_diff(*b) <= 3));
     app.saved_the_same_as(&session);
+}
+
+/// A place in a picture as the tools take it.
+fn place(picture: &str, at: [f64; 2]) -> Value {
+    json!({ "picture": picture, "at": at })
+}
+
+#[tokio::test]
+async fn starting_a_project_is_the_same() {
+    let session = with_paints(&SHELF).await;
+    let front = PathBuf::from(knight(&session));
+    let side = session.dir.path().join("side.png");
+    image::RgbImage::from_fn(90, 60, |x, _| {
+        image::Rgb(if x < 45 { [150, 40, 40] } else { [70, 120, 60] })
+    })
+    .save(&side)
+    .unwrap();
+    let app = App::beside(&session);
+
+    // The same project without areas on both sides.
+    let picture = |file: &Path, label: &str| PictureInput {
+        file: file.to_owned(),
+        label: label.into(),
+        kind: PictureKind::Reference,
+    };
+    let pictures = vec![picture(&front, "knight"), picture(&side, "side")];
+    let new = NewProject {
+        name: "Knight".into(),
+        pictures,
+    };
+    let folder = app.ask(Ask::Create(1, new), |told| match told {
+        Told::Created(1, folder) => Some(folder.unwrap()),
+        _ => None,
+    });
+    let theirs = json!({ "name": "Knight", "areas": [], "pictures": [
+        { "file": front, "label": "knight" }, { "file": side, "label": "side" },
+    ] });
+    let mut theirs = session.call("project_save", theirs).await;
+    app.saved_the_same_as(&session);
+
+    // An outline from strokes, then colours from a place in another picture and from paints.
+    let mut now = app.project(&folder).stored;
+    let shown = now.project.pictures[0].clone();
+    let other = now.project.pictures[1].clone();
+    let at = [0.25, 0.5];
+    let colours = [
+        ("cloak", json!({})),
+        ("trim", json!({ "colours": { "base": place("side", at) } })),
+        ("strap", json!({ "paint": vallejo("72.021") })),
+        ("buckle", json!({ "paint": vallejo("72.056") })),
+    ];
+    for (number, (name, more)) in (1..).zip(colours) {
+        let mut own = Outlining::new(number, &shown.id);
+        let ask = own.show(&now, &shown);
+        app.sketch(&mut own, ask);
+        let ask = own.mark(vec![[0.1, 0.2], [0.3, 0.7]], 0.02);
+        app.sketch(&mut own, ask);
+        own.name = name.into();
+        match name {
+            "trim" => {
+                let ask = own.point(&now, &other, at);
+                app.sketch(&mut own, Some(ask));
+            }
+            "strap" => own.take_paint(id("72.021"), true),
+            "buckle" => own.take_paint(id("72.056"), false),
+            _ => {}
+        }
+        let outlines = own.sheet().unwrap().outlines.clone();
+        let loaded = app.save_area(&mut own, &now);
+
+        let mut area = json!({ "name": name, "picture": "knight", "outlines": outlines });
+        let more = more.as_object().unwrap().clone();
+        area.as_object_mut().unwrap().extend(more);
+        let input = json!({
+            "project": "Knight", "revision": theirs.data["revision"], "areas": [area],
+        });
+        theirs = session.call("project_replan", input).await;
+        app.saved_the_same_as(&session);
+        let opened = json!({ "project": "Knight" });
+        let opened = session.call("project_open", opened).await;
+        same_project(&loaded.view, &opened.data);
+        if let AreaColour::Point(point) = &own.colour {
+            let area = &loaded.stored.project.areas[1];
+            let base = area.steps.iter().find(|s| s.step == Step::Base).unwrap();
+            let read = base.original_colour.as_ref().unwrap().lab();
+            let shown = point.colour.unwrap();
+            assert_eq!(
+                screen_hex(read),
+                screen_hex(shown),
+                "as shown before saving"
+            );
+        }
+        now = loaded.stored;
+    }
+    let steps = |area: usize| now.project.areas[area].steps.len();
+    assert_eq!([steps(2), steps(3)], [3, 1]);
+    app.saved_the_same_as(&session);
+}
+
+/// Both sides work on the same files.
+#[tokio::test]
+async fn a_project_goes_on_from_one_side_to_the_other() {
+    let session = with_paints(&SHELF).await;
+    let front = PathBuf::from(knight(&session));
+    let work = Work::start(session.dir.path(), Arc::new(|| ()));
+    let dir = tempfile::tempdir().unwrap();
+    let app = App { work, dir };
+    let picture = PictureInput {
+        file: front,
+        label: "knight".into(),
+        kind: PictureKind::Reference,
+    };
+    let new = NewProject {
+        name: "Knight".into(),
+        pictures: vec![picture],
+    };
+    let folder = app.ask(Ask::Create(1, new), |told| match told {
+        Told::Created(1, folder) => Some(folder.unwrap()),
+        _ => None,
+    });
+    let now = app.project(&folder).stored;
+    let shown = now.project.pictures[0].clone();
+    let mut own = Outlining::new(1, &shown.id);
+    let ask = own.show(&now, &shown);
+    app.sketch(&mut own, ask);
+    let ask = own.mark(vec![[0.1, 0.2], [0.3, 0.7]], 0.02);
+    app.sketch(&mut own, ask);
+    own.name = "cloak".into();
+    let loaded = app.save_area(&mut own, &now);
+
+    // The agent sees it, and adds another area to it.
+    let opened = json!({ "project": "Knight" });
+    let opened = session.call("project_open", opened).await;
+    same_project(&loaded.view, &opened.data);
+    let input = json!({
+        "project": "Knight", "revision": opened.data["revision"],
+        "areas": [area("armour", ARMOUR, json!({ "surface": "flat" }))],
+    });
+    let changed = session.call("project_replan", input).await;
+    app.work.ask(Ask::Again);
+    let loaded = app.wait(|told| match told {
+        Told::Project(_, loaded) => loaded
+            .unwrap()
+            .filter(|l| changed.data["revision"] == *l.stored.revision),
+        _ => None,
+    });
+
+    // And the app goes on from there.
+    let mut own = Outlining::new(2, &shown.id);
+    own.show(&loaded.stored, &shown);
+    own.name = "belt".into();
+    own.take_paint(id("72.021"), true);
+    let loaded = app.save_area(&mut own, &loaded.stored);
+    let names: Vec<_> = loaded
+        .stored
+        .project
+        .areas
+        .iter()
+        .map(|a| a.name())
+        .collect();
+    assert_eq!(names, ["cloak", "armour", "belt"]);
 }
 
 #[tokio::test]

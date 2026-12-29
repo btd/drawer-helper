@@ -324,6 +324,7 @@ fn the_window_never_calls_the_core_itself() {
     }
     for file in files {
         let code = fs::read_to_string(&file).unwrap();
+        let code = code.split("#[cfg(test)]").next().unwrap();
         for call in calls {
             assert!(!code.contains(call), "{call} in {}", file.display());
         }

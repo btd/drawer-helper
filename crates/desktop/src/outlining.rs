@@ -1,0 +1,493 @@
+//! What the user does while starting a project and outlining an area.
+
+use std::{path::PathBuf, sync::Arc};
+
+use gpui_kit::{Context, Focusable as _, PathPromptOptions, Window};
+use paint_core::{
+    edit::{Did, ProjectEdit},
+    message::PictureProblem,
+    plan::{PictureInput, PictureKind},
+    project::ProjectPicture,
+    projects::Stored,
+};
+
+use crate::{
+    Desk, Shown,
+    drawing::{CORNER, Press},
+    look, on_screen,
+    state::{
+        Choosing, Create, FileProblem, OutlineProblem, Outlining, Place, Ready, RefineProblem,
+        Tool, label_of,
+    },
+    work::{Ask, Change, Outcome, PaintId, PictureSize, Preview, ProjectChange, Sketch},
+};
+
+/// The picture that is outlined in.
+pub const CANVAS: &str = "canvas";
+
+/// What files are chosen for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Files {
+    /// Colours are measured in it.
+    Photo,
+    /// A new project.
+    Create,
+    /// The open project, while an area is outlined.
+    Outline,
+}
+
+impl Desk {
+    /// Shows the files of the computer.
+    pub(crate) fn choose_files(
+        &mut self,
+        files: Files,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let prompt = match files {
+            Files::Photo => "choose-photo",
+            Files::Create | Files::Outline => "add-picture",
+        };
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: files == Files::Create,
+            prompt: Some(self.words.get(prompt).into()),
+        });
+        cx.spawn_in(window, async move |desk, cx| {
+            // Cancelled if the window was closed in the meantime.
+            let Ok(chosen) = chosen.await else { return };
+            // Fails only if the desk is gone.
+            let _ = desk.update_in(cx, |desk, _, cx| {
+                match chosen {
+                    Ok(paths) => {
+                        for path in paths.into_iter().flatten() {
+                            desk.take_file(files, path, cx);
+                        }
+                    }
+                    Err(error) => desk.no_dialog(files, error.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn no_dialog(&mut self, files: Files, detail: String) {
+        match files {
+            Files::Photo => {
+                if let Some(refine) = &mut self.state.refine {
+                    refine.problem = Some(RefineProblem::NoDialog(detail));
+                }
+            }
+            Files::Create | Files::Outline => {
+                self.file_problem(files, Some(FileProblem::NoDialog(detail)));
+            }
+        }
+    }
+
+    /// Uses a file of the computer.
+    pub fn take_picture(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        let files = if self.state.place == Place::Create {
+            Files::Create
+        } else {
+            Files::Outline
+        };
+        self.take_file(files, file, cx);
+    }
+
+    fn take_file(&mut self, files: Files, file: PathBuf, cx: &mut Context<Self>) {
+        if files == Files::Photo {
+            return self.open_photo(file, cx);
+        }
+        self.file_problem(files, None);
+        self.previewing.push_back(files);
+        self.work.ask(Ask::Preview(file));
+        cx.notify();
+    }
+
+    fn file_problem(&mut self, files: Files, problem: Option<FileProblem>) {
+        if files == Files::Create {
+            if let Some(create) = &mut self.state.create {
+                create.file_problem = problem;
+            }
+        } else if let Some(own) = self.state.outlining_mut() {
+            own.problem = problem.map(OutlineProblem::File);
+        }
+    }
+
+    pub(crate) fn previewed(
+        &mut self,
+        preview: Result<Preview, PictureProblem>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(files) = self.previewing.pop_front() else {
+            return;
+        };
+        let preview = match preview {
+            Ok(preview) => preview,
+            Err(problem) => return self.file_problem(files, Some(FileProblem::Picture(problem))),
+        };
+        if files == Files::Create {
+            let shown = Shown::Ready(Arc::new(on_screen(&preview.small)));
+            let key = (preview.id.clone(), PictureSize::Small);
+            self.pictures.entry(key).or_insert(shown);
+            if let Some(create) = &mut self.state.create {
+                create.add(preview.file, preview.id);
+            }
+            return;
+        }
+        let Some(stored) = self.stored() else { return };
+        let pictures = &stored.project.pictures;
+        if let Some(same) = pictures.iter().find(|p| p.id == preview.id) {
+            let problem = FileProblem::Same(same.label.clone());
+            self.show_picture(&preview.id, cx);
+            return self.file_problem(files, Some(problem));
+        }
+        let name = preview.file.file_name().unwrap_or_default();
+        let labels = pictures.iter().map(|p| p.label.as_str());
+        let picture = PictureInput {
+            label: label_of(&name.to_string_lossy(), labels),
+            file: preview.file,
+            kind: PictureKind::Reference,
+        };
+        let edit = ProjectEdit {
+            add_pictures: vec![picture],
+            ..Default::default()
+        };
+        let change = ProjectChange {
+            seen: stored,
+            touches: Vec::new(),
+            change: Change::Edit(Box::new(edit)),
+        };
+        self.adding = Some(self.change_project(change, cx));
+    }
+
+    /// Shows a picture that this change has added.
+    pub(crate) fn picture_added(&mut self, number: u64, did: &[Did], cx: &mut Context<Self>) {
+        if self.adding != Some(number) {
+            return;
+        }
+        self.adding = None;
+        let added = did.iter().find_map(|did| match did {
+            Did::PictureAdded { label, .. } => Some(label),
+            Did::SamePicture(same) => Some(&same.kept_as),
+            _ => None,
+        });
+        let Some((stored, label)) = self.stored().zip(added) else {
+            return;
+        };
+        let mut pictures = stored.project.pictures.iter();
+        if let Some(picture) = pictures.find(|p| p.label == *label) {
+            self.show_picture(&picture.id, cx);
+        }
+    }
+
+    // New project
+
+    pub fn start_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.create.is_none() {
+            self.state.create = Some(Create::default());
+            self.project_name
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.go(Place::Create, window, cx);
+        self.project_name.focus_handle(cx).focus(window, cx);
+    }
+
+    pub fn name_project(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let name = name.to_owned();
+        self.project_name
+            .update(cx, |input, cx| input.set_value(name, window, cx));
+        self.project_name_changed(cx);
+    }
+
+    pub(crate) fn project_name_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(create) = &mut self.state.create {
+            create.name_problem = None;
+            cx.notify();
+        }
+    }
+
+    pub fn create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.project_name.read(cx).value();
+        let names: Vec<_> = self.state.project_names().map(str::to_owned).collect();
+        let Some(create) = &mut self.state.create else {
+            return;
+        };
+        let names = names.iter().map(String::as_str);
+        if let Some(new) = create.ready(&name, names) {
+            let number = self.state.next_number();
+            if let Some(create) = &mut self.state.create {
+                create.saving = Some(number);
+            }
+            self.work.ask(Ask::Create(number, new));
+        } else if create.name_problem.is_some() {
+            self.project_name.focus_handle(cx).focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn project_created(
+        &mut self,
+        number: u64,
+        outcome: Outcome<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(folder) = self.state.created(number, outcome)
+            && self.state.place == Place::Create
+        {
+            self.open_project(&folder, window, cx);
+        }
+    }
+
+    // Outlining
+
+    fn stored(&self) -> Option<Arc<Stored>> {
+        let open = self.state.open.as_ref()?;
+        open.loaded.as_ref().map(|l| l.stored.clone())
+    }
+
+    /// Outlines a new area, or this one.
+    pub fn outline(&mut self, area: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.outline(area);
+        self.outline_opened(window, cx);
+        self.shown_changed(window, cx);
+    }
+
+    pub(crate) fn outline_opened(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(own) = self.state.outlining() else {
+            return;
+        };
+        let (name, picture) = (own.name.clone(), own.picture.clone());
+        self.area_name
+            .update(cx, |input, cx| input.set_value(name, window, cx));
+        self.outline_panel.set_offset(Default::default());
+        self.show_picture(&picture, cx);
+        look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+    }
+
+    /// The picture that is shown while outlining.
+    pub(crate) fn outline_picture(&self) -> Option<&ProjectPicture> {
+        let own = self.state.outlining()?;
+        let id = match &own.choosing {
+            Some(Choosing::Point(id)) => id,
+            _ => &own.picture,
+        };
+        let open = self.state.open.as_ref()?;
+        open.pictures().iter().find(|p| p.id == *id)
+    }
+
+    /// Outlines in this picture, or points at a colour in it.
+    pub fn show_picture(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(stored) = self.stored() else { return };
+        let Some(own) = self.state.outlining_mut() else {
+            return;
+        };
+        self.view.reset();
+        if let Some(Choosing::Point(shown)) = &mut own.choosing {
+            id.clone_into(shown);
+        } else if let Some(picture) = stored.project.pictures.iter().find(|p| p.id == id)
+            && let Some(ask) = own.show(&stored, picture)
+        {
+            self.work.sketch(ask);
+        }
+        self.ask_pictures();
+        cx.notify();
+    }
+
+    fn sketch(
+        &mut self,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Outlining) -> Option<Sketch>,
+    ) {
+        if let Some(own) = self.state.outlining_mut().filter(|o| o.saving.is_none()) {
+            if let Some(ask) = act(own) {
+                self.work.sketch(ask);
+            }
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn mark_picture(&mut self, points: Vec<[f64; 2]>, cx: &mut Context<Self>) {
+        let radius = self.view.radius();
+        self.sketch(cx, |own| own.mark(points, radius));
+    }
+
+    /// A press on a place of the picture, as fractions of its sides.
+    pub fn press_canvas(
+        &mut self,
+        at: [f64; 2],
+        press: Press,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(own) = self.state.outlining() else {
+            return;
+        };
+        if let Some(Choosing::Point(_)) = own.choosing {
+            return self.point_at(at, window, cx);
+        }
+        if own.tool != Tool::Draw {
+            return self.mark_picture(vec![at], cx);
+        }
+        let first = own.sheet().and_then(|s| s.corners.first());
+        let is_first = first.is_some_and(|f| self.view.distance(*f, at) < CORNER);
+        let closes = press == Press::Enter || (is_first && own.can_close());
+        self.sketch(cx, |own| {
+            if closes {
+                return own.close_shape();
+            }
+            own.corner(at);
+            None
+        });
+    }
+
+    pub(crate) fn close_shape(&mut self, cx: &mut Context<Self>) {
+        self.sketch(cx, Outlining::close_shape);
+    }
+
+    pub fn choose_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        self.sketch(cx, |own| {
+            own.tool = tool;
+            None
+        });
+    }
+
+    pub(crate) fn undo_mark(&mut self, cx: &mut Context<Self>) {
+        self.sketch(cx, Outlining::undo);
+    }
+
+    pub(crate) fn area_name_changed(&mut self, cx: &mut Context<Self>) {
+        let name = self.area_name.read(cx).value().to_string();
+        if let Some(own) = self.state.outlining_mut()
+            && own.name != name
+        {
+            own.name = name;
+            own.name_problem = None;
+            cx.notify();
+        }
+    }
+
+    pub fn name_area(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let name = name.to_owned();
+        self.area_name
+            .update(cx, |input, cx| input.set_value(name, window, cx));
+        self.area_name_changed(cx);
+    }
+
+    // The colour of the area
+
+    pub fn choose_colour(
+        &mut self,
+        choosing: Option<Choosing>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(own) = self.state.outlining_mut() else {
+            return;
+        };
+        own.problem = None;
+        own.choosing = choosing;
+        if own.choosing == Some(Choosing::Paint) {
+            self.naming
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.naming.focus_handle(cx).focus(window, cx);
+        } else {
+            self.view.reset();
+            look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+        }
+        self.outline_panel.set_offset(Default::default());
+        self.ask_pictures();
+        cx.notify();
+    }
+
+    fn point_at(&mut self, at: [f64; 2], window: &mut Window, cx: &mut Context<Self>) {
+        let stored = self.stored();
+        let picture = self.outline_picture().cloned();
+        if let (Some(stored), Some(picture), Some(own)) =
+            (stored, picture, self.state.outlining_mut())
+        {
+            let ask = own.point(&stored, &picture, at);
+            self.work.sketch(ask);
+            self.view.reset();
+            look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn take_area_paint(
+        &mut self,
+        paint: PaintId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_mixable = self.state.paint(&paint).is_none_or(|p| p.mixable);
+        if let Some(own) = self.state.outlining_mut() {
+            own.take_paint(paint, is_mixable);
+            look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn take_outlined_colour(&mut self, cx: &mut Context<Self>) {
+        if let Some(own) = self.state.outlining_mut() {
+            own.take_outlined();
+            cx.notify();
+        }
+    }
+
+    // Saving and leaving
+
+    /// Saves the area, as soon as its last mark is worked out.
+    pub fn save_area(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        let Some(stored) = self.stored() else { return };
+        let Some(own) = self.state.outlining_mut() else {
+            return;
+        };
+        own.wants_save = own.is_waiting() && own.saving.is_none();
+        if own.wants_save {
+            return;
+        }
+        match own.ready(&stored) {
+            Ready::No => {
+                if own.name_problem.is_some() {
+                    self.area_name.focus_handle(cx).focus(window, cx);
+                }
+            }
+            Ready::Unchanged => self.go(Place::Project, window, cx),
+            Ready::Save(change) => {
+                let number = self.change_project(*change, cx);
+                if let Some(own) = self.state.outlining_mut() {
+                    own.saving = Some(number);
+                }
+            }
+        }
+    }
+
+    /// Saves if only an answer was missing for it.
+    pub(crate) fn go_on_saving(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let own = self.state.outlining();
+        if own.is_some_and(|o| o.wants_save && !o.is_waiting()) {
+            self.save_area(window, cx);
+        }
+    }
+
+    pub(crate) fn close_outlining(&mut self) {
+        if let Some(id) = self.state.leave_outlining() {
+            self.work.sketch(Sketch::Close(id));
+        }
+    }
+
+    /// Escape: closes the choice of a colour, or leads back.
+    pub(crate) fn leave_outline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let own = self.state.outlining();
+        if own.is_some_and(|o| o.choosing.is_some()) {
+            self.choose_colour(None, window, cx);
+        } else if let Some(back) = self.state.back() {
+            self.go(back, window, cx);
+        }
+    }
+}

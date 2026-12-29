@@ -26,15 +26,25 @@ impl Desk {
                 let is_empty = list.projects.is_empty() && list.damaged.is_empty();
                 let to_shelf = look::button("to-shelf", self.words.get("to-shelf"), cx)
                     .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)));
+                let new = look::main_button("new-project", self.words.get("new-project"), cx)
+                    .on_click(cx.listener(|desk, _, window, cx| desk.start_project(window, cx)));
+                let new = row().child(new);
+                let (new, new_first) = if is_empty {
+                    (None, Some(new))
+                } else {
+                    (Some(new), None)
+                };
                 let cards = list.projects.iter().map(|p| self.project_card(p, cx));
                 let cards: Vec<_> = cards.collect();
-                page.when(is_empty, |d| {
-                    d.child(look::big(self.words.get("no-projects")))
-                        .child(look::text(self.words.get("no-projects-how")))
-                        .child(row().child(to_shelf))
-                })
-                .children(damaged)
-                .child(div().flex().flex_wrap().gap_4().children(cards))
+                page.children(new)
+                    .when(is_empty, |d| {
+                        d.child(look::big(self.words.get("no-projects")))
+                            .child(look::text(self.words.get("no-projects-how")))
+                            .children(new_first)
+                            .child(row().child(to_shelf))
+                    })
+                    .children(damaged)
+                    .child(div().flex().flex_wrap().gap_4().children(cards))
             }
         };
         let page = page.child(div().flex_1()).child(self.languages(cx));
@@ -44,7 +54,9 @@ impl Desk {
     fn project_card(&self, stored: &Stored, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let project = &stored.project;
         let progress = project.progress();
-        let state = if project.finished {
+        let state = if project.areas.is_empty() {
+            self.words.get("no-areas")
+        } else if project.finished {
             self.words.get("finished")
         } else {
             let done = progress.done.into();

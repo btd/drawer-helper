@@ -1,6 +1,12 @@
 //! The painting desk: a window that shows what the core knows.
 
-use std::{collections::HashMap, path::Path, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::Path,
+    path::PathBuf,
+    sync::Arc,
+    time::Duration,
+};
 
 use futures::{StreamExt as _, channel::mpsc};
 use gpui_kit::component;
@@ -24,18 +30,23 @@ use paint_core::{
     shelf::{Details, NewPaint},
 };
 
+pub mod drawing;
 pub mod look;
 pub mod memory;
+mod outlining;
 mod refining;
 pub mod state;
 mod views;
 pub mod words;
 pub mod work;
 
+use drawing::View;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
+pub use outlining::CANVAS;
+use outlining::Files;
 use state::{FormProblem, Goal, Notice, Place, Side, State};
 use words::{Language, Words, choose};
-use work::{Ask, PaintId, PictureKey, PictureSize, ProjectChange, Told, Wake, Work};
+use work::{Ask, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work};
 
 /// Not translated, because it is a name.
 pub const NAME: &str = "Paint Helper";
@@ -72,9 +83,20 @@ pub struct Desk {
     form: Form,
     /// Names the paint at a place of a photo.
     naming: Entity<InputState>,
+    /// Names a new project.
+    project_name: Entity<InputState>,
+    /// Names the area that is outlined.
+    area_name: Entity<InputState>,
+    /// What the pictures are for that are being opened, in the order of the answers.
+    previewing: VecDeque<Files>,
+    /// Number of the change that adds a picture while outlining.
+    adding: Option<u64>,
+    outline_panel: ScrollHandle,
+    create_page: ScrollHandle,
     /// The photo in which colours are measured.
     photo: Option<Arc<RenderImage>>,
     refining: ScrollHandle,
+    pub view: View,
     frame: Option<Frame>,
     remember_frame: Option<Task<()>>,
 }
@@ -156,6 +178,7 @@ impl Desk {
             work.ask(Ask::Project(folder));
         }
         work.ask(Ask::Projects);
+        work.ask(Ask::Shelf);
         cx.on_app_quit(|desk, _| {
             desk.finish();
             async {}
@@ -173,6 +196,7 @@ impl Desk {
             kind: None,
         };
         let naming = input();
+        let (project_name, area_name) = (input(), input());
         search.update(cx, |search, cx| {
             search.set_placeholder(words.get("find"), window, cx);
         });
@@ -196,6 +220,26 @@ impl Desk {
             _ => {}
         })
         .detach();
+        cx.subscribe_in(
+            &project_name,
+            window,
+            |desk, _, event, window, cx| match event {
+                InputEvent::Change => desk.project_name_changed(cx),
+                InputEvent::PressEnter { .. } => desk.create_project(window, cx),
+                _ => {}
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &area_name,
+            window,
+            |desk, _, event, window, cx| match event {
+                InputEvent::Change => desk.area_name_changed(cx),
+                InputEvent::PressEnter { .. } => desk.save_area(window, cx),
+                _ => {}
+            },
+        )
+        .detach();
         listen(window, cx);
         Self {
             state,
@@ -210,8 +254,15 @@ impl Desk {
             search,
             form,
             naming,
+            project_name,
+            area_name,
+            previewing: VecDeque::new(),
+            adding: None,
+            outline_panel: ScrollHandle::new(),
+            create_page: ScrollHandle::new(),
             photo: None,
             refining: ScrollHandle::new(),
+            view: View::default(),
             frame: memory.window,
             remember_frame: None,
         }
@@ -245,7 +296,32 @@ impl Desk {
                         self.remember_project();
                     }
                 }
-                Told::Changed(number, outcome) => self.state.changed(number, outcome),
+                Told::Changed(number, outcome) => {
+                    let did = outcome.as_ref().map(|c| c.did.clone()).unwrap_or_default();
+                    if let Some(finished) = self.state.changed(number, outcome) {
+                        self.work.sketch(Sketch::Close(finished));
+                    }
+                    self.picture_added(number, &did, cx);
+                }
+                Told::Created(number, outcome) => {
+                    self.project_created(number, outcome, window, cx);
+                }
+                Told::Previewed(preview) => self.previewed(preview, cx),
+                Told::SheetOpened((id, picture), opened) => {
+                    if let Some(own) = self.state.outlining_with(id) {
+                        own.sheet_opened(&picture, opened);
+                    }
+                }
+                Told::Outlined((id, picture), number, outlines) => {
+                    if let Some(own) = self.state.outlining_with(id) {
+                        own.outlined(&picture, number, outlines);
+                    }
+                }
+                Told::PointRead(number, colour) => {
+                    if let Some(own) = self.state.outlining_with(number >> 32) {
+                        own.point_read(number, colour);
+                    }
+                }
                 Told::Picture(key, picture) => {
                     let shown = match picture {
                         Ok(picture) => Shown::Ready(Arc::new(on_screen(&picture))),
@@ -284,6 +360,7 @@ impl Desk {
             }
         }
         if changed {
+            self.go_on_saving(window, cx);
             self.shown_changed(window, cx);
         }
     }
@@ -294,6 +371,15 @@ impl Desk {
         let is_loading = match self.state.place {
             Place::Projects => self.state.list.is_none(),
             Place::Project => !self.state.open.as_ref().is_some_and(is_open),
+            Place::Create => self
+                .state
+                .create
+                .as_ref()
+                .is_some_and(|c| c.saving.is_some()),
+            Place::Outline => self
+                .state
+                .outlining()
+                .is_some_and(state::Outlining::is_waiting),
             Place::Shelf => {
                 self.state.shelf.paints.is_none()
                     || self.state.shelf.is_saving
@@ -303,6 +389,7 @@ impl Desk {
         };
         is_loading
             || self.state.is_saving()
+            || !self.previewing.is_empty()
             || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
 
@@ -312,6 +399,13 @@ impl Desk {
     }
 
     fn shown_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.lead() {
+            if self.state.place == Place::Outline {
+                self.outline_opened(window, cx);
+            } else {
+                self.close_outlining();
+            }
+        }
         self.ask_pictures();
         window.set_window_title(&self.title());
         cx.notify();
@@ -320,7 +414,8 @@ impl Desk {
     fn title(&self) -> String {
         match self.state.place {
             Place::Projects => NAME.to_owned(),
-            Place::Project => format!("{} – {NAME}", self.project_name()),
+            Place::Project | Place::Outline => format!("{} – {NAME}", self.open_name()),
+            Place::Create => format!("{} – {NAME}", self.words.get("new-project")),
             Place::Shelf => format!("{} – {NAME}", self.words.get("shelf")),
             Place::Refine => format!("{} – {NAME}", self.words.get("refine-colours")),
         }
@@ -339,7 +434,7 @@ impl Desk {
                 key.1 == PictureSize::Large && matches!(shown, Shown::Asked)
             };
             let is_busy = self.pictures.iter().any(waiting);
-            let shown = open.picture();
+            let shown = self.outline_picture().or_else(|| open.picture());
             let next = shown.filter(|p| !asked(&self.pictures, &p.id, PictureSize::Large));
             let mut others = open.pictures().iter();
             let mut other = || others.find(|p| !asked(&self.pictures, &p.id, PictureSize::Large));
@@ -393,10 +488,10 @@ impl Desk {
         if !self.may_leave(Goal::Place(place), window, cx) {
             return;
         }
-        self.state.go(place);
-        if place == Place::Shelf && self.state.shelf.paints.is_none() {
-            self.work.ask(Ask::Shelf);
+        if self.state.place == Place::Outline && place != Place::Shelf {
+            self.close_outlining();
         }
+        self.state.go(place);
         self.shown_changed(window, cx);
     }
 
@@ -433,7 +528,7 @@ impl Desk {
 
     /// Takes back the app's last change of the open project.
     pub fn undo_change(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if self.state.place == Place::Project
+        if matches!(self.state.place, Place::Project | Place::Outline)
             && !self.state.is_saving()
             && let Some(open) = &self.state.open
             && let Some(stored) = open.to_undo().cloned()
@@ -442,6 +537,18 @@ impl Desk {
             self.work.ask(Ask::Undo(number, stored));
             cx.notify();
         }
+    }
+
+    /// Ctrl+Z or Cmd+Z: while outlining, first the marks.
+    fn undo_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.place == Place::Outline {
+            let sheet = self.state.outlining().and_then(state::Outlining::sheet);
+            if sheet.is_some_and(state::Sheet::can_undo) {
+                self.undo_mark(cx);
+            }
+            return;
+        }
+        self.undo_change(window, cx);
     }
 
     pub fn open_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -572,11 +679,12 @@ impl Desk {
 
     /// Escape: clears the search, or closes what is opened.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.place == Place::Refine {
-            return self.leave_place(window, cx);
-        }
-        if self.state.place != Place::Shelf {
-            return;
+        match self.state.place {
+            Place::Refine => return self.leave_place(window, cx),
+            Place::Outline => return self.leave_outline(window, cx),
+            Place::Create => return self.go(Place::Projects, window, cx),
+            Place::Projects | Place::Project => return,
+            Place::Shelf => {}
         }
         let is_searching = self.search.focus_handle(cx).is_focused(window);
         let has_text = !self.state.shelf.query.is_empty();
@@ -617,7 +725,7 @@ impl Desk {
         }));
     }
 
-    fn project_name(&self) -> String {
+    fn open_name(&self) -> String {
         let open = self.state.open.as_ref();
         let loaded = open.and_then(|o| o.loaded.as_ref());
         loaded.map(|l| l.view.name.clone()).unwrap_or_default()
@@ -633,6 +741,8 @@ impl Render for Desk {
             Place::Shelf => self.shelf_page(width, window, cx),
             Place::Project => self.project_page(width, cx).into_any_element(),
             Place::Refine => self.refine_page(window, cx),
+            Place::Create => self.create_page(window, cx).into_any_element(),
+            Place::Outline => self.outline_page(window, cx),
         };
         div()
             .size_full()
@@ -730,7 +840,7 @@ fn listen(window: &Window, cx: &mut Context<Desk>) {
     };
     let find = on(cx.weak_entity(), Desk::find);
     let leave = on(cx.weak_entity(), Desk::leave);
-    let undo = on(cx.weak_entity(), Desk::undo_change);
+    let undo = on(cx.weak_entity(), Desk::undo_last);
     let quit = on(cx.weak_entity(), |desk, window, cx| {
         if desk.may_leave(Goal::Close, window, cx) {
             cx.quit();

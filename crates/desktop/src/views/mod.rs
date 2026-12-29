@@ -1,6 +1,6 @@
 //! The places of the app, and the parts around them. Texts come from [`Words`](crate::words::Words).
 
-use gpui_kit::{Context, Div, prelude::*, px};
+use gpui_kit::{Context, Div, Window, div, prelude::*, px};
 
 use crate::{
     Desk,
@@ -9,6 +9,9 @@ use crate::{
     words::{LANGUAGES, Told},
 };
 
+mod choose;
+mod create;
+mod outline;
 mod paint;
 mod project;
 mod projects;
@@ -22,11 +25,43 @@ fn told(told: Told) -> Div {
 }
 
 fn column() -> Div {
-    gpui_kit::div().flex().flex_col().min_w_0()
+    div().flex().flex_col().min_w_0()
 }
 
 fn row() -> Div {
-    gpui_kit::div().flex().items_center().min_w_0()
+    div().flex().items_center().min_w_0()
+}
+
+/// Something to pay attention to, marked by a bar.
+fn warning(content: impl IntoElement) -> Div {
+    div()
+        .min_w_0()
+        .pl_3()
+        .border_l_4()
+        .border_color(grey(look::FRAME))
+        .child(content)
+}
+
+/// A picture to work in, and beside or below it what is asked.
+fn beside(picture: Div, panel: Div, window: &Window) -> Div {
+    const WIDE: f32 = 1100.0;
+    const PANEL: f32 = 480.0;
+    /// Share of the height for the picture when it is above the questions.
+    const PICTURE: f32 = 0.42;
+    let space = window.viewport_size();
+    let panel = panel.bg(grey(look::PANEL));
+    let page = div().flex_1().min_h_0().flex();
+    if f32::from(space.width) >= WIDE {
+        let panel = panel
+            .flex_none()
+            .w(px(PANEL))
+            .h_full()
+            .border_l_1()
+            .border_color(grey(look::LINE));
+        return page.child(picture.flex_1().h_full()).child(panel);
+    }
+    let picture = picture.flex_none().h(space.height * PICTURE);
+    page.flex_col().child(picture).child(panel.flex_1())
 }
 
 impl Desk {
@@ -34,9 +69,10 @@ impl Desk {
         let back = self.state.back().map(|place| {
             let name = match place {
                 Place::Projects => self.words.get("projects"),
-                Place::Project => self.project_name(),
+                Place::Project | Place::Outline => self.open_name(),
                 Place::Shelf => self.words.get("shelf"),
                 Place::Refine => self.words.get("refine-colours"),
+                Place::Create => self.words.get("new-project"),
             };
             let label = self.words.with("back-to", [("place", name.into())]);
             look::button("back", label, cx)
@@ -44,11 +80,16 @@ impl Desk {
         });
         let name = match self.state.place {
             Place::Projects => self.words.get("projects"),
-            Place::Project => self.project_name(),
+            Place::Project | Place::Outline => self.open_name(),
+            Place::Create => self.words.get("new-project"),
             Place::Shelf => self.words.get("shelf"),
             Place::Refine => self.refine_title(),
         };
-        let shelf = matches!(self.state.place, Place::Projects | Place::Project).then(|| {
+        let has_shelf = matches!(
+            self.state.place,
+            Place::Projects | Place::Project | Place::Outline
+        );
+        let shelf = has_shelf.then(|| {
             look::button("shelf", self.words.get("shelf"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)))
         });

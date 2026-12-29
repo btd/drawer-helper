@@ -90,6 +90,71 @@ fn refine(
     fs::remove_file(photo.with_file_name("swatches.json")).unwrap();
 }
 
+/// Starts a project, and outlines its first area.
+#[gpui_kit::test]
+fn starting_a_project_is_translated_and_fits(cx: &mut TestAppContext) {
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let knight = knight();
+        let mut own: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        own.extend(["Knight", "front", "back", "cloak"].map(String::from));
+        let heic = knight.file("photo.heic");
+        fs::write(&heic, "not a picture").unwrap();
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
+        screen.settle(cx);
+        screen.click(cx, "new-project");
+        check(cx);
+        screen.click(cx, "create-project");
+        check(cx);
+        screen.choose_files(cx, "add-picture", &[heic]);
+        check(cx);
+        let files = ["front.png", "front.png", "back.png"].map(|f| knight.file(f));
+        for count in [1, 2, 3] {
+            screen.choose_files(cx, "add-picture", &files[count - 1..count]);
+            check(cx);
+        }
+        screen.click(cx, "project-name");
+        screen.input(cx, "Knight");
+        screen.press(cx, "enter");
+        screen.settle(cx);
+        check(cx);
+        screen.reach(cx, "area-name");
+        screen.press(cx, "enter");
+        check(cx);
+        screen.click_in(cx, "canvas", 0.2, 0.5);
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "tool-take-away");
+        check(cx);
+        screen.reach_and_press(cx, "tool-draw");
+        for x in [0.6, 0.7, 0.8] {
+            screen.click_in(cx, "canvas", x, x);
+            check(cx);
+        }
+        screen.click(cx, "larger");
+        check(cx);
+        screen.reach_and_press(cx, "colour-from-picture");
+        check(cx);
+        screen.press(cx, "escape");
+        screen.reach_and_press(cx, "colour-from-paint");
+        check(cx);
+        for text in ["zzz", "72.021"] {
+            screen.replace(cx, text);
+            check(cx);
+        }
+        screen.press(cx, "enter");
+        check(cx);
+        screen.reach(cx, "area-name");
+        screen.input(cx, "cloak");
+        screen.press(cx, "enter");
+        check(cx);
+        screen.settle(cx);
+        check(cx);
+        screen.click(cx, "back");
+        check(cx);
+    }
+}
+
 #[gpui_kit::test]
 fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
     let knight = knight();

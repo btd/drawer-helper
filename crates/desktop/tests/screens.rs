@@ -23,8 +23,10 @@ use gpui_kit::{
 };
 use image::{Rgba, RgbaImage};
 use paint_desktop::{
-    Desk, prepare,
-    state::{Choice, Neutral, Place},
+    Desk,
+    drawing::Press,
+    prepare,
+    state::{Choice, Choosing, Neutral, Place, Tool},
     work::PaintId,
 };
 use tempfile::TempDir;
@@ -222,7 +224,9 @@ impl Faults {
                     fault(format!("has a contrast of {best:.1}"));
                 }
             }
-            if is_control {
+            // A picture that can be pressed has its own colours at the edge.
+            let is_picture = is_control && small > 200.0;
+            if is_control && !is_picture {
                 // From the ring of the focus to the inside of the frame.
                 let middle = (top + bottom) / 2.0;
                 let line = area(left + scale, middle, left + 5.0 * scale, middle + 1.0);
@@ -339,6 +343,7 @@ fn main() {
             });
             camera.save(&shot, &name("shelf-no-match"));
             refine(&mut camera, &shot, &photo, name);
+            begin(&mut camera, language, width);
         }
     }
     let faults = camera.faults.0;
@@ -409,6 +414,72 @@ fn first_project(camera: &mut Camera, shot: &Shot) -> String {
         let list = desk.read(cx).state.list.as_ref().unwrap();
         list.as_ref().unwrap().projects[0].folder()
     })
+}
+
+/// Starts a project, and outlines its first areas.
+fn begin(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, Desk::start_project);
+    camera.save(&shot, &name("create"));
+    camera.update(&shot, Desk::create_project);
+    camera.save(&shot, &name("create-missing"));
+    for file in ["front.png", "back.png"] {
+        camera.update(&shot, |desk, _, cx| {
+            desk.take_picture(knight.file(file), cx)
+        });
+        camera.settle(&shot);
+    }
+    camera.update(&shot, |desk, window, cx| {
+        desk.name_project("Knight", window, cx)
+    });
+    camera.save(&shot, &name("create-ready"));
+    camera.update(&shot, Desk::create_project);
+    camera.save(&shot, &name("outline"));
+    camera.update(&shot, Desk::save_area);
+    camera.save(&shot, &name("outline-missing"));
+    camera.update(&shot, |desk, window, cx| {
+        for at in [[0.2, 0.3], [0.3, 0.6]] {
+            desk.press_canvas(at, Press::Click, window, cx);
+        }
+        desk.choose_tool(Tool::Draw, cx);
+        for at in [[0.6, 0.2], [0.8, 0.3]] {
+            desk.press_canvas(at, Press::Click, window, cx);
+        }
+        desk.name_area("cloak", window, cx);
+    });
+    camera.save(&shot, &name("outline-marked"));
+    let picture = |camera: &mut Camera, at: usize| {
+        let desk = shot.desk.clone();
+        camera.cx.update(|cx| {
+            let open = desk.read(cx).state.open.as_ref().unwrap();
+            open.loaded.as_ref().unwrap().stored.project.pictures[at]
+                .id
+                .clone()
+        })
+    };
+    let back = picture(camera, 1);
+    camera.update(&shot, |desk, window, cx| {
+        desk.choose_colour(Some(Choosing::Point(back)), window, cx);
+    });
+    camera.save(&shot, &name("outline-point"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.choose_colour(Some(Choosing::Paint), window, cx);
+    });
+    camera.save(&shot, &name("outline-paint"));
+    camera.update(&shot, |desk, window, cx| {
+        let paint = PaintId {
+            vendor: "Vallejo".into(),
+            code: "72.021".into(),
+        };
+        desk.take(paint, window, cx);
+        desk.enlarge(true, cx);
+    });
+    camera.save(&shot, &name("outline-larger"));
+    camera.update(&shot, Desk::save_area);
+    camera.save(&shot, &name("first-area"));
 }
 
 /// Goes through the states of refining. The places to press are in `places.txt` beside the photo:

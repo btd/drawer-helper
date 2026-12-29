@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use gpui_kit::{Context, Focusable as _, PathPromptOptions, RenderImage, Window, point, px};
+use gpui_kit::{Context, Focusable as _, RenderImage, Window, point, px};
 use image::RgbImage;
 use paint_core::{measure::Measurement, message::PictureProblem, swatches::Photo};
 
@@ -30,35 +30,6 @@ impl Desk {
         self.shown_changed(window, cx);
     }
 
-    /// Shows the files of the computer.
-    pub(crate) fn choose_photo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(self.words.get("choose-photo").into()),
-        });
-        cx.spawn_in(window, async move |desk, cx| {
-            // Cancelled if the window was closed in the meantime.
-            let Ok(chosen) = chosen.await else { return };
-            // Fails only if the desk is gone.
-            let _ = desk.update_in(cx, |desk, _, cx| match chosen {
-                Ok(paths) => {
-                    if let Some(path) = paths.and_then(|p| p.into_iter().next()) {
-                        desk.open_photo(path, cx);
-                    }
-                }
-                Err(error) => {
-                    if let Some(refine) = &mut desk.state.refine {
-                        refine.problem = Some(RefineProblem::NoDialog(error.to_string()));
-                    }
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
     pub fn open_photo(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         if let Some(refine) = &mut self.state.refine {
             refine.is_opening = true;
@@ -80,6 +51,7 @@ impl Desk {
         let is_ready = opened.is_ok();
         let next = refine.opened(opened);
         if is_ready {
+            self.view.reset();
             self.show_uncorrected(window, cx);
             self.fill_naming(window, cx);
             look::focus_of(&PHOTO.into(), cx).focus(window, cx);
@@ -200,9 +172,6 @@ impl Desk {
         let Some(refine) = &mut self.state.refine else {
             return;
         };
-        if let Some(photo) = &mut refine.photo {
-            photo.cross = place;
-        }
         let next = refine.press(place, neutral);
         let asks = refine.only.is_none() || next == Next::Nothing;
         self.fill_naming(window, cx);
@@ -211,14 +180,6 @@ impl Desk {
         }
         self.refining.set_offset(point(px(0.0), px(0.0)));
         self.then(next, window, cx);
-    }
-
-    pub(crate) fn move_cross(&mut self, by: [f64; 2], cx: &mut Context<Self>) {
-        let photo = self.state.refine.as_mut().and_then(|r| r.photo.as_mut());
-        if let Some(photo) = photo {
-            photo.move_cross(by);
-            cx.notify();
-        }
     }
 
     pub(crate) fn choose_neutral(
@@ -252,8 +213,11 @@ impl Desk {
         }
     }
 
-    /// This paint is at the opened place.
+    /// This paint is at the opened place, or gives its colour to the area.
     pub fn take(&mut self, paint: PaintId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.place == Place::Outline {
+            return self.take_area_paint(paint, window, cx);
+        }
         let Some(task) = self.task().cloned() else {
             return;
         };

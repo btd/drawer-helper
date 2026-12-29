@@ -3,23 +3,21 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Corners, Div, KeyDownEvent, PathBuilder, Pixels,
-    RenderImage, Role, SharedString, Size, TestSupportExt as _, Window, canvas, div, point,
-    prelude::*, px, size,
+    AnyElement, Bounds, ClickEvent, Context, Corners, Div, KeyDownEvent, Pixels, RenderImage, Role,
+    SharedString, TestSupportExt as _, canvas, div, prelude::*, px, size,
 };
 use paint_core::{
     advice::{Advice, Wanted},
     colour::difference,
-    outline::drawn_lines,
-    plan::{AreaPlan, PlanStep, RecipeFrom},
+    plan::{AreaPlan, PlanStep, RecipeFrom, Size, Step},
     project::{ProjectArea, ShelfChange},
-    reference::Outline,
     solver::Verdict,
 };
 
-use super::{column, row, told};
+use super::{column, row, told, warning};
 use crate::{
     Desk, Shown,
+    drawing::{fitted, paint_outline},
     look::{self, grey},
     state::{Open, paints_of},
     words::Told,
@@ -32,40 +30,6 @@ const AREAS: f32 = 240.0;
 const RECIPES: f32 = 480.0;
 /// Height of the picture when it is above or below something.
 const PICTURE: f32 = 420.0;
-
-/// The part of `space` that a picture fills, in its middle.
-pub(super) fn fitted(space: Bounds<Pixels>, picture: Size<Pixels>) -> Bounds<Pixels> {
-    let scale = (space.size.width / picture.width).min(space.size.height / picture.height);
-    let own = size(picture.width * scale, picture.height * scale);
-    let rest = space.size - own;
-    let origin = space.origin + point(rest.width / 2.0, rest.height / 2.0);
-    Bounds { origin, size: own }
-}
-
-/// Dark below light, so it is visible on any picture.
-fn paint_outline(outline: &Outline, bounds: Bounds<Pixels>, window: &mut Window) {
-    for (width, colour) in [(6.0, look::EDGE_DARK), (2.5, look::EDGE_LIGHT)] {
-        let mut path = PathBuilder::stroke(px(width));
-        for line in drawn_lines(outline) {
-            for (index, [x, y]) in line.iter().enumerate() {
-                let across = bounds.size.width * *x as f32;
-                let down = bounds.size.height * *y as f32;
-                let at = bounds.origin + point(across, down);
-                if index == 0 {
-                    path.move_to(at);
-                } else {
-                    path.line_to(at);
-                }
-            }
-            if line.first() == line.last() {
-                path.close();
-            }
-        }
-        if let Ok(path) = path.build() {
-            window.paint_path(path, grey(colour));
-        }
-    }
-}
 
 fn area_id(index: usize) -> SharedString {
     format!("area-{index}").into()
@@ -157,7 +121,9 @@ impl Desk {
                 }))
         });
         let buttons: Vec<_> = buttons.collect();
-        let list = div().flex().gap_1().p_2().children(buttons);
+        let add = look::button("add-area", self.words.get("add-area"), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.outline(None, window, cx)));
+        let list = div().flex().gap_1().p_2().children(buttons).child(add);
         let list = if is_narrow {
             list.flex_wrap()
         } else {
@@ -300,6 +266,9 @@ impl Desk {
         };
         let note = area.note.as_deref();
         let note = note.map(|n| look::text(self.words.with("note", [("note", n.into())])));
+        let several = open.area().is_some_and(|a| a.several_colours);
+        let several = several.then(|| warning(look::text(self.words.get("several-colours"))));
+        let missing = self.missing_steps(open, area).map(look::dim);
         let is_only = area.steps.len() == 1;
         let steps = area.steps.iter().enumerate().map(|(index, step)| {
             self.step(loaded, area, step, is_only)
@@ -307,12 +276,35 @@ impl Desk {
         });
         list.child(look::big(area.name.clone()))
             .children(note)
+            .children(self.no_paints(cx))
+            .children(several)
             .children(steps)
+            .children(missing)
             .children(project_note)
     }
 
+    /// Which steps the area does not have, and why. Nothing if the user chose its steps.
+    fn missing_steps(&self, open: &Open, area: &AreaPlan) -> Option<String> {
+        let is_chosen = open.area()?.input.steps.is_some();
+        let is_special =
+            |s: &PlanStep| matches!(&s.result.target.wanted, Wanted::Paint(p) if !p.mixable);
+        if is_chosen || area.steps.iter().any(is_special) {
+            return None;
+        }
+        let words = &self.words;
+        let has = |step: Step| area.steps.iter().any(|s| s.step == step);
+        let missing = Step::ALL.into_iter().filter(|s| !has(*s));
+        let missing: Vec<_> = missing.map(|s| words.step(s)).collect();
+        let args = [("steps", words.list(&missing).into())];
+        match area.size {
+            _ if missing.is_empty() => None,
+            Size::Small => Some(words.with("steps-small", args)),
+            Size::Normal => Some(words.with("steps-alike", args)),
+        }
+    }
+
     /// What the app changed last, until someone else changes the project.
-    fn last_change(&self, open: &Open, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn last_change(&self, open: &Open, cx: &mut Context<Self>) -> Option<Div> {
         let last = open.last()?;
         let text = if last.undone {
             self.words.get("taken-back")
@@ -390,7 +382,8 @@ impl Desk {
             let as_it_is = look::dim(words.get("use-as-it-is"));
             return one(column().gap_3().child(line).child(as_it_is));
         }
-        if let Some(suggested) = result.suggested.as_ref().filter(|_| waits_for_paint(step)) {
+        let helpful = result.suggested.as_ref().filter(|_| waits_for_paint(step));
+        if let (Some(suggested), None) = (helpful, &result.recommended) {
             let line = look::paint_line(words, &suggested.paint, None);
             let to_buy = look::text(words.get("to-buy"));
             return beside(
@@ -426,6 +419,13 @@ impl Desk {
             )
             .child(look::text(reason))
             .child(look::paints(words, recipe))
+            .children(helpful.map(|helpful| {
+                let line = look::paint_line(words, &helpful.paint, None);
+                let sample = look::sample(words, helpful.paint.lab(), look::SAMPLE_SMALL);
+                let both = div().flex().gap_4().child(sample).child(line.flex_1());
+                let title = look::text(words.get("paint-helps"));
+                column().gap_2().pt_2().child(title).child(both)
+            }))
     }
 }
 

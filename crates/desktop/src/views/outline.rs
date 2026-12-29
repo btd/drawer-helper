@@ -1,0 +1,297 @@
+//! An area is outlined in a picture, and gets its name and colour.
+
+use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
+use paint_core::plan::Step;
+
+use super::{beside, column, row, told, warning};
+use crate::{
+    CANVAS, Desk, Shown,
+    drawing::{Drawing, paint_corners, paint_mark, paint_outline},
+    look,
+    outlining::Files,
+    state::{AreaColour, Choosing, OutlineProblem, Outlining, Tool},
+    words::Told,
+    work::PictureSize,
+};
+
+impl Desk {
+    pub(crate) fn outline_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(own) = self.state.outlining() else {
+            return div().into_any_element();
+        };
+        let picture = column()
+            .gap_3()
+            .p_4()
+            .child(self.canvas(own, window, cx))
+            .child(self.canvas_pictures(cx));
+        let panel = match &own.choosing {
+            None => self.outline_panel(own, window, cx),
+            Some(choosing) => self.colour_panel(own, choosing, window, cx),
+        };
+        let panel = look::scroller("outlining", &self.outline_panel, panel);
+        beside(picture, panel, window).into_any_element()
+    }
+
+    fn canvas(&self, own: &Outlining, window: &Window, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let middle = |content: AnyElement| {
+            let space = div().flex_1().min_h_0().w_full();
+            space.flex().items_center().justify_center().child(content)
+        };
+        let Some(picture) = self.outline_picture() else {
+            return middle(look::dim(words.get("no-picture-yet")).into_any_element());
+        };
+        let key = (picture.id.clone(), PictureSize::Large);
+        let image = match self.pictures.get(&key) {
+            Some(Shown::Ready(image)) => image.clone(),
+            Some(Shown::Failed(problem)) => {
+                let problem = told(words.picture_problem(problem));
+                return middle(problem.into_any_element());
+            }
+            _ => return middle(look::dim(words.get("loading")).into_any_element()),
+        };
+        let is_pointing = own.choosing.is_some();
+        let sheet = own.sheet().filter(|_| own.picture == picture.id);
+        let outlines = sheet.map(|s| s.outlines.clone()).unwrap_or_default();
+        let corners = sheet.map(|s| s.corners.clone()).unwrap_or_default();
+        let pending = sheet.map(|s| s.pending.clone()).unwrap_or_default();
+        let args = [("picture", picture.label.as_str().into())];
+        let label = match own.tool {
+            _ if is_pointing => words.with("canvas-point", args),
+            Tool::Draw => words.with("canvas-draw", args),
+            Tool::Add | Tool::TakeAway => words.with("canvas-brush", args),
+        };
+        let brushes = !is_pointing && own.tool != Tool::Draw;
+        let drawing = Drawing {
+            id: CANVAS,
+            label,
+            image,
+            overlay: Box::new(move |bounds, window| {
+                for outline in &outlines {
+                    paint_outline(outline, bounds, window);
+                }
+                for (_, mark) in &pending {
+                    paint_mark(mark, bounds, window);
+                }
+                paint_corners(&corners, bounds, window);
+            }),
+            on_press: |desk, (at, press), window, cx| desk.press_canvas(at, press, window, cx),
+            on_stroke: brushes.then_some((own.tool == Tool::Add, |desk, points, _, cx| {
+                desk.mark_picture(points, cx);
+            })),
+            on_key: Some(|desk, key, _, cx| {
+                let tool = match key.as_str() {
+                    "a" => Tool::Add,
+                    "t" => Tool::TakeAway,
+                    "d" => Tool::Draw,
+                    _ => return,
+                };
+                desk.choose_tool(tool, cx);
+            }),
+        };
+        self.drawing(drawing, window, cx).flex_1()
+    }
+
+    fn canvas_pictures(&self, cx: &mut Context<Self>) -> Div {
+        let shown = self.outline_picture().map(|p| p.id.as_str());
+        let open = self.state.open.as_ref();
+        let pictures = open.map(|o| o.pictures()).unwrap_or_default();
+        let buttons = pictures.iter().map(|picture| {
+            let id = picture.id.clone();
+            let is_current = shown == Some(picture.id.as_str());
+            let key = format!("picture-{}", picture.label);
+            look::choice(key, picture.label.clone(), is_current, cx)
+                .on_click(cx.listener(move |desk, _, _, cx| desk.show_picture(&id, cx)))
+        });
+        let buttons: Vec<_> = buttons.collect();
+        let add = look::button("add-picture", self.words.get("add-picture"), cx).on_click(
+            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Outline, window, cx)),
+        );
+        row()
+            .flex_none()
+            .flex_wrap()
+            .justify_center()
+            .gap_2()
+            .children(buttons)
+            .child(add)
+    }
+
+    fn outline_problem(&self, own: &Outlining) -> Option<Div> {
+        let words = &self.words;
+        let text: Told = match own.problem.as_ref()? {
+            OutlineProblem::NothingOutlined => words.get("nothing-outlined").into(),
+            OutlineProblem::Data(error) => words.data_error(error),
+            OutlineProblem::File(problem) => self.file_told(problem),
+            OutlineProblem::Point(detail) => Told {
+                text: words.get("colour-not-read"),
+                detail: Some(detail.clone()),
+            },
+        };
+        Some(warning(told(text)))
+    }
+
+    fn outline_panel(&self, own: &Outlining, window: &Window, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let is_new = own.opened.is_none();
+        let title = match &own.opened {
+            Some(opened) => opened.area.name().to_owned(),
+            None => words.get("new-area"),
+        };
+        let open = self.state.open.as_ref();
+        let last = open.and_then(|open| self.last_change(open, cx));
+        let panel = column().gap_5().p_4().children(last);
+        let panel = panel.child(look::big(title));
+        if own.saving.is_some() || own.wants_save {
+            return panel.child(look::text(words.get("working-out")));
+        }
+        let label = words.get("name");
+        let field = look::field("area-name", label.clone(), &self.area_name, window, cx);
+        let name = column()
+            .gap_1()
+            .child(look::text(label))
+            .child(field)
+            .children(own.name_problem.map(|p| self.name_problem(p)));
+        let save = words.get(if is_new { "show-recipes" } else { "save" });
+        let save = look::main_button("save-area", save, cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.save_area(window, cx)));
+        panel
+            .child(self.tools(own, cx))
+            .children(self.outline_problem(own))
+            .child(name)
+            .child(self.area_colour(own, cx))
+            .children(self.no_paints(cx))
+            .child(row().child(save))
+    }
+
+    /// Without paints there are no recipes.
+    pub(super) fn no_paints(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let is_read = matches!(self.state.shelf.paints, Some(Ok(_)));
+        (is_read && !self.state.has_paints()).then(|| {
+            let to_shelf = look::button("to-shelf", self.words.get("to-shelf"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)));
+            let text = look::text(self.words.get("empty-shelf-recipes"));
+            warning(column().gap_2().child(text).child(row().child(to_shelf)))
+        })
+    }
+
+    fn tools(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let (how, tools) = (
+            match own.tool {
+                Tool::Add => "outline-how",
+                Tool::TakeAway => "take-away-how",
+                Tool::Draw => "draw-how",
+            },
+            [
+                ("tool-add", Tool::Add),
+                ("tool-take-away", Tool::TakeAway),
+                ("tool-draw", Tool::Draw),
+            ],
+        );
+        let tools = tools.map(|(key, tool)| {
+            look::choice(key, words.get(key), own.tool == tool, cx)
+                .on_click(cx.listener(move |desk, _, _, cx| desk.choose_tool(tool, cx)))
+        });
+        let sheet = own.sheet();
+        let undo = sheet.is_some_and(|s| s.can_undo()).then(|| {
+            look::button("undo-mark", words.get("undo"), cx)
+                .on_click(cx.listener(|desk, _, _, cx| desk.undo_mark(cx)))
+        });
+        let close = own.can_close().then(|| {
+            look::button("close-shape", words.get("close-shape"), cx)
+                .on_click(cx.listener(|desk, _, _, cx| desk.close_shape(cx)))
+        });
+        let failed = sheet.and_then(|s| s.opened.as_ref()?.as_ref().err());
+        let failed = failed.map(|p| warning(told(words.picture_problem(p))));
+        column()
+            .gap_3()
+            .child(look::text(words.get(how)))
+            .child(row().flex_wrap().gap_2().children(tools))
+            .child(row().flex_wrap().gap_2().children(undo).children(close))
+            .children(failed)
+    }
+
+    fn area_colour(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let sample = |colour| look::sample(words, colour, look::SAMPLE_SMALL);
+        let now = match &own.colour {
+            AreaColour::Outlined => column().child(look::dim(words.get("colour-outlined"))),
+            AreaColour::Saved => {
+                let area = own.opened.as_ref().map(|o| o.area.name());
+                let loaded = self.state.open.as_ref().and_then(|o| o.loaded.as_ref());
+                let mut areas = loaded.into_iter().flat_map(|l| &l.view.plan.areas);
+                let steps = areas.find(|a| Some(a.name.as_str()) == area);
+                let mut steps = steps.into_iter().flat_map(|a| &a.steps);
+                let base = steps.find(|s| s.step == Step::Base);
+                column().child(sample(base.and_then(|s| s.original_colour)))
+            }
+            AreaColour::Point(point) => match point.colour {
+                Some(colour) => column().child(sample(Some(colour))),
+                None => column().child(look::dim(words.get("measuring"))),
+            },
+            AreaColour::Paint(id) => match self.state.paint(id) {
+                Some(paint) => column().child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(sample(paint.lab()))
+                        .child(look::paint_line(words, paint, None).flex_1()),
+                ),
+                None => column(),
+            },
+        };
+        let label = own.picture.clone();
+        let point = look::button("colour-from-picture", words.get("colour-from-picture"), cx)
+            .on_click(cx.listener(move |desk, _, window, cx| {
+                let choosing = Some(Choosing::Point(label.clone()));
+                desk.choose_colour(choosing, window, cx);
+            }));
+        let paint = look::button("colour-from-paint", words.get("colour-from-paint"), cx).on_click(
+            cx.listener(|desk, _, window, cx| {
+                desk.choose_colour(Some(Choosing::Paint), window, cx);
+            }),
+        );
+        let outlined = (own.colour != AreaColour::Outlined).then(|| {
+            look::button("colour-from-outline", words.get("colour-from-outline"), cx)
+                .on_click(cx.listener(|desk, _, _, cx| desk.take_outlined_colour(cx)))
+        });
+        column()
+            .gap_2()
+            .child(look::text(words.get("area-colour")))
+            .child(now)
+            .child(
+                row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(point)
+                    .child(paint)
+                    .children(outlined),
+            )
+    }
+
+    fn colour_panel(
+        &self,
+        own: &Outlining,
+        choosing: &Choosing,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let words = &self.words;
+        let cancel = look::button("cancel", words.get("cancel"), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.choose_colour(None, window, cx)));
+        let panel = column().gap_5().p_4();
+        let problem = self.outline_problem(own);
+        match choosing {
+            Choosing::Point(_) => panel
+                .child(look::big(words.get("point-title")))
+                .child(look::text(words.get("point-how")))
+                .children(problem)
+                .child(row().child(cancel)),
+            Choosing::Paint => panel
+                .child(look::big(words.get("colour-from-paint")))
+                .children(problem)
+                .child(row().child(cancel))
+                .child(self.paint_chooser(window, cx)),
+        }
+    }
+}

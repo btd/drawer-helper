@@ -1,5 +1,5 @@
-//! Background threads: one reads, saves and calculates in order, one decodes pictures. The window
-//! never waits for either.
+//! Background threads: one reads, saves and calculates in order, one decodes pictures, one works out
+//! outlines. The window never waits for any of them.
 
 use std::{
     collections::VecDeque,
@@ -16,12 +16,15 @@ use image::RgbImage;
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
     catalogue::{PaintRef, ResolvedPaint, built_in},
+    colour::Lab,
     measure::{Measurement, ReferenceInput, TileInput},
     message::{PictureProblem, Problem},
     mixer::KubelkaMunk,
     photo::Picture,
-    project::{ProjectPicture, Shelf, View},
+    plan::{PictureInput, Pictures},
+    project::{Project, ProjectPicture, Shelf, View},
     projects::{DataError, Listing, ProjectStore, Stored},
+    reference::Outline,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto},
     watch::Watch,
@@ -30,8 +33,10 @@ use paint_core::{
 use crate::memory::{MemoryFile, MemoryProblem, Remember};
 
 mod change;
+mod sketch;
 
 pub use change::{Change, Changed, ProjectChange, Touched};
+pub use sketch::{SheetKey, Sketch};
 
 /// How often the data folder is checked for changes by others.
 const LOOK: Duration = Duration::from_secs(1);
@@ -51,6 +56,10 @@ pub enum Ask {
     Change(u64, ProjectChange),
     /// Takes back the change that led to this state.
     Undo(u64, Arc<Stored>),
+    /// Saves a project without areas.
+    Create(u64, NewProject),
+    /// A picture for a project that is not created yet.
+    Preview(PathBuf),
     /// Also reads it again after every change.
     Shelf,
     Add(Box<NewPaint>),
@@ -74,6 +83,20 @@ pub enum Ask {
     Remember(Remember),
     /// Reads everything again now, as after a change by someone else.
     Again,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewProject {
+    pub name: String,
+    pub pictures: Vec<PictureInput>,
+}
+
+/// A picture on the computer that can be used.
+#[derive(Debug)]
+pub struct Preview {
+    pub file: PathBuf,
+    pub id: String,
+    pub small: RgbImage,
 }
 
 #[derive(Clone, Debug)]
@@ -166,6 +189,14 @@ pub enum Told {
     /// `None` when there is no such project any more.
     Project(String, Outcome<Option<Loaded>>),
     Changed(u64, Outcome<Box<Changed>>),
+    /// With the folder of the new project.
+    Created(u64, Outcome<String>),
+    Previewed(Result<Preview, PictureProblem>),
+    /// Whether the picture can be outlined.
+    SheetOpened(SheetKey, Result<(), PictureProblem>),
+    /// The outlines after the mark with this number.
+    Outlined(SheetKey, u64, Vec<Outline>),
+    PointRead(u64, Result<Lab, String>),
     Picture(PictureKey, Result<RgbImage, PictureProblem>),
     /// Every known paint, also those that the user does not have.
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
@@ -203,6 +234,7 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 /// The threads end when this is dropped.
 pub struct Work {
     asks: Option<Sender<Ask>>,
+    sketches: Sender<Sketch>,
     core: Option<thread::JoinHandle<()>>,
     told: Receiver<Told>,
     pictures: Arc<Waiting>,
@@ -217,9 +249,13 @@ impl Work {
         let mut core = Core::new(data_dir, answers.clone());
         let core = thread::spawn(move || core.run(&to_do));
         let waiting = pictures.clone();
+        let (sketches, to_draw) = channel();
+        let own = answers.clone();
+        thread::spawn(move || sketch::run(&to_draw, &own));
         thread::spawn(move || open_pictures(&waiting, &answers));
         Self {
             asks: Some(asks),
+            sketches,
             core: Some(core),
             told,
             pictures,
@@ -231,6 +267,11 @@ impl Work {
             // Fails only if the thread panicked.
             let _ = asks.send(ask);
         }
+    }
+
+    pub fn sketch(&self, ask: Sketch) {
+        // Fails only if the thread panicked.
+        let _ = self.sketches.send(ask);
     }
 
     /// Waits until everything that was asked for is done. Nothing can be asked for afterwards.
@@ -379,6 +420,20 @@ impl Core {
                 let undone = self.undo(&seen);
                 self.changed(number, undone);
             }
+            Ask::Create(number, new) => {
+                let created = self.create(&new).map_err(Arc::new);
+                self.answers.send(Told::Created(number, created));
+                self.again();
+            }
+            Ask::Preview(file) => {
+                let picture = Picture::open(&file);
+                let preview = picture.map(|picture| Preview {
+                    small: picture.reduced(SMALL),
+                    id: picture.id,
+                    file,
+                });
+                self.answers.send(Told::Previewed(preview));
+            }
             Ask::Shelf => {
                 self.shelf_shown = true;
                 self.read_shelf();
@@ -482,6 +537,16 @@ impl Core {
         if self.list_shown {
             self.list();
         }
+    }
+
+    fn create(&self, new: &NewProject) -> Result<String, DataError> {
+        let refused = |text| DataError::Request(Problem::Call(text));
+        self.projects.check_new(&new.name, None)?;
+        let mut pictures = Pictures::default();
+        pictures.add_all(&new.pictures).map_err(refused)?;
+        let project = Project::without_areas(&new.name, None, &pictures).map_err(refused)?;
+        let stored = self.projects.save_new(project, &pictures, None)?;
+        Ok(stored.folder())
     }
 
     fn list(&self) {

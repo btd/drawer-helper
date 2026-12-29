@@ -292,6 +292,44 @@ impl Screen {
         self.settle(cx);
     }
 
+    /// Moves the focus with Tab, which also scrolls to it.
+    pub fn reach(&self, cx: &mut TestAppContext, id: &str) {
+        for _ in 0..80 {
+            if self.find(cx, id).try_focused() == Ok(Some(true)) {
+                return;
+            }
+            self.press(cx, "tab");
+        }
+        panic!("{id} is not reached");
+    }
+
+    /// Presses a button that may be scrolled away.
+    pub fn reach_and_press(&self, cx: &mut TestAppContext, id: &str) {
+        self.reach(cx, id);
+        self.press(cx, "enter");
+    }
+
+    /// Presses a button that asks for files, and answers with these.
+    pub fn choose_files(&self, cx: &mut TestAppContext, button: &str, files: &[PathBuf]) {
+        self.click(cx, button);
+        assert!(cx.did_prompt_for_paths());
+        let files = files.to_vec();
+        cx.simulate_path_prompt_response(|_| Some(files));
+        self.refresh(cx);
+        self.settle(cx);
+    }
+
+    /// Makes a stroke with the brush in a square picture, between places as fractions.
+    pub fn brush(&self, cx: &mut TestAppContext, from: [f64; 2], to: [f64; 2]) {
+        let bounds = self.find(cx, "canvas").bounds();
+        let side = bounds.size.width.min(bounds.size.height);
+        let start = bounds.center() - point(side / 2.0, side / 2.0);
+        let at = |[x, y]: [f64; 2]| start + point(side * x as f32, side * y as f32);
+        self.update(cx, |window, cx| window.drag(at(from), at(to), cx));
+        self.refresh(cx);
+        self.settle(cx);
+    }
+
     /// Clicks a patch and says which paint it is.
     pub fn measure(&self, cx: &mut TestAppContext, patch: [f64; 4], paint: &str) {
         self.click_photo(cx, patch);

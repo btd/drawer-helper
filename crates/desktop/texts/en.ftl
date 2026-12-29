@@ -13,7 +13,51 @@ steps-done = { $done } of { $total } steps done
 finished = Finished
 project-picture = Picture of { $project }
 no-projects = No projects yet
-no-projects-how = Send your agent a picture of a miniature and say: “I want to paint this. Plan it and save it as a project.”
+no-projects-how = Start with a picture of a miniature, such as the render that came with it.
+no-areas = No areas yet
+
+# A new project
+new-project = New project
+name = Name
+name-missing = Give it a name.
+name-long = This name is too long. Use at most { $most } characters.
+name-used = This name is used already. Choose another one.
+pictures-wanted = Pictures of the look you want
+add-picture = Add picture
+remove-picture = Remove { $picture }
+picture-there = This picture is there already. It is called { $name }.
+needs-picture = Add at least one picture.
+create-project = Create project
+creating = Creating the project…
+
+# Outlining an area
+add-area = Add area
+new-area = New area
+outline-how = Brush over the part you want to paint.
+take-away-how = Brush over what does not belong to it.
+draw-how = Click the corners of the part. Click the first corner again to finish.
+tool-add = Add
+tool-take-away = Take away
+tool-draw = Draw
+close-shape = Close shape
+larger = Larger
+smaller = Smaller
+canvas-brush = { $picture }. Brush over the part, or move the cross with the arrow keys and press Space.
+canvas-draw = { $picture }. Click the corners, or move the cross with the arrow keys and press Space. Enter closes the shape.
+canvas-point = { $picture }. Click a colour, or move the cross with the arrow keys and press Enter.
+no-picture-yet = This project has no picture. Add one, or choose a paint for the colour.
+nothing-outlined = Nothing is outlined yet. Brush over the part, or give it a colour.
+area-colour = Colour
+colour-outlined = It comes from the outlined part.
+colour-from-picture = Point at it in a picture
+colour-from-paint = Choose a paint
+colour-from-outline = Take it from the outlined part
+colour-not-read = The colour cannot be read at this place. Choose another one.
+point-title = Point at the colour
+point-how = Click the colour you want. You can also add a picture that shows it.
+empty-shelf-recipes = Your shelf is empty, so there are no recipes yet.
+show-recipes = Show recipes
+working-out = Working out the recipes…
 
 # A project
 areas = Areas
@@ -36,6 +80,10 @@ drops = { $count ->
 }
 use-as-it-is = Use it as it is, without mixing.
 to-buy = Your paints cannot mix this. It needs this paint:
+paint-helps = This paint would come closer:
+several-colours = The outline contains several colours. Take away what does not belong to the area.
+steps-small = Left out, because the area is small: { $steps }.
+steps-alike = Left out, because the picture shows no such tone here: { $steps }.
 no-recipe = None of your paints comes near this colour.
 less-vivid = Less vivid than the picture. Your paints cannot reach it.
 out-of-reach = As close as your paints get: { $difference } than wanted.

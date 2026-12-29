@@ -223,8 +223,6 @@ pub struct OpenPhoto {
     pub last_paint: Option<PaintId>,
     /// What the agent described last, as a further choice.
     pub other: Option<Neutral>,
-    /// Where the keyboard is, as fractions of the sides.
-    pub cross: [f64; 2],
     pub measurement: Option<Measurement>,
     number: u64,
     answered: u64,
@@ -489,7 +487,6 @@ impl OpenPhoto {
                 _ => None,
             },
             other: last.filter(|n| matches!(n, Neutral::Other { .. })),
-            cross: [0.5, 0.5],
             measurement: None,
             number: 0,
             answered: 0,
@@ -603,13 +600,6 @@ impl OpenPhoto {
             Neutral::Paint(id) => id.find(paints).is_some_and(|p| p.rough),
             other => other.is_guess(),
         })
-    }
-
-    /// Moves the cross by fractions of the sides.
-    pub fn move_cross(&mut self, by: [f64; 2]) {
-        for (own, by) in self.cross.iter_mut().zip(by) {
-            *own = (*own + by).clamp(0.0, 1.0);
-        }
     }
 }
 

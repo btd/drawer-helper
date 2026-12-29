@@ -1,10 +1,10 @@
 //! The photo, and beside it what is asked next.
 
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Corners, Div, KeyDownEvent, PathBuilder, Pixels,
-    Point, RenderImage, Window, canvas, div, point, prelude::*, px, size,
+    AnyElement, Bounds, Context, Div, PathBuilder, Pixels, Point, RenderImage, Window, div, point,
+    prelude::*, px,
 };
 use paint_core::{
     catalogue::ResolvedPaint,
@@ -14,25 +14,19 @@ use paint_core::{
     projects::DataError,
 };
 
-use super::{column, project::fitted, row, told};
+use super::{beside, column, row, told, warning};
 use crate::{
     Desk,
+    drawing::{Drawing, paint_line, stroke},
     look::{self, grey},
+    outlining::Files,
     refining::PHOTO,
     state::{
-        Choice, GREY_LABEL, Named, Neutral, Next, OpenPhoto, Refine, RefineProblem, Task,
-        WHITE_LABEL,
+        Choice, GREY_LABEL, Neutral, Next, OpenPhoto, Refine, RefineProblem, Task, WHITE_LABEL,
     },
     words::Told,
     work::PaintId,
 };
-
-const WIDE: f32 = 1100.0;
-const PANEL: f32 = 480.0;
-/// Share of the height for the photo when it is above the questions.
-const PHOTO_SHARE: f32 = 0.42;
-/// More would not be looked through. More digits find the paint sooner.
-const MOST: usize = 6;
 
 /// How a place is drawn in the photo.
 #[derive(Clone, Copy, PartialEq)]
@@ -41,18 +35,6 @@ enum Kind {
     Paint,
     /// The one that is asked about.
     Open,
-}
-
-/// Dark below light, so it is visible on any photo.
-fn paint_line(path: impl Fn(PathBuilder) -> PathBuilder, colour: u32, window: &mut Window) {
-    stroke(&path, 6.0, look::EDGE_DARK, window);
-    stroke(&path, 2.5, colour, window);
-}
-
-fn stroke(path: impl Fn(PathBuilder) -> PathBuilder, width: f32, colour: u32, window: &mut Window) {
-    if let Ok(path) = path(PathBuilder::stroke(px(width))).build() {
-        window.paint_path(path, grey(colour));
-    }
 }
 
 /// Dashes that start and end in the corners, so that a small frame keeps its shape.
@@ -98,35 +80,6 @@ fn paint_place(area: &Area, kind: Kind, photo: Bounds<Pixels>, window: &mut Wind
     }
 }
 
-fn paint_cross(at: Point<Pixels>, window: &mut Window) {
-    const ARM: Pixels = px(18.0);
-    const GAP: Pixels = px(5.0);
-    let arms = |mut path: PathBuilder| {
-        let none = px(0.0);
-        for (from, to) in [
-            (point(-ARM, none), point(-GAP, none)),
-            (point(GAP, none), point(ARM, none)),
-            (point(none, -ARM), point(none, -GAP)),
-            (point(none, GAP), point(none, ARM)),
-        ] {
-            path.move_to(at + from);
-            path.line_to(at + to);
-        }
-        path
-    };
-    paint_line(arms, look::ACCENT, window);
-}
-
-/// Something to pay attention to, marked by a bar.
-fn warning(content: impl IntoElement) -> Div {
-    div()
-        .min_w_0()
-        .pl_3()
-        .border_l_4()
-        .border_color(grey(look::FRAME))
-        .child(content)
-}
-
 impl Desk {
     pub(super) fn refine_title(&self) -> String {
         let only = self.state.refine.as_ref().and_then(|r| r.only.as_ref());
@@ -141,37 +94,21 @@ impl Desk {
         let (Some(photo), Some(image)) = (&refine.photo, &self.photo) else {
             return self.no_photo(refine, cx).into_any_element();
         };
-        let space = window.viewport_size();
         let picture = self.photo(photo, image, window, cx).p_4();
         let panel = if refine.leaving.is_some() {
             self.question(refine, cx)
         } else {
             self.panel(refine, photo, window, cx)
         };
-        let panel = look::scroller("refining", &self.refining, panel).bg(grey(look::PANEL));
-        let page = div().flex_1().min_h_0().flex();
-        if f32::from(space.width) >= WIDE {
-            let panel = panel
-                .flex_none()
-                .w(px(PANEL))
-                .h_full()
-                .border_l_1()
-                .border_color(grey(look::LINE));
-            return page
-                .child(picture.flex_1().h_full())
-                .child(panel)
-                .into_any_element();
-        }
-        let picture = picture.flex_none().h(space.height * PHOTO_SHARE);
-        page.flex_col()
-            .child(picture)
-            .child(panel.flex_1())
-            .into_any_element()
+        let panel = look::scroller("refining", &self.refining, panel);
+        beside(picture, panel, window).into_any_element()
     }
 
     fn no_photo(&self, refine: &Refine, cx: &mut Context<Self>) -> Div {
         let choose = look::main_button("choose-photo", self.words.get("choose-photo"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.choose_photo(window, cx)));
+            .on_click(cx.listener(|desk, _, window, cx| {
+                desk.choose_files(Files::Photo, window, cx);
+            }));
         let how = look::text(self.words.get("refine-how"));
         let loading = refine
             .is_opening
@@ -211,69 +148,21 @@ impl Desk {
             _ if index < neutral => Kind::Neutral,
             _ => Kind::Paint,
         };
-        let has_focus = look::focus_of(&PHOTO.into(), cx).is_focused(window);
-        let cross = (has_focus && window.last_input_was_keyboard()).then_some(photo.cross);
-
-        let image = image.clone();
-        let own = image.size(0);
-        let own = size(px(own.width.0 as f32), px(own.height.0 as f32));
-        let place = Rc::new(Cell::new(Bounds::default()));
-        let drawn = place.clone();
-        let drawing = canvas(
-            move |space, _, _| {
-                let bounds = fitted(space, own);
-                drawn.set(bounds);
-                bounds
-            },
-            move |_, bounds, window, _| {
-                // Fails only for a frame that does not exist.
-                let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
+        let args = [("photo", photo.picture.file.as_str().into())];
+        let drawing = Drawing {
+            id: PHOTO,
+            label: self.words.with("photo", args),
+            image: image.clone(),
+            overlay: Box::new(move |bounds, window| {
                 for (index, area) in places.iter().enumerate() {
                     paint_place(area, kind(index), bounds, window);
                 }
-                if let Some([x, y]) = cross {
-                    let (x, y) = (x as f32, y as f32);
-                    let at = point(bounds.size.width * x, bounds.size.height * y);
-                    paint_cross(bounds.origin + at, window);
-                }
-            },
-        );
-        let args = [("photo", photo.picture.file.as_str().into())];
-        let view = look::control(PHOTO, self.words.with("photo", args), cx)
-            .size_full()
-            .cursor_crosshair()
-            .child(drawing.size_full())
-            .on_key_down(cx.listener(|desk, event: &KeyDownEvent, _, cx| {
-                let by = match event.keystroke.key.as_str() {
-                    "left" => [-0.01, 0.0],
-                    "right" => [0.01, 0.0],
-                    "up" => [0.0, -0.01],
-                    "down" => [0.0, 0.01],
-                    "pageup" => [0.0, -0.1],
-                    "pagedown" => [0.0, 0.1],
-                    "home" => [-0.1, 0.0],
-                    "end" => [0.1, 0.0],
-                    _ => return,
-                };
-                cx.stop_propagation();
-                desk.move_cross(by, cx);
-            }))
-            .on_click(cx.listener(move |desk, event: &ClickEvent, window, cx| {
-                if let ClickEvent::Keyboard(_) = event {
-                    let refine = desk.state.refine.as_ref();
-                    let photo = refine.and_then(|r| r.photo.as_ref());
-                    let cross = photo.map_or([0.5, 0.5], |p| p.cross);
-                    return desk.press_photo(cross, window, cx);
-                }
-                let bounds: Bounds<Pixels> = place.get();
-                let from = event.position() - bounds.origin;
-                let x = f64::from(from.x / bounds.size.width);
-                let y = f64::from(from.y / bounds.size.height);
-                if (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) {
-                    desk.press_photo([x, y], window, cx);
-                }
-            }));
-        column().child(view)
+            }),
+            on_press: |desk, (at, _), window, cx| desk.press_photo(at, window, cx),
+            on_stroke: None,
+            on_key: None,
+        };
+        self.drawing(drawing, window, cx)
     }
 
     // What is asked
@@ -449,65 +338,13 @@ impl Desk {
         let choices: Vec<_> = choices.collect();
         let is_guess = matches!(&photo.choice, Choice::Is(neutral) if neutral.is_guess());
         let guess = is_guess.then(|| look::dim(words.get("neutral-guess")));
-        let paint = (photo.choice == Choice::Paint).then(|| self.name_field(photo, window, cx));
+        let paint = (photo.choice == Choice::Paint)
+            .then(|| self.paint_field(photo.task != Task::Neutral, window, cx));
         column()
             .gap_3()
             .child(column().gap_2().children(choices))
             .children(guess)
             .children(paint)
-    }
-
-    /// The field that names a paint, and below it the paint that is meant.
-    fn name_field(&self, photo: &OpenPhoto, window: &Window, cx: &mut Context<Self>) -> Div {
-        let words = &self.words;
-        let label = words.get("which-paint-field");
-        let field = look::field("naming", label.clone(), &self.naming, window, cx);
-        let field = column().gap_1().child(look::text(label)).child(field);
-        let is_asked = photo.task != Task::Neutral;
-        let meant = match self.named(cx) {
-            Named::Nothing => None,
-            Named::Unknown => {
-                let typed = self.naming.read(cx).value().trim().to_owned();
-                let args = [("wanted", typed.into())];
-                Some(column().child(look::text(words.with("no-paint", args))))
-            }
-            Named::One(paint) => {
-                let ok = is_asked.then(|| {
-                    let ok = look::main_button("take", words.get("ok"), cx)
-                        .on_click(cx.listener(|desk, _, window, cx| desk.take_named(window, cx)));
-                    row().child(ok)
-                });
-                let line = look::paint_line(words, paint, None);
-                Some(column().gap_3().child(line).children(ok))
-            }
-            Named::Several(paints) => {
-                let shown = paints.iter().take(MOST).map(|p| self.candidate(p, cx));
-                let shown: Vec<_> = shown.collect();
-                let more = (paints.len() > MOST).then(|| {
-                    let args = [("shown", MOST.into()), ("total", paints.len().into())];
-                    look::dim(words.with("count-shown", args))
-                });
-                let title = look::text(words.get("which-of"));
-                let list = column().gap_2().child(title).children(shown);
-                Some(list.children(more))
-            }
-        };
-        column().gap_3().child(field).children(meant)
-    }
-
-    fn candidate(&self, paint: &ResolvedPaint, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let id = PaintId::of(paint);
-        let origin = self.words.origin(paint);
-        let label = format!("{} {}. {origin}", paint.name, paint.code);
-        let key = format!("take-{}-{}", paint.vendor, paint.code);
-        look::control(key, label, cx)
-            .flex()
-            .child(
-                look::framed()
-                    .p_2()
-                    .child(look::paint_line(&self.words, paint, None)),
-            )
-            .on_click(cx.listener(move |desk, _, window, cx| desk.take(id.clone(), window, cx)))
     }
 
     fn light(&self, photo: &OpenPhoto, cx: &mut Context<Self>) -> Div {
@@ -588,7 +425,7 @@ impl Desk {
         let is_asked = refine.only.is_none() || at.is_some();
         let warnings = tile.warnings.iter();
         let warnings = warnings.map(|w| warning(look::text(words.tile_warning(*w))));
-        let field = is_asked.then(|| self.name_field(photo, window, cx));
+        let field = is_asked.then(|| self.paint_field(photo.task != Task::Neutral, window, cx));
         part.child(look::big(words.get("which-paint")))
             .child(look::sample(words, tile.colour, look::SAMPLE_BIG))
             .children(warnings)

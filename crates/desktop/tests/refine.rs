@@ -262,10 +262,7 @@ fn everything_works_with_the_keyboard(cx: &mut TestAppContext) {
     screen.choose_photo(cx, &card(&data));
     screen.click(cx, "neutral-grey");
     let cross = |screen: &Screen, cx: &mut TestAppContext| {
-        screen.desk.read_with(cx, |desk, _| {
-            let refine = desk.state.refine.as_ref().unwrap();
-            refine.photo.as_ref().unwrap().cross
-        })
+        screen.desk.read_with(cx, |desk, _| desk.view.cross.0)
     };
     let is_at = |own: [f64; 2], x: f64, y: f64| {
         assert!(

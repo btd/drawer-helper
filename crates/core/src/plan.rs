@@ -315,7 +315,7 @@ pub struct Pictures {
 
 /// Label of a picture that was given without one.
 const ONLY_PICTURE: &str = "reference";
-const LONGEST_LABEL: usize = 60;
+pub const LONGEST_LABEL: usize = 60;
 
 pub(crate) fn same_name(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
@@ -1017,7 +1017,7 @@ impl StepColours {
         ]
     }
 
-    fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
 

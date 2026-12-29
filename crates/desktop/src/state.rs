@@ -1,7 +1,7 @@
 //! What is shown: places, choices and messages. Knows no window and no files.
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -11,7 +11,7 @@ use paint_core::{
         Lookup, PaintRef, ProductType, ResolvedPaint, by_last_digits, look_up, search_with,
     },
     edit::Did,
-    message::Missing,
+    message::{Missing, Problem},
     plan::{PlanStep, Step},
     project::{ProjectArea, ProjectPicture},
     projects::{DataError, Listing, Stored},
@@ -24,15 +24,23 @@ use crate::{
     work::{Changed, Loaded, Outcome, PaintId, can_be_replaced},
 };
 
+mod create;
+mod outline;
 mod refine;
 
+pub use create::*;
+pub use outline::*;
 pub use refine::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Place {
     #[default]
     Projects,
+    /// A new project.
+    Create,
     Project,
+    /// An area is outlined.
+    Outline,
     Shelf,
     /// Colours are measured in a photo.
     Refine,
@@ -156,6 +164,13 @@ pub struct State {
     pub place: Place,
     pub list: Option<Outcome<Listing>>,
     pub open: Option<Open>,
+    pub create: Option<Create>,
+    /// Areas that are being outlined, also those that the user left without saving.
+    outlinings: HashMap<OutliningKey, Outlining>,
+    /// The one that is shown.
+    outlined: Option<OutliningKey>,
+    /// It was opened because the project has no areas, not by the user.
+    is_first_area: bool,
     pub shelf: ShelfView,
     pub refine: Option<Refine>,
     pub notices: Vec<Notice>,
@@ -373,8 +388,12 @@ impl State {
         match self.place {
             Place::Projects => None,
             Place::Refine => Some(Place::Shelf),
+            Place::Shelf if self.outlined.is_some() => Some(Place::Outline),
             Place::Shelf if self.open.is_some() => Some(Place::Project),
-            Place::Project | Place::Shelf => Some(Place::Projects),
+            Place::Outline if self.open.as_ref().is_some_and(|o| !o.areas().is_empty()) => {
+                Some(Place::Project)
+            }
+            Place::Project | Place::Shelf | Place::Create | Place::Outline => Some(Place::Projects),
         }
     }
 
@@ -399,19 +418,129 @@ impl State {
 
     // Changes of a project
 
+    /// Tells answers apart.
+    pub fn next_number(&mut self) -> u64 {
+        self.asked += 1;
+        self.asked
+    }
+
     /// A number for the next change.
     pub fn save(&mut self) -> u64 {
-        self.asked += 1;
-        self.saving.insert(self.asked);
-        self.asked
+        let number = self.next_number();
+        self.saving.insert(number);
+        number
     }
 
     pub fn is_saving(&self) -> bool {
         !self.saving.is_empty()
     }
 
-    pub fn changed(&mut self, number: u64, outcome: Outcome<Box<Changed>>) {
+    // Outlining
+
+    pub fn outlining(&self) -> Option<&Outlining> {
+        self.outlinings.get(self.outlined.as_ref()?)
+    }
+
+    pub fn outlining_mut(&mut self) -> Option<&mut Outlining> {
+        self.outlinings.get_mut(self.outlined.as_ref()?)
+    }
+
+    pub fn outlining_with(&mut self, id: u64) -> Option<&mut Outlining> {
+        self.outlinings.values_mut().find(|o| o.id == id)
+    }
+
+    /// Outlines this area of the open project, or a new one. Goes on where the user left it.
+    pub fn outline(&mut self, area: Option<&str>) {
+        self.is_first_area = false;
+        let Some(open) = &self.open else { return };
+        let Some(loaded) = &open.loaded else { return };
+        let key = (open.folder.clone(), area.map(str::to_owned));
+        if !self.outlinings.contains_key(&key) {
+            self.asked += 1;
+            let picture = open.picture().map(|p| p.id.as_str()).unwrap_or_default();
+            let mut areas = open.areas().iter();
+            let outlining = match area.map(|name| areas.find(|a| a.name() == name)) {
+                None => Outlining::new(self.asked, picture),
+                Some(Some(area)) => Outlining::of(self.asked, picture, &loaded.stored, area),
+                Some(None) => return,
+            };
+            self.outlinings.insert(key.clone(), outlining);
+        }
+        self.outlined = Some(key);
+        self.go(Place::Outline);
+    }
+
+    /// Forgets the shown outlining if nothing would be lost. Returns its id then.
+    pub fn leave_outlining(&mut self) -> Option<u64> {
+        let key = self.outlined.take()?;
+        let is_kept = |o: &Outlining| o.is_touched() || o.saving.is_some();
+        if self.outlinings.get(&key).is_none_or(is_kept) {
+            return None;
+        }
+        self.outlinings.remove(&key).map(|o| o.id)
+    }
+
+    /// A project without areas is ready for the first one. If someone else adds one in the
+    /// meantime, the project is shown. Whether the place is another one now.
+    pub fn lead(&mut self) -> bool {
+        let Some(open) = self.open.as_ref().filter(|o| o.loaded.is_some()) else {
+            return false;
+        };
+        let is_empty = open.areas().is_empty() && open.error.is_none();
+        match self.place {
+            Place::Project if is_empty => {
+                self.outline(None);
+                self.is_first_area = true;
+                true
+            }
+            Place::Outline if self.is_first_area && !is_empty => {
+                self.is_first_area = false;
+                let is_touched = self.outlining().is_some_and(Outlining::is_touched);
+                if !is_touched {
+                    self.place = Place::Project;
+                }
+                !is_touched
+            }
+            _ => false,
+        }
+    }
+
+    /// The outlining that this change saves, if any, is told what became of it. Whether the change
+    /// belongs to one. If it is finished, its id comes with it.
+    fn outlining_saved(
+        &mut self,
+        number: u64,
+        outcome: &Outcome<Box<Changed>>,
+    ) -> (bool, Option<u64>) {
+        let mut all = self.outlinings.iter_mut();
+        let Some((key, own)) = all.find(|(_, o)| o.saving == Some(number)) else {
+            return (false, None);
+        };
+        let key = key.clone();
+        if let Err(error) = outcome {
+            let is_outdated = matches!(&**error, DataError::Request(Problem::ProjectChanged(_)));
+            own.refused(error.clone(), is_outdated);
+            return (true, None);
+        }
+        let (id, name) = (own.id, own.name.trim().to_owned());
+        self.outlinings.remove(&key);
+        if let Some(open) = self.open.as_mut().filter(|o| o.folder == key.0) {
+            open.area = Some(name);
+            open.picked = None;
+        }
+        if self.outlined.as_ref() == Some(&key) {
+            self.outlined = None;
+            if self.place == Place::Outline {
+                self.place = Place::Project;
+            }
+        }
+        (true, Some(id))
+    }
+
+    /// Returns the id of the outlining that is finished with it.
+    pub fn changed(&mut self, number: u64, outcome: Outcome<Box<Changed>>) -> Option<u64> {
         self.saving.remove(&number);
+        let (is_own, finished) = self.outlining_saved(number, &outcome);
         self.notices
             .retain(|n| !matches!(n, Notice::ProjectNotSaved(_)));
         match outcome {
@@ -421,7 +550,34 @@ impl State {
                     open.change(*changed);
                 }
             }
+            Err(_) if is_own => {}
             Err(error) => self.notify(Notice::ProjectNotSaved(Failure(error))),
+        }
+        finished
+    }
+
+    // New project
+
+    /// Names of all projects that could be read.
+    pub fn project_names(&self) -> impl Iterator<Item = &str> {
+        let list = self.list.as_ref().and_then(|l| l.as_ref().ok());
+        let all = list.map_or(&[][..], |l| l.projects.as_slice());
+        all.iter().map(|p| p.project.name.as_str())
+    }
+
+    /// Returns the folder of the new project.
+    pub fn created(&mut self, number: u64, outcome: Outcome<String>) -> Option<String> {
+        let create = self.create.as_mut().filter(|c| c.saving == Some(number))?;
+        create.saving = None;
+        match outcome {
+            Ok(folder) => {
+                self.create = None;
+                Some(folder)
+            }
+            Err(error) => {
+                create.failed = Some(error);
+                None
+            }
         }
     }
 
@@ -695,7 +851,9 @@ impl State {
                 let name = open.loaded.as_ref().map(|l| l.view.name.clone());
                 let last_time = open.from_last_time;
                 self.open = None;
-                let was_shown = self.place == Place::Project;
+                let was_shown = matches!(self.place, Place::Project | Place::Outline);
+                self.outlined = None;
+                self.outlinings.retain(|key, _| key.0 != folder);
                 if was_shown {
                     self.place = Place::Projects;
                 }
