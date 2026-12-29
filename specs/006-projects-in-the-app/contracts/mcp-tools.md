@@ -74,6 +74,7 @@ result names the colour that was read, and an image shows the picture with the p
 | `project_replan` | New input `keep`: `true` with `use_shelf`: the user saw the changes and keeps the recipes. Saves only that. Not together with other changes |
 | `project_replan` | Each entry of `changes` has `declined`: the user already kept the recipe instead of this one. The text puts them last |
 | `project_save` with `replace`, `project_replan`, `project_update` | The text ends with how to take the change back |
+| `shelf_add`, `shelf_update` | `details` accepts `range`. In `shelf_update` an empty `range` removes the corrected one, and the catalogue's range is used again. A program built before this change cannot read a shelf with a corrected range |
 | `project_delete` | Also deletes `undo.json`. The description says that it cannot be taken back |
 
 ## Parity

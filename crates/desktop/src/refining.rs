@@ -225,6 +225,9 @@ impl Desk {
         if self.state.place == Place::Mixing {
             return self.more_of(&paint, window, cx);
         }
+        if self.state.place == Place::Colour {
+            return self.want_paint(&paint, window, cx);
+        }
         let Some(task) = self.task().cloned() else {
             return;
         };
@@ -402,6 +405,12 @@ impl Desk {
     pub(crate) fn undo(&mut self, cx: &mut Context<Self>) {
         match &self.state.shelf.said {
             Some(Said::Removed(paint, _)) => self.own(paint.clone(), true, cx),
+            Some(Said::Corrected(_)) => {
+                if let Some(back) = self.state.undo_correction() {
+                    self.work.ask(Ask::Correct(Box::new(back)));
+                    cx.notify();
+                }
+            }
             Some(Said::ReadingsRemoved(removed)) if !self.state.shelf.is_saving => {
                 self.state.shelf.is_saving = true;
                 self.work.ask(Ask::Restore(removed.clone()));

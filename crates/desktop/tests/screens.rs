@@ -349,6 +349,7 @@ fn main() {
             correct(&mut camera, language, width);
             choose(&mut camera, language, width);
             buy(&mut camera, language, width);
+            mix_any(&mut camera, language, width);
         }
     }
     let faults = camera.faults.0;
@@ -566,6 +567,49 @@ fn choose(camera: &mut Camera, language: &str, width: f32) {
         desk.start_mixing(window, cx);
     });
     camera.save(&shot, &name("mixing"));
+}
+
+/// Mixes any colour, and corrects a paint.
+fn mix_any(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, Desk::open_shelf);
+    camera.update(&shot, Desk::mix_colour);
+    camera.save(&shot, &name("colour"));
+    camera.update(&shot, Desk::want_code);
+    camera.save(&shot, &name("colour-invalid"));
+    let blue = PaintId {
+        vendor: "Vallejo".into(),
+        code: "72.022".into(),
+    };
+    camera.update(&shot, |desk, window, cx| {
+        desk.pick_colour_paint(true, window, cx);
+    });
+    camera.save(&shot, &name("colour-paint"));
+    camera.update(&shot, |desk, window, cx| desk.take(blue, window, cx));
+    camera.save(&shot, &name("colour-recipes"));
+    camera.update(&shot, |desk, _, cx| {
+        desk.take_picture(knight.file("front.png"), cx);
+    });
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.want_point([0.25, 0.5], window, cx);
+    });
+    camera.save(&shot, &name("colour-picture"));
+    camera.update(&shot, |desk, window, cx| desk.mix_any(None, window, cx));
+    camera.save(&shot, &name("colour-mixing"));
+    camera.update(&shot, Desk::open_shelf);
+    camera.update(&shot, |desk, window, cx| {
+        let own = PaintId {
+            vendor: "Vallejo".into(),
+            code: "72.021".into(),
+        };
+        desk.open_paint(own, cx);
+        desk.correct_paint(window, cx);
+    });
+    camera.save(&shot, &name("correct-paint"));
 }
 
 fn buy(camera: &mut Camera, language: &str, width: f32) {

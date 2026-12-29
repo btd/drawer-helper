@@ -26,15 +26,23 @@ const NAME: f32 = 200.0;
 
 impl Desk {
     pub(crate) fn mixing_page(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let Some(mixing) = self.mixing() else {
+        let Some(mixing) = self.state.mixing() else {
             return div();
         };
-        let wanted = self.state.plan_step().and_then(|s| s.result.target.lab());
+        let is_free = self.state.is_free_mix();
+        let wanted = if is_free {
+            let any = self.state.any.as_ref();
+            any.and_then(|a| a.result()?.target.lab())
+        } else {
+            let step = self.state.plan_step();
+            step.and_then(|s| s.result.target.lab())
+        };
         let paints = match &self.state.shelf.paints {
             Some(Ok(paints)) => paints.as_slice(),
             _ => &[],
         };
-        let is_saving = self.state.step.as_ref().is_some_and(|s| s.saving.is_some());
+        let step = self.state.step.as_ref().filter(|_| !is_free);
+        let is_saving = step.is_some_and(|s| s.saving.is_some());
         let mix = mixing.result(paints, wanted);
         let is_wide = f32::from(window.viewport_size().width) >= WIDE;
         let result = self.mix_result(mixing, mix.as_ref(), wanted, is_saving, is_wide, cx);
@@ -99,7 +107,8 @@ impl Desk {
             })
         });
         let saving = is_saving.then(|| look::text(words.get("working-out")));
-        let own = mix.filter(|_| !is_saving).map(|_| {
+        let can_use = !is_saving && !self.state.is_free_mix();
+        let own = mix.filter(|_| can_use).map(|_| {
             look::main_button("use-mix", words.get("use-mix"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.use_mix(window, cx)))
         });

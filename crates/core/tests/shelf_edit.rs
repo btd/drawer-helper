@@ -86,6 +86,7 @@ fn a_paint_outside_the_catalogue_needs_details() {
             name: Some("Grey Primer".into()),
             product_type,
             chart_colour,
+            ..Default::default()
         };
         store
             .add(vec![NewPaint {
@@ -158,6 +159,31 @@ fn corrected_details_change_only_what_is_given() {
     assert_eq!(updated.after.product_type, ProductType::Satin);
     assert_eq!(updated.after.name, "Magic Blue");
     assert!(!updated.after.owned);
+}
+
+#[test]
+fn a_corrected_range_is_used_until_it_is_removed() {
+    let (_dir, store) = store();
+    let correct = |range: &str| {
+        let details = Details {
+            range: Some(range.into()),
+            ..Default::default()
+        };
+        let change = PaintChange {
+            details,
+            ..Default::default()
+        };
+        store.update(&code("72.021"), change).unwrap()
+    };
+    let updated = correct("Game Color New");
+    assert_eq!(updated.before.range.as_deref(), Some("Game Color"));
+    assert_eq!(updated.after.range.as_deref(), Some("Game Color New"));
+    assert_eq!(updated.after.name, "Magic Blue");
+    let found = store.paints().unwrap();
+    let found = found.iter().find(|p| p.code == "72.021").unwrap();
+    assert_eq!(found.range.as_deref(), Some("Game Color New"));
+
+    assert_eq!(correct("").after.range.as_deref(), Some("Game Color"));
 }
 
 #[test]

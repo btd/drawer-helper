@@ -14,15 +14,16 @@ use std::{
 
 use image::RgbImage;
 use paint_core::{
-    advice::{Target, TargetResult, Wanted, answer},
+    advice::{Target, TargetResult, Wanted, answer, find_paint},
     catalogue::{PaintRef, ResolvedPaint, built_in},
-    colour::Lab,
+    colour::{Lab, screen_hex},
     measure::{Measurement, ReferenceInput, TileInput},
     message::{PictureProblem, Problem},
     mix::{self, Mix},
     mixer::KubelkaMunk,
     photo::Picture,
     plan::{PictureInput, Pictures},
+    point::read_colour,
     project::{OwnIngredient, Project, ProjectPicture, Shelf, View},
     projects::{DataError, Deleted, Listing, ProjectShopping, ProjectStore, Stored},
     reference::Outline,
@@ -36,10 +37,12 @@ use paint_core::{
 use crate::memory::{MemoryFile, MemoryProblem, Remember};
 
 mod change;
+mod correct;
 mod offers;
 mod sketch;
 
 pub use change::{Change, Changed, ProjectChange, Touched};
+pub use correct::{Correction, by_hand};
 pub use sketch::{SheetKey, Sketch};
 
 /// How often the data folder is checked for changes by others.
@@ -70,9 +73,15 @@ pub enum Ask {
     Add(Box<NewPaint>),
     /// Whether the user has this paint.
     Own(PaintId, bool),
+    Correct(Box<Correction>),
     /// What photos say about this paint, and what owned paints can do in its place. Also answers
     /// again after every change, until another one is asked for.
     Paint(Option<PaintId>),
+    /// A picture in which any colour is pointed at.
+    OpenColour(PathBuf),
+    /// Recipes for a colour without a project. Also answers again after every change, until none is
+    /// asked for. The number tells answers apart.
+    Recipes(Option<(u64, Want)>),
     OpenPhoto(PathBuf),
     /// Also measures again after every change, until the photo is saved or closed.
     Measure(Box<Draft>),
@@ -113,6 +122,22 @@ pub struct Preview {
     pub file: PathBuf,
     pub id: String,
     pub small: RgbImage,
+}
+
+/// A colour to mix.
+#[derive(Clone, Debug)]
+pub enum Want {
+    Colour(Lab),
+    Paint(PaintId),
+    /// At a place in this picture, as fractions of its sides.
+    Point(Arc<Picture>, [f64; 2]),
+}
+
+/// A picture in which any colour is pointed at.
+#[derive(Debug)]
+pub struct ColourPicture {
+    pub picture: Arc<Picture>,
+    pub view: RgbImage,
 }
 
 #[derive(Clone, Debug)]
@@ -231,6 +256,10 @@ pub enum Told {
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
     Added(Outcome<Box<AddOutcome>>),
     Owned(Outcome<Box<Updated>>),
+    /// `None` if someone else changed the same in the meantime. Nothing is saved then.
+    PaintCorrected(Outcome<Option<Box<Updated>>>),
+    ColourOpened(Result<ColourPicture, PictureProblem>),
+    Recipes(u64, Outcome<Box<TargetResult>>),
     Mix(PaintId, Box<TargetResult>),
     /// `None` if the paint was never measured.
     Readings(PaintId, Option<Box<PaintReadings>>),
@@ -435,6 +464,7 @@ struct Core {
     shelf_shown: bool,
     project: Option<String>,
     paint: Option<PaintId>,
+    wanted: Option<(u64, Want)>,
     draft: Option<Draft>,
     shopping: Option<ListFor>,
 }
@@ -452,6 +482,7 @@ impl Core {
             shelf_shown: false,
             project: None,
             paint: None,
+            wanted: None,
             draft: None,
             shopping: None,
         }
@@ -541,6 +572,23 @@ impl Core {
                 self.paint = paint;
                 self.about_paint();
             }
+            Ask::Correct(correction) => {
+                let corrected = self.correct(*correction);
+                self.again();
+                let corrected = corrected.map(|c| c.map(Box::new)).map_err(Arc::new);
+                self.answers.send(Told::PaintCorrected(corrected));
+            }
+            Ask::OpenColour(file) => {
+                let opened = Picture::open(&file).map(|picture| ColourPicture {
+                    view: picture.reduced(LARGE),
+                    picture: Arc::new(picture),
+                });
+                self.answers.send(Told::ColourOpened(opened));
+            }
+            Ask::Recipes(wanted) => {
+                self.wanted = wanted;
+                self.find_recipes();
+            }
             Ask::OpenPhoto(file) => {
                 let opened = Box::new(self.open_photo(&file));
                 self.answers.send(Told::PhotoOpened(opened));
@@ -619,6 +667,7 @@ impl Core {
             self.read_shelf();
             self.about_paint();
         }
+        self.find_recipes();
         if let Some(draft) = &self.draft {
             let draft = Draft {
                 redraw: true,
@@ -714,6 +763,32 @@ impl Core {
         let mut report = answer(&KubelkaMunk, &paints, vec![target]);
         let result = report.results.pop().expect("one for each target");
         self.answers.send(Told::Mix(id.clone(), Box::new(result)));
+    }
+
+    fn find_recipes(&self) {
+        if let Some((number, want)) = &self.wanted {
+            let result = self.recipes_for(want).map(Box::new).map_err(Arc::new);
+            self.answers.send(Told::Recipes(*number, result));
+        }
+    }
+
+    fn recipes_for(&self, want: &Want) -> Result<TargetResult, DataError> {
+        let refused = |text| DataError::Request(Problem::Call(text));
+        let paints = self.shelf.paints()?;
+        let wanted = match want {
+            Want::Colour(colour) => Wanted::Colour(*colour),
+            Want::Paint(id) => {
+                let paint = find_paint(&paints, &id.to_ref()).map_err(refused)?;
+                Wanted::Paint(paint.clone())
+            }
+            Want::Point(picture, at) => Wanted::Colour(read_colour(picture, *at).map_err(refused)?),
+        };
+        let name = match &wanted {
+            Wanted::Colour(colour) => screen_hex(*colour),
+            Wanted::Paint(paint) => paint.label(),
+        };
+        let mut report = answer(&KubelkaMunk, &paints, vec![Target::new(name, wanted)]);
+        Ok(report.results.pop().expect("one for each target"))
     }
 
     fn read_shelf(&self) {

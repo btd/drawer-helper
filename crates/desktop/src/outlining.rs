@@ -1,6 +1,9 @@
 //! What the user does while starting a project and outlining an area.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use gpui_kit::{Context, Focusable as _, PathPromptOptions, Window};
 use paint_core::{
@@ -16,8 +19,8 @@ use crate::{
     drawing::{CORNER, Press},
     look, on_screen,
     state::{
-        Choosing, Create, FileProblem, OutlineProblem, Outlining, Place, Ready, RefineProblem,
-        StepProblem, Tool, label_of,
+        Choosing, ColourProblem, Create, FileProblem, OutlineProblem, Outlining, Place, Ready,
+        RefineProblem, StepProblem, Tool, label_of,
     },
     work::{Ask, Change, Outcome, PaintId, PictureSize, Preview, ProjectChange, Sketch},
 };
@@ -30,10 +33,17 @@ pub const CANVAS: &str = "canvas";
 pub(crate) enum Files {
     /// Colours are measured in it.
     Photo,
+    /// Any colour is pointed at in it.
+    Colour,
     /// A new project.
     Create,
     /// The open project, where a colour or an area is chosen in its pictures.
     Open,
+}
+
+fn file_name(file: &Path) -> String {
+    let name = file.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 impl Desk {
@@ -46,6 +56,7 @@ impl Desk {
     ) {
         let prompt = match files {
             Files::Photo => "choose-photo",
+            Files::Colour => "choose-picture",
             Files::Create | Files::Open => "add-picture",
         };
         let chosen = cx.prompt_for_paths(PathPromptOptions {
@@ -80,7 +91,7 @@ impl Desk {
                     refine.problem = Some(RefineProblem::NoDialog(detail));
                 }
             }
-            Files::Create | Files::Open => {
+            Files::Colour | Files::Create | Files::Open => {
                 self.file_problem(files, Some(FileProblem::NoDialog(detail)));
             }
         }
@@ -88,10 +99,10 @@ impl Desk {
 
     /// Uses a file of the computer.
     pub fn take_picture(&mut self, file: PathBuf, cx: &mut Context<Self>) {
-        let files = if self.state.place == Place::Create {
-            Files::Create
-        } else {
-            Files::Open
+        let files = match self.state.place {
+            Place::Create => Files::Create,
+            Place::Colour => Files::Colour,
+            _ => Files::Open,
         };
         self.take_file(files, file, cx);
     }
@@ -101,13 +112,22 @@ impl Desk {
             return self.open_photo(file, cx);
         }
         self.file_problem(files, None);
-        self.previewing.push_back(files);
-        self.work.ask(Ask::Preview(file));
+        if files == Files::Colour {
+            self.opening = Some(file_name(&file));
+            self.work.ask(Ask::OpenColour(file));
+        } else {
+            self.previewing.push_back(files);
+            self.work.ask(Ask::Preview(file));
+        }
         cx.notify();
     }
 
-    fn file_problem(&mut self, files: Files, problem: Option<FileProblem>) {
-        if files == Files::Create {
+    pub(crate) fn file_problem(&mut self, files: Files, problem: Option<FileProblem>) {
+        if files == Files::Colour {
+            if let Some(any) = &mut self.state.any {
+                any.problem = problem.map(ColourProblem::File);
+            }
+        } else if files == Files::Create {
             if let Some(create) = &mut self.state.create {
                 create.file_problem = problem;
             }
@@ -151,10 +171,10 @@ impl Desk {
             self.show_picture(&preview.id, cx);
             return self.file_problem(files, Some(problem));
         }
-        let name = preview.file.file_name().unwrap_or_default();
+        let name = file_name(&preview.file);
         let labels = pictures.iter().map(|p| p.label.as_str());
         let picture = PictureInput {
-            label: label_of(&name.to_string_lossy(), labels),
+            label: label_of(&name, labels),
             file: preview.file,
             kind: PictureKind::Reference,
         };

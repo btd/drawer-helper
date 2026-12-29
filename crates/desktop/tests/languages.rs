@@ -280,6 +280,41 @@ fn mixing_is_translated_and_fits(cx: &mut TestAppContext) {
 
 /// A changed shelf and the shopping list.
 #[gpui_kit::test]
+fn any_colour_is_translated_and_fits(cx: &mut TestAppContext) {
+    let knight = knight();
+    let mut own: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+    own.push("front.png".into());
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        screen.settle(cx);
+        screen.press(cx, FIND);
+        screen.settle(cx);
+        screen.click(cx, "mix-colour");
+        check(cx, &screen, &own, width);
+        screen.click(cx, "colour-code");
+        for (code, is_code) in [("blue", false), ("#ff00ff", true), ("#1c3557", true)] {
+            screen.replace(cx, code);
+            screen.press(cx, "enter");
+            screen.settle(cx);
+            check(cx, &screen, &own, width);
+            assert_eq!(screen.mentions(cx, "#2F6F73"), !is_code);
+        }
+        screen.click(cx, "colour-paint");
+        check(cx, &screen, &own, width);
+        screen.input(cx, "73.201");
+        screen.press(cx, "enter");
+        screen.settle(cx);
+        check(cx, &screen, &own, width);
+        screen.choose_files(cx, "colour-picture", &[knight.file("front.png")]);
+        screen.click_in(cx, "canvas", 0.25, 0.5);
+        screen.settle(cx);
+        check(cx, &screen, &own, width);
+        screen.reach_and_press(cx, "mix-own");
+        check(cx, &screen, &own, width);
+    }
+}
+
+#[gpui_kit::test]
 fn buying_is_translated_and_fits(cx: &mut TestAppContext) {
     for width in [480.0, 700.0, 1100.0, 1440.0] {
         let knight = knight();
@@ -347,7 +382,7 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
                 screen.input(cx, "zzz");
                 check(cx, &screen, &own, width);
                 screen.click(cx, "add-other");
-                screen.click(cx, "add-new");
+                screen.reach_and_press(cx, "add-new");
                 screen.wait_until(cx, "asking", |s, cx| {
                     s.desk.read_with(cx, |desk, _| !desk.is_waiting())
                 });
@@ -355,6 +390,18 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
                 screen.press(cx, "escape");
                 screen.press(cx, "escape");
                 screen.click(cx, "paint-Vallejo-72.021");
+                check(cx, &screen, &own, width);
+                screen.click(cx, "correct");
+                check(cx, &screen, &own, width);
+                screen.desk_input(cx, "colour", "2a5fb");
+                screen.press(cx, "enter");
+                check(cx, &screen, &own, width);
+                screen.replace(cx, "2a5fb0");
+                screen.press(cx, "enter");
+                screen.settle(cx);
+                check(cx, &screen, &own, width);
+                screen.click(cx, "undo");
+                screen.settle(cx);
                 check(cx, &screen, &own, width);
                 screen.click(cx, "remove");
                 screen.wait_until(cx, "removing", |s, cx| {

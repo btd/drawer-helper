@@ -271,6 +271,20 @@ said-readings-removed = { $photo }: { $count ->
 said-restored = Измерения возвращены.
 said-not-restored = На фото уже есть более новое измерение: { $paints }. Оно осталось как есть.
 
+said-corrected = Исправлена краска { $paint }.
+said-correction-undone = Краска { $paint } снова такая, как раньше.
+said-correction-stays = Краску { $paint } тем временем изменили в другом месте, поэтому исправление осталось.
+
+# Любой цвет
+mix-colour = Смешать цвет
+which-colour = Какой цвет?
+choose-picture = Выбрать изображение
+another-picture = Другое изображение
+colour-point-how = Нажмите на нужный цвет на изображении.
+colour-code = Или его код
+recipe-mix = Смешать { $paints }
+mix-any = Своя смесь
+
 # Одна краска
 colour-photos = { $count ->
     [one] Цвет измерен по { $count } фотографии.
@@ -299,9 +313,15 @@ new-paint = Новая краска
 field-vendor = Производитель
 field-code = Код
 field-name = Название
+field-range = Серия
 field-type = Тип
 field-colour = Код цвета, нужен для матовых и полуматовых
 colour-invalid = Это не код цвета. Он выглядит так: #2F6F73.
+correct = Исправить
+correct-paint = Исправить краску
+field-hand-colour = Цвет, указанный вручную
+hand-colour-how = Код вашего сухого образца, например #2F6F73. Если поле пустое, берётся измеренный цвет, а если его нет — цвет из таблицы.
+paint-changed = Краску { $paint } тем временем изменили в другом месте. Сохраните ещё раз, чтобы оставить то, что вы ввели.
 code-taken = Этот код уже у другой краски: { $paint }.
 
 # Сообщения

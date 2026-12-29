@@ -200,15 +200,15 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 6
 
-- [ ] T054 [P] [US6] Write screen tests in `crates/desktop/tests/any_colour.rs`: the three ways to give a colour, a code that is not valid, "Mix it yourself", no project changed
-- [ ] T055 [P] [US6] Write screen tests in `crates/desktop/tests/correct_paint.rs`: name, range, type and colour; a colour by hand marked as such; removing it brings back the measured or chart colour (FR-031); taking a correction back; a value that is not valid
-- [ ] T056 [P] [US6] Write parity tests in `crates/paint-helper/tests/parity.rs` for recipes of any colour and for correcting a paint
+- [X] T054 [P] [US6] Write screen tests in `crates/desktop/tests/any_colour.rs`: the three ways to give a colour, a code that is not valid, "Mix it yourself", no project changed
+- [X] T055 [P] [US6] Write screen tests in `crates/desktop/tests/correct_paint.rs`: name, range, type and colour; a colour by hand marked as such; removing it brings back the measured or chart colour (FR-031); taking a correction back; a value that is not valid
+- [X] T056 [P] [US6] Write parity tests in `crates/paint-helper/tests/parity.rs` for recipes of any colour and for correcting a paint
 
 ### Implementation for User Story 6
 
-- [ ] T057 [US6] Add requests for recipes of any colour and for correcting a paint to `crates/desktop/src/work.rs`
-- [ ] T058 [US6] Implement "Mix a colour" in `crates/desktop/src/state/step.rs` and `crates/desktop/src/views/step.rs`, reached from `crates/desktop/src/views/shelf.rs`, with mixing opened without a step (FR-027)
-- [ ] T059 [US6] Implement "Correct" in `crates/desktop/src/views/paint.rs` (FR-031)
+- [X] T057 [US6] Add requests for recipes of any colour and for correcting a paint to `crates/desktop/src/work.rs`
+- [X] T058 [US6] Implement "Mix a colour" in `crates/desktop/src/state/step.rs` and `crates/desktop/src/views/step.rs`, reached from `crates/desktop/src/views/shelf.rs`, with mixing opened without a step (FR-027)
+- [X] T059 [US6] Implement "Correct" in `crates/desktop/src/views/paint.rs` (FR-031)
 
 **Checkpoint**: both parity tables of the spec are complete.
 

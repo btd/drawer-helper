@@ -37,6 +37,10 @@ impl Desk {
                 let paint = self.state.opened_paint();
                 paint.map(|p| self.paint_page(p, cx))
             }
+            Some(Side::Correct(_, problem)) => {
+                let paint = self.state.opened_paint();
+                paint.map(|p| self.correct_page(p, problem.as_ref(), window, cx))
+            }
             Some(Side::New(problem)) => Some(self.new_paint(problem.as_ref(), window, cx)),
         };
         let is_wide = width >= WIDE;
@@ -86,6 +90,9 @@ impl Desk {
             Said::AlreadyOwned(name) => of_paint("said-owned", name),
             Said::Removed(_, name) => of_paint("said-removed", name),
             Said::Measured(count) => words.count("said-measured", *count),
+            Said::Corrected(updated) => of_paint("said-corrected", &updated.after.label()),
+            Said::CorrectionUndone(name) => of_paint("said-correction-undone", name),
+            Said::CorrectionStays(name) => of_paint("said-correction-stays", name),
             Said::ReadingsRemoved(removed) => {
                 let count = removed.readings.len().into();
                 let args = [("photo", removed.file.as_str().into()), ("count", count)];
@@ -97,7 +104,10 @@ impl Desk {
                 words.with("said-not-restored", args)
             }
         };
-        let can_undo = matches!(said, Said::Removed(..) | Said::ReadingsRemoved(_));
+        let can_undo = matches!(
+            said,
+            Said::Removed(..) | Said::ReadingsRemoved(_) | Said::Corrected(_)
+        );
         let undo = can_undo.then(|| {
             look::button("undo", words.get("undo"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.undo(cx)))
@@ -137,6 +147,10 @@ impl Desk {
             .py_3()
             .child(field)
             .children(only)
+            .child(
+                look::button("mix-colour", self.words.get("mix-colour"), cx)
+                    .on_click(cx.listener(|desk, _, window, cx| desk.mix_colour(window, cx))),
+            )
             .child(
                 look::button("refine", self.words.get("refine"), cx).on_click(
                     cx.listener(|desk, _, window, cx| desk.start_refining(None, window, cx)),
@@ -226,7 +240,7 @@ impl Desk {
     ) -> impl IntoElement + use<> {
         let id = PaintId::of(paint);
         let key = format!("{}-{}", paint.vendor, paint.code);
-        let is_current = self.state.shelf.side == Some(Side::Paint(id.clone()));
+        let is_current = self.state.shelf.side.as_ref().and_then(Side::paint) == Some(&id);
         let label = format!(
             "{} {}. {}",
             paint.name,

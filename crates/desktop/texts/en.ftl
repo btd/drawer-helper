@@ -264,6 +264,20 @@ said-readings-removed = { $photo }: { $count ->
 said-restored = The measurements are back.
 said-not-restored = The photo has a newer measurement of { $paints }. It was left as it is.
 
+said-corrected = { $paint } is corrected.
+said-correction-undone = { $paint } is as it was before.
+said-correction-stays = { $paint } was changed elsewhere in the meantime, so the correction stays.
+
+# Any colour
+mix-colour = Mix a colour
+which-colour = Which colour?
+choose-picture = Choose a picture
+another-picture = Another picture
+colour-point-how = Click the colour you want in the picture.
+colour-code = Or its code
+recipe-mix = Mix { $paints }
+mix-any = Mix it yourself
+
 # One paint
 colour-photos = { $count ->
     [one] The colour comes from { $count } photo.
@@ -291,9 +305,15 @@ new-paint = New paint
 field-vendor = Manufacturer
 field-code = Code
 field-name = Name
+field-range = Range
 field-type = Type
 field-colour = Colour code, needed for matte and satin
 colour-invalid = This is not a colour code. It looks like this: #2F6F73.
+correct = Correct
+correct-paint = Correct a paint
+field-hand-colour = Colour given by hand
+hand-colour-how = The code of your own dry swatch, such as #2F6F73. If the field is empty, the measured colour is used, or else that of the chart.
+paint-changed = { $paint } was changed elsewhere in the meantime. Save again to keep what you entered.
 code-taken = This code belongs to { $paint } already.
 
 # Messages

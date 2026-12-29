@@ -30,6 +30,9 @@ pub use crate::file::DataError as ShelfError;
 pub struct Details {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The vendor's range, for example "Game Color".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<String>,
     /// matte, satin, metallic, wash, ink, primer, varnish, effect, contrast, airbrush, fluorescent or other
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product_type: Option<ProductType>,
@@ -45,6 +48,8 @@ impl Details {
 
     fn update(&mut self, changes: Details) {
         self.name = changes.name.or(self.name.take());
+        self.range = changes.range.or(self.range.take());
+        self.range.take_if(|r| r.trim().is_empty());
         self.product_type = changes.product_type.or(self.product_type);
         self.chart_colour = changes.chart_colour.or(self.chart_colour.take());
     }
@@ -189,7 +194,7 @@ fn resolve(paint: Option<&CataloguePaint>, entry: Option<&ShelfEntry>) -> Resolv
             .name
             .or(paint.map(|p| p.name.clone()))
             .unwrap_or_default(),
-        range: paint.map(|p| p.range.clone()),
+        range: details.range.or(paint.map(|p| p.range.clone())),
         product_type,
         owned: entry.is_some_and(|e| e.owned),
         mixable: product_type.is_mixable(),

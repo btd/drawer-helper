@@ -24,6 +24,8 @@ use crate::{
     work::{Changed, Loaded, Outcome, PaintId, Touched, can_be_replaced},
 };
 
+mod colour;
+mod correct;
 mod create;
 mod draft;
 mod mixing;
@@ -33,6 +35,8 @@ mod refine;
 mod shopping;
 mod step;
 
+pub use colour::*;
+pub use correct::*;
 pub use create::*;
 pub use draft::*;
 pub use mixing::*;
@@ -60,6 +64,8 @@ pub enum Place {
     /// What to buy.
     Shopping,
     Shelf,
+    /// Recipes for any colour, without a project.
+    Colour,
     /// Colours are measured in a photo.
     Refine,
 }
@@ -99,6 +105,11 @@ pub enum Said {
     Removed(PaintId, String),
     Measured(usize),
     /// Can be undone.
+    Corrected(Box<Updated>),
+    CorrectionUndone(String),
+    /// Someone else changed the paint since it was corrected.
+    CorrectionStays(String),
+    /// Can be undone.
     ReadingsRemoved(Box<Removed>),
     Restored,
     /// These paints have a newer measurement from the photo.
@@ -121,6 +132,8 @@ pub enum FormProblem {
     InvalidColour,
     /// The code belongs to another paint.
     Taken(String),
+    /// Someone else changed the same of this paint in the meantime.
+    Changed(String),
 }
 
 /// What is opened beside the list of paints.
@@ -128,6 +141,18 @@ pub enum FormProblem {
 pub enum Side {
     Paint(PaintId),
     New(Option<FormProblem>),
+    /// The paint is corrected.
+    Correct(PaintId, Option<FormProblem>),
+}
+
+impl Side {
+    /// The paint that is opened.
+    pub fn paint(&self) -> Option<&PaintId> {
+        match self {
+            Self::Paint(paint) | Self::Correct(paint, _) => Some(paint),
+            Self::New(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -142,6 +167,10 @@ pub struct ShelfView {
     pub mix: Option<(PaintId, Box<TargetResult>)>,
     /// What photos say about the opened one.
     pub readings: Option<(PaintId, Option<Box<PaintReadings>>)>,
+    /// The opened paint as it was when the user started to correct it.
+    pub seen: Option<Box<ResolvedPaint>>,
+    /// The correction that is being saved takes the last one back.
+    takes_back: bool,
     /// A change is being saved.
     pub is_saving: bool,
 }
@@ -220,6 +249,8 @@ pub struct State {
     pub keeping: Keeping,
     pub shade: Shade,
     pub shelf: ShelfView,
+    /// Any colour that is mixed without a project. Stays while the app runs.
+    pub any: Option<AnyColour>,
     pub refine: Option<Refine>,
     pub notices: Vec<Notice>,
     /// Texts of the open project that are being changed.
@@ -437,22 +468,55 @@ impl State {
         if self.place != place {
             self.place = place;
             match (place, &mut self.step) {
-                (Place::Mixing | Place::Shelf | Place::Refine, _) => {}
+                (Place::Mixing | Place::Shelf | Place::Colour | Place::Refine, _) => {}
                 (Place::Step, Some(step)) => step.mixing = None,
                 _ => self.step = None,
             }
-            if !matches!(place, Place::Shopping | Place::Shelf | Place::Refine) {
+            let keeps_list = matches!(
+                place,
+                Place::Shopping | Place::Shelf | Place::Colour | Place::Mixing | Place::Refine
+            );
+            if !keeps_list {
                 self.shopping = None;
+            }
+            if let Some(any) = self.any.as_mut().filter(|_| place != Place::Mixing) {
+                any.mixing = None;
             }
             self.leave_messages();
         }
+    }
+
+    /// Whether the mix is for no step of a project.
+    pub fn is_free_mix(&self) -> bool {
+        self.any.as_ref().is_some_and(|a| a.mixing.is_some())
+    }
+
+    /// The mix that is put together.
+    pub fn mixing(&self) -> Option<&Mixing> {
+        let free = self.any.as_ref().and_then(|a| a.mixing.as_ref());
+        free.or_else(|| self.step.as_ref()?.mixing.as_ref())
+    }
+
+    /// Not while it is being saved.
+    pub fn mixing_mut(&mut self) -> Option<&mut Mixing> {
+        if self.is_free_mix() {
+            return self.any.as_mut()?.mixing.as_mut();
+        }
+        let step = self.step.as_mut().filter(|s| s.saving.is_none());
+        step?.mixing.as_mut()
+    }
+
+    /// Whether the place cannot be shown without its step.
+    fn needs_step(&self) -> bool {
+        self.place == Place::Step || (self.place == Place::Mixing && !self.is_free_mix())
     }
 
     /// Where "back" leads.
     pub fn back(&self) -> Option<Place> {
         match self.place {
             Place::Projects => None,
-            Place::Refine => Some(Place::Shelf),
+            Place::Refine | Place::Colour => Some(Place::Shelf),
+            Place::Mixing if self.is_free_mix() => Some(Place::Colour),
             Place::Settings | Place::Step => Some(Place::Project),
             Place::Mixing => Some(Place::Step),
             Place::Shopping => Some(self.before_shopping()),
@@ -671,7 +735,7 @@ impl State {
     fn leave_lost_step(&mut self) {
         if self.step.is_some() && self.plan_step().is_none() {
             self.step = None;
-            if matches!(self.place, Place::Step | Place::Mixing) {
+            if self.needs_step() {
                 self.place = Place::Project;
             }
         }
@@ -687,7 +751,7 @@ impl State {
             return true;
         }
         *step = StepView::new(step.at.clone());
-        if self.place == Place::Mixing {
+        if self.needs_step() {
             self.place = Place::Step;
         }
         true
@@ -850,15 +914,24 @@ impl State {
     /// The paint that is opened, as it is now.
     pub fn opened_paint(&self) -> Option<&ResolvedPaint> {
         match (&self.shelf.side, &self.shelf.paints) {
-            (Some(Side::Paint(id)), Some(Ok(paints))) => id.find(paints),
+            (Some(side), Some(Ok(paints))) => side.paint()?.find(paints),
             _ => None,
         }
+    }
+
+    fn is_opened(&self, paint: &PaintId) -> bool {
+        let side = self.shelf.side.as_ref();
+        side.and_then(Side::paint) == Some(paint)
     }
 
     pub fn shelf_read(&mut self, paints: Outcome<Arc<Vec<ResolvedPaint>>>) {
         self.shelf.paints = Some(paints);
         let is_gone = matches!(self.shelf.paints, Some(Ok(_)))
-            && matches!(self.shelf.side, Some(Side::Paint(_)))
+            && self
+                .shelf
+                .side
+                .as_ref()
+                .is_some_and(|s| s.paint().is_some())
             && self.opened_paint().is_none();
         if is_gone {
             self.shelf.side = None;
@@ -867,7 +940,7 @@ impl State {
 
     /// An answer for a paint that is no longer open is dropped.
     pub fn mixed(&mut self, paint: PaintId, result: Box<TargetResult>) {
-        if self.shelf.side == Some(Side::Paint(paint.clone())) {
+        if self.is_opened(&paint) {
             self.shelf.mix = Some((paint, result));
         }
     }
@@ -882,7 +955,7 @@ impl State {
 
     /// An answer for a paint that is no longer open is dropped.
     pub fn read(&mut self, paint: PaintId, readings: Option<Box<PaintReadings>>) {
-        if self.shelf.side == Some(Side::Paint(paint.clone())) {
+        if self.is_opened(&paint) {
             self.shelf.readings = Some((paint, readings));
         }
     }
@@ -1032,8 +1105,8 @@ impl State {
         self.open = None;
         let was_shown = matches!(
             self.place,
-            Place::Project | Place::Outline | Place::Settings | Place::Step | Place::Mixing
-        );
+            Place::Project | Place::Outline | Place::Settings
+        ) || self.needs_step();
         self.step = None;
         self.drafts.clear();
         self.outlined = None;

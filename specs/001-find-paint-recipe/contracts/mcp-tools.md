@@ -98,7 +98,8 @@ Change a paint's details, measured colour or whether the user owns it.
   "details": { "name": "Magic Blue" } }
 ```
 
-Only given fields change. `"measured_colour": null` removes it. **Result**: `{ "before": {}, "after": {} }`.
+`details` can have `name`, `range`, `product_type` and `chart_colour`. Only given fields change.
+`"measured_colour": null` removes it, and an empty `range` brings back the catalogue's. **Result**: `{ "before": {}, "after": {} }`.
 
 ## `shelf_list`
 

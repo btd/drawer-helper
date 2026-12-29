@@ -10,6 +10,7 @@ use crate::{
 };
 
 mod choose;
+mod colour;
 mod create;
 mod mixing;
 mod offers;
@@ -82,6 +83,7 @@ impl Desk {
                 Place::Projects => self.words.get("projects"),
                 Place::Project | Place::Outline => self.open_name(),
                 Place::Shelf => self.words.get("shelf"),
+                Place::Colour => self.words.get("mix-colour"),
                 Place::Refine => self.words.get("refine-colours"),
                 Place::Create => self.words.get("new-project"),
                 Place::Settings => self.words.get("edit-project"),
@@ -97,9 +99,11 @@ impl Desk {
             Place::Create => self.words.get("new-project"),
             Place::Settings => self.words.get("edit-project"),
             Place::Shelf => self.words.get("shelf"),
+            Place::Colour => self.words.get("mix-colour"),
             Place::Refine => self.refine_title(),
             Place::Step => self.step_name(),
             Place::Shopping => self.words.get("shopping-list"),
+            Place::Mixing if self.state.is_free_mix() => self.words.get("mix-any"),
             Place::Mixing => {
                 let args = [("step", self.step_name().into())];
                 self.words.with("mix-yourself", args)
@@ -113,7 +117,7 @@ impl Desk {
                 | Place::Step
                 | Place::Mixing
                 | Place::Shopping
-        );
+        ) && !self.state.is_free_mix();
         let has_list = matches!(self.state.place, Place::Projects | Place::Project);
         let list = has_list.then(|| {
             look::button("shopping-list", self.words.get("shopping-list"), cx)

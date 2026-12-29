@@ -513,6 +513,13 @@ async fn corrects_details() {
     let update = session.call("shelf_update", change).await;
     assert_eq!(update.data["after"]["product_type"], "satin");
     assert_eq!(update.data["after"]["name"], "Magic Blue");
+
+    for (range, expected) in [("Game Color New", "Game Color New"), ("", "Game Color")] {
+        let change = json!({ "paint": { "code": "72.021" }, "details": { "range": range } });
+        let update = session.call("shelf_update", change).await;
+        assert_eq!(update.data["after"]["range"], expected);
+        assert!(update.text.contains(expected), "{}", update.text);
+    }
 }
 
 #[tokio::test]

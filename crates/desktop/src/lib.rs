@@ -25,13 +25,13 @@ use gpui_kit::{
 use image::{Frame as Page, RgbImage, RgbaImage};
 use paint_core::{
     catalogue::{PaintRef, ProductType},
-    colour::Colour,
     message::PictureProblem,
-    shelf::{Details, NewPaint},
+    shelf::{Details, NewPaint, Updated},
 };
 
 mod buying;
 mod choosing;
+mod colouring;
 mod correcting;
 pub mod drawing;
 mod keeping;
@@ -50,7 +50,7 @@ use drawing::View;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
 pub use outlining::CANVAS;
 use outlining::Files;
-use state::{FormProblem, Goal, Notice, Place, Side, State, Text};
+use state::{FormProblem, Goal, Notice, PaintForm, Place, Side, State, Text, read_code};
 use words::{Language, Words, choose};
 use work::{
     Ask, GreyKey, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work,
@@ -58,6 +58,8 @@ use work::{
 
 /// Not translated, because it is a name.
 pub const NAME: &str = "Paint Helper";
+/// The button that opens the correction of a paint.
+const CORRECT: &str = "correct";
 const SMALLEST: f32 = 480.0;
 /// How long the window must rest before its place is remembered.
 const REST: Duration = Duration::from_millis(500);
@@ -118,14 +120,21 @@ pub struct Desk {
     /// The photo in which colours are measured.
     photo: Option<Arc<RenderImage>>,
     refining: ScrollHandle,
+    /// The picture in which any colour is pointed at.
+    colour_picture: Option<Arc<RenderImage>>,
+    /// Name of the file of the next one.
+    opening: Option<String>,
+    colour_code: Entity<InputState>,
+    colour_page: ScrollHandle,
     pub view: View,
     frame: Option<Frame>,
     remember_frame: Option<Task<()>>,
 }
 
-/// A paint that is not in the catalogue.
+/// A paint that is not in the catalogue, or one that is corrected.
 struct Form {
     vendor: Entity<InputState>,
+    range: Entity<InputState>,
     code: Entity<InputState>,
     name: Entity<InputState>,
     colour: Entity<InputState>,
@@ -133,24 +142,29 @@ struct Form {
 }
 
 impl Form {
-    fn inputs(&self) -> [&Entity<InputState>; 4] {
-        [&self.vendor, &self.code, &self.name, &self.colour]
+    fn inputs(&self) -> [&Entity<InputState>; 5] {
+        [
+            &self.vendor,
+            &self.range,
+            &self.code,
+            &self.name,
+            &self.colour,
+        ]
     }
 
     /// Fails if the colour code is not one.
     fn read(&self, cx: &App) -> Result<NewPaint, FormProblem> {
-        let [vendor, code, name, colour] = self.inputs().map(|input| {
+        let [vendor, range, code, name, colour] = self.inputs().map(|input| {
             let text = input.read(cx).value().trim().to_owned();
             (!text.is_empty()).then_some(text)
         });
-        let with_hash = |c: String| format!("#{}", c.trim_start_matches('#'));
         let chart_colour = colour
-            .map(|c| Colour::parse(&with_hash(c).into()))
-            .transpose()
-            .map_err(|_| FormProblem::InvalidColour)?;
+            .map(|c| read_code(&c).ok_or(FormProblem::InvalidColour))
+            .transpose()?;
         Ok(NewPaint {
             paint: PaintRef { vendor, code, name },
             details: Details {
+                range,
                 product_type: self.kind,
                 chart_colour,
                 ..Default::default()
@@ -212,6 +226,7 @@ impl Desk {
         let search = input();
         let form = Form {
             vendor: input(),
+            range: input(),
             code: input(),
             name: input(),
             colour: input(),
@@ -220,6 +235,7 @@ impl Desk {
         let naming = input();
         let (project_name, area_name, new_name) = (input(), input(), input());
         let picture_name = input();
+        let colour_code = input();
         let mut note = || cx.new(|cx| TextareaState::new(window, cx));
         let (project_note, area_note) = (note(), note());
         for note in [&project_note, &area_note] {
@@ -250,13 +266,23 @@ impl Desk {
         })
         .detach();
         for input in form.inputs() {
-            cx.subscribe_in(input, window, |desk, _, event, _, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    desk.add_new(cx);
-                }
+            cx.subscribe_in(input, window, |desk, _, event, window, cx| match event {
+                InputEvent::Change => cx.notify(),
+                InputEvent::PressEnter { .. } => desk.save_form(window, cx),
+                _ => {}
             })
             .detach();
         }
+        cx.subscribe_in(
+            &colour_code,
+            window,
+            |desk, _, event, window, cx| match event {
+                InputEvent::Change => desk.colour_code_changed(cx),
+                InputEvent::PressEnter { .. } => desk.want_code(window, cx),
+                _ => {}
+            },
+        )
+        .detach();
         cx.subscribe_in(&naming, window, |desk, _, event, window, cx| match event {
             InputEvent::Change => cx.notify(),
             InputEvent::PressEnter { .. } => desk.take_named(window, cx),
@@ -316,6 +342,10 @@ impl Desk {
             shopping_list: ScrollHandle::new(),
             photo: None,
             refining: ScrollHandle::new(),
+            colour_picture: None,
+            opening: None,
+            colour_code,
+            colour_page: ScrollHandle::new(),
             view: View::default(),
             frame: memory.window,
             remember_frame: None,
@@ -423,6 +453,13 @@ impl Desk {
                         self.focus_search(window, cx);
                     }
                 }
+                Told::PaintCorrected(outcome) => self.paint_corrected(outcome, window, cx),
+                Told::ColourOpened(opened) => self.colour_opened(opened, window, cx),
+                Told::Recipes(number, result) => {
+                    if let Some(any) = &mut self.state.any {
+                        any.answered(number, result);
+                    }
+                }
                 Told::Mix(paint, result) => self.state.mixed(paint, result),
                 Told::Readings(paint, readings) => self.state.read(paint, readings),
                 Told::PhotoOpened(opened) => self.photo_opened(*opened, window, cx),
@@ -477,6 +514,10 @@ impl Desk {
                     || matches!(self.state.mix(), Some(None))
             }
             Place::Refine => self.state.refine.as_ref().is_some_and(|r| r.is_waiting()),
+            Place::Colour => {
+                let any = self.state.any.as_ref();
+                self.opening.is_some() || any.is_some_and(state::AnyColour::is_waiting)
+            }
         };
         is_loading
             || self.state.is_saving()
@@ -511,6 +552,10 @@ impl Desk {
     fn title(&self) -> String {
         match self.state.place {
             Place::Projects => NAME.to_owned(),
+            Place::Mixing if self.state.is_free_mix() => {
+                format!("{} – {NAME}", self.words.get("mix-colour"))
+            }
+            Place::Colour => format!("{} – {NAME}", self.words.get("mix-colour")),
             Place::Project | Place::Outline | Place::Settings | Place::Step | Place::Mixing => {
                 format!("{} – {NAME}", self.open_name())
             }
@@ -596,6 +641,9 @@ impl Desk {
             self.close_outlining();
         }
         let had_list = self.state.shopping.is_some();
+        if self.state.place == Place::Colour && !matches!(place, Place::Colour | Place::Mixing) {
+            self.work.ask(Ask::Recipes(None));
+        }
         self.state.go(place);
         if had_list {
             self.ask_list();
@@ -769,15 +817,84 @@ impl Desk {
         } else {
             (&empty, &searched)
         };
-        let texts = [&empty, code, name, &empty].map(String::clone);
-        for (input, text) in self.form.inputs().into_iter().zip(texts) {
-            input.update(cx, |input, cx| input.set_value(text, window, cx));
-        }
+        let texts = [&empty, &empty, code, name, &empty].map(String::clone);
+        self.fill_form(texts, window, cx);
         self.form.kind = None;
         self.form
             .vendor
             .update(cx, |vendor, cx| vendor.focus(window, cx));
         self.open_side(Some(Side::New(None)), cx);
+    }
+
+    fn fill_form(&mut self, texts: [String; 5], window: &mut Window, cx: &mut Context<Self>) {
+        for (input, text) in self.form.inputs().into_iter().zip(texts) {
+            input.update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+    }
+
+    /// Enter in one of its fields.
+    fn save_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.state.shelf.side, Some(Side::Correct(..))) {
+            self.save_correction(window, cx);
+        } else {
+            self.add_new(cx);
+        }
+    }
+
+    pub fn correct_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = self.state.start_correcting() else {
+            return;
+        };
+        self.form.kind = Some(form.kind);
+        let none = String::new();
+        let texts = [none.clone(), form.range, none, form.name, form.colour];
+        self.fill_form(texts, window, cx);
+        self.form.name.focus_handle(cx).focus(window, cx);
+        self.side.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    pub(crate) fn save_correction(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(kind) = self.form.kind else { return };
+        let text = |input: &Entity<InputState>| input.read(cx).value().to_string();
+        let form = PaintForm {
+            name: text(&self.form.name),
+            range: text(&self.form.range),
+            kind,
+            colour: text(&self.form.colour),
+        };
+        if let Some(correction) = self.state.correct(&form) {
+            self.work.ask(Ask::Correct(Box::new(correction)));
+        }
+        self.correcting_done(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cancel_correction(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.stop_correcting();
+        self.correcting_done(window, cx);
+        cx.notify();
+    }
+
+    fn paint_corrected(
+        &mut self,
+        outcome: work::Outcome<Option<Box<Updated>>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let was_open = matches!(self.state.shelf.side, Some(Side::Correct(..)));
+        self.state.paint_corrected(outcome);
+        if was_open {
+            self.correcting_done(window, cx);
+        }
+    }
+
+    /// Where the form was opened, if it is closed now.
+    fn correcting_done(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.state.shelf.side, Some(Side::Paint(_))) {
+            look::focus_of(&CORRECT.into(), cx).focus(window, cx);
+            self.side.set_offset(point(px(0.0), px(0.0)));
+        }
     }
 
     pub fn add_new(&mut self, cx: &mut Context<Self>) {
@@ -809,12 +926,15 @@ impl Desk {
                 return self.cancel_note(window, cx);
             }
             Place::Projects | Place::Project => return,
+            Place::Colour => return self.leave_colour(window, cx),
             Place::Shelf => {}
         }
         let is_searching = self.search.focus_handle(cx).is_focused(window);
         let has_text = !self.state.shelf.query.is_empty();
         if has_text && (is_searching || self.state.shelf.side.is_none()) {
             self.clear_search(window, cx);
+        } else if matches!(self.state.shelf.side, Some(Side::Correct(..))) {
+            self.cancel_correction(window, cx);
         } else {
             self.open_side(None, cx);
         }
@@ -867,6 +987,7 @@ impl Render for Desk {
             Place::Project => self.project_page(width, window, cx).into_any_element(),
             Place::Settings => self.settings_page(window, cx).into_any_element(),
             Place::Refine => self.refine_page(window, cx),
+            Place::Colour => self.colour_page(window, cx),
             Place::Create => self.create_page(window, cx).into_any_element(),
             Place::Outline => self.outline_page(window, cx),
             Place::Step => self.step_page(window, cx),

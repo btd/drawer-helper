@@ -1,6 +1,6 @@
 //! One paint, and the form for a paint that is not in the catalogue.
 
-use gpui_kit::{Context, Div, Entity, Window, component::input::InputState, div, prelude::*};
+use gpui_kit::{App, Context, Div, Entity, Window, component::input::InputState, div, prelude::*};
 use paint_core::{
     advice::TargetResult,
     catalogue::{ColourUsed, ProductType, ResolvedPaint},
@@ -9,8 +9,12 @@ use paint_core::{
     solver::Verdict,
 };
 
-use super::{column, row, shelf::capitalised};
-use crate::{Desk, look, state::FormProblem, work::PaintId};
+use super::{column, row, shelf::capitalised, warning};
+use crate::{
+    CORRECT, Desk, look,
+    state::{FormProblem, read_code},
+    work::PaintId,
+};
 
 impl Desk {
     pub(crate) fn paint_page(&self, paint: &ResolvedPaint, cx: &mut Context<Self>) -> Div {
@@ -32,6 +36,8 @@ impl Desk {
                 desk.start_refining(Some(own.clone()), window, cx);
             }),
         );
+        let correct = look::button(CORRECT, self.words.get("correct"), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.correct_paint(window, cx)));
         column()
             .gap_4()
             .p_4()
@@ -39,7 +45,7 @@ impl Desk {
             .child(look::paint_line(&self.words, paint, None))
             .child(self.colour_of(paint))
             .children(self.instead(paint))
-            .child(change.child(refine))
+            .child(change.child(refine).child(correct))
             .children(self.measurements(cx))
     }
 
@@ -195,14 +201,11 @@ impl Desk {
             _ => false,
         };
         let told = |what: Missing| is_missing(what).then(|| look::text(words.missing(what)));
-        let field = |key: &'static str, input: &Entity<InputState>, problem: Option<_>| {
-            let label = words.get(key);
-            column()
-                .gap_1()
-                .child(look::text(label.clone()))
-                .child(look::field(key, label, input, window, cx))
+        let field = |key, input, problem: Option<_>| {
+            self.form_field(key, key, input, window, cx)
                 .children(problem)
         };
+        let range = field("field-range", &form.range, None);
         let vendor = field("field-vendor", &form.vendor, told(Missing::Vendor));
         let code = field("field-code", &form.code, told(Missing::Code));
         let name = field("field-name", &form.name, told(Missing::Name));
@@ -210,21 +213,7 @@ impl Desk {
             .then(|| look::text(words.get("colour-invalid")))
             .or_else(|| told(Missing::ChartColour));
         let colour = field("field-colour", &form.colour, invalid);
-        let types = ProductType::ALL.map(|kind| {
-            let label = capitalised(&words.product_type(kind));
-            let is_chosen = form.kind == Some(kind);
-            look::choice(format!("type-{}", kind.name()), label, is_chosen, cx).on_click(
-                cx.listener(move |desk, _, _, cx| {
-                    desk.form.kind = Some(kind);
-                    cx.notify();
-                }),
-            )
-        });
-        let types = column()
-            .gap_1()
-            .child(look::text(words.get("field-type")))
-            .child(row().flex_wrap().gap_1().children(types))
-            .children(told(Missing::ProductType));
+        let types = self.types(cx).children(told(Missing::ProductType));
         let taken = match problem {
             Some(FormProblem::Taken(paint)) => {
                 let args = [("paint", paint.as_str().into())];
@@ -243,11 +232,97 @@ impl Desk {
                     .child(self.close_side(cx)),
             )
             .child(vendor)
+            .child(range)
             .child(code)
             .child(name)
             .child(types)
             .child(colour)
             .children(taken)
             .child(row().child(add))
+    }
+
+    fn form_field(
+        &self,
+        id: &'static str,
+        label: &str,
+        input: &Entity<InputState>,
+        window: &Window,
+        cx: &App,
+    ) -> Div {
+        let label = self.words.get(label);
+        column()
+            .gap_1()
+            .child(look::text(label.clone()))
+            .child(look::field(id, label, input, window, cx))
+    }
+
+    fn types(&self, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let types = ProductType::ALL.map(|kind| {
+            let label = capitalised(&words.product_type(kind));
+            let is_chosen = self.form.kind == Some(kind);
+            look::choice(format!("type-{}", kind.name()), label, is_chosen, cx).on_click(
+                cx.listener(move |desk, _, _, cx| {
+                    desk.form.kind = Some(kind);
+                    cx.notify();
+                }),
+            )
+        });
+        column()
+            .gap_1()
+            .child(look::text(words.get("field-type")))
+            .child(row().flex_wrap().gap_1().children(types))
+    }
+
+    pub(crate) fn correct_page(
+        &self,
+        paint: &ResolvedPaint,
+        problem: Option<&FormProblem>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let words = &self.words;
+        let form = &self.form;
+        let is_missing = matches!(problem, Some(FormProblem::Missing(_)));
+        let name = self
+            .form_field("field-name", "field-name", &form.name, window, cx)
+            .children(is_missing.then(|| look::text(words.missing(Missing::Name))));
+        let range = self.form_field("field-range", "field-range", &form.range, window, cx);
+        let typed = read_code(&form.colour.read(cx).value());
+        let typed = typed.map(|c| look::sample(words, Some(c.lab()), look::SAMPLE_SMALL));
+        let is_invalid = problem == Some(&FormProblem::InvalidColour);
+        let colour = self
+            .form_field(
+                "field-colour",
+                "field-hand-colour",
+                &form.colour,
+                window,
+                cx,
+            )
+            .children(is_invalid.then(|| look::text(words.get("colour-invalid"))))
+            .child(look::dim(words.get("hand-colour-how")))
+            .children(typed);
+        let changed = match problem {
+            Some(FormProblem::Changed(paint)) => {
+                let args = [("paint", paint.as_str().into())];
+                Some(warning(look::text(words.with("paint-changed", args))))
+            }
+            _ => None,
+        };
+        let save = look::main_button("save-paint", words.get("save"), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.save_correction(window, cx)));
+        let cancel = look::button("cancel", words.get("cancel"), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.cancel_correction(window, cx)));
+        column()
+            .gap_4()
+            .p_4()
+            .child(look::big(words.get("correct-paint")))
+            .child(look::paint_line(words, paint, None))
+            .children(changed)
+            .child(name)
+            .child(range)
+            .child(self.types(cx))
+            .child(colour)
+            .child(row().flex_wrap().gap_3().child(save).child(cancel))
     }
 }

@@ -13,7 +13,7 @@ use paint_core::{
 };
 use serde_json::{Value, json};
 
-use super::{Choosing, FileProblem, MixProblem, Mixing, Part, ingredients, parts_of};
+use super::{Choosing, FileProblem, MixProblem, Mixing, Part, ingredients, parts_of, recipes_of};
 use crate::work::{Change, ProjectChange, Touched};
 
 #[derive(Clone, Debug)]
@@ -65,11 +65,7 @@ pub fn waits_for_paint(step: &PlanStep) -> bool {
 /// The recipes of a step and whether each is in use, the closest one first. Choosing one does not
 /// move them.
 pub fn ready_recipes(step: &PlanStep) -> Vec<(&Recipe, bool)> {
-    let used = step.result.recommended.iter().map(|r| (r, true));
-    let others = step.result.alternatives.iter().map(|r| (r, false));
-    let mut all: Vec<_> = used.chain(others).collect();
-    all.sort_by(|(a, _), (b, _)| a.delta_e.total_cmp(&b.delta_e));
-    all
+    recipes_of(&step.result)
 }
 
 /// Whether the step is painted with this mix already. Not if it waits for a paint, because then

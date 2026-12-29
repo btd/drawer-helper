@@ -2,7 +2,7 @@
 
 use gpui_kit::{AnyElement, Context, Div, SharedString, Window, div, prelude::*, px};
 use paint_core::{
-    advice::{Recipe, Wanted},
+    advice::{Recipe, TargetResult, Wanted},
     colour::{Lab, difference},
     plan::PlanStep,
     solver::Verdict,
@@ -144,8 +144,11 @@ impl Desk {
             div().flex().gap_4().child(sample).child(text)
         });
         let cards = ready_recipes(step).into_iter().enumerate();
-        let cards =
-            cards.map(|(index, (recipe, is_used))| self.recipe_card(index, recipe, is_used, cx));
+        let cards = cards.map(|(index, (recipe, is_used))| {
+            let key = if is_used { "recipe-used" } else { "recipe-use" };
+            self.recipe_card(index, recipe, (key, is_used), cx)
+                .on_click(cx.listener(move |desk, _, _, cx| desk.use_recipe(index, cx)))
+        });
         let cards: Vec<_> = cards.collect();
         let ready = (!cards.is_empty()).then(|| {
             let title = look::text(words.get("recipes-ready"));
@@ -164,20 +167,20 @@ impl Desk {
             .child(row().child(mix))
     }
 
-    fn recipe_card(
+    /// A recipe with its colour, which can be pressed. The key is of the name of the button.
+    pub(super) fn recipe_card(
         &self,
         index: usize,
         recipe: &Recipe,
-        is_used: bool,
+        (key, is_used): (&str, bool),
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> impl StatefulInteractiveElement + IntoElement + use<> {
         let words = &self.words;
         let paints = recipe.ingredients.iter().map(|i| {
             let drops = words.count("drops", i.drops.into());
             format!("{} {drops} {}", i.drops, i.paint.label())
         });
         let paints = words.list(&paints.collect::<Vec<_>>());
-        let key = if is_used { "recipe-used" } else { "recipe-use" };
         let label = words.with(key, [("paints", paints.into())]);
         let used = is_used.then(|| {
             let bar = look::current_bar();
@@ -203,7 +206,6 @@ impl Desk {
                     .child(sample)
                     .child(about),
             )
-            .on_click(cx.listener(move |desk, _, _, cx| desk.use_recipe(index, cx)))
     }
 
     /// The colour of a done step stays, because it is on the miniature.
@@ -241,13 +243,15 @@ impl Desk {
 
     /// A paint that is not owned, if only it brings the wanted colour.
     pub(super) fn helpful(&self, step: &PlanStep) -> Option<Div> {
+        if !waits_for_paint(step) {
+            return None;
+        }
+        self.helpful_paint(&step.result)
+    }
+
+    pub(super) fn helpful_paint(&self, result: &TargetResult) -> Option<Div> {
         let words = &self.words;
-        let result = &step.result;
-        let paint = &result
-            .suggested
-            .as_ref()
-            .filter(|_| waits_for_paint(step))?
-            .paint;
+        let paint = &result.suggested.as_ref()?.paint;
         let (key, side) = if result.recommended.is_some() {
             ("paint-helps", look::SAMPLE_SMALL)
         } else {

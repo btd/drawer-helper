@@ -66,7 +66,7 @@ the mixing model does not cover. They stay searchable and can be owned, and matc
 | `vendor`, `code` | Required; unique together. Vendor compares without case |
 | `owned` | Required. `false` keeps the entry and its measured colour |
 | `measured_colour` | Optional. Never changes the chart colour (FR-015) |
-| `details` | `name`, `product_type`, `chart_colour`. Required for a paint outside the catalogue; for a catalogue paint it holds only corrected fields |
+| `details` | `name`, `range`, `product_type`, `chart_colour`. Name and type are required for a paint outside the catalogue; for a catalogue paint it holds only corrected fields |
 
 Unknown fields and invalid values are errors naming the file and the entry.
 

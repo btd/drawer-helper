@@ -30,12 +30,12 @@ use paint_core::{
 use paint_desktop::{
     memory::Remember,
     state::{
-        AreaColour, Draft as TextDraft, Mixing, Outlining, Part as MixPart, Ready, State, Text,
-        colour_at, colour_change, colour_of, offer_change, parts_of, recipe_change,
+        AreaColour, Draft as TextDraft, Mixing, Outlining, PaintForm, Part as MixPart, Ready,
+        State, Text, colour_at, colour_change, colour_of, offer_change, parts_of, recipe_change,
     },
     work::{
         Ask, Change, Draft, ListFor, Loaded, NewProject, Opened, PaintId, Part, PictureSize,
-        ProjectChange, Sketch, Told, Touched, Work,
+        ProjectChange, Sketch, Told, Touched, Want, Work,
     },
 };
 use serde_json::{Value, json};
@@ -1106,6 +1106,98 @@ async fn mixing_and_buying_are_the_same() {
         });
         let answer = session.find(json!([{ "paint": vallejo(code) }])).await;
         same_result(&own, &answer.data["results"][0]);
+    }
+}
+
+/// By a code, by a paint, and by a place in a picture, without any project.
+#[tokio::test]
+async fn recipes_of_any_colour_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let front = knight(&session);
+    let app = App::beside(&session);
+    let opened = app.ask(Ask::OpenColour(front.clone().into()), |told| match told {
+        Told::ColourOpened(opened) => Some(opened.unwrap()),
+        _ => None,
+    });
+    let code = |text: &str| Want::Colour(Colour::parse(&json!(text)).unwrap().lab());
+    let point = |at| Want::Point(opened.picture.clone(), at);
+    let at = |at: [f64; 2]| json!({ "point": { "picture": front, "at": at } });
+    let wants = [
+        (code("#1c3557"), json!({ "colour": "#1c3557" })),
+        (code("#ff00ff"), json!({ "colour": "#ff00ff" })),
+        (
+            Want::Paint(id("72.022")),
+            json!({ "paint": vallejo("72.022") }),
+        ),
+        (
+            Want::Paint(id("72.021")),
+            json!({ "paint": vallejo("72.021") }),
+        ),
+        (
+            Want::Paint(id("73.201")),
+            json!({ "paint": vallejo("73.201") }),
+        ),
+        (point([0.25, 0.5]), at([0.25, 0.5])),
+        (point([0.8, 0.31]), at([0.8, 0.31])),
+    ];
+    for (number, (want, target)) in (1..).zip(wants) {
+        let own = app.ask(Ask::Recipes(Some((number, want))), |told| match told {
+            Told::Recipes(of, result) if of == number => Some(result.unwrap()),
+            _ => None,
+        });
+        let answer = session.find(json!([target])).await;
+        same_result(&own, &answer.data["results"][0]);
+    }
+}
+
+#[tokio::test]
+async fn correcting_a_paint_is_the_same() {
+    let session = with_paints(&SHELF).await;
+    let app = App::beside(&session);
+    let seen = || id("72.021").find(&app.paints()).unwrap().clone();
+    let blue = |change: Value| {
+        let mut input = json!({ "paint": vallejo("72.021") });
+        let fields = change.as_object().unwrap().clone();
+        input.as_object_mut().unwrap().extend(fields);
+        input
+    };
+    type Edit = fn(&mut PaintForm);
+    let steps: [(Edit, Value); 4] = [
+        (
+            |form| {
+                form.name = "Magic Blue New".into();
+                form.range = "Game Color New".into();
+                form.kind = ProductType::Satin;
+            },
+            json!({ "details": {
+                "name": "Magic Blue New", "range": "Game Color New", "product_type": "satin",
+            } }),
+        ),
+        (
+            |form| form.colour = "#2a5fb0".into(),
+            json!({ "measured_colour": "#2a5fb0" }),
+        ),
+        (
+            |form| form.colour.clear(),
+            json!({ "measured_colour": null }),
+        ),
+        (
+            |form| form.range.clear(),
+            json!({ "details": { "range": "" } }),
+        ),
+    ];
+    for (edit, change) in steps {
+        let seen = seen();
+        let mut form = PaintForm::of(&seen);
+        edit(&mut form);
+        let correction = form.correction(&seen).unwrap().unwrap();
+        let updated = app.ask(Ask::Correct(Box::new(correction)), |told| match told {
+            Told::PaintCorrected(updated) => Some(updated.unwrap().unwrap()),
+            _ => None,
+        });
+        let answer = session.call("shelf_update", blue(change)).await;
+        assert_eq!(json!(updated), answer.data);
+        app.saved_the_same_as(&session);
     }
 }
 

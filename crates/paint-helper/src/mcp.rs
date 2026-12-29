@@ -138,6 +138,9 @@ struct AddInput {
 struct DetailsInput {
     #[serde(default)]
     name: Option<String>,
+    /// The vendor's range, for example "Game Color". "" removes a corrected one.
+    #[serde(default)]
+    range: Option<String>,
     #[serde(default)]
     #[schemars(with = "Option<ProductType>")]
     product_type: Option<String>,
@@ -158,6 +161,7 @@ impl DetailsInput {
         };
         Ok(Details {
             name: self.name,
+            range: self.range,
             product_type,
             chart_colour: read_colour(self.chart_colour)?,
         })

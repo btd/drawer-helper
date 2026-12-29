@@ -99,7 +99,7 @@ impl Desk {
         cx.notify();
     }
 
-    fn ask_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn ask_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.naming
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.naming.focus_handle(cx).focus(window, cx);
@@ -152,6 +152,15 @@ impl Desk {
         let Some(step) = self.free_step() else { return };
         let is_choosing = result.is_choosing;
         step.mixing = Some(result);
+        self.show_mix(is_choosing, window, cx);
+    }
+
+    pub(crate) fn show_mix(
+        &mut self,
+        is_choosing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.mix_page.set_offset(Default::default());
         self.mix_panel.set_offset(Default::default());
         self.go(Place::Mixing, window, cx);
@@ -160,16 +169,8 @@ impl Desk {
         }
     }
 
-    pub(crate) fn mixing(&self) -> Option<&Mixing> {
-        self.state.step.as_ref()?.mixing.as_ref()
-    }
-
-    fn mixing_mut(&mut self) -> Option<&mut Mixing> {
-        self.free_step()?.mixing.as_mut()
-    }
-
     pub(crate) fn choose_mix_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(mixing) = self.mixing_mut() {
+        if let Some(mixing) = self.state.mixing_mut() {
             mixing.choose_paint();
             if mixing.is_choosing {
                 self.ask_paint(window, cx);
@@ -179,7 +180,7 @@ impl Desk {
     }
 
     pub(crate) fn keep_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(mixing) = self.mixing_mut() {
+        if let Some(mixing) = self.state.mixing_mut() {
             mixing.is_choosing = false;
             mixing.problem = None;
             look::focus_of(&ADD_TO_MIX.into(), cx).focus(window, cx);
@@ -192,7 +193,7 @@ impl Desk {
         let Some(known) = self.state.paint(paint).cloned() else {
             return;
         };
-        let Some(mixing) = self.mixing_mut() else {
+        let Some(mixing) = self.state.mixing_mut() else {
             return;
         };
         let was_choosing = mixing.is_choosing;
@@ -206,7 +207,7 @@ impl Desk {
 
     pub fn less_of(&mut self, paint: &PaintId, window: &mut Window, cx: &mut Context<Self>) {
         let is_fit = self.state.paint(paint).and_then(Unfit::of).is_none();
-        let Some(mixing) = self.mixing_mut() else {
+        let Some(mixing) = self.state.mixing_mut() else {
             return;
         };
         let was_choosing = mixing.is_choosing;
@@ -222,7 +223,7 @@ impl Desk {
     }
 
     pub(crate) fn start_mix_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(mixing) = self.mixing_mut() {
+        if let Some(mixing) = self.state.mixing_mut() {
             mixing.start_again();
             if mixing.is_choosing {
                 self.ask_paint(window, cx);
@@ -232,7 +233,10 @@ impl Desk {
     }
 
     pub fn use_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(parts) = self.mixing().map(|m| m.parts.clone()) else {
+        if self.state.is_free_mix() {
+            return;
+        }
+        let Some(parts) = self.state.mixing().map(|m| m.parts.clone()) else {
             return;
         };
         if self.state.plan_step().is_some_and(|s| is_in_use(s, &parts)) {
@@ -243,7 +247,12 @@ impl Desk {
     }
 
     fn leave_mixing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(Place::Step, window, cx);
+        let place = if self.state.is_free_mix() {
+            Place::Colour
+        } else {
+            Place::Step
+        };
+        self.go(place, window, cx);
         look::focus_of(&MIX_OWN.into(), cx).focus(window, cx);
     }
 
@@ -251,8 +260,8 @@ impl Desk {
     pub(crate) fn leave_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let step = self.state.step.as_ref();
         if self.state.place == Place::Mixing {
-            let is_open = self.mixing().is_some_and(|m| m.is_choosing);
-            if is_open && self.mixing().is_some_and(|m| !m.parts.is_empty()) {
+            let is_open = self.state.mixing().is_some_and(|m| m.is_choosing);
+            if is_open && self.state.mixing().is_some_and(|m| !m.parts.is_empty()) {
                 self.keep_mix(window, cx);
             } else {
                 self.leave_mixing(window, cx);
