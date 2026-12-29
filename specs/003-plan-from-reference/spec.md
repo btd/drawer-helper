@@ -15,6 +15,8 @@
 - Q: Should the steps of one area share paints where possible? → A: Yes, when the colour stays almost as close. An
   area too small for a noticeable difference gets one colour. An area with clear texture on the printed model always
   gets a highlight, whatever its size. For flat areas the user has not decided: highlights there often look awkward.
+- Q: In what order does the user paint? → A: The darkest tone over the whole area first, then the base, then the
+  lighter tone on edges or by dry brushing.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -124,7 +126,7 @@ which areas are textured, says what it assumed, and the user corrects it if thei
    the same shaded sphere. Areas are shown in their approximate share of the miniature, never as equal squares,
    with a black-and-white copy.
 3. The shopping list, or that nothing needs to be bought.
-4. Per area, in the order base, shadow, highlight: the recipe in whole drops, or the advice to buy a paint. Optional
+4. Per area, in painting order (shadow, base, highlight): the recipe in whole drops, or the advice to buy a paint. Optional
    steps are marked, and each area says whether it was planned as textured, flat or small.
 5. Notes, at most one line each: areas that are hard to tell apart, areas left out, light in the picture.
 6. The reminder to check a dry swatch before painting the model.
@@ -185,6 +187,8 @@ of a colour is not reliable. There is no desktop interface in this feature.
 
 - **FR-023**: Unless the user chooses the steps, a textured area MUST have a highlight. If the picture shows none, the tool MUST work out a lighter
   version of the base by a named amount set in the plan, and mark it as not measured.
+- **FR-026**: Steps MUST be listed in the order the user paints them: shadow over the whole area, then base, then
+  highlight. Steps that an area does not have are skipped.
 - **FR-024**: Paints needed only for optional steps MUST be listed as optional in the shopping list.
 - **FR-025**: The agent MUST say which areas it assumed to be textured or flat.
 
@@ -248,6 +252,7 @@ of a colour is not reliable. There is no desktop interface in this feature.
 
 ## Assumptions
 
+- The highlight goes on edges or is dry brushed. The user decides which; the plan gives only its colour.
 - The picture is a target look, not a measurement. Screens, cameras and light change colours, and artwork can show
   colours that paint cannot reach.
 - A default for flat areas is not settled. Shadow and highlight stay optional there until the user has tried more.
