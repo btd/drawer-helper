@@ -16,6 +16,7 @@ use crate::{
     },
     colour::Colour,
     file::DataFile,
+    message::{Missing, NoMatch},
     swatches::{self, Swatches},
 };
 
@@ -224,7 +225,7 @@ pub enum AddOutcome {
     },
     /// Not in the catalogue, and `missing` details are needed to add it.
     Unknown {
-        missing: Vec<&'static str>,
+        missing: Vec<Missing>,
         closest: Vec<ResolvedPaint>,
     },
 }
@@ -251,30 +252,31 @@ pub struct Updated {
     pub also_changed: usize,
 }
 
-pub fn no_match_message(wanted: &PaintRef, lookup: &Lookup<'_>) -> String {
+/// Why the paint is not settled.
+pub fn no_match(wanted: &PaintRef, lookup: &Lookup<'_>) -> NoMatch {
     let list = |paints: &[&ResolvedPaint]| {
-        let labels: Vec<String> = paints
+        paints
             .iter()
             .map(|p| match &p.range {
                 Some(range) => format!("{} ({range})", p.label()),
                 None => p.label(),
             })
-            .collect();
-        labels.join("; ")
+            .collect()
     };
+    let wanted = wanted.to_string();
     match lookup {
-        Lookup::Several(matches) => format!(
-            "\"{wanted}\" matches {} paints: {}. Give the code",
-            matches.len(),
-            list(matches)
-        ),
-        Lookup::None(closest) if !closest.is_empty() => format!(
-            "no paint matches \"{wanted}\". Closest: {}. To add a paint that is not in the catalogue, use shelf_add with details",
-            list(closest)
-        ),
-        _ => format!(
-            "no paint matches \"{wanted}\". Search with paint_search, or add it with shelf_add and details"
-        ),
+        Lookup::Several(matches) => NoMatch::Several {
+            wanted,
+            paints: list(matches),
+        },
+        Lookup::None(closest) => NoMatch::Unknown {
+            wanted,
+            closest: list(closest),
+        },
+        Lookup::One(_) => NoMatch::Unknown {
+            wanted,
+            closest: Vec::new(),
+        },
     }
 }
 
@@ -431,7 +433,7 @@ impl ShelfStore {
             let paints = self.resolve(shelf, &swatches);
             let before = match look_up(&paints, wanted) {
                 Lookup::One(paint) => paint.clone(),
-                other => return Err(ShelfError::Request(no_match_message(wanted, &other))),
+                other => return Err(ShelfError::Request(no_match(wanted, &other).into())),
             };
             let entry = shelf.entry_mut(&before.vendor, &before.code);
             entry.owned = change.owned.unwrap_or(entry.owned);
@@ -462,24 +464,24 @@ impl ShelfStore {
     }
 }
 
-fn missing_details(new: &NewPaint) -> Vec<&'static str> {
+fn missing_details(new: &NewPaint) -> Vec<Missing> {
     let given = |text: &Option<String>| text.as_deref().is_some_and(|t| !simplify(t).is_empty());
     let kind = new.details.product_type;
     let mut missing = Vec::new();
     if !given(&new.paint.vendor) {
-        missing.push("vendor");
+        missing.push(Missing::Vendor);
     }
     if !given(&new.paint.code) {
-        missing.push("code");
+        missing.push(Missing::Code);
     }
     if !given(&new.details.name) && !given(&new.paint.name) {
-        missing.push("name");
+        missing.push(Missing::Name);
     }
     if kind.is_none() {
-        missing.push("product_type");
+        missing.push(Missing::ProductType);
     }
     if kind.is_none_or(ProductType::is_mixable) && new.details.chart_colour.is_none() {
-        missing.push("chart_colour");
+        missing.push(Missing::ChartColour);
     }
     missing
 }

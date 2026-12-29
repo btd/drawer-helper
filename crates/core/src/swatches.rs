@@ -11,8 +11,9 @@ use crate::{
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e},
     measure::{MeasureRequest, Outcome, Tile},
+    message::{Problem, ReadingProblem, ReferenceProblem},
     photo::{Area, Light, reference_problem},
-    shelf::{Change, ShelfError, ShelfStore, key, no_match_message},
+    shelf::{Change, ShelfError, ShelfStore, key, no_match},
 };
 
 const VERSION: u64 = 1;
@@ -369,7 +370,7 @@ impl<'a> Truth<'a> {
     }
 
     /// The true colour of a reference, or why it cannot be used.
-    pub fn of(&self, reference: &Reference) -> Result<(Lab, Source), String> {
+    pub fn of(&self, reference: &Reference) -> Result<(Lab, Source), ReferenceProblem> {
         let known = match (&reference.colour, &reference.paint) {
             (Some(colour), _) => {
                 let estimated = reference.estimated == Some(true);
@@ -385,24 +386,23 @@ impl<'a> Truth<'a> {
             }
             (None, None) => None,
         };
-        let (colour, source) = known.ok_or(
-            "has no colour value. Give colour instead of paint, or set its measured_colour with shelf_update",
-        )?;
+        let (colour, source) = known.ok_or(ReferenceProblem::NoColour)?;
         match reference_problem(colour) {
             Some(problem) => Err(problem),
             None => Ok((colour, source)),
         }
     }
 
-    fn light(&self, photo: &Photo) -> Result<Light, String> {
+    fn light(&self, photo: &Photo) -> Result<Light, ReadingProblem> {
         let references: Result<Vec<_>, _> = photo
             .references
             .iter()
             .map(|r| {
                 let paint = r.paint.as_ref().and_then(|p| self.paint(p));
-                let (colour, _) = self
-                    .of(r)
-                    .map_err(|e| format!("the reference {} {e}", reference_name(r, paint)))?;
+                let (colour, _) = self.of(r).map_err(|problem| ReadingProblem {
+                    reference: reference_name(r, paint),
+                    problem,
+                })?;
                 Ok((r.area, r.raw, colour))
             })
             .collect();
@@ -410,7 +410,7 @@ impl<'a> Truth<'a> {
     }
 
     /// One colour for each paint in the photo. Several tiles of a paint are averaged.
-    fn colours(&self, photo: &Photo) -> BTreeMap<Key, Result<Lab, String>> {
+    fn colours(&self, photo: &Photo) -> BTreeMap<Key, Result<Lab, ReadingProblem>> {
         let light = self.light(photo);
         let mut tiles: BTreeMap<Key, Vec<&Reading>> = BTreeMap::new();
         for reading in &photo.readings {
@@ -451,7 +451,7 @@ pub struct PhotoReading {
     pub added: String,
     /// `None` when the reference cannot be used. Then `message` says why.
     pub colour: Option<Lab>,
-    pub message: Option<String>,
+    pub message: Option<ReadingProblem>,
     pub odd: bool,
 }
 
@@ -608,9 +608,8 @@ impl ShelfStore {
                 }
             }
             if readings.is_empty() {
-                return Err(ShelfError::Request(format!(
-                    "nothing to save, and nothing was changed. {}",
-                    crate::measure::reasons(&not_saved)
+                return Err(ShelfError::Request(Problem::NothingToSave(
+                    crate::measure::reasons(&not_saved),
                 )));
             }
             let id = measurement.picture.id;
@@ -670,7 +669,7 @@ impl ShelfStore {
         let ((), before, after) = self.edit_swatches(|swatches, paints| {
             let id = swatches
                 .find_photo(photo)
-                .map_err(ShelfError::Request)?
+                .map_err(|e| ShelfError::Request(e.into()))?
                 .id
                 .clone();
             let Some(wanted) = paint else {
@@ -679,7 +678,7 @@ impl ShelfStore {
             };
             let paint = match look_up(paints, wanted) {
                 Lookup::One(paint) => paint,
-                other => return Err(ShelfError::Request(no_match_message(wanted, &other))),
+                other => return Err(ShelfError::Request(no_match(wanted, &other).into())),
             };
             let photo = swatches
                 .photos
@@ -694,12 +693,12 @@ impl ShelfStore {
                     .map(|r| format!("{} {}", r.vendor, r.code))
                     .collect();
                 codes.dedup();
-                return Err(ShelfError::Request(format!(
+                return Err(ShelfError::Request(Problem::Call(format!(
                     "{} has no reading in {}. It has: {}",
                     paint.label(),
                     photo.file,
                     codes.join(", ")
-                )));
+                ))));
             }
             photo.readings.retain(|r| r.key() != own);
             swatches.photos.retain(|p| !p.readings.is_empty());

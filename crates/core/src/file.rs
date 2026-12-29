@@ -8,6 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::message::Problem;
+
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
@@ -26,7 +28,7 @@ pub enum DataError {
         source: io::Error,
     },
     #[error("{0}")]
-    Request(String),
+    Request(Problem),
 }
 
 /// One JSON file. All files of a folder share one lock, so an edit sees a consistent state.

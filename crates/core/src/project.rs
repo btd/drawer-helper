@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use jiff::{Timestamp, civil::Date};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::{
@@ -15,6 +15,7 @@ use crate::{
     },
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e, describe_difference},
+    message::PictureProblem,
     mixer::PigmentMixer,
     photo::Picture,
     plan::{
@@ -22,7 +23,8 @@ use crate::{
         PlanWarning, RecipeFrom, Size, Source, Step, check_label, same_name, steps_alike,
         used_paints,
     },
-    shelf::{key, no_match_message},
+    projects::OpenedPicture,
+    shelf::{key, no_match},
     solver::{MAX_DROPS, MAX_PAINTS, Verdict},
 };
 
@@ -715,6 +717,10 @@ pub struct Want {
     pub at: StepAt,
 }
 
+fn as_text<S: Serializer>(problem: &Option<PictureProblem>, to: S) -> Result<S::Ok, S::Error> {
+    problem.as_ref().map(ToString::to_string).serialize(to)
+}
+
 /// A saved picture and what is wrong with its copy.
 #[derive(Clone, Debug, Serialize)]
 pub struct PictureState {
@@ -723,7 +729,8 @@ pub struct PictureState {
     pub added: String,
     /// Areas that are measured in it.
     pub areas: Vec<String>,
-    pub problem: Option<String>,
+    #[serde(serialize_with = "as_text")]
+    pub problem: Option<PictureProblem>,
 }
 
 /// A project with everything that depends on the current shelf.
@@ -1143,7 +1150,7 @@ impl Project {
         &self,
         mixer: &M,
         shelf: &Shelf<'_>,
-        pictures: &[(String, Result<Option<Picture>, String>)],
+        pictures: &[OpenedPicture],
     ) -> View {
         let areas: Vec<_> = self.areas.iter().map(|a| a.on(shelf)).collect();
         let mut shown = Vec::new();
@@ -1250,7 +1257,7 @@ impl OwnRecipe {
         for ingredient in &self.ingredients {
             let paint = match look_up(shelf.paints, &ingredient.paint) {
                 Lookup::One(paint) => paint,
-                other => return Err(no_match_message(&ingredient.paint, &other)),
+                other => return Err(no_match(&ingredient.paint, &other).to_string()),
             };
             let label = paint.label();
             if !paint.owned {

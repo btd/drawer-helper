@@ -3,6 +3,7 @@ use std::{fs, thread};
 use paint_core::{
     catalogue::{PaintRef, ProductType, built_in},
     colour::Colour,
+    message::Missing,
     shelf::{AddOutcome, Details, NewPaint, PaintChange, ShelfError, ShelfStore},
 };
 
@@ -58,7 +59,7 @@ fn adds_several_paints_and_reports_each() {
     assert!(matches!(&outcomes[0], AddOutcome::Added { paint } if paint.name == "Magic Blue"));
     assert!(matches!(&outcomes[1], AddOutcome::Ambiguous { matches } if matches.len() > 1));
     assert!(matches!(&outcomes[2], AddOutcome::Unknown { missing, .. }
-        if missing == &["name", "product_type", "chart_colour"]));
+        if missing == &[Missing::Name, Missing::ProductType, Missing::ChartColour]));
     assert!(matches!(&outcomes[3], AddOutcome::AlreadyOwned { .. }));
     assert_eq!(owned(&store), ["72.021"]);
 }
@@ -95,7 +96,9 @@ fn a_paint_outside_the_catalogue_needs_details() {
             .remove(0)
     };
     let outcome = add(Some(ProductType::Matte), None);
-    assert!(matches!(outcome, AddOutcome::Unknown { missing, .. } if missing == ["chart_colour"]));
+    assert!(
+        matches!(outcome, AddOutcome::Unknown { missing, .. } if missing == [Missing::ChartColour])
+    );
     assert!(matches!(
         add(Some(ProductType::Primer), None),
         AddOutcome::Added { .. }

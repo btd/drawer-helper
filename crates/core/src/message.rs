@@ -1,0 +1,366 @@
+//! What can go wrong or needs attention, as values with their English text. Clients in another
+//! language match on the values.
+
+use std::fmt::{Display, Formatter, Result};
+
+use serde::Serialize;
+
+use crate::photo::{Area, MIN_PIXELS, NEUTRAL_CHROMA};
+
+/// Why a picture cannot be used. `detail` is what the system or the decoder reports.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PictureProblem {
+    NotOpened {
+        file: String,
+        detail: String,
+        /// A Windows program got a Linux path.
+        linux_path: bool,
+    },
+    Unsupported {
+        file: String,
+    },
+    Unreadable {
+        file: String,
+        detail: String,
+    },
+    CopyChanged {
+        file: String,
+    },
+    CopyMissing {
+        file: String,
+        detail: String,
+    },
+    /// Nobody asked for it.
+    Skipped,
+}
+
+impl Display for PictureProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::NotOpened {
+                file,
+                detail,
+                linux_path,
+            } => {
+                write!(f, "cannot open {file}: {detail}")?;
+                if *linux_path {
+                    f.write_str(
+                        ". This is a Windows program. In WSL, convert the path with wslpath -w first",
+                    )?;
+                }
+                Ok(())
+            }
+            Self::Unsupported { file } => write!(
+                f,
+                "{file} is not in a supported format. Use JPEG, PNG or WebP. Export a HEIC photo as JPEG first"
+            ),
+            Self::Unreadable { file, detail } => {
+                write!(f, "cannot read the picture in {file}: {detail}")
+            }
+            Self::CopyChanged { file } => write!(
+                f,
+                "{file} was changed or damaged. Adding the original file again repairs it"
+            ),
+            Self::CopyMissing { file, detail } => write!(
+                f,
+                "cannot open {file}: {detail}. Adding the original file again repairs it"
+            ),
+            Self::Skipped => f.write_str("it was not opened"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AreaProblem {
+    Invalid(Area),
+    TooSmall { area: Area, width: u32, height: u32 },
+}
+
+impl Display for AreaProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::Invalid(area) => write!(
+                f,
+                "area {:?} is not valid. Give [left, top, right, bottom] as fractions from 0 to 1 of the upright photo, for example [0.41, 0.49, 0.56, 0.55]",
+                area.0
+            ),
+            Self::TooSmall {
+                area,
+                width,
+                height,
+            } => write!(
+                f,
+                "area {:?} is too small. Its inner part must have at least {MIN_PIXELS} × {MIN_PIXELS} pixels, but has {width} × {height}",
+                area.0
+            ),
+        }
+    }
+}
+
+/// Why something cannot serve as the neutral reference of a photo.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReferenceProblem {
+    Area(AreaProblem),
+    NoMatch(NoMatch),
+    OverexposedInPhoto,
+    DarkInPhoto,
+    NoColour,
+    /// With its chroma.
+    NotNeutral(f64),
+    TooDark,
+    /// The call itself is wrong.
+    Input(&'static str),
+}
+
+impl ReferenceProblem {
+    /// Whether the text is a sentence of its own, and not one about the reference.
+    fn stands_alone(&self) -> bool {
+        matches!(self, Self::Area(_) | Self::NoMatch(_) | Self::Input(_))
+    }
+}
+
+impl Display for ReferenceProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::Area(problem) => problem.fmt(f),
+            Self::NoMatch(problem) => problem.fmt(f),
+            Self::OverexposedInPhoto => f.write_str(
+                "is overexposed. Take the photo with less light or a shorter exposure",
+            ),
+            Self::DarkInPhoto => {
+                f.write_str("is too dark in the photo. Take the photo with more light")
+            }
+            Self::NoColour => f.write_str(
+                "has no colour value. Give colour instead of paint, or set its measured_colour with shelf_update",
+            ),
+            Self::NotNeutral(chroma) => write!(
+                f,
+                "is not neutral: its chroma is {chroma:.1}, and at most {NEUTRAL_CHROMA} is allowed. Use a grey, white or black area"
+            ),
+            Self::TooDark => f.write_str("is too dark. Use a lighter neutral area"),
+            Self::Input(text) => f.write_str(text),
+        }
+    }
+}
+
+/// Why a saved reading cannot be used.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadingProblem {
+    /// Name of the reference that cannot be used.
+    pub reference: String,
+    pub problem: ReferenceProblem,
+}
+
+impl Display for ReadingProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        write!(f, "the reference {} {}", self.reference, self.problem)
+    }
+}
+
+/// A paint that was asked for and is not exactly one known paint.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NoMatch {
+    Several {
+        wanted: String,
+        paints: Vec<String>,
+    },
+    /// With the most similar paints.
+    Unknown {
+        wanted: String,
+        closest: Vec<String>,
+    },
+}
+
+impl Display for NoMatch {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::Several { wanted, paints } => write!(
+                f,
+                "\"{wanted}\" matches {} paints: {}. Give the code",
+                paints.len(),
+                paints.join("; ")
+            ),
+            Self::Unknown { wanted, closest } if closest.is_empty() => write!(
+                f,
+                "no paint matches \"{wanted}\". Search with paint_search, or add it with shelf_add and details"
+            ),
+            Self::Unknown { wanted, closest } => write!(
+                f,
+                "no paint matches \"{wanted}\". Closest: {}. To add a paint that is not in the catalogue, use shelf_add with details",
+                closest.join("; ")
+            ),
+        }
+    }
+}
+
+/// Why a tile was not measured, or why it is not settled which paint it is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TileProblem {
+    Area(AreaProblem),
+    Overexposed,
+    TooDark,
+    IsReference,
+    NoMatch(NoMatch),
+}
+
+impl Display for TileProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::Area(problem) => problem.fmt(f),
+            Self::Overexposed => {
+                f.write_str("overexposed. Take the photo with less light, or avoid the glare")
+            }
+            Self::TooDark => {
+                f.write_str("too dark in the photo to measure. Take the photo with more light")
+            }
+            Self::IsReference => {
+                f.write_str("this paint is a reference of the photo, so it cannot be measured here")
+            }
+            Self::NoMatch(problem) => problem.fmt(f),
+        }
+    }
+}
+
+/// What to know about the colours measured in a photo.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MeasureWarning {
+    OtherProfile,
+    /// The colour of this reference is only known from its chart.
+    ChartReference(String),
+    EstimatedReference(String),
+    UnevenLight,
+    OneReference,
+}
+
+impl Display for MeasureWarning {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::OtherProfile => f.write_str(
+                "The photo has another colour profile than sRGB, so colours can be off. Export it as sRGB next time.",
+            ),
+            Self::ChartReference(name) => write!(
+                f,
+                "The colour of {name} is only known from its chart. Measure it with a grey card, or set its measured_colour."
+            ),
+            Self::EstimatedReference(name) => write!(
+                f,
+                "The colour of the reference ({name}) is an estimate. A reference with a known colour helps next time."
+            ),
+            Self::UnevenLight => f.write_str(
+                "The light is uneven across the card. Turn the card or move the lamp away next time.",
+            ),
+            Self::OneReference => f.write_str(
+                "With one reference area, light that changes across the card is not seen. Name one at each end next time.",
+            ),
+        }
+    }
+}
+
+/// A detail that is needed to add a paint that is not in the catalogue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Missing {
+    Vendor,
+    Code,
+    Name,
+    ProductType,
+    ChartColour,
+}
+
+impl Display for Missing {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        f.write_str(match self {
+            Self::Vendor => "vendor",
+            Self::Code => "code",
+            Self::Name => "name",
+            Self::ProductType => "product_type",
+            Self::ChartColour => "chart_colour",
+        })
+    }
+}
+
+/// Why a request was refused. Nothing was changed then.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Problem {
+    Picture(PictureProblem),
+    Reference {
+        /// Number in the request, from 1.
+        number: usize,
+        name: Option<String>,
+        problem: ReferenceProblem,
+    },
+    NoMatch(NoMatch),
+    /// With the reason for each tile.
+    NoTileMeasured(String),
+    NothingToSave(String),
+    /// A project was changed since it was read.
+    ProjectChanged(String),
+    /// Only a call by an agent can cause it.
+    Call(String),
+}
+
+impl Display for Problem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::Picture(problem) => problem.fmt(f),
+            Self::Reference {
+                number,
+                name,
+                problem,
+            } => {
+                write!(f, "reference {number}")?;
+                if let Some(name) = name {
+                    write!(f, " ({name})")?;
+                }
+                let between = if problem.stands_alone() { ":" } else { "" };
+                write!(f, "{between} {problem}")
+            }
+            Self::NoMatch(problem) => problem.fmt(f),
+            Self::NoTileMeasured(reasons) => write!(f, "no tile can be measured.\n{reasons}"),
+            Self::NothingToSave(reasons) => {
+                write!(f, "nothing to save, and nothing was changed. {reasons}")
+            }
+            Self::ProjectChanged(name) => write!(
+                f,
+                "\"{name}\" was changed since it was read, or the revision is wrong. Nothing was changed. Open it again with project_open"
+            ),
+            Self::Call(text) => f.write_str(text),
+        }
+    }
+}
+
+impl From<String> for Problem {
+    fn from(text: String) -> Self {
+        Self::Call(text)
+    }
+}
+
+impl From<&str> for Problem {
+    fn from(text: &str) -> Self {
+        Self::Call(text.into())
+    }
+}
+
+impl From<PictureProblem> for Problem {
+    fn from(problem: PictureProblem) -> Self {
+        Self::Picture(problem)
+    }
+}
+
+impl From<NoMatch> for Problem {
+    fn from(problem: NoMatch) -> Self {
+        Self::NoMatch(problem)
+    }
+}
+
+impl From<PictureProblem> for String {
+    fn from(problem: PictureProblem) -> Self {
+        problem.to_string()
+    }
+}
+
+impl From<AreaProblem> for String {
+    fn from(problem: AreaProblem) -> Self {
+        problem.to_string()
+    }
+}

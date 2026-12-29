@@ -16,6 +16,7 @@ use crate::{
     },
     catalogue::{PaintRef, ResolvedPaint},
     colour::{Colour, Lab, delta_e, fits_screen},
+    message::PictureProblem,
     mixer::PigmentMixer,
     photo::Picture,
     reference::{Outline, Reading, STEP_LIMIT, read_areas},
@@ -298,7 +299,7 @@ pub struct Labelled {
     pub label: String,
     pub kind: PictureKind,
     pub id: String,
-    pub picture: Result<Picture, String>,
+    pub picture: Result<Picture, PictureProblem>,
 }
 
 /// The pictures that areas can be measured in, each file once.
@@ -587,7 +588,7 @@ pub(crate) fn measure(
             }
             Err(problem) => {
                 for placed in &mut own {
-                    placed.reading = Err(problem.clone());
+                    placed.reading = Err(problem.to_string());
                 }
             }
         }

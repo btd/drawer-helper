@@ -5,6 +5,7 @@ pub mod catalogue;
 pub mod colour;
 mod file;
 pub mod measure;
+pub mod message;
 pub mod mixer;
 pub mod photo;
 pub mod plan;

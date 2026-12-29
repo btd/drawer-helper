@@ -17,6 +17,11 @@ use paint_core::{
 const DRY_SWATCH: &str = "Check a dry swatch under your working light before painting the model.";
 const HOW_TO_ADD: &str = "Add paints with shelf_add, for example {\"paints\": [{\"vendor\": \"Vallejo\", \"code\": \"72.021\"}]}.";
 
+fn join(values: &[impl ToString], between: &str) -> String {
+    let texts: Vec<_> = values.iter().map(ToString::to_string).collect();
+    texts.join(between)
+}
+
 fn used(paint: &ResolvedPaint) -> &'static str {
     match paint.colour_used {
         Some(ColourUsed::Measured) => "measured colour",
@@ -115,7 +120,7 @@ pub fn added(wanted: &PaintRef, outcome: &AddOutcome) -> String {
         AddOutcome::Unknown { missing, closest } => {
             let mut text = format!(
                 "Not added: \"{wanted}\" is not in the catalogue. To add it anyway, also give: {}.",
-                missing.join(", ")
+                join(missing, ", ")
             );
             if !closest.is_empty() {
                 text += &format!(" Closest paints:\n{}", list(closest));
@@ -516,7 +521,7 @@ fn tile(tile: &Tile) -> String {
             }
         });
     }
-    parts.extend(tile.message.clone());
+    parts.extend(tile.message.as_ref().map(ToString::to_string));
     let name = tile.name();
     if parts.is_empty() {
         return format!("- {name}");
@@ -556,7 +561,7 @@ pub fn measured(measurement: &Measurement) -> String {
     if !measurement.warnings.is_empty() {
         parts.push(format!(
             "Warnings:\n- {}",
-            measurement.warnings.join("\n- ")
+            join(&measurement.warnings, "\n- ")
         ));
     }
     parts.push(
@@ -679,7 +684,8 @@ fn paint_readings(readings: &PaintReadings, in_detail: bool) -> String {
         }
         let what = match (r.colour, &r.message) {
             (Some(colour), _) => screen_hex(colour),
-            (None, message) => format!("left out: {}", message.as_deref().unwrap_or_default()),
+            (None, Some(problem)) => format!("left out: {problem}"),
+            (None, None) => "left out".into(),
         };
         let odd = if r.odd { ", far from the others" } else { "" };
         line += &format!("\n  - {} ({}): {what}{odd}", r.file, r.added);

@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     file::DataFile,
+    message::{PictureProblem, Problem},
     photo::{Picture, sha256},
     plan::{Labelled, Pictures, same_name},
     project::{Project, ProjectPicture, Shelf, StepAt, check_name, group, today},
@@ -17,6 +18,9 @@ use crate::{
 pub use crate::file::DataError;
 
 const LONGEST_SLUG: usize = 40;
+
+/// The label of a picture, and the picture if areas are measured in it.
+pub type OpenedPicture = (String, Result<Option<Picture>, PictureProblem>);
 
 /// A project as it was read.
 #[derive(Clone, Debug)]
@@ -79,7 +83,7 @@ pub struct ProjectStore {
 }
 
 fn request(message: String) -> DataError {
-    DataError::Request(message)
+    DataError::Request(Problem::Call(message))
 }
 
 impl Stored {
@@ -103,7 +107,7 @@ impl Stored {
     }
 
     /// Opens the copy of a picture. The error names the file and what is wrong.
-    pub fn open_picture(&self, picture: &ProjectPicture) -> Result<Picture, String> {
+    pub fn open_picture(&self, picture: &ProjectPicture) -> Result<Picture, PictureProblem> {
         let opened = Picture::open(&self.picture_file(picture));
         match opened {
             Ok(opened) if opened.id == picture.id => Ok(opened),
@@ -112,28 +116,27 @@ impl Stored {
         }
     }
 
-    fn damaged(&self, picture: &ProjectPicture) -> String {
-        format!(
-            "{} was changed or damaged. Adding the original file again repairs it",
-            self.picture_file(picture).display()
-        )
+    fn damaged(&self, picture: &ProjectPicture) -> PictureProblem {
+        PictureProblem::CopyChanged {
+            file: self.picture_file(picture).display().to_string(),
+        }
     }
 
     /// Checks a copy without decoding it.
-    pub(crate) fn check_copy(&self, picture: &ProjectPicture) -> Result<(), String> {
+    pub(crate) fn check_copy(&self, picture: &ProjectPicture) -> Result<(), PictureProblem> {
         let file = self.picture_file(picture);
         match fs::read(&file) {
             Ok(bytes) if sha256(&bytes) == picture.id => Ok(()),
             Ok(_) => Err(self.damaged(picture)),
-            Err(e) => Err(format!(
-                "cannot open {}: {e}. Adding the original file again repairs it",
-                file.display()
-            )),
+            Err(e) => Err(PictureProblem::CopyMissing {
+                file: file.display().to_string(),
+                detail: e.to_string(),
+            }),
         }
     }
 
     /// The pictures that areas are measured in, and whether the other copies are intact.
-    pub fn open_pictures(&self) -> Vec<(String, Result<Option<Picture>, String>)> {
+    pub fn open_pictures(&self) -> Vec<OpenedPicture> {
         let open = |picture: &ProjectPicture| {
             if self.project.is_used(picture) {
                 return self.open_picture(picture).map(Some);
@@ -153,7 +156,7 @@ impl Stored {
             picture: if needed(picture) {
                 self.open_picture(picture)
             } else {
-                Err("it was not opened".into())
+                Err(PictureProblem::Skipped)
             },
         };
         Pictures {
@@ -164,9 +167,7 @@ impl Stored {
 }
 
 fn changed(name: &str) -> DataError {
-    request(format!(
-        "\"{name}\" was changed since it was read, or the revision is wrong. Nothing was changed. Open it again with project_open"
-    ))
+    DataError::Request(Problem::ProjectChanged(name.to_owned()))
 }
 
 impl ProjectStore {

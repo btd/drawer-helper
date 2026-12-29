@@ -7,8 +7,9 @@ use serde::Serialize;
 use crate::{
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e},
+    message::{MeasureWarning, Problem, ReferenceProblem, TileProblem},
     photo::{Area, Light, Picture, reference_photo_problem, too_dark_to_measure},
-    shelf::{ShelfError, ShelfStore, no_match_message},
+    shelf::{ShelfError, ShelfStore, no_match},
     swatches::{PaintId, Reference, Source, Swatches, Truth, reference_name},
 };
 
@@ -63,7 +64,7 @@ pub struct Tile {
     pub colour: Option<Lab>,
     pub chart_delta_e: Option<f64>,
     pub matches: Vec<ResolvedPaint>,
-    pub message: Option<String>,
+    pub message: Option<TileProblem>,
     pub warnings: Vec<TileWarning>,
     pub(crate) area: Area,
     pub(crate) raw: Option<[f64; 3]>,
@@ -92,7 +93,7 @@ pub struct Measurement {
     pub saved_before: bool,
     pub references: Vec<MeasuredReference>,
     pub tiles: Vec<Tile>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<MeasureWarning>,
 }
 
 impl Measurement {
@@ -104,9 +105,9 @@ impl Measurement {
 pub(crate) fn reasons(tiles: &[Tile]) -> String {
     let reasons: Vec<_> = tiles
         .iter()
-        .map(|t| {
-            let message = t.message.as_deref().unwrap_or("which paint is it?");
-            format!("tile {}: {message}", t.number)
+        .map(|t| match &t.message {
+            Some(problem) => format!("tile {}: {problem}", t.number),
+            None => format!("tile {}: which paint is it?", t.number),
         })
         .collect();
     reasons.join("\n")
@@ -125,9 +126,9 @@ pub(crate) fn measure(
     swatches: &Swatches,
     paints: &[ResolvedPaint],
     request: &MeasureRequest,
-) -> Result<Measurement, String> {
+) -> Result<Measurement, Problem> {
     if request.references.is_empty() {
-        return Err(no_reference(swatches, paints));
+        return Err(no_reference(swatches, paints).into());
     }
     if request.tiles.is_empty() {
         return Err("no tiles given. Example: {\"paint\": {\"vendor\": \"Vallejo\", \"code\": \"72.021\"}, \"area\": [0.41, 0.49, 0.56, 0.55]}".into());
@@ -136,36 +137,35 @@ pub(crate) fn measure(
     let truth = Truth::new(swatches, paints);
     let mut warnings = Vec::new();
     if !picture.known_profile {
-        warnings.push(
-            "The photo has another colour profile than sRGB, so colours can be off. Export it as sRGB next time."
-                .to_owned(),
-        );
+        warnings.push(MeasureWarning::OtherProfile);
     }
 
     let mut references = Vec::new();
     let mut light = Vec::new();
     for (index, input) in request.references.iter().enumerate() {
         let number = index + 1;
-        let mut reference =
-            read_reference(input, paints).map_err(|e| format!("reference {number}: {e}"))?;
+        let refused = |name: Option<&String>, problem| Problem::Reference {
+            number,
+            name: name.cloned(),
+            problem,
+        };
+        let mut reference = read_reference(input, paints).map_err(|e| refused(None, e))?;
         let paint = reference.paint.as_ref().and_then(|p| truth.paint(p));
         let name = reference_name(&reference, paint);
-        let place = |e: String| format!("reference {number} ({name}) {e}");
+        let named = |problem| refused(Some(&name), problem);
         let sample = picture
             .sample(&input.area)
-            .map_err(|e| format!("reference {number} ({name}): {e}"))?;
+            .map_err(|e| named(ReferenceProblem::Area(e)))?;
         if let Some(problem) = reference_photo_problem(&sample) {
-            return Err(place(problem.into()));
+            return Err(named(problem));
         }
         reference.raw = sample.raw;
-        let (colour, source) = truth.of(&reference).map_err(place)?;
+        let (colour, source) = truth.of(&reference).map_err(named)?;
         let warning = match source {
-            Source::Chart => Some(format!(
-                "The colour of {name} is only known from its chart. Measure it with a grey card, or set its measured_colour."
-            )),
-            Source::Given { estimated: true } => Some(format!(
-                "The colour of the reference ({name}) is an estimate. A reference with a known colour helps next time."
-            )),
+            Source::Chart => Some(MeasureWarning::ChartReference(name.clone())),
+            Source::Given { estimated: true } => {
+                Some(MeasureWarning::EstimatedReference(name.clone()))
+            }
             _ => None,
         };
         warnings.extend(warning.filter(|w| !warnings.contains(w)));
@@ -175,15 +175,9 @@ pub(crate) fn measure(
     let light_references = light.len();
     let light = Light::new(&light);
     if light.is_uneven() {
-        warnings.push(
-            "The light is uneven across the card. Turn the card or move the lamp away next time."
-                .into(),
-        );
+        warnings.push(MeasureWarning::UnevenLight);
     } else if light_references == 1 {
-        warnings.push(
-            "With one reference area, light that changes across the card is not seen. Name one at each end next time."
-                .into(),
-        );
+        warnings.push(MeasureWarning::OneReference);
     }
 
     let is_reference = |paint: &ResolvedPaint| {
@@ -198,16 +192,14 @@ pub(crate) fn measure(
             let mut tile = settle(index + 1, input, paints);
             if tile.paint.as_ref().is_some_and(is_reference) {
                 tile.outcome = Outcome::NotMeasured;
-                tile.message = Some(
-                    "this paint is a reference of the photo, so it cannot be measured here".into(),
-                );
+                tile.message = Some(TileProblem::IsReference);
                 return tile;
             }
             read_tile(tile, &picture, &light)
         })
         .collect();
     if tiles.iter().all(|t| t.outcome == Outcome::NotMeasured) {
-        return Err(format!("no tile can be measured.\n{}", reasons(&tiles)));
+        return Err(Problem::NoTileMeasured(reasons(&tiles)));
     }
     Ok(Measurement {
         saved_before: swatches.photos.iter().any(|p| p.id == picture.id),
@@ -233,17 +225,26 @@ fn no_reference(swatches: &Swatches, paints: &[ResolvedPaint]) -> String {
     message
 }
 
-fn read_reference(input: &ReferenceInput, paints: &[ResolvedPaint]) -> Result<Reference, String> {
+fn read_reference(
+    input: &ReferenceInput,
+    paints: &[ResolvedPaint],
+) -> Result<Reference, ReferenceProblem> {
     let paint = match (&input.paint, &input.colour) {
         (Some(wanted), None) => match look_up(paints, wanted) {
             Lookup::One(paint) => Some(PaintId::of(paint)),
-            other => return Err(no_match_message(wanted, &other)),
+            other => return Err(ReferenceProblem::NoMatch(no_match(wanted, &other))),
         },
         (None, Some(_)) => None,
-        _ => return Err("give exactly one of paint and colour".into()),
+        _ => {
+            return Err(ReferenceProblem::Input(
+                "give exactly one of paint and colour",
+            ));
+        }
     };
     if paint.is_some() && (input.label.is_some() || input.estimated.is_some()) {
-        return Err("label and estimated are only allowed with colour".into());
+        return Err(ReferenceProblem::Input(
+            "label and estimated are only allowed with colour",
+        ));
     }
     Ok(Reference {
         paint,
@@ -283,22 +284,25 @@ fn settle(number: usize, input: &TileInput, paints: &[ResolvedPaint]) -> Tile {
         }
         Lookup::Several(found) | Lookup::None(found) => {
             tile.matches = found.iter().map(|p| (*p).clone()).collect();
-            tile.message = Some(no_match_message(wanted, &lookup));
+            tile.message = Some(TileProblem::NoMatch(no_match(wanted, &lookup)));
         }
     }
     tile
 }
 
 fn read_tile(mut tile: Tile, picture: &Picture, light: &Light) -> Tile {
-    let sample = picture.sample(&tile.area).and_then(|sample| {
-        if sample.overexposed {
-            Err("overexposed. Take the photo with less light, or avoid the glare".into())
-        } else if too_dark_to_measure(sample.raw) {
-            Err("too dark in the photo to measure. Take the photo with more light".into())
-        } else {
-            Ok(sample)
-        }
-    });
+    let sample = picture
+        .sample(&tile.area)
+        .map_err(TileProblem::Area)
+        .and_then(|sample| {
+            if sample.overexposed {
+                Err(TileProblem::Overexposed)
+            } else if too_dark_to_measure(sample.raw) {
+                Err(TileProblem::TooDark)
+            } else {
+                Ok(sample)
+            }
+        });
     let sample = match sample {
         Ok(sample) => sample,
         Err(message) => {

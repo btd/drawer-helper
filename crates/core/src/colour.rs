@@ -157,8 +157,91 @@ pub fn fits_screen(lab: Lab) -> bool {
         .all(|v| (-1e-4..=1.0 + 1e-4).contains(v))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Strength {
+    Slightly,
+    Plain,
+    Much,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Lighter,
+    Darker,
+    MoreColourful,
+    Duller,
+    Pinker,
+    Redder,
+    MoreOrange,
+    Yellower,
+    Greener,
+    Bluer,
+    MorePurple,
+}
+
+impl Direction {
+    pub const ALL: [Self; 11] = [
+        Self::Lighter,
+        Self::Darker,
+        Self::MoreColourful,
+        Self::Duller,
+        Self::Pinker,
+        Self::Redder,
+        Self::MoreOrange,
+        Self::Yellower,
+        Self::Greener,
+        Self::Bluer,
+        Self::MorePurple,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lighter => "lighter",
+            Self::Darker => "darker",
+            Self::MoreColourful => "more colourful",
+            Self::Duller => "duller",
+            Self::Pinker => "pinker",
+            Self::Redder => "redder",
+            Self::MoreOrange => "more orange",
+            Self::Yellower => "yellower",
+            Self::Greener => "greener",
+            Self::Bluer => "bluer",
+            Self::MorePurple => "more purple",
+        }
+    }
+}
+
+/// How a colour differs from another one: one to three parts, the largest first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Difference(pub Vec<(Strength, Direction)>);
+
+impl std::fmt::Display for Difference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let words = self.0.iter().map(|(strength, direction)| {
+            let word = direction.name();
+            match strength {
+                Strength::Slightly => format!("slightly {word}"),
+                Strength::Plain => word.to_owned(),
+                Strength::Much => format!("much {word}"),
+            }
+        });
+        let words: Vec<String> = words.collect();
+        match words.as_slice() {
+            [rest @ .., last] if !rest.is_empty() => {
+                write!(f, "{} and {last}", rest.join(", "))
+            }
+            _ => f.write_str(&words.join("")),
+        }
+    }
+}
+
 /// How `mix` differs from `target`, for example "duller and slightly darker".
 pub fn describe_difference(target: Lab, mix: Lab) -> String {
+    difference(target, mix).to_string()
+}
+
+/// How `mix` differs from `target`.
+pub fn difference(target: Lab, mix: Lab) -> Difference {
     // Smaller steps than this are hard to see.
     const VISIBLE: f64 = 1.0;
     // Below this chroma a colour is a grey without a clear hue.
@@ -178,45 +261,48 @@ pub fn describe_difference(target: Lab, mix: Lab) -> String {
     let mut parts = [
         (
             lightness.abs(),
-            if lightness > 0.0 { "lighter" } else { "darker" },
+            if lightness > 0.0 {
+                Direction::Lighter
+            } else {
+                Direction::Darker
+            },
         ),
         (
             colourfulness.abs(),
             if colourfulness > 0.0 {
-                "more colourful"
+                Direction::MoreColourful
             } else {
-                "duller"
+                Direction::Duller
             },
         ),
         (hue_shift.abs(), next_hue(hue(target), turn > 0.0)),
     ];
     parts.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let words: Vec<String> = parts
-        .iter()
+    let seen = parts
+        .into_iter()
         .enumerate()
-        .filter(|(i, (size, _))| *i == 0 || *size >= VISIBLE)
-        .map(|(_, (size, word))| match size {
-            s if *s < 4.0 => format!("slightly {word}"),
-            s if *s < 12.0 => (*word).to_owned(),
-            _ => format!("much {word}"),
-        })
-        .collect();
-    match words.as_slice() {
-        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => words.join(""),
-    }
+        .filter(|(i, (size, _))| *i == 0 || *size >= VISIBLE);
+    let part = |(_, (size, direction))| {
+        let strength = match size {
+            s if s < 4.0 => Strength::Slightly,
+            s if s < 12.0 => Strength::Plain,
+            _ => Strength::Much,
+        };
+        (strength, direction)
+    };
+    Difference(seen.map(part).collect())
 }
 
 /// The hue a colour moves towards when its CIELAB hue angle grows or shrinks.
-fn next_hue(hue: f64, grows: bool) -> &'static str {
-    const HUES: [(f64, &str); 7] = [
-        (0.0, "pinker"),
-        (35.0, "redder"),
-        (65.0, "more orange"),
-        (95.0, "yellower"),
-        (150.0, "greener"),
-        (265.0, "bluer"),
-        (315.0, "more purple"),
+fn next_hue(hue: f64, grows: bool) -> Direction {
+    const HUES: [(f64, Direction); 7] = [
+        (0.0, Direction::Pinker),
+        (35.0, Direction::Redder),
+        (65.0, Direction::MoreOrange),
+        (95.0, Direction::Yellower),
+        (150.0, Direction::Greener),
+        (265.0, Direction::Bluer),
+        (315.0, Direction::MorePurple),
     ];
     // A hue that is almost reached already does not describe the direction.
     const REACHED: f64 = 12.0;
@@ -226,5 +312,5 @@ fn next_hue(hue: f64, grows: bool) -> &'static str {
     };
     HUES.iter()
         .min_by(|a, b| away(a.0).total_cmp(&away(b.0)))
-        .map_or("", |(_, word)| word)
+        .map_or(Direction::Pinker, |(_, direction)| *direction)
 }

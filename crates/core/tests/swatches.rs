@@ -273,6 +273,7 @@ fn a_tile_of_the_reference_paint_is_refused() {
             .message
             .as_ref()
             .unwrap()
+            .to_string()
             .contains("reference")
     );
 }
@@ -304,6 +305,7 @@ fn unsettled_tiles_are_not_saved() {
             .message
             .as_ref()
             .unwrap()
+            .to_string()
             .contains("shelf_add")
     );
     assert!(s.store.save_photo(&all).is_err());
@@ -597,6 +599,7 @@ fn readings_without_a_usable_reference_are_left_out() {
             .message
             .as_ref()
             .unwrap()
+            .to_string()
             .contains("not neutral")
     );
     assert!(readings[0].colour.is_none() && readings[1].colour.is_some());
@@ -612,5 +615,12 @@ fn readings_without_a_usable_reference_are_left_out() {
     );
     assert_eq!(paint(&store, "72.021").colour_used, Some(ColourUsed::Chart));
     let readings = &store.readings().unwrap()[0].readings;
-    assert!(readings[0].message.as_ref().unwrap().contains("no colour"));
+    assert!(
+        readings[0]
+            .message
+            .as_ref()
+            .unwrap()
+            .to_string()
+            .contains("no colour")
+    );
 }

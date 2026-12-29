@@ -132,7 +132,12 @@ fn four_references_correct_light_that_changes_over_the_card() {
         .measure(&request(&path, references, tiles()))
         .unwrap();
     assert!(worst(&result) < 1.0, "{}", worst(&result));
-    assert!(result.warnings.iter().any(|w| w.contains("uneven")));
+    assert!(
+        result
+            .warnings
+            .iter()
+            .any(|w| w.to_string().contains("uneven"))
+    );
 }
 
 #[test]
@@ -332,7 +337,7 @@ fn uneven_light_gives_a_warning() {
         ];
         let request = request(&path, references, vec![tile(cell(2, 2), "72.021")]);
         let warnings = store_in(dir.path()).measure(&request).unwrap().warnings;
-        warnings.iter().any(|w| w.contains("uneven"))
+        warnings.iter().any(|w| w.to_string().contains("uneven"))
     };
     assert!(!warned(0.8 / 1.13));
     assert!(warned(0.8 / 1.17));
@@ -418,7 +423,7 @@ fn another_colour_profile_gives_a_warning() {
             vec![tile(cell(2, 2), "72.021")],
         );
         let warnings = store_in(dir.path()).measure(&request).unwrap().warnings;
-        warnings.iter().any(|w| w.contains("profile"))
+        warnings.iter().any(|w| w.to_string().contains("profile"))
     };
     assert!(warned(b"desc Display P3"));
     assert!(!warned(b"desc sRGB IEC61966-2.1"));

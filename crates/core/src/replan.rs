@@ -11,13 +11,12 @@ use crate::{
     catalogue::ResolvedPaint,
     colour::{Colour, delta_e},
     mixer::PigmentMixer,
-    photo::Picture,
     plan::{
         NotPlanned, PictureInput, Pictures, PlanArea, PlanStep, SavedShare, Step, check_names,
         measure, problems, same_name, solve_areas,
     },
     project::{Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
-    projects::{Stored, lost},
+    projects::{OpenedPicture, Stored, lost},
 };
 
 /// A chosen recipe stays while the colour it was chosen for moves less than this.
@@ -105,7 +104,7 @@ pub struct Replanned {
     pub project: Project,
     pub pictures: Pictures,
     /// The pictures as `Project::view` takes them.
-    pub opened: Vec<(String, Result<Option<Picture>, String>)>,
+    pub opened: Vec<OpenedPicture>,
     /// Steps of newly planned and removed areas. Steps that stay the same are left out.
     pub changes: Vec<StepChange>,
 }

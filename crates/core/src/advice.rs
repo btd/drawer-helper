@@ -8,7 +8,7 @@ use crate::{
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
     colour::{Lab, delta_e, describe_difference},
     mixer::PigmentMixer,
-    shelf::no_match_message,
+    shelf::no_match,
     solver::{self, NEAR_LIMIT, THIRD_PAINT_MARGIN, Verdict},
 };
 
@@ -104,7 +104,7 @@ pub fn find_paint<'a>(
             paint.label()
         )),
         Lookup::One(paint) => Ok(paint),
-        other => Err(no_match_message(wanted, &other)),
+        other => Err(no_match(wanted, &other).to_string()),
     }
 }
 

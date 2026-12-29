@@ -15,7 +15,7 @@ use paint_core::{
     plan::{AreaPlan, PaintPlan, PlanRequest, PlanStep, plan},
     projects::ProjectStore,
     render,
-    shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match_message},
+    shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
     swatches::{PaintReadings, Photo, Reference},
 };
 use rmcp::{
@@ -582,7 +582,7 @@ fn swatch_measure(store: &ShelfStore, input: SwatchInput) -> Result<Answer, Stri
                 "saved_before": measurement.saved_before,
             },
             "tiles": measurement.tiles.iter().map(tile_data).collect::<Vec<_>>(),
-            "warnings": measurement.warnings,
+            "warnings": measurement.warnings.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
         images,
     })
@@ -606,7 +606,7 @@ fn tile_data(tile: &Tile) -> Value {
         data["matches"] = json!(tile.matches);
     }
     if let Some(message) = &tile.message {
-        data["message"] = json!(message);
+        data["message"] = json!(message.to_string());
     }
     data
 }
@@ -623,7 +623,7 @@ fn swatch_list(store: &ShelfStore, input: SwatchListInput) -> Result<Answer, Str
             let paints = store.paints().map_err(|e| e.to_string())?;
             let paint = match look_up(&paints, wanted) {
                 Lookup::One(paint) => paint.clone(),
-                other => return Err(no_match_message(wanted, &other)),
+                other => return Err(no_match(wanted, &other).to_string()),
             };
             readings.retain(|r| r.paint.is_same(&paint.vendor, &paint.code));
             let own = |photo: &Photo| {
@@ -685,7 +685,9 @@ fn readings_data(paint: &PaintReadings) -> Value {
                 json!({ "photo": r.photo, "file": r.file, "added": r.added, "odd": r.odd });
             match (r.colour, &r.message) {
                 (Some(colour), _) => data["colour"] = json!(screen_hex(colour)),
-                (None, message) => data["message"] = json!(message),
+                (None, message) => {
+                    data["message"] = json!(message.as_ref().map(ToString::to_string));
+                }
             }
             data
         })

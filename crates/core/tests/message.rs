@@ -86,11 +86,7 @@ fn measuring(texts: &mut Texts, dir: &Path) {
         ..grey_reference(cell(0, 0), 190)
     };
     let two = vec![estimated, grey_reference(cell(4, 4), 190)];
-    texts.measured(
-        "warnings",
-        &store,
-        &request(&photo, two, vec![good()]),
-    );
+    texts.measured("warnings", &store, &request(&photo, two, vec![good()]));
     let chart = vec![paint_reference(cell(0, 0), "72.050")];
     let own = vec![good(), tile(cell(2, 2), "72.050")];
     texts.measured("chart reference", &store, &request(&photo, chart, own));
@@ -102,7 +98,10 @@ fn measuring(texts: &mut Texts, dir: &Path) {
         ("bright in the photo", vec![grey_reference(cell(3, 1), 190)]),
         ("small reference", vec![grey_reference(small, 190)]),
         ("colourful", vec![paint_reference(cell(0, 0), "72.008")]),
-        ("without colour", vec![paint_reference(cell(0, 0), "70.520")]),
+        (
+            "without colour",
+            vec![paint_reference(cell(0, 0), "70.520")],
+        ),
         ("unknown", vec![paint_reference(cell(0, 0), "99.999")]),
         ("neither", vec![ReferenceInput::default()]),
         (

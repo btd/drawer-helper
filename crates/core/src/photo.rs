@@ -1,7 +1,12 @@
 //! Opens a photo, samples areas of it and corrects its light. Knows nothing about paints or files
 //! of the application.
 
-use std::{fmt::Write as _, fs, io::Cursor, path::Path};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::{self, Cursor},
+    path::Path,
+};
 
 use image::{
     DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbImage, metadata::Orientation,
@@ -11,16 +16,19 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::colour::{Lab, delta_e, linear_rgb};
+use crate::{
+    colour::{Lab, delta_e, linear_rgb},
+    message::{AreaProblem, PictureProblem, ReferenceProblem},
+};
 
 /// Share of an area that is sampled, so that tilted cards and rough edges do no harm.
 const INNER: f64 = 0.6;
-const MIN_PIXELS: u32 = 8;
+pub(crate) const MIN_PIXELS: u32 = 8;
 const OVEREXPOSED: u8 = 250;
 const OVEREXPOSED_SHARE: f64 = 0.05;
 const DARK_PAINT: f64 = 3.0;
 const DARK_REFERENCE: f64 = 30.0;
-const NEUTRAL_CHROMA: f64 = 10.0;
+pub(crate) const NEUTRAL_CHROMA: f64 = 10.0;
 const UNEVEN_LIMIT: f64 = 2.5;
 const UNEVEN_LIGHT: f64 = 0.15;
 
@@ -29,16 +37,13 @@ const UNEVEN_LIGHT: f64 = 0.15;
 pub struct Area(pub [f64; 4]);
 
 impl Area {
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), AreaProblem> {
         let [left, top, right, bottom] = self.0;
         let inside = self.0.iter().all(|v| (0.0..=1.0).contains(v));
         if inside && left < right && top < bottom {
             return Ok(());
         }
-        Err(format!(
-            "area {:?} is not valid. Give [left, top, right, bottom] as fractions from 0 to 1 of the upright photo, for example [0.41, 0.49, 0.56, 0.55]",
-            self.0
-        ))
+        Err(AreaProblem::Invalid(*self))
     }
 
     fn inner(&self) -> Self {
@@ -92,25 +97,28 @@ pub(crate) struct Sample {
 }
 
 impl Picture {
-    pub fn open(path: &Path) -> Result<Self, String> {
-        let name = path.display();
-        let bytes = fs::read(path)
-            .map_err(|e| format!("cannot open {name}: {e}{}", wsl_hint(path, cfg!(windows))))?;
+    pub fn open(path: &Path) -> Result<Self, PictureProblem> {
+        let name = || path.display().to_string();
+        let not_opened = |e: io::Error| PictureProblem::NotOpened {
+            file: name(),
+            detail: e.to_string(),
+            linux_path: is_linux_path(path, cfg!(windows)),
+        };
+        let bytes = fs::read(path).map_err(not_opened)?;
         let reader = ImageReader::new(Cursor::new(&bytes))
             .with_guessed_format()
-            .map_err(|e| format!("cannot open {name}: {e}"))?;
+            .map_err(not_opened)?;
         let format = reader.format().filter(|format| {
             matches!(
                 format,
                 ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
             )
         });
-        let format = format.ok_or_else(|| {
-            format!(
-                "{name} is not in a supported format. Use JPEG, PNG or WebP. Export a HEIC photo as JPEG first"
-            )
-        })?;
-        let damaged = |e: image::ImageError| format!("cannot read the picture in {name}: {e}");
+        let format = format.ok_or_else(|| PictureProblem::Unsupported { file: name() })?;
+        let damaged = |e: image::ImageError| PictureProblem::Unreadable {
+            file: name(),
+            detail: e.to_string(),
+        };
         let mut decoder = reader.into_decoder().map_err(damaged)?;
         let known_profile = decoder
             .icc_profile()
@@ -131,17 +139,16 @@ impl Picture {
         })
     }
 
-    pub(crate) fn sample(&self, area: &Area) -> Result<Sample, String> {
+    pub(crate) fn sample(&self, area: &Area) -> Result<Sample, AreaProblem> {
         area.check()?;
         let inner = area.inner();
         let [x0, y0, x1, y1] = self.pixels(&inner);
         if x1 - x0 < MIN_PIXELS || y1 - y0 < MIN_PIXELS {
-            return Err(format!(
-                "area {:?} is too small. Its inner part must have at least {MIN_PIXELS} × {MIN_PIXELS} pixels, but has {} × {}",
-                area.0,
-                x1 - x0,
-                y1 - y0
-            ));
+            return Err(AreaProblem::TooSmall {
+                area: *area,
+                width: x1 - x0,
+                height: y1 - y0,
+            });
         }
         let mut bright = 0;
         for y in y0..y1 {
@@ -211,12 +218,8 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
 }
 
 /// A Windows program started from WSL gets paths it cannot open.
-fn wsl_hint(path: &Path, windows: bool) -> &'static str {
-    if windows && path.to_string_lossy().starts_with('/') {
-        ". This is a Windows program. In WSL, convert the path with wslpath -w first"
-    } else {
-        ""
-    }
+fn is_linux_path(path: &Path, windows: bool) -> bool {
+    windows && path.to_string_lossy().starts_with('/')
 }
 
 fn is_srgb(profile: &[u8]) -> bool {
@@ -229,26 +232,24 @@ pub(crate) fn too_dark_to_measure(raw: [f64; 3]) -> bool {
 }
 
 /// Why a colour cannot serve as the true colour of a reference.
-pub(crate) fn reference_problem(colour: Lab) -> Option<String> {
+pub(crate) fn reference_problem(colour: Lab) -> Option<ReferenceProblem> {
     let chroma = colour.a.hypot(colour.b);
     if chroma > NEUTRAL_CHROMA {
-        return Some(format!(
-            "is not neutral: its chroma is {chroma:.1}, and at most {NEUTRAL_CHROMA} is allowed. Use a grey, white or black area"
-        ));
+        return Some(ReferenceProblem::NotNeutral(chroma));
     }
     let darkest = linear(DARK_REFERENCE);
     linear_rgb(colour)
         .iter()
         .any(|v| *v < darkest)
-        .then(|| "is too dark. Use a lighter neutral area".into())
+        .then_some(ReferenceProblem::TooDark)
 }
 
 /// Why the photo values of a reference cannot be used.
-pub(crate) fn reference_photo_problem(sample: &Sample) -> Option<&'static str> {
+pub(crate) fn reference_photo_problem(sample: &Sample) -> Option<ReferenceProblem> {
     if sample.overexposed {
-        Some("is overexposed. Take the photo with less light or a shorter exposure")
+        Some(ReferenceProblem::OverexposedInPhoto)
     } else if sample.raw.iter().any(|v| *v < DARK_REFERENCE) {
-        Some("is too dark in the photo. Take the photo with more light")
+        Some(ReferenceProblem::DarkInPhoto)
     } else {
         None
     }
@@ -358,8 +359,14 @@ mod tests {
     #[test]
     fn explains_linux_paths_to_a_windows_program() {
         let path = Path::new("/home/me/card.jpg");
-        assert!(wsl_hint(path, true).contains("wslpath -w"));
-        assert!(wsl_hint(path, false).is_empty());
-        assert!(wsl_hint(Path::new(r"C:\card.jpg"), true).is_empty());
+        assert!(is_linux_path(path, true));
+        assert!(!is_linux_path(path, false));
+        assert!(!is_linux_path(Path::new(r"C:\card.jpg"), true));
+        let problem = PictureProblem::NotOpened {
+            file: "/home/me/card.jpg".into(),
+            detail: "not found".into(),
+            linux_path: true,
+        };
+        assert!(problem.to_string().contains("wslpath -w"));
     }
 }
