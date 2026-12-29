@@ -3,8 +3,10 @@
 use paint_core::{
     advice::{Advice, Confidence, ListedPaint, Recipe, Report, TargetResult},
     catalogue::{ColourUsed, PaintRef, ResolvedPaint},
-    colour::screen_hex,
-    shelf::{AddOutcome, Updated},
+    colour::{delta_e, screen_hex},
+    measure::{Measurement, Outcome, Tile, TileWarning},
+    shelf::{AddOutcome, Change, Updated},
+    swatches::{PaintReadings, Photo, SavedPhoto},
 };
 
 const HOW_TO_ADD: &str = "Add paints with shelf_add, for example {\"paints\": [{\"vendor\": \"Vallejo\", \"code\": \"72.021\"}]}.";
@@ -12,6 +14,7 @@ const HOW_TO_ADD: &str = "Add paints with shelf_add, for example {\"paints\": [{
 fn used(paint: &ResolvedPaint) -> &'static str {
     match paint.colour_used {
         Some(ColourUsed::Measured) => "measured colour",
+        Some(ColourUsed::Photo) => "photo colour",
         Some(ColourUsed::Chart) => "chart colour",
         None => "no colour value",
     }
@@ -34,13 +37,28 @@ fn describe(paint: &ResolvedPaint) -> String {
         parts.push("cannot be mixed".into());
     }
     parts.push(format!("chart {}", colour(&paint.chart_colour)));
-    if paint.measured_colour.is_some() {
+    if paint.colour_used == Some(ColourUsed::Photo) {
+        parts.push(format!(
+            "photo colour {} from {} (used)",
+            hex(paint),
+            count(paint.photos, "photo")
+        ));
+    } else if paint.measured_colour.is_some() {
         parts.push(format!(
             "measured {} (used)",
             colour(&paint.measured_colour)
         ));
     }
     format!("{}: {}", paint.label(), parts.join(", "))
+}
+
+fn hex(paint: &ResolvedPaint) -> String {
+    paint.lab().map_or("no colour".into(), screen_hex)
+}
+
+fn count(number: usize, thing: &str) -> String {
+    let end = if number == 1 { "" } else { "s" };
+    format!("{number} {thing}{end}")
 }
 
 fn list(paints: &[impl std::borrow::Borrow<ResolvedPaint>]) -> String {
@@ -102,11 +120,18 @@ pub fn added(wanted: &PaintRef, outcome: &AddOutcome) -> String {
 }
 
 pub fn updated(updated: &Updated) -> String {
-    format!(
+    let mut text = format!(
         "Before: {}\nAfter: {}",
         describe(&updated.before),
         describe(&updated.after)
-    )
+    );
+    if updated.also_changed > 0 {
+        text += &format!(
+            "\n{} changed, because this one is a reference in their photos.",
+            count(updated.also_changed, "other paint")
+        );
+    }
+    text
 }
 
 pub fn notes(report: &Report) -> Vec<String> {
@@ -241,7 +266,9 @@ fn target(result: &TargetResult) -> String {
         && result.suggested.is_some()
         && result.confidence == Some(Confidence::Estimated)
     {
-        lines.push("Based on chart colours. Compare the pot or a swatch before buying.".into());
+        lines.push(
+            "Based on chart or photo colours. Compare the pot or a swatch before buying.".into(),
+        );
     }
     lines.join("\n")
 }
@@ -265,5 +292,239 @@ fn recipe(recipe: &Recipe) -> String {
         parts.join(" + "),
         screen_hex(recipe.predicted),
         recipe.delta_e
+    )
+}
+
+// Swatches
+
+fn tile(tile: &Tile) -> String {
+    let mut parts = Vec::new();
+    if let Some(colour) = tile.colour {
+        parts.push(format!("measured {}", screen_hex(colour)));
+    }
+    if let Some(paint) = &tile.paint
+        && tile.colour.is_some()
+    {
+        parts.push(match (&paint.chart_colour, tile.chart_delta_e) {
+            (Some(chart), Some(delta_e)) => {
+                format!("chart {}, delta E {delta_e:.1}", screen_hex(chart.lab()))
+            }
+            _ => "no chart colour".into(),
+        });
+    }
+    for warning in &tile.warnings {
+        parts.push(match warning {
+            TileWarning::Uneven => "uneven: thin or streaky coat, glare or shadow".into(),
+            TileWarning::SpecialFinish => {
+                "one colour cannot show its shine or see-through look".into()
+            }
+        });
+    }
+    parts.extend(tile.message.clone());
+    let name = tile.name();
+    if parts.is_empty() {
+        return format!("- {name}");
+    }
+    format!("- {name}: {}", parts.join("; "))
+}
+
+fn tiles<'a>(title: &str, tiles: impl Iterator<Item = &'a Tile>) -> Option<String> {
+    let lines: Vec<_> = tiles.map(tile).collect();
+    (!lines.is_empty()).then(|| format!("{title} ({}):\n{}", lines.len(), lines.join("\n")))
+}
+
+pub fn measured(measurement: &Measurement) -> String {
+    let mut names: Vec<_> = measurement
+        .references
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    names.dedup();
+    let mut parts = vec![format!(
+        "Reference: {} ({}).",
+        names.join(", "),
+        count(measurement.references.len(), "area")
+    )];
+    if measurement.saved_before {
+        parts.push(format!(
+            "{} was saved before. Saving it again replaces everything saved from it.",
+            measurement.picture.file
+        ));
+    }
+    parts.extend(tiles("Ready to save", measurement.with(Outcome::Measured)));
+    parts.extend(tiles("Unsure", measurement.with(Outcome::Unsure)));
+    parts.extend(tiles(
+        "Not measured",
+        measurement.with(Outcome::NotMeasured),
+    ));
+    if !measurement.warnings.is_empty() {
+        parts.push(format!(
+            "Warnings:\n- {}",
+            measurement.warnings.join("\n- ")
+        ));
+    }
+    parts.push(
+        "Colours from a photo are approximate. More photos improve them. Nothing is saved yet."
+            .into(),
+    );
+    parts.join("\n\n")
+}
+
+fn moved(change: &Change) -> f64 {
+    match (change.before.lab(), change.after.lab()) {
+        (Some(before), Some(after)) => delta_e(before, after),
+        (None, None) => 0.0,
+        _ => f64::INFINITY,
+    }
+}
+
+fn step(change: &Change) -> String {
+    let how_far = moved(change);
+    let distance = if how_far.is_finite() {
+        format!(", delta E {how_far:.1}")
+    } else {
+        String::new()
+    };
+    format!(
+        "- {}: {} ({}) → {} ({}, {}){distance}",
+        change.after.label(),
+        hex(&change.before),
+        used(&change.before),
+        hex(&change.after),
+        used(&change.after),
+        count(change.after.photos, "photo"),
+    )
+}
+
+pub fn photo_saved(saved: &SavedPhoto, readings: &[PaintReadings]) -> String {
+    const SHOWN: usize = 3;
+    let mut parts = vec![format!(
+        "{} updated from {}.",
+        count(saved.saved.len(), "paint"),
+        saved.file
+    )];
+    let mut largest: Vec<_> = saved.saved.iter().filter(|c| moved(c) > 0.0).collect();
+    largest.sort_by(|a, b| moved(b).total_cmp(&moved(a)));
+    if !largest.is_empty() {
+        let lines: Vec<_> = largest.iter().take(SHOWN).map(|c| step(c)).collect();
+        parts.push(format!("Largest changes:\n{}", lines.join("\n")));
+    }
+    let by_hand: Vec<_> = saved
+        .saved
+        .iter()
+        .filter(|c| c.after.colour_used == Some(ColourUsed::Measured))
+        .map(|c| c.after.label())
+        .collect();
+    if !by_hand.is_empty() {
+        parts.push(format!(
+            "Saved, but a colour given by hand is still used for: {}. Remove it with shelf_update and measured_colour null to use the photos.",
+            by_hand.join(", ")
+        ));
+    }
+    let odd: Vec<_> = readings
+        .iter()
+        .filter(|p| p.readings.iter().any(|r| r.odd && r.photo == saved.id))
+        .map(|p| p.paint.label())
+        .collect();
+    if !odd.is_empty() {
+        parts.push(format!(
+            "The reading from {} is far from the other photos for: {}. Check the tile, and correct or remove it if it is wrong.",
+            saved.file,
+            odd.join(", ")
+        ));
+    }
+    if !saved.removed.is_empty() {
+        parts.push(format!(
+            "No longer in this photo:\n{}",
+            list(&saved.removed)
+        ));
+    }
+    if saved.also_changed > 0 {
+        parts.push(format!(
+            "{} changed, because a paint in this photo is a reference in their photos.",
+            count(saved.also_changed, "other paint")
+        ));
+    }
+    parts.extend(tiles("Not saved", saved.not_saved.iter()));
+    parts.join("\n\n")
+}
+
+pub fn removed(changed: &[Change]) -> String {
+    let lines: Vec<_> = changed.iter().map(step).collect();
+    format!(
+        "Removed. {} changed:\n{}",
+        count(changed.len(), "paint"),
+        lines.join("\n")
+    )
+}
+
+fn paint_readings(readings: &PaintReadings, in_detail: bool) -> String {
+    let paint = &readings.paint;
+    let mut line = format!("- {}: ", paint.label());
+    line += &match readings.colour {
+        Some(colour) => format!("photo colour {}", screen_hex(colour)),
+        None => "no usable reading".into(),
+    };
+    if paint.colour_used == Some(ColourUsed::Measured) {
+        line += &format!(", but {} given by hand is used", hex(paint));
+    }
+    if let Some(chart) = &paint.chart_colour {
+        line += &format!(", chart {}", screen_hex(chart.lab()));
+    }
+    line += &format!(", {}", count(paint.photos, "photo"));
+    if let Some(spread) = readings.spread
+        && paint.photos > 1
+    {
+        line += &format!(", readings up to delta E {spread:.1} apart from it");
+    }
+    for r in &readings.readings {
+        if !in_detail && !r.odd && r.message.is_none() {
+            continue;
+        }
+        let what = match (r.colour, &r.message) {
+            (Some(colour), _) => screen_hex(colour),
+            (None, message) => format!("left out: {}", message.as_deref().unwrap_or_default()),
+        };
+        let odd = if r.odd { ", far from the others" } else { "" };
+        line += &format!("\n  - {} ({}): {what}{odd}", r.file, r.added);
+    }
+    line
+}
+
+pub fn readings(
+    readings: &[PaintReadings],
+    photos: &[&Photo],
+    asked: Option<&ResolvedPaint>,
+    in_detail: bool,
+) -> String {
+    const HOW_TO_START: &str = "Paint swatches, let them dry, and take a photo in even light together with something neutral grey, white or black whose colour is known, such as a grey primer. Then measure it with swatch_measure.";
+    match asked {
+        Some(paint) if readings.is_empty() => {
+            return format!("No readings yet.\n- {}\n{HOW_TO_START}", describe(paint));
+        }
+        None if photos.is_empty() => return format!("No readings yet. {HOW_TO_START}"),
+        _ => {}
+    }
+    let paints: Vec<_> = readings
+        .iter()
+        .map(|r| paint_readings(r, in_detail))
+        .collect();
+    let photos: Vec<_> = photos
+        .iter()
+        .map(|p| {
+            format!(
+                "- {} ({}, id {}): {}",
+                p.file,
+                p.added,
+                &p.id[..12],
+                count(p.readings.len(), "reading")
+            )
+        })
+        .collect();
+    format!(
+        "{} with readings:\n{}\n\nPhotos:\n{}",
+        count(readings.len(), "paint"),
+        paints.join("\n"),
+        photos.join("\n")
     )
 }

@@ -1,0 +1,710 @@
+//! Readings of paint colours from photos: the file, the colours that follow from it, and edits.
+//! Readings are stored uncorrected, so a better reference colour corrects them all.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use jiff::civil::Date;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::Value;
+
+use crate::{
+    catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
+    colour::{Colour, Lab, delta_e},
+    measure::{MeasureRequest, Outcome, Tile},
+    photo::{Area, Light, reference_problem},
+    shelf::{Change, ShelfError, ShelfStore, key, no_match_message},
+};
+
+const VERSION: u64 = 1;
+/// A reading further than this from the paint's colour is pointed out.
+const ODD_READING: f64 = 10.0;
+
+type Key = (String, String);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaintId {
+    pub vendor: String,
+    pub code: String,
+}
+
+impl PaintId {
+    pub(crate) fn of(paint: &ResolvedPaint) -> Self {
+        Self {
+            vendor: paint.vendor.clone(),
+            code: paint.code.clone(),
+        }
+    }
+
+    fn key(&self) -> Key {
+        key(&self.vendor, &self.code)
+    }
+}
+
+/// A neutral area: either a paint, or anything else with its colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reference {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<PaintId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Colour>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated: Option<bool>,
+    pub area: Area,
+    pub raw: [f64; 3],
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reading {
+    pub vendor: String,
+    pub code: String,
+    pub area: Area,
+    pub raw: [f64; 3],
+}
+
+impl Reading {
+    fn key(&self) -> Key {
+        key(&self.vendor, &self.code)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Photo {
+    pub id: String,
+    pub file: String,
+    pub added: String,
+    pub references: Vec<Reference>,
+    pub readings: Vec<Reading>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Swatches {
+    pub photos: Vec<Photo>,
+}
+
+// The file
+
+fn item<T: DeserializeOwned>(value: &Value) -> Result<T, String> {
+    serde_json::from_value(value.clone()).map_err(|e| e.to_string())
+}
+
+fn check_place(area: &Area, raw: [f64; 3]) -> Result<(), String> {
+    area.check()?;
+    if raw.iter().all(|v| (0.0..=255.0).contains(v)) {
+        Ok(())
+    } else {
+        Err("raw must be three numbers from 0 to 255".into())
+    }
+}
+
+fn check_reference(reference: &Reference, known: &HashSet<Key>) -> Result<(), String> {
+    match (&reference.paint, &reference.colour) {
+        (Some(paint), None) => {
+            if reference.label.is_some() || reference.estimated.is_some() {
+                return Err("label and estimated are only allowed with colour".into());
+            }
+            if !known.contains(&paint.key()) {
+                return Err("the paint is neither in the catalogue nor on the shelf".into());
+            }
+        }
+        (None, Some(_)) => {}
+        _ => return Err("exactly one of paint and colour is needed".into()),
+    }
+    check_place(&reference.area, reference.raw)
+}
+
+fn parse_photo(value: &Value, known: &HashSet<Key>) -> Result<Photo, String> {
+    let photo = value.as_object().ok_or("it must be a JSON object")?;
+    const FIELDS: [&str; 5] = ["id", "file", "added", "references", "readings"];
+    if let Some(field) = photo.keys().find(|k| !FIELDS.contains(&k.as_str())) {
+        return Err(format!("unknown field {field}"));
+    }
+    let text = |field: &str| {
+        let text = value.get(field).and_then(Value::as_str);
+        text.map(str::to_owned)
+            .ok_or_else(|| format!("{field} must be a text"))
+    };
+    let list = |field: &str| {
+        let list = value.get(field).and_then(Value::as_array);
+        list.filter(|l| !l.is_empty())
+            .ok_or_else(|| format!("{field} must be a list with at least one entry"))
+    };
+
+    let id = text("id")?;
+    let is_hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    if id.len() != 64 || !id.bytes().all(is_hex) {
+        return Err("id must be the SHA-256 of the photo as 64 lower-case hex digits".into());
+    }
+    let file = text("file")?;
+    if file.is_empty() || file.contains(['/', '\\']) {
+        return Err("file must be a file name without folder".into());
+    }
+    let added = text("added")?;
+    if added.len() != 10 || added.parse::<Date>().is_err() {
+        return Err("added must be a date such as 2026-12-29".into());
+    }
+
+    let mut references = Vec::new();
+    for (index, value) in list("references")?.iter().enumerate() {
+        let place = |e| format!("reference {}: {e}", index + 1);
+        let reference: Reference = item(value).map_err(place)?;
+        if let Err(problem) = check_reference(&reference, known) {
+            let name = reference_name(&reference, None);
+            return Err(format!("reference {} ({name}): {problem}", index + 1));
+        }
+        references.push(reference);
+    }
+    let mut readings = Vec::new();
+    for (index, value) in list("readings")?.iter().enumerate() {
+        let part = |field| value.get(field).and_then(Value::as_str).unwrap_or("?");
+        let name = format!("{} {}", part("vendor"), part("code"));
+        let place = |e| format!("reading {} ({name}): {e}", index + 1);
+        let reading: Reading = item(value).map_err(place)?;
+        let is_reference =
+            |r: &Reference| r.paint.as_ref().is_some_and(|p| p.key() == reading.key());
+        if !known.contains(&reading.key()) {
+            return Err(place(
+                "the paint is neither in the catalogue nor on the shelf".into(),
+            ));
+        }
+        if references.iter().any(is_reference) {
+            return Err(place("the paint is a reference of the same photo".into()));
+        }
+        check_place(&reading.area, reading.raw).map_err(place)?;
+        readings.push(reading);
+    }
+    Ok(Photo {
+        id,
+        file,
+        added,
+        references,
+        readings,
+    })
+}
+
+impl Swatches {
+    pub(crate) fn parse(bytes: &[u8], paints: &[ResolvedPaint]) -> Result<Self, String> {
+        let file: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let fields = file.as_object().ok_or("it must be a JSON object")?;
+        match fields.get("version") {
+            Some(v) if v.as_u64() == Some(VERSION) => {}
+            Some(v) => return Err(format!("version is {v}, but only {VERSION} is supported")),
+            None => return Err(format!("\"version\": {VERSION} is missing")),
+        }
+        if let Some(field) = fields
+            .keys()
+            .find(|k| !["version", "photos"].contains(&k.as_str()))
+        {
+            return Err(format!("unknown field {field}"));
+        }
+        let photos = fields
+            .get("photos")
+            .and_then(Value::as_array)
+            .ok_or("\"photos\" must be a list")?;
+
+        let known: HashSet<_> = paints.iter().map(|p| key(&p.vendor, &p.code)).collect();
+        let mut swatches = Self::default();
+        for (index, value) in photos.iter().enumerate() {
+            let name = value.get("file").and_then(Value::as_str).unwrap_or("?");
+            let place = |e| format!("photo {} ({name}): {e}", index + 1);
+            let photo = parse_photo(value, &known).map_err(place)?;
+            if swatches.photos.iter().any(|p| p.id == photo.id) {
+                return Err(place("the photo is listed twice".into()));
+            }
+            swatches.photos.push(photo);
+        }
+        Ok(swatches)
+    }
+
+    /// JSON with one line for each reference and reading.
+    pub(crate) fn to_json(&self) -> String {
+        fn line(value: &impl Serialize) -> String {
+            serde_json::to_string(value).expect("always valid JSON")
+        }
+        fn lines(values: &[impl Serialize]) -> String {
+            let lines: Vec<_> = values
+                .iter()
+                .map(|v| format!("        {}", line(v)))
+                .collect();
+            lines.join(",\n")
+        }
+        let photos: Vec<_> = self
+            .photos
+            .iter()
+            .map(|p| {
+                format!(
+                    "    {{\n      \"id\": {},\n      \"file\": {},\n      \"added\": {},\n      \"references\": [\n{}\n      ],\n      \"readings\": [\n{}\n      ]\n    }}",
+                    line(&p.id),
+                    line(&p.file),
+                    line(&p.added),
+                    lines(&p.references),
+                    lines(&p.readings)
+                )
+            })
+            .collect();
+        let photos = if photos.is_empty() {
+            "[]".to_owned()
+        } else {
+            format!("[\n{}\n  ]", photos.join(",\n"))
+        };
+        format!("{{\n  \"version\": {VERSION},\n  \"photos\": {photos}\n}}\n")
+    }
+
+    /// The photo with this id, start of an id, or file name.
+    pub fn find_photo(&self, wanted: &str) -> Result<&Photo, String> {
+        let wanted = wanted.trim();
+        let named = |p: &&Photo| p.file == wanted;
+        let numbered = |p: &&Photo| !wanted.is_empty() && p.id.starts_with(&wanted.to_lowercase());
+        let found: Vec<_> = self
+            .photos
+            .iter()
+            .filter(|p| named(p) || numbered(p))
+            .collect();
+        let list = |photos: &[&Photo]| {
+            let names: Vec<_> = photos
+                .iter()
+                .map(|p| format!("{} ({}, {})", &p.id[..12], p.file, p.added))
+                .collect();
+            names.join("; ")
+        };
+        match found.as_slice() {
+            [one] => Ok(one),
+            [] if self.photos.is_empty() => Err(format!(
+                "no photo matches \"{wanted}\". No photo is saved yet"
+            )),
+            [] => {
+                let all: Vec<_> = self.photos.iter().collect();
+                Err(format!(
+                    "no photo matches \"{wanted}\". Saved photos: {}",
+                    list(&all)
+                ))
+            }
+            _ => Err(format!(
+                "\"{wanted}\" matches {} photos. Give the id of one: {}",
+                found.len(),
+                list(&found)
+            )),
+        }
+    }
+}
+
+// Colours that follow from the readings
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Source {
+    Given { estimated: bool },
+    ByHand,
+    Photos,
+    Chart,
+}
+
+pub(crate) fn reference_name(reference: &Reference, paint: Option<&ResolvedPaint>) -> String {
+    match (paint, &reference.paint, &reference.label) {
+        (Some(paint), ..) => paint.label(),
+        (None, Some(id), _) => format!("{} {}", id.vendor, id.code),
+        (None, None, Some(label)) => label.clone(),
+        (None, None, None) => "colour given".into(),
+    }
+}
+
+/// What is known about the true colours of references.
+pub(crate) struct Truth<'a> {
+    paints: HashMap<Key, &'a ResolvedPaint>,
+    from_photos: HashMap<Key, Lab>,
+}
+
+impl<'a> Truth<'a> {
+    pub fn new(swatches: &Swatches, paints: &'a [ResolvedPaint]) -> Self {
+        let used = swatches.photos.iter().flat_map(|p| {
+            let references = p.references.iter().filter_map(|r| r.paint.as_ref());
+            references.map(PaintId::key)
+        });
+        let used: HashSet<_> = used.collect();
+        let mut truth = Self {
+            paints: paints
+                .iter()
+                .map(|p| (key(&p.vendor, &p.code), p))
+                .collect(),
+            from_photos: HashMap::new(),
+        };
+        // Only photos with a directly known reference count here. So no colour depends on itself.
+        let direct = |photo: &Photo| {
+            let mut references = photo.references.iter();
+            references.all(|r| {
+                r.paint
+                    .as_ref()
+                    .is_none_or(|p| truth.by_hand(&p.key()).is_some())
+            })
+        };
+        let photos = swatches.photos.iter().filter(|p| direct(p));
+        let mut colours: HashMap<Key, Vec<Lab>> = HashMap::new();
+        for photo in photos {
+            for (paint, colour) in truth.colours(photo) {
+                if let Ok(colour) = colour
+                    && used.contains(&paint)
+                {
+                    colours.entry(paint).or_default().push(colour);
+                }
+            }
+        }
+        truth.from_photos = colours
+            .into_iter()
+            .map(|(paint, colours)| (paint, median(&colours)))
+            .collect();
+        truth
+    }
+
+    pub fn paint(&self, id: &PaintId) -> Option<&'a ResolvedPaint> {
+        self.paints.get(&id.key()).copied()
+    }
+
+    fn by_hand(&self, paint: &Key) -> Option<Lab> {
+        let paint = self.paints.get(paint)?;
+        (paint.colour_used == Some(ColourUsed::Measured))
+            .then(|| paint.measured_colour.as_ref().map(Colour::lab))?
+    }
+
+    /// The true colour of a reference, or why it cannot be used.
+    pub fn of(&self, reference: &Reference) -> Result<(Lab, Source), String> {
+        let known = match (&reference.colour, &reference.paint) {
+            (Some(colour), _) => {
+                let estimated = reference.estimated == Some(true);
+                Some((colour.lab(), Source::Given { estimated }))
+            }
+            (None, Some(paint)) => {
+                let paint = paint.key();
+                let chart = || self.paints.get(&paint)?.chart_colour.as_ref();
+                self.by_hand(&paint)
+                    .map(|c| (c, Source::ByHand))
+                    .or_else(|| self.from_photos.get(&paint).map(|c| (*c, Source::Photos)))
+                    .or_else(|| chart().map(|c| (c.lab(), Source::Chart)))
+            }
+            (None, None) => None,
+        };
+        let (colour, source) = known.ok_or(
+            "has no colour value. Give colour instead of paint, or set its measured_colour with shelf_update",
+        )?;
+        match reference_problem(colour) {
+            Some(problem) => Err(problem),
+            None => Ok((colour, source)),
+        }
+    }
+
+    fn light(&self, photo: &Photo) -> Result<Light, String> {
+        let references: Result<Vec<_>, _> = photo
+            .references
+            .iter()
+            .map(|r| {
+                let paint = r.paint.as_ref().and_then(|p| self.paint(p));
+                let (colour, _) = self
+                    .of(r)
+                    .map_err(|e| format!("the reference {} {e}", reference_name(r, paint)))?;
+                Ok((r.area, r.raw, colour))
+            })
+            .collect();
+        references.map(|r| Light::new(&r))
+    }
+
+    /// One colour for each paint in the photo. Several tiles of a paint are averaged.
+    fn colours(&self, photo: &Photo) -> BTreeMap<Key, Result<Lab, String>> {
+        let light = self.light(photo);
+        let mut tiles: BTreeMap<Key, Vec<&Reading>> = BTreeMap::new();
+        for reading in &photo.readings {
+            tiles.entry(reading.key()).or_default().push(reading);
+        }
+        let colour = |tiles: Vec<&Reading>| {
+            let light = light.as_ref().map_err(Clone::clone)?;
+            let count = tiles.len() as f64;
+            let sum = tiles
+                .iter()
+                .map(|t| light.correct(&t.area, t.raw))
+                .fold([0.0; 3], |s, c| [s[0] + c.l, s[1] + c.a, s[2] + c.b]);
+            Ok(Lab::new(sum[0] / count, sum[1] / count, sum[2] / count))
+        };
+        tiles.into_iter().map(|(p, t)| (p, colour(t))).collect()
+    }
+}
+
+fn median(colours: &[Lab]) -> Lab {
+    let middle = |channel: fn(&Lab) -> f64| {
+        let mut values: Vec<_> = colours.iter().map(channel).collect();
+        values.sort_by(f64::total_cmp);
+        let half = values.len() / 2;
+        if values.len() % 2 == 1 {
+            values[half]
+        } else {
+            (values[half - 1] + values[half]) / 2.0
+        }
+    };
+    Lab::new(middle(|c| c.l), middle(|c| c.a), middle(|c| c.b))
+}
+
+/// What one photo says about a paint.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PhotoReading {
+    pub photo: String,
+    pub file: String,
+    pub added: String,
+    /// `None` when the reference cannot be used. Then `message` says why.
+    pub colour: Option<Lab>,
+    pub message: Option<String>,
+    pub odd: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintReadings {
+    pub paint: ResolvedPaint,
+    /// The colour from all usable readings, also when a colour given by hand wins.
+    pub colour: Option<Lab>,
+    /// The largest delta E between a reading and `colour`.
+    pub spread: Option<f64>,
+    pub readings: Vec<PhotoReading>,
+}
+
+fn all_readings(swatches: &Swatches, paints: &[ResolvedPaint]) -> Vec<PaintReadings> {
+    let truth = Truth::new(swatches, paints);
+    let mut readings: BTreeMap<Key, Vec<PhotoReading>> = BTreeMap::new();
+    for photo in &swatches.photos {
+        for (paint, colour) in truth.colours(photo) {
+            readings.entry(paint).or_default().push(PhotoReading {
+                photo: photo.id.clone(),
+                file: photo.file.clone(),
+                added: photo.added.clone(),
+                colour: colour.as_ref().ok().copied(),
+                message: colour.err(),
+                odd: false,
+            });
+        }
+    }
+    readings
+        .into_iter()
+        .filter_map(|(paint, mut readings)| {
+            let paint = (*truth.paints.get(&paint)?).clone();
+            let colours: Vec<_> = readings.iter().filter_map(|r| r.colour).collect();
+            let colour = (!colours.is_empty()).then(|| median(&colours));
+            let mut spread = None;
+            for reading in &mut readings {
+                if let (Some(own), Some(colour)) = (reading.colour, colour) {
+                    let distance = delta_e(own, colour);
+                    reading.odd = distance > ODD_READING;
+                    spread = Some(distance.max(spread.unwrap_or(0.0)));
+                }
+            }
+            Some(PaintReadings {
+                paint,
+                colour,
+                spread,
+                readings,
+            })
+        })
+        .collect()
+}
+
+/// Adds the colours from photos to paints that have only chart and hand-given colours.
+pub(crate) fn apply(swatches: &Swatches, paints: &mut [ResolvedPaint]) {
+    if swatches.photos.is_empty() {
+        return;
+    }
+    let mut known: HashMap<_, _> = all_readings(swatches, paints)
+        .into_iter()
+        .map(|r| (key(&r.paint.vendor, &r.paint.code), r))
+        .collect();
+    for paint in paints {
+        let Some(readings) = known.remove(&key(&paint.vendor, &paint.code)) else {
+            continue;
+        };
+        paint.photos = readings
+            .readings
+            .iter()
+            .filter(|r| r.colour.is_some())
+            .count();
+        if let Some(colour) = readings.colour
+            && paint.measured_colour.is_none()
+        {
+            let short = |v: f64| (v * 100.0).round() / 100.0;
+            paint.measured_colour = Some(Colour::Lab([colour.l, colour.a, colour.b].map(short)));
+            paint.colour_used = Some(ColourUsed::Photo);
+        }
+    }
+}
+
+// Edits
+
+#[derive(Clone, Debug)]
+pub struct SavedPhoto {
+    pub id: String,
+    pub file: String,
+    pub saved: Vec<Change>,
+    /// Paints that had a reading from this photo before and have none now.
+    pub removed: Vec<ResolvedPaint>,
+    pub not_saved: Vec<Tile>,
+    /// How many paints outside the photo changed, because one in it is their reference.
+    pub also_changed: usize,
+}
+
+/// Paints that are not the same in both lists. Both have the same paints in the same order.
+pub(crate) fn differences(before: &[ResolvedPaint], after: &[ResolvedPaint]) -> Vec<Change> {
+    let pairs = before.iter().zip(after).filter(|(b, a)| b != a);
+    pairs
+        .map(|(before, after)| Change {
+            before: before.clone(),
+            after: after.clone(),
+        })
+        .collect()
+}
+
+impl ShelfStore {
+    pub fn swatches(&self) -> Result<Swatches, ShelfError> {
+        self.read_swatches(&self.read()?)
+    }
+
+    pub fn readings(&self) -> Result<Vec<PaintReadings>, ShelfError> {
+        let shelf = self.read()?;
+        let swatches = self.read_swatches(&shelf)?;
+        Ok(all_readings(&swatches, &self.resolve(&shelf, &swatches)))
+    }
+
+    /// Changes the latest readings and saves them, or saves nothing at all. Returns the result
+    /// with all paints before and after.
+    fn edit_swatches<T>(
+        &self,
+        change: impl FnOnce(&mut Swatches, &[ResolvedPaint]) -> Result<T, ShelfError>,
+    ) -> Result<(T, Vec<ResolvedPaint>, Vec<ResolvedPaint>), ShelfError> {
+        let _lock = self.swatch_file.lock()?;
+        let shelf = self.read()?;
+        let original = self.swatch_file.read()?;
+        let mut swatches = self.parse_swatches(original.as_deref(), &shelf)?;
+        let before = self.resolve(&shelf, &swatches);
+        let old = swatches.clone();
+        let result = change(&mut swatches, &before)?;
+        if swatches != old {
+            self.swatch_file
+                .save(original.as_deref(), &swatches.to_json())?;
+        }
+        let after = self.resolve(&shelf, &swatches);
+        Ok((result, before, after))
+    }
+
+    /// Measures the photo and saves the settled tiles. They replace everything saved from it.
+    pub fn save_photo(&self, request: &MeasureRequest) -> Result<SavedPhoto, ShelfError> {
+        let ((new, old, not_saved), before, after) = self.edit_swatches(|swatches, paints| {
+            let measurement =
+                crate::measure::measure(swatches, paints, request).map_err(ShelfError::Request)?;
+            let mut readings = Vec::new();
+            let mut not_saved = Vec::new();
+            for tile in measurement.tiles {
+                match (tile.outcome, &tile.paint, tile.raw) {
+                    (Outcome::Measured, Some(paint), Some(raw)) => readings.push(Reading {
+                        vendor: paint.vendor.clone(),
+                        code: paint.code.clone(),
+                        area: tile.area,
+                        raw,
+                    }),
+                    _ => not_saved.push(tile),
+                }
+            }
+            if readings.is_empty() {
+                return Err(ShelfError::Request(format!(
+                    "nothing to save, and nothing was changed. {}",
+                    crate::measure::reasons(&not_saved)
+                )));
+            }
+            let id = measurement.picture.id;
+            let index = swatches.photos.iter().position(|p| p.id == id);
+            let old = index.map(|i| swatches.photos.remove(i));
+            let new = Photo {
+                id,
+                file: measurement.picture.file,
+                added: jiff::ZonedDateTime::now().date().to_string(),
+                references: measurement
+                    .references
+                    .into_iter()
+                    .map(|r| r.reference)
+                    .collect(),
+                readings,
+            };
+            swatches.photos.push(new.clone());
+            Ok((new, old, not_saved))
+        })?;
+
+        let keys = |photo: &Photo| {
+            photo
+                .readings
+                .iter()
+                .map(Reading::key)
+                .collect::<HashSet<_>>()
+        };
+        let old = old.as_ref().map(keys).unwrap_or_default();
+        let saved = keys(&new);
+        let mut result = SavedPhoto {
+            id: new.id,
+            file: new.file,
+            saved: Vec::new(),
+            removed: Vec::new(),
+            not_saved,
+            also_changed: 0,
+        };
+        for (before, after) in before.into_iter().zip(after) {
+            let paint = key(&after.vendor, &after.code);
+            if saved.contains(&paint) {
+                result.saved.push(Change { before, after });
+            } else if old.contains(&paint) {
+                result.removed.push(after);
+            } else if before != after {
+                result.also_changed += 1;
+            }
+        }
+        Ok(result)
+    }
+
+    /// Removes a photo, or only its readings of one paint. Returns every paint that changed.
+    pub fn remove_readings(
+        &self,
+        photo: &str,
+        paint: Option<&PaintRef>,
+    ) -> Result<Vec<Change>, ShelfError> {
+        let ((), before, after) = self.edit_swatches(|swatches, paints| {
+            let id = swatches
+                .find_photo(photo)
+                .map_err(ShelfError::Request)?
+                .id
+                .clone();
+            let Some(wanted) = paint else {
+                swatches.photos.retain(|p| p.id != id);
+                return Ok(());
+            };
+            let paint = match look_up(paints, wanted) {
+                Lookup::One(paint) => paint,
+                other => return Err(ShelfError::Request(no_match_message(wanted, &other))),
+            };
+            let photo = swatches
+                .photos
+                .iter_mut()
+                .find(|p| p.id == id)
+                .expect("found above");
+            let own = key(&paint.vendor, &paint.code);
+            if !photo.readings.iter().any(|r| r.key() == own) {
+                let mut codes: Vec<_> = photo
+                    .readings
+                    .iter()
+                    .map(|r| format!("{} {}", r.vendor, r.code))
+                    .collect();
+                codes.dedup();
+                return Err(ShelfError::Request(format!(
+                    "{} has no reading in {}. It has: {}",
+                    paint.label(),
+                    photo.file,
+                    codes.join(", ")
+                )));
+            }
+            photo.readings.retain(|r| r.key() != own);
+            swatches.photos.retain(|p| !p.readings.is_empty());
+            Ok(())
+        })?;
+        Ok(differences(&before, &after))
+    }
+}

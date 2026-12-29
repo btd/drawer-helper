@@ -1,0 +1,353 @@
+//! Opens a photo, samples areas of it and corrects its light. Knows nothing about paints or files
+//! of the application.
+
+use std::{fmt::Write as _, fs, io::Cursor, path::Path};
+
+use image::{
+    DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbImage, metadata::Orientation,
+};
+use palette::{LinSrgb, Srgb, convert::FromColorUnclamped};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::colour::{Lab, delta_e, linear_rgb};
+
+/// Share of an area that is sampled, so that tilted cards and rough edges do no harm.
+const INNER: f64 = 0.6;
+const MIN_PIXELS: u32 = 8;
+const OVEREXPOSED: u8 = 250;
+const OVEREXPOSED_SHARE: f64 = 0.05;
+const DARK_PAINT: f64 = 3.0;
+const DARK_REFERENCE: f64 = 30.0;
+const NEUTRAL_CHROMA: f64 = 10.0;
+const UNEVEN_LIMIT: f64 = 2.5;
+const UNEVEN_LIGHT: f64 = 0.15;
+
+/// `[left, top, right, bottom]` as fractions from 0 to 1 of the upright photo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Area(pub [f64; 4]);
+
+impl Area {
+    pub fn check(&self) -> Result<(), String> {
+        let [left, top, right, bottom] = self.0;
+        let inside = self.0.iter().all(|v| (0.0..=1.0).contains(v));
+        if inside && left < right && top < bottom {
+            return Ok(());
+        }
+        Err(format!(
+            "area {:?} is not valid. Give [left, top, right, bottom] as fractions from 0 to 1 of the upright photo, for example [0.41, 0.49, 0.56, 0.55]",
+            self.0
+        ))
+    }
+
+    fn inner(&self) -> Self {
+        let [left, top, right, bottom] = self.0;
+        let cut = (1.0 - INNER) / 2.0;
+        let (x, y) = ((right - left) * cut, (bottom - top) * cut);
+        Self([left + x, top + y, right - x, bottom - y])
+    }
+
+    fn centre(&self) -> [f64; 2] {
+        let [left, top, right, bottom] = self.0;
+        [(left + right) / 2.0, (top + bottom) / 2.0]
+    }
+
+    fn quarters(&self) -> [Self; 4] {
+        let [left, top, right, bottom] = self.0;
+        let [x, y] = self.centre();
+        [
+            Self([left, top, x, y]),
+            Self([x, top, right, y]),
+            Self([left, y, x, bottom]),
+            Self([x, y, right, bottom]),
+        ]
+    }
+}
+
+#[derive(Clone)]
+pub struct Picture {
+    pub(crate) image: RgbImage,
+    /// SHA-256 of the file content.
+    pub id: String,
+    pub file: String,
+    pub(crate) known_profile: bool,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (width, height) = self.image.dimensions();
+        write!(f, "Picture({}, {width} × {height})", self.file)
+    }
+}
+
+/// Uncorrected values of an area.
+pub(crate) struct Sample {
+    pub raw: [f64; 3],
+    pub overexposed: bool,
+    quarters: [(Area, [f64; 3]); 4],
+}
+
+impl Picture {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let name = path.display();
+        let bytes = fs::read(path)
+            .map_err(|e| format!("cannot open {name}: {e}{}", wsl_hint(path, cfg!(windows))))?;
+        let reader = ImageReader::new(Cursor::new(&bytes))
+            .with_guessed_format()
+            .map_err(|e| format!("cannot open {name}: {e}"))?;
+        if !matches!(
+            reader.format(),
+            Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
+        ) {
+            return Err(format!(
+                "{name} is not in a supported format. Use JPEG, PNG or WebP. Export a HEIC photo as JPEG first"
+            ));
+        }
+        let damaged = |e: image::ImageError| format!("cannot read the picture in {name}: {e}");
+        let mut decoder = reader.into_decoder().map_err(damaged)?;
+        let known_profile = decoder
+            .icc_profile()
+            .map_err(damaged)?
+            .is_none_or(|p| is_srgb(&p));
+        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        let mut image = DynamicImage::from_decoder(decoder).map_err(damaged)?;
+        image.apply_orientation(orientation);
+
+        let id = Sha256::digest(&bytes)
+            .iter()
+            .fold(String::new(), |mut id, byte| {
+                write!(id, "{byte:02x}").expect("writing to a string");
+                id
+            });
+        let file = path.file_name().unwrap_or(path.as_os_str());
+        Ok(Self {
+            image: image.into_rgb8(),
+            id,
+            file: file.to_string_lossy().into_owned(),
+            known_profile,
+        })
+    }
+
+    pub(crate) fn sample(&self, area: &Area) -> Result<Sample, String> {
+        area.check()?;
+        let inner = area.inner();
+        let [x0, y0, x1, y1] = self.pixels(&inner);
+        if x1 - x0 < MIN_PIXELS || y1 - y0 < MIN_PIXELS {
+            return Err(format!(
+                "area {:?} is too small. Its inner part must have at least {MIN_PIXELS} × {MIN_PIXELS} pixels, but has {} × {}",
+                area.0,
+                x1 - x0,
+                y1 - y0
+            ));
+        }
+        let mut bright = 0;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let pixel = self.image.get_pixel(x, y).0;
+                bright += u32::from(pixel.iter().any(|v| *v >= OVEREXPOSED));
+            }
+        }
+        let share = f64::from(bright) / f64::from((x1 - x0) * (y1 - y0));
+        Ok(Sample {
+            raw: self.typical(&inner),
+            overexposed: share > OVEREXPOSED_SHARE,
+            quarters: inner.quarters().map(|q| (q, self.typical(&q))),
+        })
+    }
+
+    /// Half-open pixel ranges as `[left, top, right, bottom]`.
+    pub(crate) fn pixels(&self, area: &Area) -> [u32; 4] {
+        let (width, height) = self.image.dimensions();
+        let at = |fraction: f64, size: u32| {
+            ((fraction * f64::from(size)).round().max(0.0) as u32).min(size)
+        };
+        let [left, top, right, bottom] = area.0;
+        [
+            at(left, width),
+            at(top, height),
+            at(right, width),
+            at(bottom, height),
+        ]
+    }
+
+    /// The mean of the middle half of the values in each channel, so dust and scratches do not
+    /// count. Has one decimal.
+    fn typical(&self, area: &Area) -> [f64; 3] {
+        let [x0, y0, x1, y1] = self.pixels(area);
+        let mut counts = [[0_u32; 256]; 3];
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let pixel = self.image.get_pixel(x, y).0;
+                for (count, value) in counts.iter_mut().zip(pixel) {
+                    count[usize::from(value)] += 1;
+                }
+            }
+        }
+        let total = (x1 - x0) * (y1 - y0);
+        let (from, to) = (total / 4, total - total / 4);
+        counts.map(|count| {
+            let (mut seen, mut sum) = (0, 0.0);
+            for (value, n) in (0_u32..).zip(count) {
+                let used = (seen + n).min(to).saturating_sub(seen.max(from));
+                sum += f64::from(value) * f64::from(used);
+                seen += n;
+            }
+            (sum / f64::from(to - from) * 10.0).round() / 10.0
+        })
+    }
+}
+
+/// A Windows program started from WSL gets paths it cannot open.
+fn wsl_hint(path: &Path, windows: bool) -> &'static str {
+    if windows && path.to_string_lossy().starts_with('/') {
+        ". This is a Windows program. In WSL, convert the path with wslpath -w first"
+    } else {
+        ""
+    }
+}
+
+fn is_srgb(profile: &[u8]) -> bool {
+    let contains = |text: &[u8]| profile.windows(text.len()).any(|part| part == text);
+    contains(b"sRGB") || contains(b"s\0R\0G\0B")
+}
+
+pub(crate) fn too_dark_to_measure(raw: [f64; 3]) -> bool {
+    raw.iter().all(|v| *v <= DARK_PAINT)
+}
+
+/// Why a colour cannot serve as the true colour of a reference.
+pub(crate) fn reference_problem(colour: Lab) -> Option<String> {
+    let chroma = colour.a.hypot(colour.b);
+    if chroma > NEUTRAL_CHROMA {
+        return Some(format!(
+            "is not neutral: its chroma is {chroma:.1}, and at most {NEUTRAL_CHROMA} is allowed. Use a grey, white or black area"
+        ));
+    }
+    let darkest = linear(DARK_REFERENCE);
+    linear_rgb(colour)
+        .iter()
+        .any(|v| *v < darkest)
+        .then(|| "is too dark. Use a lighter neutral area".into())
+}
+
+/// Why the photo values of a reference cannot be used.
+pub(crate) fn reference_photo_problem(sample: &Sample) -> Option<&'static str> {
+    if sample.overexposed {
+        Some("is overexposed. Take the photo with less light or a shorter exposure")
+    } else if sample.raw.iter().any(|v| *v < DARK_REFERENCE) {
+        Some("is too dark in the photo. Take the photo with more light")
+    } else {
+        None
+    }
+}
+
+fn linear(value: f64) -> f64 {
+    let v = value / 255.0;
+    Srgb::new(v, v, v).into_linear().red
+}
+
+/// How strong the light is at each place of a photo, in linear values for each channel.
+#[derive(Clone, Debug)]
+pub(crate) struct Light {
+    centre: [f64; 2],
+    channels: [Channel; 3],
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Channel {
+    middle: f64,
+    slope: [f64; 2],
+    lowest: f64,
+    highest: f64,
+}
+
+impl Light {
+    /// The light at reference areas with their uncorrected values and true colours. There is at
+    /// least one, and all true colours have passed `reference_problem`.
+    pub fn new(references: &[(Area, [f64; 3], Lab)]) -> Self {
+        let count = references.len() as f64;
+        let places: Vec<_> = references.iter().map(|(area, ..)| area.centre()).collect();
+        let centre = [0, 1].map(|i| places.iter().map(|p| p[i]).sum::<f64>() / count);
+        let offsets: Vec<_> = places
+            .iter()
+            .map(|p| [p[0] - centre[0], p[1] - centre[1]])
+            .collect();
+        let channels = [0, 1, 2].map(|channel| {
+            let values: Vec<_> = references
+                .iter()
+                .map(|(_, raw, colour)| linear(raw[channel]) / linear_rgb(*colour)[channel])
+                .collect();
+            let middle = values.iter().sum::<f64>() / count;
+            Channel {
+                middle,
+                slope: slope(&offsets, &values, middle),
+                lowest: values.iter().copied().fold(f64::INFINITY, f64::min),
+                highest: values.iter().copied().fold(0.0, f64::max),
+            }
+        });
+        Self { centre, channels }
+    }
+
+    pub fn is_uneven(&self) -> bool {
+        let mut channels = self.channels.iter();
+        channels.any(|c| c.highest / c.lowest > 1.0 + UNEVEN_LIGHT)
+    }
+
+    pub fn correct(&self, area: &Area, raw: [f64; 3]) -> Lab {
+        let [x, y] = area.centre();
+        let (x, y) = (x - self.centre[0], y - self.centre[1]);
+        let mut rgb = [0.0; 3];
+        for ((out, channel), value) in rgb.iter_mut().zip(&self.channels).zip(raw) {
+            let light = channel.middle + channel.slope[0] * x + channel.slope[1] * y;
+            // Outside the references the light is unknown, so stay within what they show.
+            *out = linear(value) / light.clamp(channel.lowest, channel.highest);
+        }
+        let lab = Lab::from_color_unclamped(LinSrgb::from(rgb));
+        Lab::new(lab.l.clamp(0.0, 100.0), lab.a, lab.b)
+    }
+
+    pub fn is_tile_uneven(&self, sample: &Sample) -> bool {
+        let colours = sample.quarters.map(|(area, raw)| self.correct(&area, raw));
+        let mut pairs = colours
+            .iter()
+            .flat_map(|a| colours.iter().map(move |b| (a, b)));
+        pairs.any(|(a, b)| delta_e(*a, *b) > UNEVEN_LIMIT)
+    }
+}
+
+/// Least-squares slope of a plane. It is flat in a direction in which the places hardly differ.
+fn slope(offsets: &[[f64; 2]], values: &[f64], middle: f64) -> [f64; 2] {
+    const SMALLEST_SPREAD: f64 = 0.05;
+    let sum = |f: &dyn Fn(&[f64; 2], f64) -> f64| -> f64 {
+        offsets.iter().zip(values).map(|(o, v)| f(o, *v)).sum()
+    };
+    let xx = sum(&|o, _| o[0] * o[0]);
+    let xy = sum(&|o, _| o[0] * o[1]);
+    let yy = sum(&|o, _| o[1] * o[1]);
+    let angle = 0.5 * (2.0 * xy).atan2(xx - yy);
+    let mut slope = [0.0; 2];
+    for axis in [[angle.cos(), angle.sin()], [-angle.sin(), angle.cos()]] {
+        let along = |o: &[f64; 2]| o[0] * axis[0] + o[1] * axis[1];
+        let spread = sum(&|o, _| along(o).powi(2));
+        if spread > SMALLEST_SPREAD.powi(2) * offsets.len() as f64 {
+            let steepness = sum(&|o, v| along(o) * (v - middle)) / spread;
+            slope[0] += steepness * axis[0];
+            slope[1] += steepness * axis[1];
+        }
+    }
+    slope
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explains_linux_paths_to_a_windows_program() {
+        let path = Path::new("/home/me/card.jpg");
+        assert!(wsl_hint(path, true).contains("wslpath -w"));
+        assert!(wsl_hint(path, false).is_empty());
+        assert!(wsl_hint(Path::new(r"C:\card.jpg"), true).is_empty());
+    }
+}

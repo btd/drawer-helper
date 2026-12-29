@@ -90,6 +90,7 @@ similarity could also match two real photos of the same card, which must count t
 - `image` 0.25.10 with only `jpeg`, `png` and `webp`: pure Rust, builds for all three systems, needs Rust
   1.88. It reads the rotation. It also writes the check picture as JPEG.
 - `sha2` 0.11.3.
+- `jiff` 1.1.1 for the local date of saving, which the standard library does not have. `rmcp` already uses it.
 - **HEIC** (iPhone default) is not supported, because the readers need C libraries. The error says to export
   as JPEG. The user's photo is JPEG.
 - **Colour profile**: values are read as sRGB. [data] The example photo has an sRGB profile. A photo with

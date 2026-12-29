@@ -6,10 +6,11 @@ sense. You talk to an agent such as Claude; the agent uses this program.
 - "How do I mix #2F6F73?" gives a recipe in whole drops, with a picture.
 - "Plan these: cloak #2F6F73, trim #C9A227" gives a shopping list and a recipe per colour.
 - "Add these", with photos of your paint pots, puts them on your shelf after you confirm.
+- "Measure these", with a photo of painted swatches, saves the real colours of your paints after you confirm.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
 The built-in catalogue has 1,414 Vallejo paints. Only matte and satin paints are mixed. Results are
-estimates from chart colours, so check a dry swatch before you paint the model.
+estimates from chart or photo colours, so check a dry swatch before you paint the model.
 
 ## Setup
 
@@ -37,15 +38,30 @@ cargo build --release --target x86_64-unknown-linux-musl
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
+## Measuring swatches
+
+Recipes use measured colours instead of the vendor's chart. They improve with every photo you add.
+
+- Paint swatches, let them dry, and write the article code beside each.
+- Have something neutral grey, white or black in the photo whose colour is known: a primed tile, a grey card.
+  Two areas far apart are better than one.
+- Use even light without glare. Indirect daylight is best, a table light works.
+- Send the original file as JPEG, PNG or WebP. A copy compressed by a chat app counts as another photo.
+
+One phone photo is only approximate. An error that all photos share, such as a wrong reference colour, does not
+go away with more photos. If a code or a reference was wrong, say so, and the saved readings are corrected.
+
 ## Your data
 
-Your paints are in `paint-helper/shelf.json` in your home folder. Copy this file to back it up. You can edit
-it by hand; the next request uses the change. `--data-dir <folder>` uses another folder. Nothing is sent
+Your paints are in `paint-helper/shelf.json` in your home folder, and readings from photos in
+`swatches.json` next to it. Photos themselves are not copied. Copy both files to back them up. You can edit them
+by hand; the next request uses the change. `--data-dir <folder>` uses another folder. Nothing is sent
 anywhere by the program itself.
 
 ## Development
 
 Checks and a walk-through are in
-[quickstart.md](specs/001-find-paint-recipe/quickstart.md). `crates/core` has the rules, `crates/paint-helper`
+the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md) and
+[swatches](specs/002-measure-swatch-colours/quickstart.md). `crates/core` has the rules, `crates/paint-helper`
 the program. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.

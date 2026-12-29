@@ -95,7 +95,9 @@ pub fn built_in() -> &'static [CataloguePaint] {
 #[serde(rename_all = "snake_case")]
 pub enum ColourUsed {
     Chart,
+    /// Given by hand.
     Measured,
+    Photo,
 }
 
 /// Everything known about a paint: catalogue, corrections and the user's shelf.
@@ -109,8 +111,11 @@ pub struct ResolvedPaint {
     pub owned: bool,
     pub mixable: bool,
     pub chart_colour: Option<Colour>,
+    /// Given by hand, otherwise worked out from photos.
     pub measured_colour: Option<Colour>,
     pub colour_used: Option<ColourUsed>,
+    /// How many photos have a usable reading of this paint.
+    pub photos: usize,
     pub discontinued: bool,
 }
 

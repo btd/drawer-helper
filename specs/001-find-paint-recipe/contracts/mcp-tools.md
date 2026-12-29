@@ -61,7 +61,7 @@ Each target has exactly one of `colour` or `paint`. `name` is optional.
 - The recommended recipe is called "Best available mix" in text and images when it is out of reach.
 - Text order: shopping list, then per target the advice, recipe, alternatives and notes. It ends with the
   dry-swatch reminder.
-- Estimated purchase advice adds: "Based on chart colours. Compare the pot or a swatch before buying."
+- Estimated purchase advice adds: "Based on chart or photo colours. Compare the pot or a swatch before buying."
 - If every target is invalid, the call is a tool error.
 
 ## `paint_search`
@@ -107,7 +107,7 @@ List the paints the user owns and whether each can be mixed. No input.
 **Result**: `{ "paints": [ResolvedPaint], "mixable_count": 11 }`
 
 `ResolvedPaint` has `vendor`, `code`, `name`, `range`, `product_type`, `owned`, `mixable`,
-`chart_colour`, `measured_colour`, `colour_used` and `discontinued`.
+`chart_colour`, `measured_colour`, `colour_used` (`chart`, `measured` or `photo`), `photos` and `discontinued`.
 
 ## Errors
 

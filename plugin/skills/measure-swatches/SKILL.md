@@ -1,0 +1,54 @@
+---
+name: measure-swatches
+description: Measure paint colours from photos of painted swatch cards, save them after the user confirms, and correct or remove what was saved. Use when the user sends a photo of painted swatches or tiles, says "measure these", asks how well a paint's colour is known, or says that a measured paint, code or reference was wrong.
+---
+
+# Measure paint colours from swatch photos
+
+The tool measures the colours. Never estimate a colour yourself. Save nothing before the user confirms.
+
+## Measure and save
+
+1. **Find the tiles.** Look at the photo. For each painted tile, note its area and read the code beside it.
+   - Areas are `[left, top, right, bottom]` as fractions from 0 to 1 of the upright photo. Cover only the
+     painted surface: no edges, no writing, no neighbouring tile, no glare.
+   - Check the codes with `paint_search`. A code you cannot read stays unsure: leave out `paint` and say in
+     `label` where the tile is and what is readable. Do not guess a code from the colour.
+2. **Agree on the reference**: one or more areas in the same photo that are neutral grey, white or black, with
+   a known colour.
+   - `swatch_list` returns `last_references`. Propose the same one if it is visible in this photo.
+   - Otherwise ask the user once what the neutral areas are, together with your other questions. Never assume
+     what they are, and never assume that empty tiles are white or unpainted.
+   - If nothing is known, decide with the user: skip the photo, or use something that looks neutral with an
+     estimated `colour` and `"estimated": true`.
+   - Several areas far apart are better than one, because the light changes across a card.
+3. **Look for a copy.** The tool recognises a photo only if it is the same file. If `swatch_list` has a photo with
+   the same paints in the same places, compare them and ask the user whether it is the same picture. If so, do not
+   save it again.
+4. Call `swatch_measure`, and check the outlines in the first picture. If one is off its tile, correct its area and
+   measure again.
+5. **Show both pictures** and a short list: ready to save, unsure with possible paints, not measured with reasons,
+   and the warnings. Ask one question: save these? Include the unsure tiles in it.
+6. Call `swatch_save` with the same input, limited to the tiles the user confirmed. Say how many paints were
+   updated and which colours moved most.
+
+Each photo is measured and saved on its own. With several photos, ask about all of them together.
+
+## Questions and removing
+
+- "How well do you know 72.024?": `swatch_list` with `paint`. Say its colours, its readings with photo and date,
+  and how far they are apart.
+- "Remove that photo" or one reading of it: find it with `swatch_list`, then `swatch_remove`. Say what changed.
+
+## Correct a mistake
+
+- **Wrong code, area or reference in a saved photo**: call `swatch_list` with `photo`. Take its `input`, change
+  what was wrong, add the path as `photo`, and send it to `swatch_save`. Always send all tiles, because saving
+  replaces everything from that photo. Ask for the photo if you no longer have the file.
+- **A better colour for a reference paint**: `shelf_update` with `measured_colour`. All paints measured with it
+  follow. Say how many changed.
+
+## Files
+
+Give the full path of the photo. JPEG, PNG and WebP work; ask for a JPEG export of a HEIC photo. If the program
+runs on Windows and you are in WSL, convert the path with `wslpath -w` first.

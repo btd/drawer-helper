@@ -13,3 +13,6 @@ schemars.workspace = true
 resvg.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+image.workspace = true
+sha2.workspace = true
+jiff.workspace = true

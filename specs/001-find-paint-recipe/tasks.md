@@ -97,7 +97,7 @@ that the list shows exactly the expected paints.
 - [X] T029 [US2] Add `paint_search`, `shelf_add`, `shelf_update` and `shelf_list` to `crates/paint-helper/src/mcp.rs`, telling apart a missing `measured_colour` from `null`
 - [X] T030 [US2] Create the Claude plugin in `plugin/`: `plugin/.claude-plugin/plugin.json`, the MCP server in `plugin/.mcp.json` as decided in research.md section 10, and a skill in `plugin/skills/add-paints/SKILL.md` that reads vendor, code and name from photos of paint pots, checks each with `paint_search`, follows "Adding paints from photos" in spec.md, and calls `shelf_add` only after the user confirms (FR-040); list it in `.claude-plugin/marketplace.json` (marketplace `paint-helper-local`) and check both with `claude plugin validate`
 - [X] T031 [US2] Install the plugin in the user's Claude Code from `.claude-plugin/marketplace.json` with the Setup steps in quickstart.md, remove any earlier `claude mcp add` entry for it, and check that its five tools answer in a new session
-- [ ] T032 [US2] (owner) Send photos of the paint pots; the agent then fills `~/paint-helper/shelf.json` with the skill from T030 and notes paints that are missing or have the wrong product type
+- [X] T032 [US2] (owner) Send photos of the paint pots; the agent then fills `~/paint-helper/shelf.json` with the skill from T030 and notes paints that are missing or have the wrong product type
 
 **Checkpoint**: the plugin is installed and the shelf holds the real collection.
 

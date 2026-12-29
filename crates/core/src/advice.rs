@@ -5,7 +5,7 @@ use std::{cmp::Ordering, collections::HashMap};
 use serde::Serialize;
 
 use crate::{
-    catalogue::ResolvedPaint,
+    catalogue::{ColourUsed, ResolvedPaint},
     colour::{Lab, delta_e, describe_difference},
     mixer::PigmentMixer,
     solver::{self, NEAR_LIMIT, THIRD_PAINT_MARGIN, Verdict},
@@ -293,7 +293,9 @@ fn confidence(result: &TargetResult) -> Option<Confidence> {
     if paints.is_empty() {
         return None;
     }
-    Some(if paints.iter().all(|p| p.measured_colour.is_some()) {
+    let by_hand =
+        |p: &ResolvedPaint| p.measured_colour.is_some() && p.colour_used != Some(ColourUsed::Photo);
+    Some(if paints.into_iter().all(by_hand) {
         Confidence::Measured
     } else {
         Confidence::Estimated

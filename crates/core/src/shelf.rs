@@ -2,11 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    fs::{self, File, OpenOptions, TryLockError},
-    io::{self, Write},
-    path::{Path, PathBuf},
-    thread,
-    time::{Duration, Instant},
+    path::PathBuf,
 };
 
 use schemars::JsonSchema;
@@ -19,24 +15,13 @@ use crate::{
         same_vendor, simplify,
     },
     colour::Colour,
+    file::DataFile,
+    swatches::{self, Swatches},
 };
 
 const VERSION: u64 = 1;
-const LOCK_WAIT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, thiserror::Error)]
-pub enum ShelfError {
-    #[error("{file} is not valid: {problem}. Correct the file and try again")]
-    Invalid { file: String, problem: String },
-    #[error("cannot read {file}: {source}")]
-    Read { file: String, source: io::Error },
-    #[error("{file} was changed by someone else during the edit. Nothing was saved. Try again")]
-    Changed { file: String },
-    #[error("could not save {file}: {source}. The previous shelf is intact")]
-    Save { file: String, source: io::Error },
-    #[error("{0}")]
-    Request(String),
-}
+pub use crate::file::DataError as ShelfError;
 
 /// Corrected or added facts about a paint.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -77,7 +62,7 @@ pub struct ShelfEntry {
 }
 
 /// The same for every way of writing one paint's vendor and code.
-fn key(vendor: &str, code: &str) -> (String, String) {
+pub(crate) fn key(vendor: &str, code: &str) -> (String, String) {
     (vendor.trim().to_lowercase(), simplify(code))
 }
 
@@ -214,6 +199,7 @@ fn resolve(paint: Option<&CataloguePaint>, entry: Option<&ShelfEntry>) -> Resolv
         },
         chart_colour,
         measured_colour,
+        photos: 0,
         discontinued: paint.is_some_and(|p| p.discontinued),
     }
 }
@@ -252,9 +238,17 @@ pub struct PaintChange {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Change {
+    pub before: ResolvedPaint,
+    pub after: ResolvedPaint,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Updated {
     pub before: ResolvedPaint,
     pub after: ResolvedPaint,
+    /// How many other paints changed, because this one is a reference of their photos.
+    pub also_changed: usize,
 }
 
 pub fn no_match_message(wanted: &PaintRef, lookup: &Lookup<'_>) -> String {
@@ -286,54 +280,63 @@ pub fn no_match_message(wanted: &PaintRef, lookup: &Lookup<'_>) -> String {
 
 #[derive(Clone, Debug)]
 pub struct ShelfStore {
-    dir: PathBuf,
+    file: DataFile,
+    pub(crate) swatch_file: DataFile,
     catalogue: &'static [CataloguePaint],
 }
 
 impl ShelfStore {
     pub fn new(dir: impl Into<PathBuf>, catalogue: &'static [CataloguePaint]) -> Self {
+        let dir = dir.into();
         Self {
-            dir: dir.into(),
+            file: DataFile::new(dir.join("shelf.json"), "shelf is"),
+            swatch_file: DataFile::new(dir.join("swatches.json"), "readings are"),
             catalogue,
         }
     }
 
     pub fn path(&self) -> PathBuf {
-        self.dir.join("shelf.json")
-    }
-
-    fn file(&self) -> String {
-        self.path().display().to_string()
-    }
-
-    fn read_bytes(&self) -> Result<Option<Vec<u8>>, ShelfError> {
-        match fs::read(self.path()) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(source) => Err(ShelfError::Read {
-                file: self.file(),
-                source,
-            }),
-        }
+        self.file.path().to_owned()
     }
 
     fn parse(&self, bytes: Option<&[u8]>) -> Result<Shelf, ShelfError> {
         let Some(bytes) = bytes else {
             return Ok(Shelf::default());
         };
-        Shelf::parse(bytes, self.catalogue).map_err(|problem| ShelfError::Invalid {
-            file: self.file(),
-            problem,
-        })
+        Shelf::parse(bytes, self.catalogue).map_err(|problem| self.file.invalid(problem))
     }
 
     pub fn read(&self) -> Result<Shelf, ShelfError> {
-        self.parse(self.read_bytes()?.as_deref())
+        self.parse(self.file.read()?.as_deref())
     }
 
-    /// All known paints with the current shelf applied.
+    /// All known paints with the current shelf and the readings from photos applied.
     pub fn paints(&self) -> Result<Vec<ResolvedPaint>, ShelfError> {
-        Ok(self.read()?.resolve(self.catalogue))
+        let shelf = self.read()?;
+        let swatches = self.read_swatches(&shelf)?;
+        Ok(self.resolve(&shelf, &swatches))
+    }
+
+    pub(crate) fn resolve(&self, shelf: &Shelf, swatches: &Swatches) -> Vec<ResolvedPaint> {
+        let mut paints = shelf.resolve(self.catalogue);
+        swatches::apply(swatches, &mut paints);
+        paints
+    }
+
+    pub(crate) fn read_swatches(&self, shelf: &Shelf) -> Result<Swatches, ShelfError> {
+        self.parse_swatches(self.swatch_file.read()?.as_deref(), shelf)
+    }
+
+    pub(crate) fn parse_swatches(
+        &self,
+        bytes: Option<&[u8]>,
+        shelf: &Shelf,
+    ) -> Result<Swatches, ShelfError> {
+        let Some(bytes) = bytes else {
+            return Ok(Swatches::default());
+        };
+        Swatches::parse(bytes, &shelf.resolve(self.catalogue))
+            .map_err(|problem| self.swatch_file.invalid(problem))
     }
 
     /// Changes the latest shelf and saves it, or saves nothing at all.
@@ -341,38 +344,27 @@ impl ShelfStore {
         &self,
         change: impl FnOnce(&mut Shelf) -> Result<T, ShelfError>,
     ) -> Result<T, ShelfError> {
-        let failed = |source| ShelfError::Save {
-            file: self.file(),
-            source,
-        };
-        fs::create_dir_all(&self.dir).map_err(failed)?;
-        let _lock = lock(&self.dir.join("shelf.lock")).map_err(failed)?;
-
-        let original = self.read_bytes()?;
+        let _lock = self.file.lock()?;
+        let original = self.file.read()?;
         let mut shelf = self.parse(original.as_deref())?;
         let before = shelf.clone();
         let result = change(&mut shelf)?;
-        if shelf == before {
-            return Ok(result);
+        if shelf != before {
+            self.file.save(original.as_deref(), &shelf.to_json())?;
         }
-
-        let mut file = tempfile::NamedTempFile::new_in(&self.dir).map_err(failed)?;
-        file.write_all(shelf.to_json().as_bytes()).map_err(failed)?;
-        file.as_file().sync_all().map_err(failed)?;
-        // The lock stops other clients, but not an editor saving the file by hand.
-        if self.read_bytes()? != original {
-            return Err(ShelfError::Changed { file: self.file() });
-        }
-        file.persist(self.path()).map_err(|e| failed(e.error))?;
         Ok(result)
     }
 
     pub fn add(&self, new: Vec<NewPaint>) -> Result<Vec<AddOutcome>, ShelfError> {
-        self.edit(|shelf| Ok(new.into_iter().map(|n| self.add_one(shelf, n)).collect()))
+        self.edit(|shelf| {
+            let swatches = self.read_swatches(shelf)?;
+            let add = |n| self.add_one(shelf, &swatches, n);
+            Ok(new.into_iter().map(add).collect())
+        })
     }
 
-    fn add_one(&self, shelf: &mut Shelf, new: NewPaint) -> AddOutcome {
-        let paints = shelf.resolve(self.catalogue);
+    fn add_one(&self, shelf: &mut Shelf, swatches: &Swatches, new: NewPaint) -> AddOutcome {
+        let paints = self.resolve(shelf, swatches);
         let owned = |found: &[&ResolvedPaint]| found.iter().map(|p| (*p).clone()).collect();
         let (vendor, code) = match look_up(&paints, &new.paint) {
             Lookup::One(paint) if paint.owned => {
@@ -424,7 +416,7 @@ impl ShelfStore {
             entry.details.get_or_insert_default().update(details);
         }
         AddOutcome::Added {
-            paint: self.find(shelf, &vendor, &code),
+            paint: self.find(shelf, swatches, &vendor, &code),
         }
     }
 
@@ -435,7 +427,8 @@ impl ShelfStore {
             ));
         }
         self.edit(|shelf| {
-            let paints = shelf.resolve(self.catalogue);
+            let swatches = self.read_swatches(shelf)?;
+            let paints = self.resolve(shelf, &swatches);
             let before = match look_up(&paints, wanted) {
                 Lookup::One(paint) => paint.clone(),
                 other => return Err(ShelfError::Request(no_match_message(wanted, &other))),
@@ -448,13 +441,22 @@ impl ShelfStore {
             if !change.details.is_empty() {
                 entry.details.get_or_insert_default().update(change.details);
             }
-            let after = self.find(shelf, &before.vendor, &before.code);
-            Ok(Updated { before, after })
+            let after = self.find(shelf, &swatches, &before.vendor, &before.code);
+            let now = self.resolve(shelf, &swatches);
+            let changed = swatches::differences(&paints, &now);
+            let others = changed
+                .iter()
+                .filter(|c| !c.after.is_same(&before.vendor, &before.code));
+            Ok(Updated {
+                also_changed: others.count(),
+                before,
+                after,
+            })
         })
     }
 
-    fn find(&self, shelf: &Shelf, vendor: &str, code: &str) -> ResolvedPaint {
-        let mut paints = shelf.resolve(self.catalogue);
+    fn find(&self, shelf: &Shelf, swatches: &Swatches, vendor: &str, code: &str) -> ResolvedPaint {
+        let mut paints = self.resolve(shelf, swatches);
         let index = paints.iter().position(|p| p.is_same(vendor, code));
         paints.swap_remove(index.expect("the entry was just written"))
     }
@@ -480,23 +482,4 @@ fn missing_details(new: &NewPaint) -> Vec<&'static str> {
         missing.push("chart_colour");
     }
     missing
-}
-
-/// Holds the lock until the returned file is dropped.
-fn lock(path: &Path) -> io::Result<File> {
-    let file = OpenOptions::new().create(true).append(true).open(path)?;
-    let start = Instant::now();
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(file),
-            Err(TryLockError::Error(e)) => return Err(e),
-            Err(TryLockError::WouldBlock) if start.elapsed() > LOCK_WAIT => {
-                return Err(io::Error::new(
-                    io::ErrorKind::WouldBlock,
-                    "another program is saving the shelf",
-                ));
-            }
-            Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(20)),
-        }
-    }
 }

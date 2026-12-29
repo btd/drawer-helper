@@ -13,7 +13,8 @@ a corrected reference or a removed photo takes effect at once.
 
 **Language/Version**: Rust 1.101.0 (edition 2024), pinned in `rust-toolchain.toml`
 
-**Primary Dependencies**: as in feature 001, plus `image` 0.25 (only JPEG, PNG and WebP) and `sha2` 0.11
+**Primary Dependencies**: as in feature 001, plus `image` 0.25 (only JPEG, PNG and WebP), `sha2` 0.11 and
+`jiff` 1.1 (local date)
 
 **Storage**: new file `swatches.json` in the data folder, next to `shelf.json`
 
@@ -46,7 +47,7 @@ No unknowns remain; see [research.md](./research.md).
 | VII. MCP Is a First-Class Interface | ✅ | ✅ | MCP first; parity list in the contract |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | UX in the spec; texts and errors in the contract |
 
-**Needs the project owner's confirmation before implementation**: `swatches.json` in
+**Confirmed by the project owner on 2026-12-29**: `swatches.json` in
 [data-model.md](./data-model.md) and the tools in [contracts/mcp-tools.md](./contracts/mcp-tools.md).
 
 ## Project Structure
@@ -72,6 +73,7 @@ crates/
 │   ├── src/
 │   │   ├── file.rs            # new: lock, change check and atomic save, moved out of shelf.rs
 │   │   ├── photo.rs           # new: open a photo, sample areas, correct the light
+│   │   ├── measure.rs         # new: tiles and references of one photo to colours and warnings
 │   │   ├── swatches.rs        # new: swatches.json, readings, combining, save and remove
 │   │   ├── catalogue.rs       # ResolvedPaint: colour from photos
 │   │   ├── shelf.rs           # paints() applies readings

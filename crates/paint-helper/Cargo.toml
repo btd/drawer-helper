@@ -19,3 +19,4 @@ base64.workspace = true
 [dev-dependencies]
 rmcp = { workspace = true, features = ["client"] }
 tempfile.workspace = true
+image.workspace = true

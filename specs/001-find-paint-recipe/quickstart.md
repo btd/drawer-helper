@@ -92,7 +92,11 @@ Both were built on macOS and have not been started on Windows or Linux yet. Neve
    then list the shelf in Windows. Expected: the paint is there.
 5. **Two agents at once.** With both sessions from step 4 open, add a different paint in each at the same
    time. Expected: both are saved, or one is told that nothing was saved and to try again.
-6. **Remove the test entry** with `claude mcp remove paint-test` on each system. Then install the plugin as in
+6. **Swatches.** Do the first two rows of section 2 in the
+   [swatch quickstart](../002-measure-swatch-colours/quickstart.md) with `swatch_measure` and `swatch_save`, then
+   list and remove the photo with `swatch_list` and `swatch_remove`. In WSL with the Windows program, use a photo
+   from the Linux file system. Expected: the agent converts the path with `wslpath -w`.
+7. **Remove the test entry** with `claude mcp remove paint-test` on each system. Then install the plugin as in
    Setup, with `PAINT_HELPER_BIN` set to the full path of the Windows executable, and ask "What paints do
    I own?". Expected: an answer from the tool `shelf_list`.
 

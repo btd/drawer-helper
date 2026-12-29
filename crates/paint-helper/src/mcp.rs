@@ -7,9 +7,12 @@ use paint_core::{
     advice::{self, Recipe, Report, Suggestion, Target, TargetResult, Wanted},
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, look_up, search},
     colour::{Colour, screen_hex},
+    measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
     mixer::KubelkaMunk,
+    photo::Area,
     render,
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match_message},
+    swatches::{PaintReadings, Photo, Reference},
 };
 use rmcp::{
     ErrorData, ServerHandler,
@@ -125,6 +128,110 @@ pub struct ShelfUpdateInput {
     details: Option<DetailsInput>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwatchInput {
+    /// Full path of a JPEG, PNG or WebP file on the user's computer.
+    photo: PathBuf,
+    /// One or more areas that are neutral grey, white or black, with their true colour. Ask the user
+    /// what they are, never assume it.
+    references: Vec<SwatchReference>,
+    /// The painted areas to measure.
+    tiles: Vec<SwatchTile>,
+}
+
+/// Give exactly one of paint or colour.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SwatchReference {
+    /// A known paint, for example a grey primer.
+    #[serde(default)]
+    paint: Option<PaintRef>,
+    /// The true colour of anything else that is neutral, for example a grey card.
+    #[serde(default)]
+    #[schemars(with = "Option<Colour>")]
+    colour: Option<Value>,
+    /// What the area is. Only with colour.
+    #[serde(default)]
+    label: Option<String>,
+    /// true when the colour is a guess. Only with colour.
+    #[serde(default)]
+    estimated: Option<bool>,
+    /// [left, top, right, bottom] as fractions from 0 to 1 of the upright photo.
+    #[schemars(with = "[f64; 4]")]
+    area: Vec<f64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SwatchTile {
+    /// Leave it out when the code cannot be read. The tile is then listed as unsure.
+    #[serde(default)]
+    paint: Option<PaintRef>,
+    /// Where the tile is or what can be read, for example "top left, smudged".
+    #[serde(default)]
+    label: Option<String>,
+    /// Only the painted surface: [left, top, right, bottom] as fractions from 0 to 1 of the upright
+    /// photo.
+    #[schemars(with = "[f64; 4]")]
+    area: Vec<f64>,
+}
+
+impl SwatchInput {
+    fn read(self) -> Result<MeasureRequest, String> {
+        let references = self.references.into_iter().enumerate().map(|(n, r)| {
+            let place = |e| format!("reference {}: {e}", n + 1);
+            Ok(ReferenceInput {
+                paint: r.paint,
+                colour: read_colour(r.colour).map_err(place)?,
+                label: r.label,
+                estimated: r.estimated,
+                area: read_area(&r.area).map_err(place)?,
+            })
+        });
+        let tiles = self.tiles.into_iter().enumerate().map(|(n, t)| {
+            Ok(TileInput {
+                paint: t.paint,
+                label: t.label,
+                area: read_area(&t.area).map_err(|e| format!("tile {}: {e}", n + 1))?,
+            })
+        });
+        Ok(MeasureRequest {
+            photo: self.photo,
+            references: references.collect::<Result<_, String>>()?,
+            tiles: tiles.collect::<Result<_, String>>()?,
+        })
+    }
+}
+
+fn read_area(area: &[f64]) -> Result<Area, String> {
+    let area = area.try_into().map_err(
+        |_| "area must be four numbers: [left, top, right, bottom] as fractions from 0 to 1",
+    )?;
+    Ok(Area(area))
+}
+
+/// Give paint, photo or neither, but not both.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwatchListInput {
+    #[serde(default)]
+    paint: Option<PaintRef>,
+    /// Id of a saved photo, its first characters, or the file name.
+    #[serde(default)]
+    photo: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwatchRemoveInput {
+    /// Id of a saved photo, its first characters, or the file name.
+    photo: String,
+    /// Remove only the readings of this paint. Without it, everything from the photo goes.
+    #[serde(default)]
+    paint: Option<PaintRef>,
+}
+
 /// Keeps `null` apart from a missing field.
 fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
     Value::deserialize(deserializer).map(Some)
@@ -137,12 +244,16 @@ fn read_colour(value: Option<Value>) -> Result<Option<Colour>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Text, structured data and PNG images of a successful answer.
+/// Text, structured data and images of a successful answer.
 struct Answer {
     text: String,
     data: Value,
-    images: Vec<Vec<u8>>,
+    /// Each with its media type.
+    images: Vec<(Vec<u8>, &'static str)>,
 }
+
+const PNG: &str = "image/png";
+const JPEG: &str = "image/jpeg";
 
 impl Answer {
     fn new(text: String, data: Value) -> Self {
@@ -178,12 +289,9 @@ impl PaintServer {
         Ok(match answer {
             Ok(answer) => {
                 let mut content = vec![ContentBlock::text(answer.text)];
-                content.extend(
-                    answer
-                        .images
-                        .iter()
-                        .map(|png| ContentBlock::image(BASE64_STANDARD.encode(png), "image/png")),
-                );
+                content.extend(answer.images.iter().map(|(image, kind)| {
+                    ContentBlock::image(BASE64_STANDARD.encode(image), *kind)
+                }));
                 let mut result = CallToolResult::success(content);
                 result.structured_content = Some(answer.data);
                 result
@@ -291,6 +399,81 @@ impl PaintServer {
         })
         .await
     }
+
+    #[tool(
+        description = "Measure paint tiles in a photo of painted swatches. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, and the measured next to the chart colours. Show both images and ask the user before saving.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn swatch_measure(
+        &self,
+        Parameters(input): Parameters<SwatchInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(move |store| swatch_measure(store, input)).await
+    }
+
+    #[tool(
+        description = "Save confirmed readings from a photo, so that recipes use them. Takes the same input as swatch_measure, with only the tiles the user confirmed. Replaces everything saved from this photo before, so always send all of its tiles.",
+        annotations(
+            destructive_hint = true,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn swatch_save(
+        &self,
+        Parameters(input): Parameters<SwatchInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(move |store| {
+            let saved = store
+                .save_photo(&input.read()?)
+                .map_err(|e| e.to_string())?;
+            let readings = store.readings().map_err(|e| e.to_string())?;
+            Ok(Answer::new(
+                text::photo_saved(&saved, &readings),
+                json!({
+                    "saved": saved.saved,
+                    "removed": saved.removed,
+                    "not_saved": saved.not_saved.iter().map(tile_data).collect::<Vec<_>>(),
+                }),
+            ))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "List saved swatch readings by paint or photo, with how far they are apart. With a photo, also returns the saved input, to correct it and send it to swatch_save. Also returns the references of the last photo.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn swatch_list(
+        &self,
+        Parameters(input): Parameters<SwatchListInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(move |store| swatch_list(store, input)).await
+    }
+
+    #[tool(
+        description = "Remove a saved photo with all its readings, or only its readings of one paint.",
+        annotations(
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn swatch_remove(
+        &self,
+        Parameters(input): Parameters<SwatchRemoveInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(move |store| {
+            let changed = store
+                .remove_readings(&input.photo, input.paint.as_ref())
+                .map_err(|e| e.to_string())?;
+            Ok(Answer::new(
+                text::removed(&changed),
+                json!({ "changed": changed }),
+            ))
+        })
+        .await
+    }
 }
 
 #[tool_handler]
@@ -299,7 +482,8 @@ impl ServerHandler for PaintServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("paint-helper", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "Keeps the user's miniature paints and finds mixing recipes from them. The shelf is \
+                "Keeps the user's miniature paints, finds mixing recipes from them and measures paint \
+                 colours in photos of swatches. The shelf is \
                  the only reliable list of what the user owns, so do not rely on memory for it. Show \
                  the user the returned images.",
             )
@@ -358,6 +542,160 @@ fn shelf_add(store: &ShelfStore, input: ShelfAddInput) -> Result<Answer, String>
     Ok(Answer::new(lines.join("\n"), json!({ "paints": data })))
 }
 
+fn swatch_measure(store: &ShelfStore, input: SwatchInput) -> Result<Answer, String> {
+    let measurement = store.measure(&input.read()?).map_err(|e| e.to_string())?;
+    let mut images = vec![(
+        render::check_picture(&measurement).map_err(|e| e.to_string())?,
+        JPEG,
+    )];
+    if let Some(sheet) = render::colour_sheet_svg(&measurement) {
+        images.push((render::to_png(&sheet).map_err(|e| e.to_string())?, PNG));
+    }
+    Ok(Answer {
+        text: text::measured(&measurement),
+        data: json!({
+            "photo": {
+                "id": measurement.picture.id,
+                "file": measurement.picture.file,
+                "saved_before": measurement.saved_before,
+            },
+            "tiles": measurement.tiles.iter().map(tile_data).collect::<Vec<_>>(),
+            "warnings": measurement.warnings,
+        }),
+        images,
+    })
+}
+
+fn tile_data(tile: &Tile) -> Value {
+    let mut data = json!({ "outcome": tile.outcome, "warnings": tile.warnings });
+    if let Some(paint) = &tile.paint {
+        data["paint"] = json!(paint);
+    }
+    if let Some(label) = &tile.label {
+        data["label"] = json!(label);
+    }
+    if let Some(colour) = tile.colour {
+        data["colour"] = json!(screen_hex(colour));
+    }
+    if let Some(delta_e) = tile.chart_delta_e {
+        data["chart_delta_e"] = json!(round(delta_e));
+    }
+    if tile.outcome == Outcome::Unsure {
+        data["matches"] = json!(tile.matches);
+    }
+    if let Some(message) = &tile.message {
+        data["message"] = json!(message);
+    }
+    data
+}
+
+fn swatch_list(store: &ShelfStore, input: SwatchListInput) -> Result<Answer, String> {
+    let swatches = store.swatches().map_err(|e| e.to_string())?;
+    let mut readings = store.readings().map_err(|e| e.to_string())?;
+    let mut photos: Vec<&Photo> = swatches.photos.iter().collect();
+    let mut asked_paint = None;
+    let mut saved_input = None;
+    match (&input.paint, &input.photo) {
+        (Some(_), Some(_)) => return Err("give paint or photo, not both".into()),
+        (Some(wanted), None) => {
+            let paints = store.paints().map_err(|e| e.to_string())?;
+            let paint = match look_up(&paints, wanted) {
+                Lookup::One(paint) => paint.clone(),
+                other => return Err(no_match_message(wanted, &other)),
+            };
+            readings.retain(|r| r.paint.is_same(&paint.vendor, &paint.code));
+            let own = |photo: &Photo| {
+                let mut all = readings.iter().flat_map(|r| &r.readings);
+                all.any(|r| r.photo == photo.id)
+            };
+            photos.retain(|p| own(p));
+            asked_paint = Some(paint);
+        }
+        (None, Some(wanted)) => {
+            let photo = swatches.find_photo(wanted)?;
+            photos = vec![photo];
+            for paint in &mut readings {
+                paint.readings.retain(|r| r.photo == photo.id);
+            }
+            readings.retain(|r| !r.readings.is_empty());
+            saved_input = Some(photo_input(photo));
+        }
+        (None, None) => {}
+    }
+    let photo_data: Vec<_> = photos
+        .iter()
+        .map(|p| {
+            json!({ "id": p.id, "file": p.file, "added": p.added, "readings": p.readings.len() })
+        })
+        .collect();
+    let mut last_references: Vec<Value> = swatches
+        .photos
+        .last()
+        .map(|p| {
+            p.references
+                .iter()
+                .map(|r| reference_data(r, false))
+                .collect()
+        })
+        .unwrap_or_default();
+    last_references.dedup();
+    let mut data = json!({
+        "paints": readings.iter().map(readings_data).collect::<Vec<_>>(),
+        "photos": photo_data,
+        "last_references": last_references,
+    });
+    if let Some(input) = saved_input {
+        data["input"] = input;
+    }
+    let in_detail = input.paint.is_some() || input.photo.is_some();
+    Ok(Answer::new(
+        text::readings(&readings, &photos, asked_paint.as_ref(), in_detail),
+        data,
+    ))
+}
+
+fn readings_data(paint: &PaintReadings) -> Value {
+    let readings: Vec<_> = paint
+        .readings
+        .iter()
+        .map(|r| {
+            let mut data =
+                json!({ "photo": r.photo, "file": r.file, "added": r.added, "odd": r.odd });
+            match (r.colour, &r.message) {
+                (Some(colour), _) => data["colour"] = json!(screen_hex(colour)),
+                (None, message) => data["message"] = json!(message),
+            }
+            data
+        })
+        .collect();
+    json!({ "paint": paint.paint, "spread": paint.spread.map(round), "readings": readings })
+}
+
+/// The references and tiles of a photo in the form `swatch_save` takes.
+fn photo_input(photo: &Photo) -> Value {
+    let tiles: Vec<_> = photo
+        .readings
+        .iter()
+        .map(|r| json!({ "paint": { "vendor": r.vendor, "code": r.code }, "area": r.area }))
+        .collect();
+    let references: Vec<_> = photo
+        .references
+        .iter()
+        .map(|r| reference_data(r, true))
+        .collect();
+    json!({ "references": references, "tiles": tiles })
+}
+
+fn reference_data(reference: &Reference, with_area: bool) -> Value {
+    let mut data = json!(reference);
+    let fields = data.as_object_mut().expect("a reference is an object");
+    fields.remove("raw");
+    if !with_area {
+        fields.remove("area");
+    }
+    data
+}
+
 fn recipe_find(store: &ShelfStore, input: RecipeFindInput) -> Result<Answer, String> {
     if input.targets.is_empty() {
         return Err("no targets given. Example: {\"targets\": [{\"colour\": \"#2F6F73\"}]}".into());
@@ -396,7 +734,10 @@ fn recipe_find(store: &ShelfStore, input: RecipeFindInput) -> Result<Answer, Str
         images.push(svg);
     }
     images.extend(report.results.iter().filter_map(render::comparison_svg));
-    let images: Result<Vec<_>, _> = images.iter().map(|svg| render::to_png(svg)).collect();
+    let images: Result<Vec<_>, _> = images
+        .iter()
+        .map(|svg| render::to_png(svg).map(|png| (png, PNG)))
+        .collect();
     Ok(Answer {
         text: text::report(&report, &errors, &notes, several),
         data: report_data(&report, &errors, &notes, several),

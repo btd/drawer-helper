@@ -17,6 +17,7 @@ fn paint(code: &str, lab: [f64; 3], owned: bool) -> ResolvedPaint {
         chart_colour: Some(Colour::Lab(lab)),
         measured_colour: None,
         colour_used: None,
+        photos: 0,
         discontinued: false,
     }
 }

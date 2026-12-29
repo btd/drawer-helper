@@ -1,12 +1,13 @@
 mod common;
 
-use common::paints_with;
+use common::{cell, paints_with, tile};
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
     catalogue::ResolvedPaint,
     colour::{Colour, Lab, screen_hex},
+    measure::Measurement,
     mixer::KubelkaMunk,
-    render::{comparison_svg, overview_svg, to_png},
+    render::{check_picture, colour_sheet_svg, comparison_svg, outlines_svg, overview_svg, to_png},
 };
 
 fn ask(paints: &[ResolvedPaint], targets: &[(&str, Lab)]) -> Vec<TargetResult> {
@@ -127,4 +128,92 @@ fn a_target_without_a_colour_has_no_image() {
     let results = answer(&KubelkaMunk, &paints, vec![target]).results;
     assert!(comparison_svg(&results[0]).is_none());
     assert!(overview_svg(&results).is_none());
+}
+
+// Pictures of a measured photo
+
+fn measured() -> Measurement {
+    let dir = tempfile::tempdir().unwrap();
+    let mut card = common::Card::new()
+        .patch(cell(1, 1), [190; 3])
+        .patch(cell(2, 1), [30, 90, 160])
+        .patch(cell(3, 1), [200, 30, 40])
+        .patch(cell(2, 2), [1, 1, 1])
+        .patch(cell(3, 2), [90, 140, 60]);
+    card.size = (2500, 2500);
+    let path = card.save(dir.path(), "card.png");
+    let mut unsure = tile(cell(3, 1), "72.008");
+    unsure.paint = None;
+    let tiles = vec![
+        tile(cell(2, 1), "72.021"),
+        unsure,
+        tile(cell(2, 2), "72.051"),
+        // A varnish without a chart colour.
+        tile(cell(3, 2), "70.510"),
+    ];
+    let references = vec![common::grey_reference(cell(1, 1), 190)];
+    common::store_in(dir.path())
+        .measure(&common::request(&path, references, tiles))
+        .unwrap()
+}
+
+#[test]
+fn the_check_picture_outlines_every_tile() {
+    let m = measured();
+    let text = labels(&outlines_svg(&m));
+    for expected in ["72.021", "?", "72.051", "70.510", "reference"] {
+        assert!(text.contains(expected), "{expected} missing in {text}");
+    }
+    let svg = outlines_svg(&m);
+    for class in ["measured", "unsure", "not-measured", "reference"] {
+        assert!(svg.contains(&format!("class=\"{class}\"")), "{class}");
+    }
+
+    let jpeg = check_picture(&m).unwrap();
+    let picture = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
+        .unwrap()
+        .to_rgb8();
+    // Cropped to cells 1 to 3 across and 1 to 2 down, and made smaller.
+    assert_eq!(picture.width(), 1200);
+    assert!(picture.height() < 1000, "{}", picture.height());
+    // The middle of the first tile still shows the photo.
+    let blue = (0..picture.width()).any(|x| {
+        let p = picture.get_pixel(x, picture.height() / 4).0;
+        p[2] > 140 && p[0] < 60
+    });
+    assert!(blue);
+}
+
+#[test]
+fn the_colour_sheet_compares_measured_and_chart_colour() {
+    let m = measured();
+    let svg = colour_sheet_svg(&m).unwrap();
+    let text = labels(&svg);
+    for expected in [
+        "72.021 Magic Blue",
+        "measured",
+        "chart",
+        "unsure",
+        "70.510",
+        "no chart colour",
+    ] {
+        assert!(text.contains(expected), "{expected} missing in {text}");
+    }
+    assert!(!text.contains("72.051"));
+    let blue = &m.tiles[0];
+    assert!(svg.contains(&screen_hex(blue.colour.unwrap())));
+    assert!(
+        svg.contains(&screen_hex(
+            blue.paint
+                .as_ref()
+                .unwrap()
+                .chart_colour
+                .as_ref()
+                .unwrap()
+                .lab()
+        ))
+    );
+    // Two spheres for the blue, one each for the unsure tile and the varnish.
+    assert_eq!(svg.matches("url(#shade)").count(), 4);
+    to_png(&svg).unwrap();
 }

@@ -1,0 +1,616 @@
+mod common;
+
+use std::{fs, path::Path};
+
+use common::*;
+use paint_core::{
+    catalogue::{ColourUsed, PaintRef},
+    colour::{Colour, Lab, delta_e},
+    measure::Outcome,
+    shelf::{PaintChange, ShelfStore},
+    swatches::Swatches,
+};
+use serde_json::{Value, json};
+
+const PRIMER: &str = "74.601";
+
+fn read(content: &str) -> Result<Swatches, String> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("swatches.json"), content).unwrap();
+    store_in(dir.path()).swatches().map_err(|e| e.to_string())
+}
+
+fn id(n: u32) -> String {
+    format!("{n:064x}")
+}
+
+/// A saved photo under even light, so the uncorrected values are the colours.
+fn saved(n: u32, references: Value, readings: &[(&str, [f64; 3])]) -> Value {
+    let readings: Vec<_> = readings
+        .iter()
+        .map(|(code, raw)| json!({ "vendor": "Vallejo", "code": code, "area": cell(2, 2), "raw": raw }))
+        .collect();
+    json!({ "id": id(n), "file": format!("card-{n}.jpg"), "added": "2026-12-29",
+        "references": references, "readings": readings })
+}
+
+fn grey_card() -> Value {
+    json!([{ "colour": "#C0C0C0", "area": cell(0, 0), "raw": [192.0, 192.0, 192.0] }])
+}
+
+/// The primer as reference, with the photo value it had.
+fn primer(value: f64) -> Value {
+    json!([{ "paint": { "vendor": "Vallejo", "code": PRIMER }, "area": cell(0, 0), "raw": grey(value) }])
+}
+
+fn with_photos(photos: &[Value]) -> (tempfile::TempDir, ShelfStore) {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), photos);
+    let store = store_in(dir.path());
+    (dir, store)
+}
+
+fn write(dir: &Path, photos: &[Value]) {
+    let file = json!({ "version": 1, "photos": photos });
+    fs::write(dir.join("swatches.json"), file.to_string()).unwrap();
+}
+
+fn colour(store: &ShelfStore, code: &str) -> Lab {
+    paint(store, code).lab().unwrap()
+}
+
+fn close(a: Lab, b: Lab) -> bool {
+    delta_e(a, b) < 0.1
+}
+
+fn grey(value: f64) -> [f64; 3] {
+    [value; 3]
+}
+
+fn set(store: &ShelfStore, code: &str, colour: Option<&str>) {
+    let change = PaintChange {
+        measured_colour: Some(colour.map(|c| Colour::Hex(c.into()))),
+        ..Default::default()
+    };
+    store.update(&vallejo(code), change).unwrap();
+}
+
+// File format
+
+#[test]
+fn a_missing_file_has_no_photos() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(store_in(dir.path()).swatches().unwrap().photos.is_empty());
+}
+
+#[test]
+fn reads_a_valid_file() {
+    let photo = saved(
+        1,
+        json!([
+            { "paint": { "vendor": "Vallejo", "code": PRIMER }, "area": cell(0, 0), "raw": [139.2, 140.1, 139.0] },
+            { "colour": "#F0F0F0", "label": "paper", "estimated": true, "area": cell(1, 0), "raw": [160, 160.5, 158.9] }
+        ]),
+        &[("72.021", [16.1, 80.3, 104.2])],
+    );
+    let swatches = read(&json!({ "version": 1, "photos": [photo] }).to_string()).unwrap();
+    assert_eq!(swatches.photos[0].references.len(), 2);
+    assert_eq!(swatches.photos[0].readings[0].raw, [16.1, 80.3, 104.2]);
+}
+
+#[test]
+fn names_the_file_the_photo_and_the_entry() {
+    for (content, problem) in [
+        ("{", "EOF"),
+        ("[]", "object"),
+        (r#"{"photos": []}"#, "version"),
+        (r#"{"version": 2, "photos": []}"#, "version is 2"),
+        (r#"{"version": 1}"#, "photos"),
+        (r#"{"version": 1, "photos": [], "x": 1}"#, "unknown field x"),
+    ] {
+        let message = read(content).unwrap_err();
+        assert!(
+            message.contains("swatches.json") && message.contains(problem),
+            "{message}"
+        );
+    }
+    let good = saved(1, grey_card(), &[("72.021", grey(100.0))]);
+    type Edit = fn(&mut Value);
+    let cases: [(&str, Edit); 26] = [
+        ("photo 1", |p| p["x"] = json!(1)),
+        ("id", |p| p["id"] = json!("abc")),
+        ("id", |p| p["id"] = json!("A".repeat(64))),
+        ("file", |p| p["file"] = json!("")),
+        ("file", |p| p["file"] = json!("a/b.jpg")),
+        ("added", |p| p["added"] = json!("29.12.2026")),
+        ("added", |p| p["added"] = json!("2026-13-29")),
+        ("references", |p| p["references"] = json!([])),
+        ("readings", |p| p["readings"] = json!([])),
+        ("reference 1", |p| p["references"][0]["x"] = json!(1)),
+        ("reference 1", |p| {
+            p["references"][0]["paint"] = json!({ "vendor": "Vallejo", "code": PRIMER })
+        }),
+        ("reference 1", |p| {
+            p["references"][0].as_object_mut().unwrap().remove("colour");
+        }),
+        ("reference 1", |p| {
+            p["references"][0]["colour"] = json!("grey")
+        }),
+        ("reference 1", |p| {
+            p["references"][0]["area"] = json!([0.5, 0.1, 0.4, 0.2])
+        }),
+        ("reference 1", |p| p["references"][0]["raw"] = json!([1, 2])),
+        ("reference 1", |p| {
+            p["references"][0]["raw"] = json!([1, 2, 256])
+        }),
+        ("label", |p| {
+            p["references"] = json!([{ "paint": { "vendor": "Vallejo", "code": PRIMER },
+            "label": "x", "area": cell(0, 0), "raw": [100, 100, 100] }])
+        }),
+        ("estimated", |p| {
+            p["references"] = json!([{ "paint": { "vendor": "Vallejo", "code": PRIMER },
+            "estimated": true, "area": cell(0, 0), "raw": [100, 100, 100] }])
+        }),
+        ("99.999", |p| {
+            p["references"] = json!([{ "paint": { "vendor": "Vallejo", "code": "99.999" },
+            "area": cell(0, 0), "raw": [100, 100, 100] }])
+        }),
+        ("reading 1", |p| p["readings"][0]["x"] = json!(1)),
+        ("reading 1", |p| p["readings"][0]["code"] = json!("99.999")),
+        ("reading 1", |p| {
+            p["readings"][0]["area"] = json!([0, 0, 2, 1])
+        }),
+        ("reading 1", |p| p["readings"][0]["raw"] = json!([-1, 0, 0])),
+        ("reading 1", |p| {
+            p["readings"][0].as_object_mut().unwrap().remove("raw");
+        }),
+        ("reading 1", |p| {
+            p["readings"][0].as_object_mut().unwrap().remove("vendor");
+        }),
+        ("reading 1", |p| {
+            p["references"] = json!([{ "paint": { "vendor": "Vallejo", "code": "72.021" },
+                "area": cell(0, 0), "raw": [100, 100, 100] }]);
+        }),
+    ];
+    for (problem, edit) in cases {
+        let mut photo = good.clone();
+        edit(&mut photo);
+        let message = read(&json!({ "version": 1, "photos": [photo] }).to_string()).unwrap_err();
+        for part in ["swatches.json", "photo 1", problem] {
+            assert!(message.contains(part), "{part}: {message}");
+        }
+    }
+    let twice = json!({ "version": 1, "photos": [good, good] }).to_string();
+    assert!(read(&twice).unwrap_err().contains("photo 2"));
+}
+
+// Saving one photo
+
+struct Shot {
+    dir: tempfile::TempDir,
+    store: ShelfStore,
+    photo: std::path::PathBuf,
+}
+
+/// A card with grey at (0, 0), blue at (2, 2) and red at (3, 2).
+fn shot() -> Shot {
+    let dir = tempfile::tempdir().unwrap();
+    let photo = Card::new()
+        .patch(cell(0, 0), [192; 3])
+        .patch(cell(2, 2), [30, 90, 160])
+        .patch(cell(3, 2), [200, 30, 40])
+        .save(dir.path(), "card.png");
+    let store = store_in(dir.path());
+    Shot { dir, store, photo }
+}
+
+fn grey_at() -> Vec<paint_core::measure::ReferenceInput> {
+    vec![grey_reference(cell(0, 0), 192)]
+}
+
+#[test]
+fn a_saved_photo_gives_paints_their_colour() {
+    let s = shot();
+    let before = paint(&s.store, "72.021");
+    let request = request(&s.photo, grey_at(), vec![tile(cell(2, 2), "72.021")]);
+    s.store.measure(&request).unwrap();
+    assert!(!s.dir.path().join("swatches.json").exists());
+
+    let result = s.store.save_photo(&request).unwrap();
+    assert_eq!(result.saved[0].before, before);
+    let after = paint(&s.store, "72.021");
+    assert_eq!(result.saved[0].after, after);
+    assert!(close(after.lab().unwrap(), lab([30, 90, 160])));
+    assert_eq!(
+        (after.colour_used, after.photos),
+        (Some(ColourUsed::Photo), 1)
+    );
+    assert_eq!(
+        (after.owned, &after.chart_colour),
+        (false, &before.chart_colour)
+    );
+    assert!(!s.dir.path().join("shelf.json").exists());
+
+    let photo = &s.store.swatches().unwrap().photos[0];
+    assert_eq!((photo.file.as_str(), photo.id.len()), ("card.png", 64));
+    assert_eq!(photo.readings[0].raw, [30.0, 90.0, 160.0]);
+}
+
+#[test]
+fn saving_a_photo_again_replaces_everything_from_it() {
+    let s = shot();
+    let save = |codes: [&str; 2]| {
+        let tiles = vec![tile(cell(2, 2), codes[0]), tile(cell(3, 2), codes[1])];
+        s.store
+            .save_photo(&request(&s.photo, grey_at(), tiles))
+            .unwrap()
+    };
+    save(["72.021", "72.008"]);
+    assert!(save(["72.021", "72.008"]).removed.is_empty());
+    assert_eq!(paint(&s.store, "72.021").photos, 1);
+
+    let result = save(["72.023", "72.008"]);
+    let removed: Vec<_> = result.removed.iter().map(|p| p.code.as_str()).collect();
+    assert_eq!(removed, ["72.021"]);
+    assert_eq!(
+        paint(&s.store, "72.021").colour_used,
+        Some(ColourUsed::Chart)
+    );
+    assert!(close(colour(&s.store, "72.023"), lab([30, 90, 160])));
+    assert_eq!(s.store.swatches().unwrap().photos.len(), 1);
+}
+
+#[test]
+fn a_tile_of_the_reference_paint_is_refused() {
+    let s = shot();
+    let tiles = vec![tile(cell(2, 2), PRIMER), tile(cell(3, 2), "72.008")];
+    let request = request(&s.photo, vec![paint_reference(cell(0, 0), PRIMER)], tiles);
+    let result = s.store.save_photo(&request).unwrap();
+    assert_eq!(result.saved.len(), 1);
+    assert_eq!(result.not_saved[0].outcome, Outcome::NotMeasured);
+    assert!(
+        result.not_saved[0]
+            .message
+            .as_ref()
+            .unwrap()
+            .contains("reference")
+    );
+}
+
+#[test]
+fn unsettled_tiles_are_not_saved() {
+    let s = shot();
+    let mut nameless = tile(cell(3, 2), "72.008");
+    nameless.paint = None;
+    nameless.label = Some("smudged".into());
+    let mut black = tile(cell(3, 2), "");
+    black.paint = Some(PaintRef {
+        name: Some("Black".into()),
+        ..Default::default()
+    });
+    let unknown = tile(cell(3, 2), "99.999");
+    let tiles = vec![nameless, black, unknown];
+    let all = request(&s.photo, grey_at(), tiles.clone());
+    let measured = s.store.measure(&all).unwrap();
+    assert!(
+        measured
+            .tiles
+            .iter()
+            .all(|t| t.outcome == Outcome::Unsure && t.colour.is_some())
+    );
+    assert!(measured.tiles[1].matches.len() > 1);
+    assert!(
+        measured.tiles[2]
+            .message
+            .as_ref()
+            .unwrap()
+            .contains("shelf_add")
+    );
+    assert!(s.store.save_photo(&all).is_err());
+    assert!(!s.dir.path().join("swatches.json").exists());
+
+    let mut some = tiles;
+    some.push(tile(cell(2, 2), "72.021"));
+    let result = s
+        .store
+        .save_photo(&request(&s.photo, grey_at(), some))
+        .unwrap();
+    assert_eq!((result.saved.len(), result.not_saved.len()), (1, 3));
+}
+
+#[test]
+fn two_tiles_of_one_paint_are_averaged() {
+    let (_dir, store) = with_photos(&[
+        saved(
+            1,
+            grey_card(),
+            &[("72.021", grey(100.0)), ("72.021", grey(120.0))],
+        ),
+        saved(2, grey_card(), &[("72.021", grey(200.0))]),
+    ]);
+    let average =
+        |a: Lab, b: Lab| Lab::new((a.l + b.l) / 2.0, (a.a + b.a) / 2.0, (a.b + b.b) / 2.0);
+    let first = average(lab([100; 3]), lab([120; 3]));
+    assert!(close(
+        colour(&store, "72.021"),
+        average(first, lab([200; 3]))
+    ));
+    assert_eq!(paint(&store, "72.021").photos, 2);
+}
+
+#[test]
+fn a_colour_given_by_hand_wins_until_it_is_removed() {
+    let (_dir, store) = with_photos(&[saved(1, grey_card(), &[("72.021", grey(100.0))])]);
+    set(&store, "72.021", Some("#1F4E9A"));
+    let by_hand = paint(&store, "72.021");
+    assert_eq!(
+        (by_hand.colour_used, by_hand.photos),
+        (Some(ColourUsed::Measured), 1)
+    );
+    assert_eq!(by_hand.measured_colour, Some(Colour::Hex("#1F4E9A".into())));
+    set(&store, "72.021", None);
+    assert_eq!(paint(&store, "72.021").colour_used, Some(ColourUsed::Photo));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_save_leaves_both_files_intact() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = shot();
+    set(&s.store, "72.001", Some("#FFFFFF"));
+    let save = |code| {
+        s.store
+            .save_photo(&request(&s.photo, grey_at(), vec![tile(cell(2, 2), code)]))
+    };
+    save("72.021").unwrap();
+    let files = || ["shelf.json", "swatches.json"].map(|f| fs::read(s.dir.path().join(f)).unwrap());
+    let before = files();
+    let allow = |mode| fs::set_permissions(s.dir.path(), fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o500);
+    let result = save("72.023");
+    allow(0o700);
+    let message = result.unwrap_err().to_string();
+    assert!(
+        message.contains("swatches.json") && message.contains("intact"),
+        "{message}"
+    );
+    assert_eq!(files(), before);
+}
+
+#[test]
+fn simultaneous_saves_all_survive() {
+    let s = shot();
+    let photos: Vec<_> = (0..6u8)
+        .map(|n| {
+            Card::new()
+                .patch(cell(0, 0), [192; 3])
+                .patch(cell(2, 2), [n * 20 + 40; 3])
+                .save(s.dir.path(), &format!("{n}.png"))
+        })
+        .collect();
+    std::thread::scope(|scope| {
+        for photo in &photos {
+            scope.spawn(|| {
+                let tiles = vec![tile(cell(2, 2), "72.021")];
+                s.store
+                    .save_photo(&request(photo, grey_at(), tiles))
+                    .unwrap();
+            });
+        }
+    });
+    assert_eq!(paint(&s.store, "72.021").photos, 6);
+}
+
+// Several photos
+
+#[test]
+fn one_wrong_reading_has_little_effect() {
+    let truth = lab([60, 110, 150]);
+    let off = |goal: f64, step: [f64; 3]| {
+        let at = |n: f64| [60.0 + step[0] * n, 110.0 + step[1] * n, 150.0 + step[2] * n];
+        let raw = (0..2000).map(|n| at(f64::from(n) * 0.05)).find(|raw| {
+            let rgb = raw.map(|v| v / 255.0);
+            let colour: Lab = palette::FromColor::from_color(
+                palette::Srgb::new(rgb[0], rgb[1], rgb[2]).into_linear(),
+            );
+            delta_e(colour, truth) >= goal
+        });
+        raw.unwrap().map(|v| (v * 10.0).round() / 10.0)
+    };
+    let readings = [
+        off(1.9, [1.0, 0.2, 0.0]),
+        off(1.9, [0.0, 0.3, -1.0]),
+        off(20.0, [1.0, 0.0, -0.5]),
+    ];
+    let photos: Vec<_> = readings
+        .iter()
+        .enumerate()
+        .map(|(n, raw)| saved(n as u32, grey_card(), &[("72.021", *raw)]))
+        .collect();
+    let (_dir, store) = with_photos(&photos);
+    let error = delta_e(colour(&store, "72.021"), truth);
+    assert!(error <= 3.0, "{error}");
+    let odd: Vec<_> = store.readings().unwrap()[0]
+        .readings
+        .iter()
+        .map(|r| r.odd)
+        .collect();
+    assert_eq!(odd, [false, false, true]);
+}
+
+#[test]
+fn takes_the_median_in_any_order() {
+    let values = [90.0, 130.0, 100.0, 200.0];
+    let expected = |values: &[f64]| {
+        let mut l: Vec<_> = values.iter().map(|v| lab([*v as u8; 3]).l).collect();
+        l.sort_by(f64::total_cmp);
+        (l[(l.len() - 1) / 2] + l[l.len() / 2]) / 2.0
+    };
+    for count in 1..=4 {
+        let mut photos: Vec<_> = values[..count]
+            .iter()
+            .enumerate()
+            .map(|(n, v)| saved(n as u32, grey_card(), &[("72.021", grey(*v))]))
+            .collect();
+        let (_a, one) = with_photos(&photos);
+        photos.reverse();
+        let (_b, other) = with_photos(&photos);
+        assert_eq!(paint(&one, "72.021"), paint(&other, "72.021"));
+        assert!((colour(&one, "72.021").l - expected(&values[..count])).abs() < 0.1);
+        assert_eq!(paint(&one, "72.021").photos, count);
+    }
+}
+
+#[test]
+fn readings_beyond_the_limit_are_odd() {
+    let usual = lab([100; 3]);
+    let limit = (101..255u8)
+        .find(|v| delta_e(usual, lab([*v; 3])) > 10.0)
+        .unwrap();
+    for (value, odd) in [(limit - 1, false), (limit, true)] {
+        let photos = [100, 100, value].map(f64::from);
+        let photos: Vec<_> = photos
+            .iter()
+            .enumerate()
+            .map(|(n, v)| saved(n as u32, grey_card(), &[("72.021", grey(*v))]))
+            .collect();
+        let (_dir, store) = with_photos(&photos);
+        let paint = &store.readings().unwrap()[0];
+        assert_eq!(paint.readings[2].odd, odd);
+        assert!((paint.spread.unwrap() - delta_e(usual, lab([value; 3]))).abs() < 0.1);
+    }
+}
+
+// Removing
+
+#[test]
+fn removing_a_photo_leaves_no_trace() {
+    let first = saved(
+        1,
+        grey_card(),
+        &[("72.021", grey(100.0)), ("72.008", grey(50.0))],
+    );
+    let second = saved(
+        2,
+        grey_card(),
+        &[("72.021", grey(140.0)), ("72.023", grey(60.0))],
+    );
+    let (_a, both) = with_photos(&[first.clone(), second]);
+    let (_b, only) = with_photos(&[first]);
+    let changed = both.remove_readings(&id(2), None).unwrap();
+    let codes: Vec<_> = changed.iter().map(|c| c.after.code.as_str()).collect();
+    assert_eq!(codes, ["72.021", "72.023"]);
+    assert_eq!(both.paints().unwrap(), only.paints().unwrap());
+}
+
+#[test]
+fn removes_one_reading_and_then_the_empty_photo() {
+    let photo = saved(
+        1,
+        grey_card(),
+        &[
+            ("72.021", grey(100.0)),
+            ("72.021", grey(110.0)),
+            ("72.008", grey(50.0)),
+        ],
+    );
+    let (_dir, store) = with_photos(&[photo]);
+    store
+        .remove_readings("000", Some(&vallejo("72.021")))
+        .unwrap();
+    assert_eq!(paint(&store, "72.021").colour_used, Some(ColourUsed::Chart));
+    assert_eq!(paint(&store, "72.008").photos, 1);
+    store
+        .remove_readings("card-1.jpg", Some(&vallejo("72.008")))
+        .unwrap();
+    assert!(store.swatches().unwrap().photos.is_empty());
+    let message = store
+        .remove_readings("card-1.jpg", None)
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("card-1.jpg"), "{message}");
+}
+
+// References that change
+
+#[test]
+fn a_lighter_reference_makes_its_paints_lighter() {
+    let (_dir, store) = with_photos(&[
+        saved(
+            1,
+            primer(150.0),
+            &[("72.021", grey(80.0)), ("72.008", grey(60.0))],
+        ),
+        saved(2, grey_card(), &[("72.023", grey(80.0))]),
+    ]);
+    let before = colour(&store, "72.021");
+    let change = PaintChange {
+        measured_colour: Some(Some(Colour::Hex("#D8D8D8".into()))),
+        ..Default::default()
+    };
+    let updated = store.update(&vallejo(PRIMER), change).unwrap();
+    assert_eq!(updated.also_changed, 2);
+    assert!(colour(&store, "72.021").l > before.l + 2.0);
+}
+
+#[test]
+fn a_reference_measured_with_a_grey_card_is_used() {
+    let (_dir, store) = with_photos(&[
+        saved(1, primer(150.0), &[("72.021", grey(150.0))]),
+        saved(2, grey_card(), &[(PRIMER, grey(120.0))]),
+    ]);
+    // The tile looks like the primer, so it has the primer's colour.
+    assert!(close(colour(&store, "72.021"), lab([120; 3])));
+    set(&store, PRIMER, Some("#909090"));
+    assert!(close(colour(&store, "72.021"), lab([0x90; 3])));
+}
+
+#[test]
+fn paints_that_are_each_others_reference_use_the_chart() {
+    let other = "74.600";
+    let photo = |n, reference: &str, reading: &str| {
+        saved(
+            n,
+            json!([{ "paint": { "vendor": "Vallejo", "code": reference },
+            "area": cell(0, 0), "raw": [150, 150, 150] }]),
+            &[(reading, grey(150.0))],
+        )
+    };
+    let (_dir, store) = with_photos(&[photo(1, PRIMER, other), photo(2, other, PRIMER)]);
+    let chart = |code| paint(&store, code).chart_colour.unwrap().lab();
+    assert!(close(colour(&store, other), chart(PRIMER)));
+    assert!(close(colour(&store, PRIMER), chart(other)));
+}
+
+#[test]
+fn readings_without_a_usable_reference_are_left_out() {
+    let (dir, store) = with_photos(&[
+        saved(1, primer(150.0), &[("72.021", grey(80.0))]),
+        saved(2, grey_card(), &[("72.021", grey(100.0))]),
+    ]);
+    set(&store, PRIMER, Some("#C04040"));
+    assert_eq!(paint(&store, "72.021").photos, 1);
+    assert!(close(colour(&store, "72.021"), lab([100; 3])));
+    let readings = &store.readings().unwrap()[0].readings;
+    assert!(
+        readings[0]
+            .message
+            .as_ref()
+            .unwrap()
+            .contains("not neutral")
+    );
+    assert!(readings[0].colour.is_none() && readings[1].colour.is_some());
+
+    // A paint of the user without a colour value.
+    let shelf = json!({ "version": 1, "paints": [{ "vendor": "Mine", "code": "1", "owned": true,
+        "details": { "name": "Grey", "product_type": "primer" } }] });
+    fs::write(dir.path().join("shelf.json"), shelf.to_string()).unwrap();
+    let reference = json!([{ "paint": { "vendor": "Mine", "code": "1" }, "area": cell(0, 0), "raw": [150, 150, 150] }]);
+    write(
+        dir.path(),
+        &[saved(1, reference, &[("72.021", grey(80.0))])],
+    );
+    assert_eq!(paint(&store, "72.021").colour_used, Some(ColourUsed::Chart));
+    let readings = &store.readings().unwrap()[0].readings;
+    assert!(readings[0].message.as_ref().unwrap().contains("no colour"));
+}

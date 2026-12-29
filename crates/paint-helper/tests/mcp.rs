@@ -20,6 +20,7 @@ struct Answer {
     text: String,
     data: Value,
     images: usize,
+    formats: Vec<String>,
 }
 
 async fn connect() -> Session {
@@ -55,13 +56,21 @@ impl Session {
         let text = result.content[0].as_text().unwrap().text.clone();
         assert_ne!(result.is_error, Some(true), "{text}");
         let images = result.content.iter().filter_map(|c| c.as_image());
-        let images = images.inspect(|i| {
-            assert_eq!(i.mime_type, "image/png");
-            assert!(i.data.starts_with("iVBOR"));
-        });
+        let formats: Vec<_> = images
+            .map(|i| {
+                let start = if i.mime_type == "image/png" {
+                    "iVBOR"
+                } else {
+                    "/9j/"
+                };
+                assert!(i.data.starts_with(start));
+                i.mime_type.clone()
+            })
+            .collect();
         Answer {
             text,
-            images: images.count(),
+            images: formats.len(),
+            formats,
             data: result.structured_content.unwrap(),
         }
     }
@@ -107,7 +116,11 @@ async fn completes_the_handshake_and_lists_the_tools() {
             "recipe_find",
             "shelf_add",
             "shelf_list",
-            "shelf_update"
+            "shelf_update",
+            "swatch_list",
+            "swatch_measure",
+            "swatch_remove",
+            "swatch_save"
         ]
     );
     assert!(tools.iter().all(|t| t.description.is_some()));
@@ -617,4 +630,637 @@ async fn a_failed_save_says_the_shelf_is_intact() {
     let message = session.fails("shelf_add", paints).await;
     allow(0o700);
     assert!(message.contains("intact"), "{message}");
+}
+
+// Swatches
+
+type Rgb = [u8; 3];
+
+fn cell(column: u32, row: u32) -> [f64; 4] {
+    let (x, y) = (f64::from(column) * 0.2, f64::from(row) * 0.2);
+    [x + 0.02, y + 0.02, x + 0.18, y + 0.18]
+}
+
+/// A photo of 5 × 5 patches. All cells without a colour are light grey.
+fn card(session: &Session, name: &str, patches: &[((u32, u32), Rgb)]) -> String {
+    let picture = image::RgbImage::from_fn(400, 400, |x, y| {
+        let patch = patches.iter().find(|(c, _)| *c == (x / 80, y / 80));
+        image::Rgb(patch.map_or([225; 3], |(_, rgb)| *rgb))
+    });
+    let path = session.dir.path().join(name);
+    picture.save(&path).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+const GREY: Rgb = [192; 3];
+const BLUE: Rgb = [30, 90, 160];
+const RED: Rgb = [200, 30, 40];
+
+fn usual_card(session: &Session, name: &str) -> String {
+    card(
+        session,
+        name,
+        &[((0, 0), GREY), ((2, 2), BLUE), ((3, 2), RED)],
+    )
+}
+
+fn vallejo(code: &str) -> Value {
+    json!({ "vendor": "Vallejo", "code": code })
+}
+
+fn grey_card() -> Value {
+    json!([{ "colour": "#C0C0C0", "label": "grey card", "area": cell(0, 0) }])
+}
+
+fn primer() -> Value {
+    json!([{ "paint": vallejo("74.601"), "area": cell(0, 0) }])
+}
+
+fn tiles(tiles: &[(&str, (u32, u32))]) -> Value {
+    let tiles = tiles.iter();
+    tiles
+        .map(|(code, (c, r))| json!({ "paint": vallejo(code), "area": cell(*c, *r) }))
+        .collect()
+}
+
+fn swatches(photo: &str, references: Value, tiles: Value) -> Value {
+    json!({ "photo": photo, "references": references, "tiles": tiles })
+}
+
+#[tokio::test]
+async fn measures_without_saving() {
+    let session = connect().await;
+    let photo = usual_card(&session, "card.png");
+    let mut wanted = tiles(&[
+        ("72.021", (2, 2)),
+        ("72.051", (3, 3)),
+        ("99.999", (3, 2)),
+        ("74.601", (3, 2)),
+    ]);
+    let list = wanted.as_array_mut().unwrap();
+    list.push(json!({ "label": "smudged", "area": cell(3, 2) }));
+    list.push(json!({ "paint": { "name": "Black" }, "area": cell(3, 2) }));
+    list.push(json!({ "paint": vallejo("72.052"), "area": [0.5, 0.5, 0.4, 0.6] }));
+    list.push(json!({ "paint": vallejo("72.052"), "area": cell(2, 2) }));
+    let answer = session
+        .call("swatch_measure", swatches(&photo, primer(), wanted))
+        .await;
+
+    let data = &answer.data;
+    assert_eq!(data["photo"]["file"], "card.png");
+    assert_eq!(data["photo"]["id"].as_str().unwrap().len(), 64);
+    let outcomes: Vec<_> = data["tiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["outcome"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        outcomes,
+        [
+            "measured",
+            "measured",
+            "unsure",
+            "not_measured",
+            "unsure",
+            "unsure",
+            "not_measured",
+            "measured"
+        ]
+    );
+    let blue = &data["tiles"][0];
+    assert_eq!(blue["paint"]["name"], "Magic Blue");
+    assert!(blue["colour"].as_str().unwrap().starts_with('#'));
+    assert!(blue["chart_delta_e"].as_f64().unwrap() > 0.0);
+    assert!(
+        data["tiles"][2]["message"]
+            .as_str()
+            .unwrap()
+            .contains("shelf_add")
+    );
+    assert!(data["tiles"][5]["matches"].as_array().unwrap().len() > 1);
+    assert!(
+        data["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("74.601 Grey is only known from its chart")
+    );
+
+    assert_eq!(answer.formats, ["image/jpeg", "image/png"]);
+    let places = [
+        "Reference:",
+        "Ready to save",
+        "Unsure",
+        "Not measured",
+        "Warnings",
+        "Nothing is saved yet",
+    ];
+    let places: Vec<_> = places
+        .iter()
+        .map(|p| answer.text.find(p).expect(p))
+        .collect();
+    assert!(places.is_sorted(), "{}", answer.text);
+    assert!(answer.text.contains("smudged"));
+    let files: Vec<_> = fs::read_dir(session.dir.path())
+        .unwrap()
+        .map(|f| f.unwrap().file_name())
+        .collect();
+    assert_eq!(files, ["card.png"]);
+}
+
+#[tokio::test]
+async fn marks_uneven_and_special_paints() {
+    let session = connect().await;
+    let photo = card(&session, "card.png", &[((0, 0), GREY), ((2, 2), BLUE)]);
+    let mut picture = image::open(&photo).unwrap().to_rgb8();
+    for y in 160..240 {
+        for x in 200..240 {
+            picture.put_pixel(x, y, image::Rgb([90, 140, 200]));
+        }
+    }
+    picture.save(&photo).unwrap();
+    let search = session
+        .call("paint_search", json!({ "query": "metallic", "limit": 1 }))
+        .await;
+    let metallic = &search.data["paints"][0];
+    assert_eq!(metallic["product_type"], "metallic");
+    let references =
+        json!([{ "colour": "#C0C0C0", "label": "paper", "estimated": true, "area": cell(0, 0) }]);
+    let wanted = json!([{ "paint": { "vendor": metallic["vendor"], "code": metallic["code"] }, "area": cell(2, 2) }]);
+    let answer = session
+        .call("swatch_measure", swatches(&photo, references, wanted))
+        .await;
+    assert_eq!(
+        answer.data["tiles"][0]["warnings"],
+        json!(["uneven", "special_finish"])
+    );
+    assert!(answer.data["warnings"].to_string().contains("estimate"));
+    assert!(answer.text.contains("uneven") && answer.text.contains("shine"));
+}
+
+#[tokio::test]
+async fn saved_colours_are_used_by_the_next_recipe() {
+    let session = with_paints(&["72.021"]).await;
+    let photo = usual_card(&session, "card.png");
+    let before = fs::read(&photo).unwrap();
+    let shelf = fs::read(session.shelf_file()).unwrap();
+    let mut wanted = tiles(&[("72.021", (2, 2)), ("72.008", (3, 2))]);
+    wanted
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "label": "smudged", "area": cell(3, 2) }));
+    let answer = session
+        .call("swatch_save", swatches(&photo, grey_card(), wanted))
+        .await;
+    let saved = answer.data["saved"].as_array().unwrap();
+    assert_eq!(saved.len(), 2);
+    for change in saved {
+        assert_eq!(change["before"]["colour_used"], "chart");
+        assert_eq!(change["after"]["colour_used"], "photo");
+        assert_eq!(change["after"]["photos"], 1);
+        assert_eq!(
+            change["before"]["chart_colour"],
+            change["after"]["chart_colour"]
+        );
+        assert_eq!(change["before"]["owned"], change["after"]["owned"]);
+    }
+    assert_eq!(answer.data["not_saved"][0]["outcome"], "unsure");
+    assert_eq!(answer.data["removed"], json!([]));
+    assert!(answer.text.contains("2 paints updated") && answer.text.contains("Largest changes"));
+
+    // The photo is only read, and only its readings are kept.
+    assert_eq!(fs::read(&photo).unwrap(), before);
+    assert_eq!(fs::read(session.shelf_file()).unwrap(), shelf);
+    let mut files: Vec<_> = fs::read_dir(session.dir.path())
+        .unwrap()
+        .map(|f| f.unwrap().file_name())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        ["card.png", "shelf.json", "shelf.lock", "swatches.json"]
+    );
+
+    let recipe = session.find(json!([{ "colour": "#1E6AA0" }])).await;
+    let result = &recipe.data["results"][0];
+    assert_eq!(
+        result["recommended"]["ingredients"][0]["colour_used"],
+        "photo"
+    );
+    assert_eq!(result["confidence"], "estimated");
+    assert!(recipe.text.contains("(photo colour)"));
+    assert!(
+        recipe.text.contains(
+            "Based on chart or photo colours. Compare the pot or a swatch before buying."
+        )
+    );
+}
+
+#[tokio::test]
+async fn saving_again_replaces_and_names_what_is_gone() {
+    let session = connect().await;
+    let photo = usual_card(&session, "card.png");
+    let save = |code| {
+        session.call(
+            "swatch_save",
+            swatches(&photo, grey_card(), tiles(&[(code, (2, 2))])),
+        )
+    };
+    save("72.024").await;
+    let again = session
+        .call(
+            "swatch_measure",
+            swatches(&photo, grey_card(), tiles(&[("72.024", (2, 2))])),
+        )
+        .await;
+    assert_eq!(again.data["photo"]["saved_before"], true);
+    assert!(again.text.contains("saved before"));
+
+    let answer = save("72.025").await;
+    assert_eq!(answer.data["removed"][0]["code"], "72.024");
+    assert_eq!(answer.data["removed"][0]["colour_used"], "chart");
+    assert!(answer.text.contains("No longer in this photo") && answer.text.contains("72.024"));
+}
+
+#[tokio::test]
+async fn a_hand_given_colour_still_wins_after_saving() {
+    let session = connect().await;
+    let photo = usual_card(&session, "card.png");
+    let update = json!({ "paint": vallejo("72.021"), "measured_colour": "#1F4E9A" });
+    session.call("shelf_update", update).await;
+    let answer = session
+        .call(
+            "swatch_save",
+            swatches(&photo, grey_card(), tiles(&[("72.021", (2, 2))])),
+        )
+        .await;
+    assert_eq!(
+        answer.data["saved"][0]["after"]["measured_colour"],
+        "#1F4E9A"
+    );
+    assert!(answer.text.contains("given by hand"), "{}", answer.text);
+}
+
+#[tokio::test]
+async fn a_second_photo_improves_the_colour_and_names_odd_readings() {
+    let session = connect().await;
+    let save = |name: &'static str, rgb: Rgb| {
+        let photo = card(&session, name, &[((0, 0), GREY), ((2, 2), rgb)]);
+        session.call(
+            "swatch_save",
+            swatches(&photo, grey_card(), tiles(&[("72.021", (2, 2))])),
+        )
+    };
+    save("a.png", BLUE).await;
+    let second = save("b.png", [34, 94, 164]).await;
+    let change = &second.data["saved"][0];
+    assert_eq!(
+        (&change["before"]["photos"], &change["after"]["photos"]),
+        (&json!(1), &json!(2))
+    );
+    assert_ne!(
+        change["before"]["measured_colour"],
+        change["after"]["measured_colour"]
+    );
+    assert!(second.text.contains("2 photos"), "{}", second.text);
+    assert!(!second.text.contains("far from"));
+    let third = save("c.png", RED).await;
+    assert!(
+        third.text.contains("far from") && third.text.contains("c.png"),
+        "{}",
+        third.text
+    );
+}
+
+#[tokio::test]
+async fn explains_photos_it_cannot_measure() {
+    let session = connect().await;
+    let photo = usual_card(&session, "card.png");
+    let blue = || tiles(&[("72.021", (2, 2))]);
+    let colourless = json!({ "paints": [{ "vendor": "Mine", "code": "1",
+        "details": { "name": "Grey", "product_type": "primer" } }] });
+    session.call("shelf_add", colourless).await;
+    let dark = card(&session, "dark.png", &[((0, 0), [20; 3]), ((2, 2), BLUE)]);
+    let bright = card(
+        &session,
+        "bright.png",
+        &[((0, 0), [255; 3]), ((2, 2), BLUE)],
+    );
+    let black = card(&session, "black.png", &[((0, 0), GREY), ((2, 2), [2; 3])]);
+    let gif = session.dir.path().join("card.gif");
+    fs::write(&gif, b"GIF89a").unwrap();
+    let small = json!([{ "colour": "#C0C0C0", "area": [0.1, 0.1, 0.11, 0.11] }]);
+    for (input, expected) in [
+        (
+            swatches("/nowhere/x.jpg", grey_card(), blue()),
+            "/nowhere/x.jpg",
+        ),
+        (swatches(gif.to_str().unwrap(), grey_card(), blue()), "HEIC"),
+        (swatches(&photo, json!([]), blue()), "neutral"),
+        (swatches(&photo, grey_card(), json!([])), "no tiles"),
+        (
+            swatches(&dark, grey_card(), blue()),
+            "reference 1 (grey card) is too dark",
+        ),
+        (
+            swatches(&bright, grey_card(), blue()),
+            "reference 1 (grey card) is overexposed",
+        ),
+        (swatches(&black, grey_card(), blue()), "too dark"),
+        (
+            swatches(
+                &photo,
+                json!([{ "colour": "#C04040", "area": cell(0, 0) }]),
+                blue(),
+            ),
+            "not neutral",
+        ),
+        (
+            swatches(
+                &photo,
+                json!([{ "colour": "grey", "area": cell(0, 0) }]),
+                blue(),
+            ),
+            "#133C7D",
+        ),
+        (
+            swatches(&photo, json!([{ "area": cell(0, 0) }]), blue()),
+            "exactly one",
+        ),
+        (
+            swatches(
+                &photo,
+                json!([{ "paint": { "vendor": "Mine", "code": "1" }, "area": cell(0, 0) }]),
+                blue(),
+            ),
+            "no colour value",
+        ),
+        (
+            swatches(
+                &photo,
+                json!([{ "paint": vallejo("99.999"), "area": cell(0, 0) }]),
+                blue(),
+            ),
+            "99.999",
+        ),
+        (swatches(&photo, small, blue()), "too small"),
+        (
+            swatches(
+                &photo,
+                json!([{ "colour": "#C0C0C0", "area": [0.1, 0.1] }]),
+                blue(),
+            ),
+            "[left, top, right, bottom]",
+        ),
+        (
+            swatches(
+                &photo,
+                grey_card(),
+                json!([{ "paint": vallejo("72.021"), "area": [0.5, 0.5, 0.4, 0.6] }]),
+            ),
+            "[left, top, right, bottom]",
+        ),
+    ] {
+        for tool in ["swatch_measure", "swatch_save"] {
+            let message = session.fails(tool, input.clone()).await;
+            assert!(message.contains(expected), "{expected}: {message}");
+        }
+    }
+    let unsure = swatches(&photo, grey_card(), json!([{ "area": cell(2, 2) }]));
+    assert!(
+        session
+            .fails("swatch_save", unsure)
+            .await
+            .contains("nothing was changed")
+    );
+    assert!(!session.dir.path().join("swatches.json").exists());
+
+    fs::write(
+        session.dir.path().join("swatches.json"),
+        r#"{"version": 3, "photos": []}"#,
+    )
+    .unwrap();
+    for (tool, input) in [
+        ("swatch_measure", swatches(&photo, grey_card(), blue())),
+        ("swatch_list", json!({})),
+        (
+            "recipe_find",
+            json!({ "targets": [{ "colour": "#FFFFFF" }] }),
+        ),
+    ] {
+        let message = session.fails(tool, input).await;
+        assert!(
+            message.contains("swatches.json") && message.contains("version is 3"),
+            "{message}"
+        );
+    }
+}
+
+/// Two photos: blue and red in the first, blue in the second.
+async fn with_two_photos() -> Session {
+    let session = connect().await;
+    let first = usual_card(&session, "first.png");
+    let second = card(
+        &session,
+        "second.png",
+        &[((0, 0), GREY), ((2, 2), [40, 100, 170])],
+    );
+    let both = tiles(&[("72.021", (2, 2)), ("72.008", (3, 2))]);
+    session
+        .call("swatch_save", swatches(&first, grey_card(), both))
+        .await;
+    session
+        .call(
+            "swatch_save",
+            swatches(&second, primer(), tiles(&[("72.021", (2, 2))])),
+        )
+        .await;
+    session
+}
+
+#[tokio::test]
+async fn lists_readings_by_paint_and_photo() {
+    let session = with_two_photos().await;
+    let all = session.call("swatch_list", json!({})).await.data;
+    assert_eq!(all["paints"].as_array().unwrap().len(), 2);
+    assert_eq!(all["photos"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        all["last_references"],
+        json!([{ "paint": vallejo("74.601") }])
+    );
+    assert!(all.get("input").is_none());
+
+    let blue = session
+        .call("swatch_list", json!({ "paint": { "code": "72.021" } }))
+        .await;
+    let paint = &blue.data["paints"][0];
+    assert_eq!(paint["readings"].as_array().unwrap().len(), 2);
+    assert_eq!(paint["readings"][0]["file"], "first.png");
+    assert_eq!(paint["readings"][0]["odd"], false);
+    assert!(
+        paint["readings"][0]["colour"]
+            .as_str()
+            .unwrap()
+            .starts_with('#')
+    );
+    assert!(paint["spread"].as_f64().unwrap() > 0.0);
+    for part in ["first.png", "second.png", "chart", "photo colour", "apart"] {
+        assert!(blue.text.contains(part), "{part}: {}", blue.text);
+    }
+
+    let id = all["photos"][0]["id"].as_str().unwrap();
+    for photo in [id, &id[..8], "first.png"] {
+        let one = session
+            .call("swatch_list", json!({ "photo": photo }))
+            .await
+            .data;
+        assert_eq!(
+            one["photos"],
+            json!([{ "id": id, "file": "first.png", "added": all["photos"][0]["added"], "readings": 2 }])
+        );
+        assert_eq!(one["paints"].as_array().unwrap().len(), 2);
+        let input = &one["input"];
+        assert_eq!(input["references"][0]["label"], "grey card");
+        assert_eq!(input["tiles"][0]["paint"], vallejo("72.021"));
+        let area = input["tiles"][0]["area"].as_array().unwrap();
+        let area = area.iter().map(|v| v.as_f64().unwrap());
+        assert!(area.zip(cell(2, 2)).all(|(a, b)| (a - b).abs() < 1e-9));
+    }
+
+    let unread = session
+        .call("swatch_list", json!({ "paint": vallejo("72.001") }))
+        .await;
+    assert_eq!(unread.data["paints"], json!([]));
+    assert!(unread.text.contains("No readings"));
+}
+
+#[tokio::test]
+async fn an_empty_list_explains_how_to_start() {
+    let session = connect().await;
+    let list = session.call("swatch_list", json!({})).await;
+    assert_eq!(
+        list.data,
+        json!({ "paints": [], "photos": [], "last_references": [] })
+    );
+    assert!(list.text.contains("photo") && list.text.contains("grey"));
+}
+
+#[tokio::test]
+async fn names_the_last_reference() {
+    let session = with_two_photos().await;
+    let photo = usual_card(&session, "third.png");
+    let message = session
+        .fails(
+            "swatch_measure",
+            swatches(&photo, json!([]), tiles(&[("72.021", (2, 2))])),
+        )
+        .await;
+    assert!(
+        message.contains("last photo used: Vallejo 74.601 Grey"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn removes_a_reading_or_a_photo() {
+    let session = with_two_photos().await;
+    let one = json!({ "photo": "first.png", "paint": vallejo("72.021") });
+    let answer = session.call("swatch_remove", one.clone()).await;
+    let changed = answer.data["changed"].as_array().unwrap();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(
+        (
+            &changed[0]["before"]["photos"],
+            &changed[0]["after"]["photos"]
+        ),
+        (&json!(2), &json!(1))
+    );
+    assert!(answer.text.contains("72.021"));
+    assert!(session.fails("swatch_remove", one).await.contains("72.008"));
+
+    let answer = session
+        .call("swatch_remove", json!({ "photo": "second.png" }))
+        .await;
+    assert_eq!(answer.data["changed"][0]["after"]["colour_used"], "chart");
+    let message = session
+        .fails("swatch_remove", json!({ "photo": "second.png" }))
+        .await;
+    assert!(message.contains("first.png"), "{message}");
+    let message = session.fails("swatch_list", json!({ "photo": "" })).await;
+    assert!(message.contains("first.png"), "{message}");
+}
+
+#[tokio::test]
+async fn several_matching_photos_are_listed() {
+    let session = with_two_photos().await;
+    let other = session.dir.path().join("other");
+    fs::create_dir(&other).unwrap();
+    let photo = card(
+        &session,
+        "other/first.png",
+        &[((0, 0), GREY), ((2, 2), RED)],
+    );
+    session
+        .call(
+            "swatch_save",
+            swatches(&photo, grey_card(), tiles(&[("72.008", (2, 2))])),
+        )
+        .await;
+    for tool in ["swatch_list", "swatch_remove"] {
+        let message = session.fails(tool, json!({ "photo": "first.png" })).await;
+        assert!(message.contains("matches 2 photos"), "{message}");
+    }
+}
+
+#[tokio::test]
+async fn a_better_reference_colour_carries_over() {
+    let session = with_two_photos().await;
+    let before = session
+        .call("swatch_list", json!({ "paint": vallejo("72.021") }))
+        .await
+        .data;
+    let update = json!({ "paint": vallejo("74.601"), "measured_colour": "#D8D8D8" });
+    let answer = session.call("shelf_update", update).await;
+    assert_eq!(answer.data["also_changed"], 1);
+    assert!(
+        answer.text.contains("1 other paint changed"),
+        "{}",
+        answer.text
+    );
+    let after = session
+        .call("swatch_list", json!({ "paint": vallejo("72.021") }))
+        .await
+        .data;
+    let colour = |data: &Value, n: usize| data["paints"][0]["readings"][n]["colour"].clone();
+    assert_eq!(colour(&before, 0), colour(&after, 0));
+    assert_ne!(colour(&before, 1), colour(&after, 1));
+
+    let update = json!({ "paint": vallejo("74.601"), "measured_colour": "#C04040" });
+    session.call("shelf_update", update).await;
+    let list = session
+        .call("swatch_list", json!({ "paint": vallejo("72.021") }))
+        .await;
+    let reading = &list.data["paints"][0]["readings"][1];
+    assert!(reading.get("colour").is_none());
+    assert!(reading["message"].as_str().unwrap().contains("not neutral"));
+    assert!(list.text.contains("not neutral"));
+}
+
+#[tokio::test]
+async fn a_correction_starts_from_the_saved_input() {
+    let session = with_two_photos().await;
+    let list = session
+        .call("swatch_list", json!({ "photo": "first.png" }))
+        .await;
+    let mut input = list.data["input"].clone();
+    input["photo"] = json!(session.dir.path().join("first.png"));
+    let same = session.call("swatch_save", input.clone()).await;
+    assert_eq!(same.data["removed"], json!([]));
+    assert_eq!(
+        same.data["saved"][0]["before"],
+        same.data["saved"][0]["after"]
+    );
+    input["tiles"][1]["paint"]["code"] = json!("72.009");
+    let fixed = session.call("swatch_save", input).await;
+    assert_eq!(fixed.data["removed"][0]["code"], "72.008");
 }
