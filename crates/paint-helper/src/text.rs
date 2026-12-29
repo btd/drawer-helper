@@ -1,14 +1,16 @@
 //! Readable answers. The text alone is enough to mix a recipe.
 
 use paint_core::{
-    advice::{Advice, Confidence, ListedPaint, Recipe, Report, TargetResult},
+    advice::{Advice, Confidence, ListedPaint, Recipe, Report, TargetResult, Wanted},
     catalogue::{ColourUsed, PaintRef, ResolvedPaint},
     colour::{delta_e, screen_hex},
     measure::{Measurement, Outcome, Tile, TileWarning},
+    plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Surface, step_names},
     shelf::{AddOutcome, Change, Updated},
     swatches::{PaintReadings, Photo, SavedPhoto},
 };
 
+const DRY_SWATCH: &str = "Check a dry swatch under your working light before painting the model.";
 const HOW_TO_ADD: &str = "Add paints with shelf_add, for example {\"paints\": [{\"vendor\": \"Vallejo\", \"code\": \"72.021\"}]}.";
 
 fn used(paint: &ResolvedPaint) -> &'static str {
@@ -134,12 +136,13 @@ pub fn updated(updated: &Updated) -> String {
     text
 }
 
+fn left_out(without_colour: &[ResolvedPaint]) -> Vec<String> {
+    let note = |p: &ResolvedPaint| format!("{} left out: no colour value", p.label());
+    without_colour.iter().map(note).collect()
+}
+
 pub fn notes(report: &Report) -> Vec<String> {
-    let mut notes: Vec<_> = report
-        .without_colour
-        .iter()
-        .map(|p| format!("{} left out: no colour value", p.label()))
-        .collect();
+    let mut notes = left_out(&report.without_colour);
     let needs_mixing = report.results.iter().any(|r| r.verdict.is_some());
     if report.mixable_count == 0 && needs_mixing && !report.not_mixable.is_empty() {
         let mut types: Vec<_> = report
@@ -190,7 +193,7 @@ pub fn report(
         parts.push(format!("Notes:\n- {}", notes.join("\n- ")));
     }
     if report.results.iter().any(|r| r.recommended.is_some()) {
-        parts.push("Check a dry swatch under your working light before painting the model.".into());
+        parts.push(DRY_SWATCH.into());
     }
     parts.join("\n\n")
 }
@@ -293,6 +296,164 @@ fn recipe(recipe: &Recipe) -> String {
         screen_hex(recipe.predicted),
         recipe.delta_e
     )
+}
+
+// Plans
+
+pub fn plan(plan: &PaintPlan) -> String {
+    let mut parts = Vec::new();
+    if plan.mixable_count == 0 {
+        parts.push(format!(
+            "No paints on the shelf that can be mixed. {HOW_TO_ADD}"
+        ));
+    }
+    parts.push(shopping(
+        &plan.shopping_list.needed,
+        &plan.shopping_list.optional,
+    ));
+    parts.push(take_from_shelf(plan));
+    parts.extend(plan.areas.iter().map(area));
+
+    let mut notes: Vec<String> = plan
+        .alike
+        .iter()
+        .map(|names| {
+            format!(
+                "Hard to tell apart, because their base colours are almost equally light: {}",
+                names.join(", ")
+            )
+        })
+        .collect();
+    let not_planned = plan.not_planned.iter();
+    notes.extend(not_planned.map(|n| format!("Not planned: {}, {}", n.name, n.message)));
+    let mut steps = plan.areas.iter().flat_map(|a| &a.steps);
+    if steps.any(|s| s.source == Source::Measured) {
+        notes.push(
+            "The light in the picture is part of the measured colours. They are a starting point, not a target to match exactly".into(),
+        );
+    }
+    notes.extend(left_out(&plan.without_colour));
+    if !notes.is_empty() {
+        parts.push(format!("Notes:\n- {}", notes.join("\n- ")));
+    }
+    parts.push(DRY_SWATCH.into());
+    parts.join("\n\n")
+}
+
+fn take_from_shelf(plan: &PaintPlan) -> String {
+    let labels = |paints: &[ResolvedPaint]| {
+        let labels: Vec<_> = paints.iter().map(ResolvedPaint::label).collect();
+        labels.join(", ")
+    };
+    let take = &plan.take_from_shelf;
+    let mut text = match take.needed.len() {
+        0 => "Take from the shelf: nothing".to_owned(),
+        number => format!(
+            "Take from the shelf ({}): {}",
+            count(number, "paint"),
+            labels(&take.needed)
+        ),
+    };
+    if !take.optional.is_empty() {
+        text += &format!(
+            "\nOnly for optional steps ({}): {}",
+            count(take.optional.len(), "paint"),
+            labels(&take.optional)
+        );
+    }
+    text
+}
+
+fn area(area: &AreaPlan) -> String {
+    let mut planned_as = vec![format!("{:.0}% of the miniature", area.share * 100.0)];
+    if area.size == Size::Small {
+        planned_as.push("small".into());
+    }
+    match area.surface {
+        Some(Surface::Textured) => planned_as.push("textured".into()),
+        Some(Surface::Flat) => planned_as.push("flat".into()),
+        None => {}
+    }
+    let mut lines = vec![format!("{} ({})", area.name, planned_as.join(", "))];
+    lines.extend(area.steps.iter().map(plan_step));
+    lines.extend(area.warnings.iter().map(|warning| {
+        match warning {
+        PlanWarning::SeveralColours => {
+            "Note: this area has clearly different colours. Split it if they are separate parts."
+                .into()
+        }
+        PlanWarning::StepsAlike(steps) => format!(
+            "Note: {} look almost the same in your paints.",
+            step_names(steps)
+        ),
+        PlanWarning::StepsLeftOut(steps) => format!(
+            "Note: {} left out, because it cannot be told apart from the base.",
+            step_names(steps)
+        ),
+        PlanWarning::ShareEstimated => {
+            "Note: its share of the miniature is a guess, because it is not outlined.".into()
+        }
+    }
+    }));
+    lines.join("\n")
+}
+
+fn plan_step(step: &PlanStep) -> String {
+    let result = &step.result;
+    let mut title = step.step.name().to_owned();
+    title[..1].make_ascii_uppercase();
+    if step.optional {
+        title += " (optional)";
+    }
+    if let Wanted::Paint(paint) = &result.target.wanted
+        && !paint.mixable
+    {
+        let advice = match result.advice {
+            Advice::UseOwned => "use it as it is",
+            Advice::Discontinued => "not owned and discontinued, choose another paint",
+            _ => "not owned, buy it",
+        };
+        return format!("- {title}: {}, {advice}", paint.label());
+    }
+
+    let original = step.original_colour.map(screen_hex).unwrap_or_default();
+    let source = match step.source {
+        Source::Measured => "in the picture",
+        Source::Given => "as you gave it",
+        Source::WorkedOut => "worked out from the base",
+    };
+    let mut lines = vec![format!("- {title}: {original} {source}")];
+    if step.less_vivid {
+        let aim = result.target.lab().map(screen_hex).unwrap_or_default();
+        lines.push(format!(
+            "Your paints do not reach it, so this aims for {aim}, less vivid with the same hue"
+        ));
+    }
+    if let Some(r) = &result.recommended {
+        lines.push(format!("{}: {}", result.recommended_label(), recipe(r)));
+        if let Some(error) = step.original_delta_e.filter(|_| step.less_vivid) {
+            lines.push(format!("Delta E to {original} is {error:.1}"));
+        }
+    }
+    let suggested = result
+        .suggested
+        .as_ref()
+        .map(|s| format!("{} (not owned, delta E {:.1})", s.paint.label(), s.delta_e));
+    match (result.advice, suggested) {
+        (Advice::NotReachable, _) => {
+            lines.push("Neither your paints nor a paint to buy come near".into());
+        }
+        (Advice::Buy, Some(paint)) if step.optional => {
+            lines.push(format!("Optional to buy, for this optional step: {paint}"));
+        }
+        (Advice::Buy, Some(paint)) => lines.push(format!("No mix comes near. Buy {paint}")),
+        (_, Some(paint)) => lines.push(format!("Optional to buy, closer to {original}: {paint}")),
+        _ => {}
+    }
+    for (n, r) in result.alternatives.iter().enumerate() {
+        lines.push(format!("Alternative {}: {}", n + 1, recipe(r)));
+    }
+    lines.join("\n  ")
 }
 
 // Swatches

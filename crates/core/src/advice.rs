@@ -5,9 +5,10 @@ use std::{cmp::Ordering, collections::HashMap};
 use serde::Serialize;
 
 use crate::{
-    catalogue::{ColourUsed, ResolvedPaint},
+    catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
     colour::{Lab, delta_e, describe_difference},
     mixer::PigmentMixer,
+    shelf::no_match_message,
     solver::{self, NEAR_LIMIT, THIRD_PAINT_MARGIN, Verdict},
 };
 
@@ -82,6 +83,21 @@ pub struct Recipe {
     pub ingredients: Vec<Ingredient>,
     pub predicted: Lab,
     pub delta_e: f64,
+}
+
+/// The one paint that is meant. The error says what to do.
+pub fn find_paint<'a>(
+    paints: &'a [ResolvedPaint],
+    wanted: &PaintRef,
+) -> Result<&'a ResolvedPaint, String> {
+    match look_up(paints, wanted) {
+        Lookup::One(paint) if paint.mixable && paint.colour().is_none() => Err(format!(
+            "{} has no colour value. Give a colour instead, for example {{\"colour\": \"#2F6F73\"}}, or set its measured_colour with shelf_update",
+            paint.label()
+        )),
+        Lookup::One(paint) => Ok(paint),
+        other => Err(no_match_message(wanted, &other)),
+    }
 }
 
 /// A paint to buy, and how far it is from the target.
@@ -173,10 +189,7 @@ pub fn answer<M: PigmentMixer>(
     Report {
         shopping_list,
         results,
-        without_colour: owned()
-            .filter(|p| p.mixable && p.colour().is_none())
-            .cloned()
-            .collect(),
+        without_colour: without_colour(paints),
         not_mixable: owned().filter(|p| !p.mixable).cloned().collect(),
         mixable_count: stock.usable.len(),
     }
@@ -217,6 +230,11 @@ impl<'a> Stock<'a> {
             delta_e: recipe.delta_e,
         }
     }
+}
+
+pub(crate) fn without_colour(paints: &[ResolvedPaint]) -> Vec<ResolvedPaint> {
+    let missing = |p: &&ResolvedPaint| p.owned && p.mixable && p.colour().is_none();
+    paints.iter().filter(missing).cloned().collect()
 }
 
 #[derive(Clone, Copy)]

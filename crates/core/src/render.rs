@@ -2,14 +2,15 @@
 
 use std::{fmt::Write as _, sync::LazyLock};
 
-use image::{codecs::jpeg::JpegEncoder, imageops};
+use image::{RgbImage, codecs::jpeg::JpegEncoder, imageops};
 use resvg::{tiny_skia, usvg};
 
 use crate::{
-    advice::{Recipe, TargetResult},
-    colour::{Colour, Lab, fits_screen, screen_hex},
+    advice::{Advice, Recipe, TargetResult, Wanted},
+    colour::{Colour, Lab, fits_screen, linear_rgb, screen_hex},
     measure::{Measurement, Outcome, Tile},
-    photo::Area,
+    photo::{Area, Picture},
+    plan::{AreaPlan, PaintPlan, PlanStep, Size, Source, Surface},
 };
 
 const CELL: usize = 260;
@@ -40,6 +41,16 @@ fn target_item(result: &TargetResult, colour: Lab) -> Item {
 }
 
 fn recipe_item(title: String, recipe: &Recipe) -> Item {
+    let mut lines = recipe_lines(recipe);
+    lines.push(format!("delta E {:.1}", recipe.delta_e));
+    Item {
+        title,
+        lines,
+        colour: recipe.predicted,
+    }
+}
+
+fn recipe_lines(recipe: &Recipe) -> Vec<String> {
     let mut lines = Vec::new();
     for i in &recipe.ingredients {
         let unit = if i.drops == 1 { "drop" } else { "drops" };
@@ -48,12 +59,7 @@ fn recipe_item(title: String, recipe: &Recipe) -> Item {
             i.drops, i.paint.code, i.paint.name
         )));
     }
-    lines.push(format!("delta E {:.1}", recipe.delta_e));
-    Item {
-        title,
-        lines,
-        colour: recipe.predicted,
-    }
+    lines
 }
 
 fn items(result: &TargetResult, with_alternatives: bool) -> Vec<Item> {
@@ -139,13 +145,17 @@ fn text_height(items: &[Item]) -> usize {
 
 /// Splits text at spaces so each line fits in a cell. Longer words are cut.
 fn wrap(text: &str) -> Vec<String> {
+    wrap_at(text, LINE_CHARS)
+}
+
+fn wrap_at(text: &str, most: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         let mut letters = word.chars().peekable();
         while letters.peek().is_some() {
-            let part: String = letters.by_ref().take(LINE_CHARS).collect();
+            let part: String = letters.by_ref().take(most).collect();
             match lines.last_mut() {
-                Some(line) if line.chars().count() + 1 + part.chars().count() <= LINE_CHARS => {
+                Some(line) if line.chars().count() + 1 + part.chars().count() <= most => {
                     line.push(' ');
                     line.push_str(&part);
                 }
@@ -201,6 +211,10 @@ impl Svg {
     }
 
     fn text(&mut self, x: usize, y: usize, item: &Item) {
+        self.lines(x, y, &item.title, &item.lines);
+    }
+
+    fn lines(&mut self, x: usize, y: usize, title: &str, lines: &[String]) {
         let middle = x + CELL / 2;
         let mut line = |n: usize, size: usize, fill: &str, text: &str| {
             let y = y + n * LINE + 6;
@@ -211,8 +225,8 @@ impl Svg {
             )
             .expect("writing to a string");
         };
-        line(0, 19, "#111111", &item.title);
-        for (n, text) in item.lines.iter().enumerate() {
+        line(0, 19, "#111111", title);
+        for (n, text) in lines.iter().enumerate() {
             line(n + 1, 16, "#444444", text);
         }
     }
@@ -289,29 +303,51 @@ struct Frame {
     scale: f64,
 }
 
+/// Space around the shown areas. Wide enough for codes written beside tiles.
+const AROUND: f64 = 0.05;
+
 impl Frame {
-    fn new(measurement: &Measurement) -> Self {
-        // Wide enough to show codes written beside the tiles.
-        const MARGIN: f64 = 0.05;
-        let areas = areas(measurement).filter(|a| a.check().is_ok());
-        let around = areas.fold([1.0_f64, 1.0, 0.0, 0.0], |all, area| {
-            let [left, top, right, bottom] = area.0;
+    /// `boxes` are the areas to show. The whole picture is shown if there are none.
+    fn new(picture: &Picture, boxes: impl Iterator<Item = [f64; 4]>) -> Self {
+        let around = boxes.fold([1.0_f64, 1.0, 0.0, 0.0], |all, area| {
+            let [left, top, right, bottom] = area;
             [
-                all[0].min(left - MARGIN),
-                all[1].min(top - MARGIN),
-                all[2].max(right + MARGIN),
-                all[3].max(bottom + MARGIN),
+                all[0].min(left - AROUND),
+                all[1].min(top - AROUND),
+                all[2].max(right + AROUND),
+                all[3].max(bottom + AROUND),
             ]
         });
-        let [left, top, right, bottom] = measurement.picture.pixels(&Area(around));
-        let (width, height) = (right - left, bottom - top);
+        let shown = if around[0] < around[2] {
+            around
+        } else {
+            [0.0, 0.0, 1.0, 1.0]
+        };
+        let [left, top, right, bottom] = picture.pixels(&Area(shown));
         Self {
             left,
             top,
-            width,
-            height,
-            scale: (f64::from(PICTURE_WIDTH) / f64::from(width)).min(1.0),
+            width: right - left,
+            height: bottom - top,
+            scale: 1.0,
         }
+    }
+
+    fn of_measurement(measurement: &Measurement) -> Self {
+        let areas = areas(measurement).filter(|a| a.check().is_ok());
+        Self::new(&measurement.picture, areas.map(|a| a.0)).scaled(PICTURE_WIDTH, 1.0)
+    }
+
+    fn scaled(mut self, width: u32, largest: f64) -> Self {
+        self.scale = (f64::from(width) / f64::from(self.width)).min(largest);
+        self
+    }
+
+    fn cut(&self, picture: &Picture) -> RgbImage {
+        let (width, height) = self.size();
+        let shown =
+            imageops::crop_imm(&picture.image, self.left, self.top, self.width, self.height);
+        imageops::resize(&*shown, width, height, imageops::FilterType::Triangle)
     }
 
     fn size(&self) -> (u32, u32) {
@@ -327,7 +363,7 @@ fn areas(measurement: &Measurement) -> impl Iterator<Item = &Area> {
 
 /// Outlines and names of all areas, to be drawn over the photo.
 pub fn outlines_svg(measurement: &Measurement) -> String {
-    let frame = Frame::new(measurement);
+    let frame = Frame::of_measurement(measurement);
     let mut svg = Svg::default();
     let mut outline = |area: &Area, class: &str, colour: &str, name: &str| {
         if area.check().is_err() {
@@ -385,38 +421,29 @@ pub fn outlines_svg(measurement: &Measurement) -> String {
 
 /// The photo, cropped to the tiles, with every area outlined. JPEG.
 pub fn check_picture(measurement: &Measurement) -> Result<Vec<u8>, RenderError> {
-    let frame = Frame::new(measurement);
-    let (width, height) = frame.size();
-    let shown = imageops::crop_imm(
-        &measurement.picture.image,
-        frame.left,
-        frame.top,
-        frame.width,
-        frame.height,
-    );
-    let shown = imageops::resize(&*shown, width, height, imageops::FilterType::Triangle);
+    let frame = Frame::of_measurement(measurement);
+    let shown = frame.cut(&measurement.picture);
+    to_jpeg(&draw_over(&shown, &outlines_svg(measurement))?)
+}
 
+fn draw_over(picture: &RgbImage, svg: &str) -> Result<RgbImage, RenderError> {
+    let (width, height) = picture.dimensions();
     let size = tiny_skia::IntSize::from_wh(width, height)
         .ok_or_else(|| RenderError("it is empty".into()))?;
-    let pixels = shown.pixels().flat_map(|p| [p[0], p[1], p[2], 255]);
-    let mut canvas = tiny_skia::Pixmap::from_vec(pixels.collect(), size)
-        .ok_or_else(|| RenderError("it is too large".into()))?;
-    resvg::render(
-        &tree(&outlines_svg(measurement))?,
-        tiny_skia::Transform::identity(),
-        &mut canvas.as_mut(),
-    );
+    let pixels = picture.pixels().flat_map(|p| [p[0], p[1], p[2], 255]);
+    let too_large = || RenderError("it is too large".into());
+    let mut canvas = tiny_skia::Pixmap::from_vec(pixels.collect(), size).ok_or_else(too_large)?;
+    let nothing_moved = tiny_skia::Transform::identity();
+    resvg::render(&tree(svg)?, nothing_moved, &mut canvas.as_mut());
+    let pixels = canvas.data().as_chunks::<4>().0.iter();
+    let rgb = pixels.flat_map(|p| [p[0], p[1], p[2]]).collect();
+    RgbImage::from_raw(width, height, rgb).ok_or_else(too_large)
+}
 
-    let rgb: Vec<u8> = canvas
-        .data()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| [p[0], p[1], p[2]])
-        .collect();
+fn to_jpeg(picture: &RgbImage) -> Result<Vec<u8>, RenderError> {
     let mut jpeg = Vec::new();
     JpegEncoder::new_with_quality(&mut jpeg, 88)
-        .encode(&rgb, width, height, image::ExtendedColorType::Rgb8)
+        .encode_image(picture)
         .map_err(|e| RenderError(e.to_string()))?;
     Ok(jpeg)
 }
@@ -485,4 +512,359 @@ fn sheet_item(tile: &Tile) -> Option<Item> {
         lines,
         colour,
     })
+}
+
+// Pictures of a plan
+
+/// Space between a picture and its greyscale copy.
+const GAP: u32 = 10;
+/// Small pictures are enlarged up to this, so that names fit.
+const ENLARGE: f64 = 4.0;
+const OUTLINE_COLOURS: [&str; 6] = [
+    "#FFFFFF", "#FFD54A", "#7FE0FF", "#FF9EC7", "#A8F07A", "#FFB26B",
+];
+
+/// A picture that is higher than wide has its greyscale copy beside it, others below.
+fn area_frame(plan: &PaintPlan) -> (Frame, bool) {
+    let corners = plan.outlined.iter().flat_map(|a| &a.outlines);
+    let boxes = corners.map(|outline| {
+        outline
+            .iter()
+            .fold([1.0_f64, 1.0, 0.0, 0.0], |all, corner| {
+                let (x, y) = (corner[0], corner[1]);
+                [all[0].min(x), all[1].min(y), all[2].max(x), all[3].max(y)]
+            })
+    });
+    let frame = Frame::new(&plan.picture, boxes);
+    let beside = frame.height >= frame.width;
+    let width = if beside {
+        (PICTURE_WIDTH - GAP) / 2
+    } else {
+        PICTURE_WIDTH
+    };
+    (frame.scaled(width, ENLARGE), beside)
+}
+
+/// Outlines and names of the planned areas, to be drawn over the reference picture.
+pub fn area_outlines_svg(plan: &PaintPlan) -> String {
+    let (frame, _) = area_frame(plan);
+    let (width, height) = frame.size();
+    let (across, down) = plan.picture.image.dimensions();
+    let place = |corner: &[f64]| {
+        [
+            (corner[0] * f64::from(across) - f64::from(frame.left)) * frame.scale,
+            (corner[1] * f64::from(down) - f64::from(frame.top)) * frame.scale,
+        ]
+    };
+    let mut svg = Svg::default();
+    let mut names = Vec::new();
+    let mut lines = String::new();
+    for (area, colour) in plan.outlined.iter().zip(OUTLINE_COLOURS.iter().cycle()) {
+        let shapes: Vec<Vec<[f64; 2]>> = area
+            .outlines
+            .iter()
+            .map(|o| o.iter().map(|c| place(c)).collect())
+            .collect();
+        let mut path = String::new();
+        for shape in &shapes {
+            for (n, [x, y]) in shape.iter().enumerate() {
+                let command = if n == 0 { 'M' } else { 'L' };
+                write!(path, "{command}{x:.1} {y:.1} ").expect("writing to a string");
+            }
+            path.push_str("Z ");
+        }
+        let (class, dash, name) = if area.planned {
+            ("area", "", area.name.clone())
+        } else {
+            let dash = r#" stroke-dasharray="9 6""#;
+            ("not-planned", dash, format!("{} (not planned)", area.name))
+        };
+        // Dark edges are drawn below all coloured lines, so that no area hides another's line.
+        writeln!(
+            svg.body,
+            r##"<path d="{path}" fill="none" stroke="#000" stroke-width="5"/>"##
+        )
+        .expect("writing to a string");
+        writeln!(
+            lines,
+            r#"<path class="{class}" d="{path}" fill="none" stroke="{colour}" stroke-width="2.5"{dash}/>"#
+        )
+        .expect("writing to a string");
+        names.push((name, *colour, widest_place(&shapes)));
+    }
+    svg.body.push_str(&lines);
+
+    let mut taken: Vec<[f64; 4]> = Vec::new();
+    for (name, colour, [x, y]) in names {
+        const HEIGHT: f64 = 25.0;
+        let own = (14 + 11 * name.chars().count()) as f64;
+        let left = (x - own / 2.0).min(f64::from(width) - own).max(0.0);
+        let lowest = f64::from(height) - HEIGHT;
+        let is_free = |top: f64| {
+            let free = |t: &[f64; 4]| {
+                left + own <= t[0] || left >= t[2] || top + HEIGHT <= t[1] || top >= t[3]
+            };
+            (0.0..=lowest).contains(&top) && taken.iter().all(free)
+        };
+        let first = (y - HEIGHT / 2.0).clamp(0.0, lowest.max(0.0));
+        let top = (0..40)
+            .flat_map(|n| [f64::from(n), -f64::from(n)])
+            .map(|n| first + n * HEIGHT / 2.0)
+            .find(|top| is_free(*top))
+            .unwrap_or(first);
+        taken.push([left, top, left + own, top + HEIGHT]);
+        let (middle, base) = (left + own / 2.0, top + 19.0);
+        let name = escape(&name);
+        writeln!(
+            svg.body,
+            r##"<rect x="{left:.1}" y="{top:.1}" width="{own}" height="{HEIGHT}" fill="#000" fill-opacity="0.75"/>
+<text x="{middle:.1}" y="{base:.1}" font-size="19" fill="{colour}">{name}</text>"##
+        )
+        .expect("writing to a string");
+    }
+    svg.finish_on(width as usize, height as usize, "")
+}
+
+/// The middle of the widest part of the shapes, where a name fits best.
+fn widest_place(shapes: &[Vec<[f64; 2]>]) -> [f64; 2] {
+    const LINES: usize = 12;
+    let mut widest = (0.0, [0.0, 0.0]);
+    for shape in shapes {
+        let ys = || shape.iter().map(|c| c[1]);
+        let (top, bottom) = (
+            ys().fold(f64::INFINITY, f64::min),
+            ys().fold(f64::NEG_INFINITY, f64::max),
+        );
+        for line in 1..LINES {
+            let y = top + (bottom - top) * line as f64 / LINES as f64;
+            let mut crossings: Vec<f64> = shape
+                .iter()
+                .zip(shape.iter().cycle().skip(1))
+                .filter(|(a, b)| (a[1] <= y) != (b[1] <= y))
+                .map(|(a, b)| a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+                .collect();
+            crossings.sort_by(f64::total_cmp);
+            // Slightly wider parts at the edge are no better than the middle.
+            let central = 1.0 - (line as f64 / LINES as f64 - 0.5).abs() * 0.5;
+            for [from, to] in crossings.as_chunks::<2>().0 {
+                let width = (to - from) * central;
+                if width > widest.0 {
+                    widest = (width, [(from + to) / 2.0, y]);
+                }
+            }
+        }
+    }
+    widest.1
+}
+
+/// The reference picture with every area outlined, and a greyscale copy. JPEG.
+pub fn area_picture(plan: &PaintPlan) -> Result<Vec<u8>, RenderError> {
+    let (frame, beside) = area_frame(plan);
+    let shown = frame.cut(&plan.picture);
+    let (width, height) = shown.dimensions();
+    let mut copy = shown.clone();
+    for pixel in copy.pixels_mut() {
+        pixel.0 = same_lightness(pixel.0);
+    }
+    let (x, y) = if beside {
+        (width + GAP, 0)
+    } else {
+        (0, height + GAP)
+    };
+    let mut both = RgbImage::from_pixel(width + x, height + y, image::Rgb([212; 3]));
+    let outlined = draw_over(&shown, &area_outlines_svg(plan))?;
+    imageops::replace(&mut both, &outlined, 0, 0);
+    imageops::replace(&mut both, &copy, i64::from(x), i64::from(y));
+    to_jpeg(&both)
+}
+
+/// The grey with the lightness of a colour.
+fn same_lightness(rgb: [u8; 3]) -> [u8; 3] {
+    static LINEAR: LazyLock<[f64; 256]> =
+        LazyLock::new(|| std::array::from_fn(|v| linear_rgb(Colour::Rgb([v as u8; 3]).lab())[0]));
+    let [r, g, b] = rgb.map(|v| LINEAR[usize::from(v)]);
+    // How bright each channel looks, as defined for sRGB.
+    let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let lighter = LINEAR.partition_point(|v| *v < luminance).min(255);
+    let darker = lighter.saturating_sub(1);
+    let nearest = if luminance - LINEAR[darker] < LINEAR[lighter] - luminance {
+        darker
+    } else {
+        lighter
+    };
+    [nearest as u8; 3]
+}
+
+/// Turns a colour into the one that is drawn.
+type Shade = fn(Lab) -> Lab;
+
+const SMALLEST_RADIUS: f64 = 36.0;
+const SMALL_BALL: usize = 24;
+const BAR: usize = 48;
+/// Least number of columns, so that names and notes have room.
+const PLAN_COLUMNS: usize = 2;
+
+/// The planned colours of each area, in colour on the left and in greyscale on the right: a bar
+/// with the true proportions, then a sphere for each step.
+pub fn plan_svg(plan: &PaintPlan) -> String {
+    let columns = plan.areas.iter().map(|a| a.steps.len()).max();
+    let half = columns.unwrap_or(0).max(PLAN_COLUMNS) * CELL;
+    let mut svg = Svg::default();
+    let halves: [(usize, Shade); 2] = [(MARGIN, |c| c), (2 * MARGIN + half, grey)];
+    for (left, shade) in halves {
+        svg.bar(&plan.areas, left, half, shade);
+    }
+    let mut y = MARGIN + BAR + LINE;
+    for text in [
+        "The bar shows the base colours in their share of the miniature.",
+        "Small spheres: the colour in the picture, given or worked out.",
+    ] {
+        svg.start(MARGIN, y, 14, "#444444", text);
+        y += LINE;
+    }
+    y += LINE / 2;
+
+    let largest = plan.areas.iter().map(|a| a.share).fold(0.0, f64::max);
+    for area in &plan.areas {
+        let radius = RADIUS as f64 * (area.share / largest).sqrt();
+        let radius = radius.max(SMALLEST_RADIUS).round() as usize;
+        let mut heading = Vec::new();
+        for (left, _) in halves {
+            heading = wrap_at(&area_heading(area), half / 11);
+            for (n, line) in heading.iter().enumerate() {
+                svg.start(left, y + n * LINE + 12, 19, "#111111", line);
+            }
+        }
+        y += heading.len() * LINE + 8;
+        let ball_height = 2 * radius.max(SMALL_BALL) + 24;
+        let mut lines = 0;
+        for (column, step) in area.steps.iter().enumerate() {
+            let x = column * CELL;
+            for (left, shade) in halves {
+                let (cx, cy) = (left + x + CELL / 2, y + radius.max(SMALL_BALL));
+                match step.planned_colour {
+                    Some(colour) => svg.ball(cx, cy, radius, shade(colour)),
+                    None => svg.unknown_ball(cx, cy, radius),
+                }
+                if let Some(original) = step.original_colour {
+                    let beside = cx + (radius * 3 / 4 + SMALL_BALL + 6).min(CELL / 2 - SMALL_BALL);
+                    svg.ball(beside, y + SMALL_BALL, SMALL_BALL, shade(original));
+                }
+            }
+            let (title, text) = step_text(step);
+            svg.lines(MARGIN + x, y + ball_height, &title, &text);
+            lines = lines.max(text.len());
+        }
+        y += ball_height + (lines + 1) * LINE + MARGIN;
+    }
+    svg.finish(3 * MARGIN + 2 * half, y)
+}
+
+fn area_heading(area: &AreaPlan) -> String {
+    let mut notes = vec![format!("{:.0}%", area.share * 100.0)];
+    if area.size == Size::Small {
+        notes.push("small".into());
+    }
+    match area.surface {
+        Some(Surface::Textured) => notes.push("textured".into()),
+        Some(Surface::Flat) => notes.push("flat".into()),
+        None => {}
+    }
+    format!("{} ({})", area.name, notes.join(", "))
+}
+
+fn step_text(step: &PlanStep) -> (String, Vec<String>) {
+    let mut title = step.step.name().to_owned();
+    title[..1].make_ascii_uppercase();
+    if step.optional {
+        title += " (optional)";
+    }
+    let mut lines = Vec::new();
+    if let Wanted::Paint(paint) = &step.result.target.wanted
+        && !paint.mixable
+    {
+        lines.extend(wrap(&paint.label()));
+        lines.push(
+            if paint.owned {
+                "used as it is"
+            } else {
+                "not owned"
+            }
+            .into(),
+        );
+        if step.planned_colour.is_none() {
+            lines.push("colour not known".into());
+        }
+        return (title, lines);
+    }
+    lines.push(
+        match (step.source, step.less_vivid) {
+            (Source::Given, _) => "given",
+            (Source::Measured, false) => "in the picture",
+            (Source::Measured, true) => "less vivid than the picture",
+            (Source::WorkedOut, false) => "worked out",
+            (Source::WorkedOut, true) => "worked out, less vivid",
+        }
+        .into(),
+    );
+    if let Some(recipe) = &step.result.recommended {
+        lines.extend(recipe_lines(recipe));
+        lines.push(format!("delta E {:.1}", recipe.delta_e));
+    }
+    if let Some(suggested) = &step.result.suggested
+        && step.result.advice == Advice::Buy
+    {
+        lines.extend(wrap(&format!("to buy: {}", suggested.paint.label())));
+    }
+    (title, lines)
+}
+
+impl Svg {
+    fn start(&mut self, x: usize, y: usize, size: usize, fill: &str, text: &str) {
+        let text = escape(text);
+        writeln!(
+            self.body,
+            r#"<text x="{x}" y="{y}" font-size="{size}" text-anchor="start" fill="{fill}">{text}</text>"#
+        )
+        .expect("writing to a string");
+    }
+
+    fn unknown_ball(&mut self, cx: usize, cy: usize, radius: usize) {
+        let base = cy + 9;
+        writeln!(
+            self.body,
+            r##"<circle class="unknown" cx="{cx}" cy="{cy}" r="{radius}" fill="none" stroke="#444444" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="{cx}" y="{base}" font-size="26" fill="#444444">?</text>"##
+        )
+        .expect("writing to a string");
+    }
+
+    fn bar(&mut self, areas: &[AreaPlan], left: usize, width: usize, shade: Shade) {
+        let all: f64 = areas.iter().map(|a| a.share).sum();
+        let mut x = left as f64;
+        for area in areas {
+            let own = width as f64 * area.share / all;
+            let colour = area.base_colour().map(shade);
+            let fill = colour.map_or("none".into(), screen_hex);
+            writeln!(
+                self.body,
+                r##"<rect class="bar" x="{x:.2}" y="{MARGIN}" width="{own:.2}" height="{BAR}" fill="{fill}" stroke="#444444"/>"##
+            )
+            .expect("writing to a string");
+            if own > 9.0 * area.name.chars().count() as f64 {
+                let ink = match colour {
+                    Some(colour) if colour.l < 55.0 => "#FFFFFF",
+                    _ => "#111111",
+                };
+                let (middle, base) = (x + own / 2.0, MARGIN + BAR / 2 + 5);
+                let name = escape(&area.name);
+                writeln!(
+                    self.body,
+                    r#"<text x="{middle:.1}" y="{base}" font-size="14" fill="{ink}">{name}</text>"#
+                )
+                .expect("writing to a string");
+            }
+            x += own;
+        }
+    }
 }

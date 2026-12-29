@@ -175,3 +175,104 @@ pub fn paint(store: &ShelfStore, code: &str) -> ResolvedPaint {
     let paints = store.paints().unwrap();
     paints.into_iter().find(|p| p.code == code).unwrap()
 }
+
+/// The colour of a pixel, from a random number source of its own.
+pub type Fill = Box<dyn Fn(&mut Random) -> Lab>;
+
+pub struct Random(u64);
+
+impl Random {
+    pub fn new(seed: u64) -> Self {
+        let mut random = Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        random.unit();
+        random.unit();
+        random
+    }
+
+    /// From 0 to 1.
+    pub fn unit(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    fn noise(&mut self, size: f64) -> f64 {
+        ((0..6).map(|_| self.unit()).sum::<f64>() - 3.0) * size
+    }
+}
+
+pub fn even(colour: Lab) -> Fill {
+    tones(vec![(colour, 1.0)], 0.5)
+}
+
+/// Several colours in the given shares, mixed at random.
+pub fn tones(colours: Vec<(Lab, f64)>, noise: f64) -> Fill {
+    Box::new(move |random| {
+        let mut place = random.unit();
+        let hit = colours.iter().find(|(_, share)| {
+            place -= share;
+            place < 0.0
+        });
+        let c = hit.unwrap_or(&colours[colours.len() - 1]).0;
+        Lab::new(
+            c.l + random.noise(noise),
+            c.a + random.noise(noise),
+            c.b + random.noise(noise),
+        )
+    })
+}
+
+/// Light that changes gradually, as on a rendered cloak.
+pub fn smooth(base: Lab) -> Fill {
+    Box::new(move |random| {
+        let light = random.unit();
+        let colour = 0.7 + 0.3 * light;
+        Lab::new(
+            base.l - 20.0 + 40.0 * light.powf(1.3) + random.noise(1.0),
+            base.a * colour + random.noise(1.0),
+            base.b * colour + random.noise(1.0),
+        )
+    })
+}
+
+/// Lines, reflections or a neighbouring area: a share of the pixels has another colour.
+pub fn dirty(fill: Fill, dirt: Lab, share: f64) -> Fill {
+    Box::new(move |random| {
+        if random.unit() < share {
+            dirt
+        } else {
+            fill(random)
+        }
+    })
+}
+
+/// A picture made of filled boxes on light grey, later ones on top.
+pub fn picture(dir: &Path, name: &str, size: (u32, u32), parts: &[([f64; 4], Fill)]) -> PathBuf {
+    let image = image::RgbImage::from_fn(size.0, size.1, |px, py| {
+        let x = (f64::from(px) + 0.5) / f64::from(size.0);
+        let y = (f64::from(py) + 0.5) / f64::from(size.1);
+        let inside = |a: &[f64; 4]| (a[0]..a[2]).contains(&x) && (a[1]..a[3]).contains(&y);
+        let mut random = Random::new(u64::from(py) * u64::from(size.0) + u64::from(px) + 1);
+        let colour = match parts.iter().rev().find(|(area, _)| inside(area)) {
+            Some((_, fill)) => fill(&mut random),
+            None => Lab::new(80.0, 0.0, 0.0),
+        };
+        let hex = paint_core::colour::screen_hex(colour);
+        let channel = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).unwrap();
+        image::Rgb([channel(1), channel(3), channel(5)])
+    });
+    let path = dir.join(name);
+    image.save(&path).unwrap();
+    path
+}
+
+/// The corners of a box as an outline.
+pub fn outline([left, top, right, bottom]: [f64; 4]) -> Vec<Vec<f64>> {
+    vec![
+        vec![left, top],
+        vec![right, top],
+        vec![right, bottom],
+        vec![left, bottom],
+    ]
+}

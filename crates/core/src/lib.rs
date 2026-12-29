@@ -7,6 +7,8 @@ mod file;
 pub mod measure;
 pub mod mixer;
 pub mod photo;
+pub mod plan;
+pub mod reference;
 pub mod render;
 pub mod shelf;
 pub mod solver;

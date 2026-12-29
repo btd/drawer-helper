@@ -171,6 +171,18 @@ pub struct Choice {
     pub alternatives: Vec<Recipe>,
 }
 
+impl Choice {
+    /// Recommends another recipe. All others stay visible as alternatives, those with the fewest
+    /// paints first.
+    pub(crate) fn recommend(&mut self, recipe: Recipe) {
+        let previous = std::mem::replace(&mut self.recommended, recipe);
+        self.alternatives.push(previous);
+        self.alternatives
+            .retain(|r| r.ingredients != self.recommended.ingredients);
+        self.alternatives.sort_by_key(|r| r.ingredients.len());
+    }
+}
+
 /// Picks the recipe to recommend. Extra paints must earn their place.
 pub fn choose(closest: Closest) -> Option<Choice> {
     let [one, two, three] = closest;

@@ -10,6 +10,7 @@ use paint_core::{
     measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
     mixer::KubelkaMunk,
     photo::Area,
+    plan::{AreaPlan, PlanRequest, PlanStep, plan},
     render,
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match_message},
     swatches::{PaintReadings, Photo, Reference},
@@ -315,6 +316,17 @@ impl PaintServer {
     }
 
     #[tool(
+        description = "Measure areas of a reference picture of a miniature and plan shadow, base and highlight for each: recipes from the user's paints, a shopping list and a contrast check. Saves nothing. You find and outline the areas, the tool measures their colours. To correct a plan, send the complete corrected request. Show the user both images: the outlined areas and the planned colours.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn reference_plan(
+        &self,
+        Parameters(input): Parameters<PlanRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(move |store| reference_plan(store, &input)).await
+    }
+
+    #[tool(
         description = "Find paints in the catalogue and on the shelf by vendor, name or article code.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -482,8 +494,8 @@ impl ServerHandler for PaintServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("paint-helper", env!("CARGO_PKG_VERSION")))
             .with_instructions(
-                "Keeps the user's miniature paints, finds mixing recipes from them and measures paint \
-                 colours in photos of swatches. The shelf is \
+                "Keeps the user's miniature paints, finds mixing recipes from them, plans paints for a \
+                 miniature from a reference picture and measures paint colours in photos of swatches. The shelf is \
                  the only reliable list of what the user owns, so do not rely on memory for it. Show \
                  the user the returned images.",
             )
@@ -749,14 +761,10 @@ fn read_target(target: TargetInput, paints: &[ResolvedPaint]) -> Result<(Wanted,
             let lab = Colour::parse(&value).map_err(|e| e.to_string())?.lab();
             Ok((Wanted::Colour(lab), screen_hex(lab)))
         }
-        (None, Some(wanted)) => match look_up(paints, &wanted) {
-            Lookup::One(paint) if paint.mixable && paint.colour().is_none() => Err(format!(
-                "{} has no colour value. Give a colour instead, for example {{\"colour\": \"#2F6F73\"}}, or set its measured_colour with shelf_update",
-                paint.label()
-            )),
-            Lookup::One(paint) => Ok((Wanted::Paint(paint.clone()), paint.label())),
-            other => Err(no_match_message(&wanted, &other)),
-        },
+        (None, Some(wanted)) => {
+            let paint = advice::find_paint(paints, &wanted)?;
+            Ok((Wanted::Paint(paint.clone()), paint.label()))
+        }
         _ => {
             Err("give exactly one of colour or paint, for example {\"colour\": \"#2F6F73\"}".into())
         }
@@ -779,16 +787,70 @@ fn report_data(
         "notes": notes,
     });
     if several {
-        let listed = |paints: &[advice::ListedPaint]| -> Vec<Value> {
-            paints
-                .iter()
-                .map(|l| json!({ "paint": l.paint, "for": l.targets }))
-                .collect()
-        };
-        data["shopping_list"] = json!({
-            "needed": listed(&report.shopping_list.needed),
-            "optional": listed(&report.shopping_list.optional),
-        });
+        data["shopping_list"] = shopping_data(&report.shopping_list);
+    }
+    data
+}
+
+fn shopping_data(list: &advice::ShoppingList) -> Value {
+    let listed = |paints: &[advice::ListedPaint]| -> Vec<Value> {
+        paints
+            .iter()
+            .map(|l| json!({ "paint": l.paint, "for": l.targets }))
+            .collect()
+    };
+    json!({ "needed": listed(&list.needed), "optional": listed(&list.optional) })
+}
+
+fn reference_plan(store: &ShelfStore, input: &PlanRequest) -> Result<Answer, String> {
+    let paints = store.paints().map_err(|e| e.to_string())?;
+    let plan = plan(&KubelkaMunk, &paints, input)?;
+    let areas = render::area_picture(&plan).map_err(|e| e.to_string())?;
+    let colours = render::to_png(&render::plan_svg(&plan)).map_err(|e| e.to_string())?;
+    Ok(Answer {
+        text: text::plan(&plan),
+        data: json!({
+            "areas": plan.areas.iter().map(area_data).collect::<Vec<_>>(),
+            "not_planned": plan.not_planned,
+            "shopping_list": shopping_data(&plan.shopping_list),
+            "take_from_shelf": plan.take_from_shelf,
+            "alike": plan.alike,
+        }),
+        images: vec![(areas, JPEG), (colours, PNG)],
+    })
+}
+
+fn area_data(area: &AreaPlan) -> Value {
+    json!({
+        "name": area.name,
+        "surface": area.surface,
+        "share": (area.share * 1000.0).round() / 1000.0,
+        "size": area.size,
+        "steps": area.steps.iter().map(step_data).collect::<Vec<_>>(),
+        "paints": area.paints,
+        "warnings": area.warnings,
+    })
+}
+
+fn step_data(step: &PlanStep) -> Value {
+    let mut data = result_data(&step.result);
+    let aim = step
+        .result
+        .target
+        .lab()
+        .filter(|_| step.result.verdict.is_some());
+    let own = json!({
+        "step": step.step,
+        "source": step.source,
+        "optional": step.optional,
+        "original_colour": step.original_colour.map(screen_hex),
+        "aim": aim.map(screen_hex),
+        "less_vivid": step.less_vivid,
+        "original_delta_e": step.original_delta_e.map(round),
+    });
+    if let (Some(data), Value::Object(own)) = (data.as_object_mut(), own) {
+        data.remove("name");
+        data.extend(own);
     }
     data
 }

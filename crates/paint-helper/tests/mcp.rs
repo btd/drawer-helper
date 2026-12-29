@@ -114,6 +114,7 @@ async fn completes_the_handshake_and_lists_the_tools() {
         [
             "paint_search",
             "recipe_find",
+            "reference_plan",
             "shelf_add",
             "shelf_list",
             "shelf_update",
@@ -1263,4 +1264,324 @@ async fn a_correction_starts_from_the_saved_input() {
     input["tiles"][1]["paint"]["code"] = json!("72.009");
     let fixed = session.call("swatch_save", input).await;
     assert_eq!(fixed.data["removed"][0]["code"], "72.008");
+}
+
+// reference_plan
+
+type Box4 = [f64; 4];
+
+const CLOAK: Box4 = [0.0, 0.0, 0.5, 1.0];
+const ARMOUR: Box4 = [0.5, 0.0, 1.0, 0.9];
+const BELT: Box4 = [0.5, 0.9, 0.9, 1.0];
+
+/// A blue cloak in three tones, grey armour in three tones and an even brown belt.
+fn knight(session: &Session) -> String {
+    let picture = image::RgbImage::from_fn(200, 200, |x, y| {
+        let tone = (x % 3) as usize;
+        image::Rgb(if x < 100 {
+            [[45, 70, 95], [80, 110, 140], [125, 155, 185]][tone]
+        } else if y < 180 {
+            [[85; 3], [128; 3], [175; 3]][tone]
+        } else {
+            [96, 66, 44]
+        })
+    });
+    let path = session.dir.path().join("knight.png");
+    picture.save(&path).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+fn area(name: &str, [left, top, right, bottom]: Box4, more: Value) -> Value {
+    let corners = json!([[left, top], [right, top], [right, bottom], [left, bottom]]);
+    let mut area = json!({ "name": name, "outlines": [corners] });
+    let more = more.as_object().unwrap().clone();
+    area.as_object_mut().unwrap().extend(more);
+    area
+}
+
+impl Session {
+    async fn plan(&self, areas: Value) -> Answer {
+        let input = json!({ "picture": knight(self), "areas": areas });
+        self.call("reference_plan", input).await
+    }
+
+    async fn plan_fails(&self, areas: Value) -> String {
+        let input = json!({ "picture": knight(self), "areas": areas });
+        self.fails("reference_plan", input).await
+    }
+
+    /// Content of every file in the data folder.
+    fn files(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        let entries = fs::read_dir(self.dir.path()).unwrap();
+        let mut files: Vec<_> = entries
+            .map(|e| e.unwrap().path())
+            .map(|path| (path.clone(), fs::read(path).unwrap()))
+            .collect();
+        files.sort();
+        files
+    }
+}
+
+fn step_names(area: &Value) -> Vec<&str> {
+    let steps = area["steps"].as_array().unwrap();
+    steps.iter().map(|s| s["step"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn plans_a_miniature_from_a_picture() {
+    let session = with_paints(&SHELF).await;
+    let gem = area("gem", [0.1, 0.1, 0.11, 0.11], json!({}));
+    let areas = json!([
+        area("cloak", CLOAK, json!({ "surface": "textured" })),
+        area("armour", ARMOUR, json!({ "paint": vallejo("72.054") })),
+        area("belt", BELT, json!({})),
+        gem,
+    ]);
+    knight(&session);
+    let before = session.files();
+    let answer = session.plan(areas).await;
+    assert_eq!(session.files(), before);
+    assert_eq!(answer.formats, ["image/jpeg", "image/png"]);
+
+    let data = &answer.data;
+    let [cloak, armour, belt] = [0, 1, 2].map(|i| &data["areas"][i]);
+    assert_eq!(cloak["name"], "cloak");
+    assert_eq!(cloak["surface"], "textured");
+    assert_eq!(cloak["size"], "normal");
+    assert_eq!(step_names(cloak), ["shadow", "base", "highlight"]);
+    let shadow = &cloak["steps"][0];
+    assert_eq!(shadow["source"], "measured");
+    assert_eq!(shadow["optional"], false);
+    assert_eq!(shadow["original_colour"], "#2D465F");
+    assert_eq!(shadow["less_vivid"], false);
+    assert_eq!(shadow["aim"], shadow["original_colour"]);
+    assert_eq!(shadow["original_delta_e"], shadow["recommended"]["delta_e"]);
+    assert!(shadow["verdict"].is_string() && shadow["advice"].is_string());
+    assert!(!cloak["paints"].as_array().unwrap().is_empty());
+    assert_eq!(cloak["warnings"], json!([]));
+
+    assert_eq!(step_names(armour), ["base"]);
+    assert_eq!(armour["steps"][0]["advice"], "buy");
+    assert_eq!(armour["steps"][0]["aim"], Value::Null);
+    assert_eq!(belt["size"], "small");
+    assert_eq!(step_names(belt), ["base"]);
+    assert_eq!(data["not_planned"][0]["name"], "gem");
+    let needed = data["shopping_list"]["needed"].as_array().unwrap();
+    let metal = |l: &&Value| l["paint"]["code"] == "72.054";
+    let needed = needed.iter().find(metal).unwrap();
+    assert_eq!(needed["for"], json!(["armour base"]));
+    assert!(
+        !data["take_from_shelf"]["needed"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let order = [
+        "Shopping list",
+        "Take from the shelf",
+        "cloak",
+        "Shadow",
+        "Highlight",
+        "armour",
+        "Not planned",
+        "light",
+        "dry swatch",
+    ];
+    let mut from = 0;
+    for part in order {
+        let at = answer.text[from..].find(part);
+        from += at.unwrap_or_else(|| panic!("{part} after {from} in {}", answer.text));
+    }
+    for part in ["textured", "small", "gem", "drop", "delta E"] {
+        assert!(answer.text.contains(part), "{part} in {}", answer.text);
+    }
+}
+
+#[tokio::test]
+async fn a_flat_area_and_less_vivid_colours_are_explained() {
+    let session = with_paints(&SHELF).await;
+    let vivid = json!({ "name": "glow", "steps": ["base"], "share": 0.1,
+        "colours": { "base": "#7B1FA2" } });
+    let answer = session
+        .plan(json!([
+            area("cloak", CLOAK, json!({ "surface": "flat" })),
+            vivid
+        ]))
+        .await;
+    let cloak = &answer.data["areas"][0];
+    let optional: Vec<_> = cloak["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["optional"])
+        .collect();
+    assert_eq!(optional, [true, false, true]);
+    assert!(answer.text.contains("optional"), "{}", answer.text);
+    let glow = &answer.data["areas"][1]["steps"][0];
+    assert_eq!(glow["source"], "given");
+    assert_eq!(glow["less_vivid"], false);
+    assert_eq!(glow["aim"], "#7B1FA2");
+    assert!(answer.text.contains("as you gave it"), "{}", answer.text);
+
+    // The same colour measured in a picture.
+    let codes = [&SHELF[..], &["72.013", "72.014", "72.015"]].concat();
+    let session = with_paints(&codes).await;
+    let path = session.dir.path().join("glow.png");
+    let glow = image::RgbImage::from_pixel(50, 50, image::Rgb([150, 20, 200]));
+    glow.save(&path).unwrap();
+    let input =
+        json!({ "picture": path, "areas": [area("glow", [0.0, 0.0, 1.0, 1.0], json!({}))] });
+    let answer = session.call("reference_plan", input).await;
+    let step = &answer.data["areas"][0]["steps"][0];
+    assert_eq!(step["original_colour"], "#9614C8");
+    assert_eq!(step["less_vivid"], true, "{step}");
+    assert_ne!(step["aim"], step["original_colour"]);
+    assert!(answer.text.contains("less vivid"), "{}", answer.text);
+}
+
+#[tokio::test]
+async fn corrections_are_part_of_the_request() {
+    let session = with_paints(&SHELF).await;
+    let answer = session
+        .plan(json!([
+            area("cloak", CLOAK, json!({ "colours": { "base": { "rgb": [90, 59, 40] } } })),
+            { "name": "hood", "paint": vallejo("72.021"), "steps": ["highlight", "base"] },
+            { "name": "belt", "share": 0.03, "surface": "textured",
+              "colours": { "base": "#5A3B28", "highlight": { "lab": [60.0, 10.0, 20.0] } } },
+        ]))
+        .await;
+    let [cloak, hood, belt] = [0, 1, 2].map(|i| &answer.data["areas"][i]);
+    let sources = |area: &Value| -> Vec<String> {
+        let steps = area["steps"].as_array().unwrap();
+        steps
+            .iter()
+            .map(|s| s["source"].as_str().unwrap().into())
+            .collect()
+    };
+    assert_eq!(sources(cloak), ["worked_out", "given", "worked_out"]);
+    assert_eq!(step_names(hood), ["base", "highlight"]);
+    assert_eq!(
+        hood["steps"][0]["recommended"]["ingredients"][0]["paint"]["code"],
+        "72.021"
+    );
+    assert_eq!(hood["warnings"], json!(["share_estimated"]));
+    assert_eq!(belt["share"], 0.03);
+    assert_eq!(belt["size"], "small");
+    assert_eq!(sources(belt), ["given", "given"]);
+    assert!(
+        answer.text.contains("worked out from the base"),
+        "{}",
+        answer.text
+    );
+}
+
+#[tokio::test]
+async fn names_areas_that_are_hard_to_tell_apart() {
+    let session = with_paints(&SHELF).await;
+    let grey = |name: &str, colour: &str| json!({ "name": name, "steps": ["base"], "colours": { "base": colour } });
+    let answer = session
+        .plan(json!([
+            grey("boots", "#777777"),
+            grey("robe", "#F0F0F0"),
+            grey("gloves", "#7A7A7A")
+        ]))
+        .await;
+    let alike = answer.data["alike"].as_array().unwrap();
+    assert_eq!(alike.len(), 1);
+    let mut names: Vec<_> = alike[0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["boots", "gloves"]);
+    let line = answer
+        .text
+        .lines()
+        .find(|l| l.contains("tell apart"))
+        .unwrap();
+    assert!(line.contains("boots") && line.contains("gloves") && !line.contains("robe"));
+
+    let apart = session
+        .plan(json!([grey("boots", "#777777"), grey("robe", "#F0F0F0")]))
+        .await;
+    assert_eq!(apart.data["alike"], json!([]));
+    assert!(!apart.text.contains("tell apart"));
+}
+
+#[tokio::test]
+async fn an_empty_shelf_gets_colours_and_a_way_to_start() {
+    let session = connect().await;
+    let answer = session.plan(json!([area("cloak", CLOAK, json!({}))])).await;
+    assert!(answer.text.contains("shelf_add"), "{}", answer.text);
+    assert_eq!(
+        answer.data["areas"][0]["steps"][0]["original_colour"],
+        "#2D465F"
+    );
+}
+
+#[tokio::test]
+async fn explains_plans_it_cannot_make() {
+    let session = with_paints(&SHELF).await;
+    let cloak = area("cloak", CLOAK, json!({}));
+    let share = |share: f64| area("cloak", CLOAK, json!({ "share": share }));
+    let belt = |fields: Value| {
+        let mut belt = json!({ "name": "belt" });
+        belt.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        json!([belt])
+    };
+    let base = json!({ "base": "#5A3B28" });
+    let cases = [
+        (json!([]), "no areas"),
+        (json!([{ "outlines": cloak["outlines"] }]), "no name"),
+        (json!([cloak, cloak]), "used twice"),
+        (
+            json!([share(0.7), { "name": "belt", "share": 0.4, "colours": base }]),
+            "1.10",
+        ),
+        (json!([share(1.0), area("belt", BELT, json!({}))]), "belt"),
+        (belt(json!({})), "outlines"),
+        (
+            belt(json!({ "outlines": [[[0.1, 0.1], [0.2, 0.2]]] })),
+            "3 points",
+        ),
+        (
+            json!([area("gem", [0.1, 0.1, 0.12, 0.12], json!({}))]),
+            "64",
+        ),
+        (
+            belt(json!({ "colours": base, "paint": vallejo("72.021") })),
+            "Remove",
+        ),
+        (
+            belt(json!({ "paint": vallejo("72.054"), "steps": ["base"] })),
+            "Remove steps",
+        ),
+        (belt(json!({ "colours": { "base": "brown" } })), "brown"),
+        (belt(json!({ "paint": { "code": "99.999" } })), "99.999"),
+        (
+            belt(json!({ "paint": { "name": "Black" } })),
+            "Give the code",
+        ),
+    ];
+    for (areas, expected) in cases {
+        let message = session.plan_fails(areas.clone()).await;
+        assert!(
+            message.contains(expected),
+            "{expected}: {message} for {areas}"
+        );
+    }
+    for (file, content) in [("missing.png", None), ("notes.png", Some("text"))] {
+        let path = session.dir.path().join(file);
+        if let Some(content) = content {
+            fs::write(&path, content).unwrap();
+        }
+        let input = json!({ "picture": path, "areas": [cloak] });
+        let message = session.fails("reference_plan", input).await;
+        assert!(message.contains(file), "{message}");
+    }
 }

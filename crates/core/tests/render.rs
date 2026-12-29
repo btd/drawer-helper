@@ -7,7 +7,11 @@ use paint_core::{
     colour::{Colour, Lab, screen_hex},
     measure::Measurement,
     mixer::KubelkaMunk,
-    render::{check_picture, colour_sheet_svg, comparison_svg, outlines_svg, overview_svg, to_png},
+    plan::{PaintPlan, plan},
+    render::{
+        area_outlines_svg, area_picture, check_picture, colour_sheet_svg, comparison_svg,
+        outlines_svg, overview_svg, plan_svg, to_png,
+    },
 };
 
 fn ask(paints: &[ResolvedPaint], targets: &[(&str, Lab)]) -> Vec<TargetResult> {
@@ -212,4 +216,181 @@ fn the_colour_sheet_compares_measured_and_chart_colour() {
     // Two spheres for the blue, one each for the unsure tile and the varnish.
     assert_eq!(svg.matches("url(#shade)").count(), 4);
     to_png(&svg).unwrap();
+}
+
+// Pictures of a plan
+
+/// A picture with a cloak, a flat plate with a metallic on it, and a small belt.
+fn planned(size: (u32, u32)) -> PaintPlan {
+    let dir = tempfile::tempdir().unwrap();
+    let tone = |l: f64| (Lab::new(l, 5.0, -20.0), 1.0 / 3.0);
+    let shaded = || common::tones(vec![tone(30.0), tone(45.0), tone(60.0)], 0.5);
+    let (cloak, plate) = ([0.1, 0.1, 0.5, 0.9], [0.5, 0.1, 0.8, 0.9]);
+    let (belt, gem) = ([0.1, 0.45, 0.2, 0.55], [0.81, 0.1, 0.811, 0.101]);
+    let parts = [
+        (cloak, shaded()),
+        (plate, common::even(Lab::new(70.0, 0.0, 0.0))),
+        (belt, common::even(Lab::new(35.0, 15.0, 20.0))),
+    ];
+    let picture = common::picture(dir.path(), "knight.png", size, &parts);
+    let request = serde_json::json!({ "picture": picture, "areas": [
+        { "name": "cloak <blue> & more", "outlines": [common::outline(cloak)] },
+        { "name": "plate", "outlines": [common::outline(plate)], "surface": "flat",
+          "colours": { "base": "#A0522D" } },
+        { "name": "belt", "outlines": [common::outline(belt)], "surface": "textured" },
+        { "name": "sword", "share": 0.1, "paint": { "vendor": "Vallejo", "code": "72.054" } },
+        { "name": "gem", "outlines": [common::outline(gem)] },
+    ]});
+    let request = serde_json::from_value(request).unwrap();
+    plan(&KubelkaMunk, &paints_with(&common::SHELF), &request).unwrap()
+}
+
+/// Attributes of all elements that start with this text.
+fn numbers(svg: &str, element: &str, attributes: [&str; 3]) -> Vec<[f64; 3]> {
+    svg.lines()
+        .filter(|l| l.starts_with(element) && !l.contains("url(#"))
+        .map(|line| {
+            attributes.map(|name| {
+                let start = line.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
+                line[start..].split('"').next().unwrap().parse().unwrap()
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn the_area_picture_outlines_and_names_every_area() {
+    let plan = planned((600, 900));
+    let svg = area_outlines_svg(&plan);
+    let text = labels(&svg);
+    for name in ["cloak &lt;blue&gt; &amp; more", "plate", "belt"] {
+        assert!(text.contains(name), "{name} missing in {text}");
+    }
+    assert!(!text.contains("sword") && !text.contains("gem"), "{text}");
+    assert_eq!(svg.matches("class=\"area\"").count(), 3);
+}
+
+#[test]
+fn the_area_picture_has_a_greyscale_copy_of_equal_lightness() {
+    for (picture, beside) in [
+        ((600, 900), true),
+        ((3000, 1500), false),
+        ((120, 180), true),
+    ] {
+        let plan = planned(picture);
+        let jpeg = area_picture(&plan).unwrap();
+        let image = image::load_from_memory(&jpeg).unwrap().into_rgb8();
+        let (width, height) = image.dimensions();
+        assert!((300..=1200).contains(&width), "{width}");
+        // A place on the plate away from outlines and names, in both copies.
+        let (copy_x, copy_y) = if beside {
+            (width / 2, 0)
+        } else {
+            (0, height / 2)
+        };
+        let (own_width, own_height) = (width - copy_x, height - copy_y);
+        let at = |x: f64, y: f64| {
+            let (x, y) = (f64::from(own_width) * x, f64::from(own_height) * y);
+            (x as u32, y as u32)
+        };
+        let (x, y) = at(0.8, 0.8);
+        let pixel = |x, y| common::lab(image.get_pixel(x, y).0);
+        let (colour, grey) = (pixel(x, y), pixel(x + copy_x, y + copy_y));
+        assert!((colour.l - 70.0).abs() < 3.0, "{colour:?}");
+        assert!((grey.l - colour.l).abs() < 2.0, "{grey:?} {colour:?}");
+        let (x, y) = at(0.35, 0.8);
+        let grey = pixel(x + copy_x, y + copy_y);
+        assert!(grey.a.abs() < 2.0 && grey.b.abs() < 2.0, "{grey:?}");
+    }
+}
+
+#[test]
+fn the_bar_has_true_proportions_in_colour_and_grey() {
+    let plan = planned((600, 900));
+    let svg = plan_svg(&plan);
+    let bars = numbers(&svg, "<rect class=\"bar\"", ["x", "width", "height"]);
+    assert_eq!(bars.len(), 2 * plan.areas.len());
+    let all: f64 = plan.areas.iter().map(|a| a.share).sum();
+    let full: f64 = bars[..4].iter().map(|b| b[1]).sum();
+    for (area, bar) in plan.areas.iter().zip(&bars) {
+        assert!((bar[1] / full - area.share / all).abs() < 0.001);
+    }
+    let base = plan.areas[0].base_colour().unwrap();
+    assert!(svg.contains(&screen_hex(base)));
+    assert!(svg.contains(&screen_hex(Lab::new(base.l, 0.0, 0.0))));
+}
+
+#[test]
+fn the_plan_shows_steps_in_painting_order_with_the_picture_colour() {
+    let plan = planned((600, 900));
+    let svg = plan_svg(&plan);
+    let steps: Vec<_> = plan.areas.iter().flat_map(|a| &a.steps).collect();
+    let circles: Vec<_> = svg
+        .lines()
+        .filter(|l| l.starts_with("<circle") && l.contains("fill=\"#"))
+        .collect();
+    let at = |colour: Lab| {
+        let fill = format!("fill=\"{}\"", screen_hex(colour));
+        circles.iter().position(|c| c.contains(&fill)).unwrap()
+    };
+    let cloak = &plan.areas[0].steps;
+    let places: Vec<_> = cloak
+        .iter()
+        .map(|s| at(s.planned_colour.unwrap()))
+        .collect();
+    assert!(places.is_sorted(), "{places:?}");
+    for step in &steps {
+        if let Some(original) = step.original_colour {
+            at(original);
+            at(Lab::new(original.l, 0.0, 0.0));
+        }
+    }
+    let text = labels(&svg);
+    let order = ["Shadow", "Base", "Highlight"].map(|t| text.find(t).unwrap());
+    assert!(order.is_sorted());
+    for expected in [
+        "Highlight (optional)",
+        "worked out",
+        "given",
+        "in the picture",
+        "flat",
+        "textured",
+        "small",
+        "&lt;blue&gt;",
+        "drop",
+    ] {
+        assert!(text.contains(expected), "{expected} missing in {text}");
+    }
+    let (width, _) = size(&to_png(&svg).unwrap());
+    assert!(width <= 1700, "{width}");
+}
+
+#[test]
+fn spheres_grow_with_the_share_between_two_limits() {
+    let plan = planned((600, 900));
+    let svg = plan_svg(&plan);
+    let circles = numbers(&svg, "<circle", ["cx", "cy", "r"]);
+    let largest = circles.iter().map(|c| c[2]).fold(0.0, f64::max);
+    let radius = |name: &str| {
+        let line = svg
+            .lines()
+            .position(|l| l.contains(name) && l.contains("%"))
+            .unwrap();
+        let after = svg.lines().skip(line).collect::<Vec<_>>().join("\n");
+        numbers(&after, "<circle", ["cx", "cy", "r"])[0][2]
+    };
+    assert_eq!(radius("cloak"), largest);
+    assert!(radius("belt") < radius("plate") && radius("belt") >= 30.0);
+}
+
+#[test]
+fn a_metallic_without_a_usable_colour_is_drawn_without_one() {
+    let plan = planned((600, 900));
+    let svg = plan_svg(&plan);
+    assert!(plan.areas[3].base_colour().is_none());
+    let is_empty_bar = |l: &&str| l.contains("\"bar\"") && l.contains("fill=\"none\"");
+    assert_eq!(svg.lines().filter(is_empty_bar).count(), 2);
+    assert_eq!(svg.matches("class=\"unknown\"").count(), 2);
+    assert!(!svg.contains("#DADADA"), "the chart colour of a metallic");
+    assert!(labels(&svg).contains("colour not known"));
 }
