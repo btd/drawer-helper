@@ -8,11 +8,13 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use paint_core::{
     advice::{self, Recipe, Report, Suggestion, Target, TargetResult, Wanted},
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, look_up, search},
-    colour::{Colour, screen_hex},
+    colour::{Colour, Lab, screen_hex},
     measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
+    mix::{Compared, try_mix},
     mixer::KubelkaMunk,
     photo::Area,
-    plan::{AreaPlan, PaintPlan, PlanRequest, PlanStep, plan},
+    plan::{AreaPlan, PaintPlan, PlanRequest, PlanStep, Step, plan},
+    project::{OwnIngredient, Shelf, StepAt},
     projects::ProjectStore,
     render,
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
@@ -51,6 +53,35 @@ struct TargetInput {
     /// A known paint to match, owned or not.
     #[serde(default)]
     paint: Option<PaintRef>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MixInput {
+    /// 1 to 3 owned paints that can be mixed.
+    ingredients: Vec<OwnIngredient>,
+    /// Compare the mix with this.
+    #[serde(default)]
+    wanted: Option<MixWanted>,
+}
+
+/// Give colour, paint, or project with area and step.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MixWanted {
+    #[serde(default)]
+    #[schemars(with = "Option<Colour>")]
+    colour: Option<Value>,
+    /// A known paint, owned or not.
+    #[serde(default)]
+    paint: Option<PaintRef>,
+    /// Name of a project.
+    #[serde(default)]
+    project: Option<String>,
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    step: Option<Step>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -345,6 +376,19 @@ impl PaintServer {
         Parameters(input): Parameters<RecipeFindInput>,
     ) -> Result<CallToolResult, ErrorData> {
         self.run(move |store| recipe_find(store, input)).await
+    }
+
+    #[tool(
+        description = "See what colour a mix of owned paints gives, how it compares with a wanted colour, and what one more drop of each paint does. For trying the user's own mixes. Saves nothing; project_update saves a recipe. To find a mix, use recipe_find.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn mix_try(
+        &self,
+        Parameters(input): Parameters<MixInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let projects = self.projects.clone();
+        self.run(move |store| mix_try(store, &projects, input))
+            .await
     }
 
     #[tool(
@@ -848,6 +892,83 @@ fn read_target(target: TargetInput, paints: &[ResolvedPaint]) -> Result<(Wanted,
         _ => {
             Err("give exactly one of colour or paint, for example {\"colour\": \"#2F6F73\"}".into())
         }
+    }
+}
+
+fn mix_try(store: &ShelfStore, projects: &ProjectStore, input: MixInput) -> Result<Answer, String> {
+    let paints = store.paints().map_err(|e| e.to_string())?;
+    let wanted = input.wanted.map(|w| read_wanted(w, &paints, projects));
+    let (wanted, name) = wanted.transpose()?.unzip();
+    let mix = try_mix(
+        &KubelkaMunk,
+        &Shelf::new(&paints),
+        &input.ingredients,
+        wanted,
+    )
+    .map_err(|e| format!("this mix cannot be tried: {e}"))?;
+    let result = |predicted, compared: &Option<Compared>| {
+        let mut data = json!({ "predicted_hex": screen_hex(predicted) });
+        if let Some(compared) = compared {
+            data["delta_e"] = json!(round(compared.delta_e));
+            data["difference"] = json!(compared.difference.as_ref().map(ToString::to_string));
+            data["verdict"] = json!(compared.verdict);
+        }
+        data
+    };
+    let ingredients = |list: &[advice::Ingredient]| -> Value {
+        let one = |i: &advice::Ingredient| json!({ "paint": i.paint, "drops": i.drops });
+        list.iter().map(one).collect()
+    };
+    let more = mix.one_more.iter().map(|more| {
+        let mut data = result(more.predicted, &more.compared);
+        data["paint"] = json!(more.paint.label());
+        data
+    });
+    let mut data = result(mix.predicted, &mix.compared);
+    data["ingredients"] = ingredients(&mix.ingredients);
+    data["one_more_drop"] = more.collect();
+    data["fewer_drops"] = json!(mix.with_fewer_drops().as_deref().map(ingredients));
+    if let (Some(name), Some(colour)) = (&name, mix.wanted) {
+        data["wanted"] = json!({ "name": name, "hex": screen_hex(colour) });
+    }
+    let svg = render::mix_svg(&mix, name.as_deref());
+    Ok(Answer {
+        text: text::mix(&mix, name.as_deref()),
+        data,
+        images: vec![(render::to_png(&svg).map_err(|e| e.to_string())?, PNG)],
+    })
+}
+
+/// The colour to compare a mix with, and what to call it.
+fn read_wanted(
+    wanted: MixWanted,
+    paints: &[ResolvedPaint],
+    projects: &ProjectStore,
+) -> Result<(Lab, String), String> {
+    let place = (wanted.project, wanted.area, wanted.step);
+    match (wanted.colour, wanted.paint, place) {
+        (Some(value), None, (None, None, None)) => {
+            let lab = Colour::parse(&value).map_err(|e| e.to_string())?.lab();
+            Ok((lab, screen_hex(lab)))
+        }
+        (None, Some(wanted), (None, None, None)) => {
+            let paint = advice::find_paint(paints, &wanted)?;
+            let lab = paint.lab().filter(|_| paint.mixable).ok_or_else(|| {
+                let kind = paint.product_type.name();
+                format!("{} is {kind}, and a mix cannot look like it", paint.label())
+            })?;
+            Ok((lab, paint.label()))
+        }
+        (None, None, (Some(project), Some(area), Some(step))) => {
+            let stored = projects.find(&project).map_err(|e| e.to_string())?;
+            let lab = stored.project.wanted_at(&area, step)?;
+            let at = StepAt {
+                area: area.trim().to_owned(),
+                step,
+            };
+            Ok((lab, at.to_string()))
+        }
+        _ => Err("wanted needs exactly one of colour, paint, or project with area and step".into()),
     }
 }
 

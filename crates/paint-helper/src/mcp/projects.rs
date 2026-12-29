@@ -98,6 +98,10 @@ pub struct ReplanInput {
     /// true plans all areas with open steps again with the paints that are owned now.
     #[serde(default)]
     use_shelf: bool,
+    /// Only with use_shelf: true keeps the recipes as they are, after the user saw what use_shelf
+    /// would change and does not want it. Saves only that.
+    #[serde(default)]
+    keep: bool,
     /// true shows what would change and saves nothing.
     #[serde(default)]
     preview: bool,
@@ -493,6 +497,7 @@ fn change_plan(
         lose_done: input.lose_done,
         order: input.order,
         use_shelf: input.use_shelf,
+        keep: input.keep,
     };
     let new = replan(&KubelkaMunk, &paints, &stored, &change)?;
     let (project, revision) = if input.preview {
@@ -517,7 +522,12 @@ fn change_plan(
     data["renamed"] = renamed.collect();
     data["same_pictures"] = json!(new.pictures.same);
     Ok(Answer {
-        text: text::replanned(&new, &text::project(&view, &revision), input.preview),
+        text: text::replanned(
+            &new,
+            &text::project(&view, &revision),
+            input.preview,
+            input.keep,
+        ),
         data,
         images: images(&view, open_picture, &project)?,
     })
@@ -706,5 +716,6 @@ fn change_data(change: &StepChange) -> Value {
         "before": side(&change.before),
         "after": side(&change.after),
         "choice_dropped": change.choice_dropped,
+        "declined": change.declined,
     })
 }

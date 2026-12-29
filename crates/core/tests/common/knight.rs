@@ -136,6 +136,7 @@ pub fn replan_from(change: Value) -> Replan {
         order: serde_json::from_value(list("order")).unwrap(),
         lose_done: is("lose_done"),
         use_shelf: is("use_shelf"),
+        keep: is("keep"),
     }
 }
 

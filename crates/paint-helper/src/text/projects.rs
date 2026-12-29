@@ -311,13 +311,13 @@ fn pictures(view: &View) -> Option<String> {
 }
 
 /// `project` is the text about the changed project.
-pub fn replanned(new: &Replanned, project: &str, preview: bool) -> String {
-    let mut parts = vec![changes(new, preview), project.to_owned()];
+pub fn replanned(new: &Replanned, project: &str, preview: bool, keep: bool) -> String {
+    let mut parts = vec![changes(new, preview, keep), project.to_owned()];
     parts.extend((!preview).then(|| HOW_TO_UNDO.to_owned()));
     parts.join("\n\n")
 }
 
-fn changes(new: &Replanned, preview: bool) -> String {
+fn changes(new: &Replanned, preview: bool, keep: bool) -> String {
     let changes = &new.changes;
     let title = if preview {
         "Preview, nothing is saved yet."
@@ -343,12 +343,25 @@ fn changes(new: &Replanned, preview: bool) -> String {
     let mut lines = vec![title.to_owned()];
     let renamed = new.renamed.iter();
     lines.extend(renamed.map(|(name, new)| format!("{name} is called {new} now.")));
-    if changes.iter().all(|c| c.kind == ChangeKind::Kept) {
-        lines.push("No recipe changes.".into());
+    let (declined, others): (Vec<_>, Vec<_>) = changes.iter().partition(|c| c.declined);
+    if keep {
+        lines.push("The recipes stay as they are, instead of these changes:".into());
+        lines.extend(changes.iter().map(line));
     } else {
-        lines.push("Changes:".into());
+        lines.push(if others.iter().all(|c| c.kind == ChangeKind::Kept) {
+            "No recipe changes.".into()
+        } else {
+            "Changes:".into()
+        });
+        lines.extend(others.into_iter().map(line));
+        if !declined.is_empty() {
+            let what = if preview { "would change" } else { "changed" };
+            lines.push(format!(
+                "Also {what}, although the user kept the recipe instead of the same change before:"
+            ));
+            lines.extend(declined.into_iter().map(line));
+        }
     }
-    lines.extend(changes.iter().map(line));
     lines.extend(new.pictures.same.iter().map(same_picture));
     lines.join("\n")
 }
@@ -367,6 +380,8 @@ pub fn did(did: &Did) -> String {
         }
         Did::SamePicture(same) => same_picture(same),
         Did::Recipe { at, step } => format!("Recipe saved for {at}: {}", painted_with(step)),
+        Did::Kept { at, kept: true } => format!("Recipe of {at} kept instead of a new one"),
+        Did::Kept { at, kept: false } => format!("Recipe of {at} no longer marked as kept"),
         Did::Marked { steps, done } => marked(steps, *done),
         Did::Note { area, removed } => {
             let place = area.as_deref().unwrap_or("the project");

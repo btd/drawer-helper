@@ -65,6 +65,11 @@ pub enum Did {
         at: StepAt,
         step: Box<PlanStep>,
     },
+    /// The recipe is kept, or may change with the shelf again.
+    Kept {
+        at: StepAt,
+        kept: bool,
+    },
     Marked {
         steps: Vec<Marked>,
         done: bool,
@@ -269,6 +274,11 @@ fn compare_area(old: &ProjectArea, new: &ProjectArea, shelf: &Shelf<'_>, did: &m
             did.push(Did::Recipe {
                 at: at.clone(),
                 step: Box::new(step.on(new.name(), shelf)),
+            });
+        } else if old.declined != step.declined {
+            did.push(Did::Kept {
+                at: at.clone(),
+                kept: step.declined.is_some(),
             });
         }
         if old.done != step.done {

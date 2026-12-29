@@ -494,3 +494,134 @@ fn a_paint_bought_after_painting_does_not_change_the_done_step() {
     };
     assert_eq!(recipe(&base.before), recipe(&base.after));
 }
+
+// Keeping the recipes after the shelf changed
+
+/// Leaves only these paints on the shelf.
+fn own_only(knight: &mut Knight, codes: &[&str]) {
+    let owned = |p: &paint_core::catalogue::ResolvedPaint| codes.contains(&p.code.as_str());
+    for paint in &mut knight.paints {
+        paint.owned = owned(paint);
+    }
+}
+
+fn offers(new: &Replanned) -> Vec<(String, bool)> {
+    let changed = new.changes.iter().filter(|c| c.kind == ChangeKind::Changed);
+    changed.map(|c| (c.at.to_string(), c.declined)).collect()
+}
+
+#[test]
+fn keeping_remembers_only_what_was_declined() {
+    let mut knight = Knight::new();
+    let stored = mark(&knight, &knight.save(), "cloak", None);
+    let shelf = json!({ "use_shelf": true });
+    let keep = json!({ "use_shelf": true, "keep": true });
+    let nothing = knight.try_replan(&stored, keep.clone()).unwrap_err();
+    assert!(nothing.contains("nothing to keep"), "{nothing}");
+
+    own_only(&mut knight, &["72.001", "72.051", "72.045"]);
+    let first = offers(&knight.replan(&stored, shelf.clone()));
+    assert!(!first.is_empty() && first.iter().all(|(_, declined)| !declined));
+
+    let kept = knight.replan(&stored, keep.clone());
+    let mut without = kept.project.clone();
+    let mut remembered = 0;
+    for step in without.areas.iter_mut().flat_map(|a| &mut a.steps) {
+        remembered += usize::from(step.declined.take().is_some());
+    }
+    assert_eq!(remembered, first.len());
+    assert_eq!(without.areas, stored.project.areas);
+    let cloak = &area(&kept.project, "cloak").steps;
+    assert!(cloak.iter().all(|s| s.declined.is_none()));
+    let kept = save(&knight, &stored, kept);
+    assert_eq!(knight.store.find("Knight").unwrap().project, kept.project);
+
+    // The same offers are known, and different ones are new.
+    let again = offers(&knight.replan(&kept, shelf.clone()));
+    assert!(again.iter().all(|(_, declined)| *declined));
+    assert_eq!(again.len(), first.len());
+    own_only(&mut knight, &["72.101", "72.119"]);
+    let other = offers(&knight.replan(&kept, shelf.clone()));
+    assert!(other.iter().any(|(_, declined)| !declined), "{other:?}");
+
+    // Taking them removes the memory.
+    let taken = knight.replan(&kept, shelf);
+    let steps = || taken.project.areas.iter().flat_map(|a| &a.steps);
+    assert!(steps().all(|s| s.declined.is_none()));
+}
+
+#[test]
+fn an_offer_can_be_only_a_paint_to_buy() {
+    let mut knight = Knight::new();
+    let stored = knight.save();
+    own_only(&mut knight, &[]);
+    let kept = knight.replan(&stored, json!({ "use_shelf": true, "keep": true }));
+    let steps = kept.project.areas.iter().flat_map(|a| &a.steps);
+    let declined: Vec<_> = steps.filter_map(|s| s.declined.clone()).collect();
+    assert!(!declined.is_empty());
+    assert!(
+        declined
+            .iter()
+            .all(|d| d.ingredients.is_empty() && d.suggested.is_some())
+    );
+    let kept = save(&knight, &stored, kept);
+    let again = knight.replan(&kept, json!({ "use_shelf": true }));
+    let changed = again.changes.iter().filter(|c| c.declined).count();
+    assert_eq!(changed, declined.len());
+}
+
+#[test]
+fn another_recipe_or_plan_forgets_what_was_declined() {
+    let mut knight = Knight::new();
+    let stored = knight.save();
+    own_only(&mut knight, &["72.001", "72.051"]);
+    let kept = knight.replan(&stored, json!({ "use_shelf": true, "keep": true }));
+    let kept = save(&knight, &stored, kept);
+    let remembers = |p: &Project, name: &str| step(p, name, Step::Base).declined.is_some();
+    assert!(remembers(&kept.project, "pack") && remembers(&kept.project, "belt"));
+
+    let mut project = kept.project.clone();
+    let recipe = serde_json::from_value(json!({ "area": "pack", "step": "base",
+        "ingredients": [{ "paint": { "code": "72.051" }, "drops": 1 }] }));
+    let shelf = Shelf::new(&knight.paints);
+    project
+        .choose_recipe(&KubelkaMunk, &shelf, &recipe.unwrap())
+        .unwrap();
+    assert!(!remembers(&project, "pack") && remembers(&project, "belt"));
+
+    let belt = json!({ "areas": [{ "name": "belt", "surface": "textured" }] });
+    let new = knight.replan(&kept, belt).project;
+    assert!(remembers(&new, "pack") && !remembers(&new, "belt"));
+    let renamed = json!({ "rename_areas": [{ "name": "belt", "new_name": "strap" }] });
+    let new = knight.replan(&kept, renamed).project;
+    assert!(remembers(&new, "strap"));
+}
+
+#[test]
+fn keeping_goes_alone_and_with_the_shelf() {
+    let mut knight = Knight::new();
+    let stored = knight.save();
+    own_only(&mut knight, &["72.001"]);
+    let picture = json!([{ "label": "x", "file": knight.file("back.png") }]);
+    for (change, expected) in [
+        (
+            json!({ "keep": true, "order": ["belt"] }),
+            "belongs to use_shelf",
+        ),
+        (
+            json!({ "keep": true, "use_shelf": true, "remove_areas": ["belt"] }),
+            "other changes",
+        ),
+        (
+            json!({ "keep": true, "use_shelf": true, "areas": [{ "name": "belt" }] }),
+            "other changes",
+        ),
+        (
+            json!({ "keep": true, "use_shelf": true, "pictures": picture }),
+            "other changes",
+        ),
+    ] {
+        let error = knight.try_replan(&stored, change.clone()).unwrap_err();
+        assert!(error.contains(expected), "{change}: {error}");
+    }
+}

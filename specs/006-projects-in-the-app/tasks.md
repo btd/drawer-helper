@@ -52,13 +52,13 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Colour of a mix (FR-026)
 
-- [ ] T010 [P] Write tests in `crates/core/tests/mix.rs` and `crates/paint-helper/tests/mcp.rs`: 2:2 stays 2:2 and one more drop gives 3:2; the same colour as `recipe_find` for the same mix; each kind of `wanted`; no `one_more` at 6 drops; more than 6 drops or 3 paints, the same paint twice, and paints that are not owned, not mixable or without colour; nothing saved
-- [ ] T011 Implement `try_mix` in `crates/core/src/mix.rs`, following `data-model.md`, `Mix.ingredients`, `Mix.predicted`, `Mix.wanted`, `Mix.delta_e`, `Mix.difference`, `Mix.verdict` and `Mix.one_more`, its picture in `crates/core/src/render.rs`, and the tool `mix_try` in `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text.rs`
+- [X] T010 [P] Write tests in `crates/core/tests/mix.rs` and `crates/paint-helper/tests/mcp.rs`: 2:2 stays 2:2 and one more drop gives 3:2; the same colour as `recipe_find` for the same mix; each kind of `wanted`; no `one_more` at 6 drops; more than 6 drops or 3 paints, the same paint twice, and paints that are not owned, not mixable or without colour; nothing saved
+- [X] T011 Implement `try_mix` in `crates/core/src/mix.rs`, following `data-model.md`, `Mix.ingredients`, `Mix.predicted`, `Mix.wanted`, `Mix.delta_e`, `Mix.difference`, `Mix.verdict` and `Mix.one_more`, its picture in `crates/core/src/render.rs`, and the tool `mix_try` in `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text.rs`
 
 ### Keeping recipes after the shelf changed (FR-029)
 
-- [ ] T012 Write tests in `crates/core/tests/replan.rs` and `crates/paint-helper/tests/projects.rs`: `keep` saves only the declined offers; the same offer comes back with `declined`, another one without; an offer without recipe; `declined` goes away with another recipe or a new plan; `keep` without `use_shelf` or with other changes is an error; done steps are never touched
-- [ ] T013 Implement keeping in `crates/core/src/project.rs` and `crates/core/src/replan.rs`, following `data-model.md`, `ProjectStep.declined`, `declined.ingredients`, `declined.suggested` and "Offer", and add `keep` and `declined` in `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`
+- [X] T012 Write tests in `crates/core/tests/replan.rs` and `crates/paint-helper/tests/projects.rs`: `keep` saves only the declined offers; the same offer comes back with `declined`, another one without; an offer without recipe; `declined` goes away with another recipe or a new plan; `keep` without `use_shelf` or with other changes is an error; done steps are never touched
+- [X] T013 Implement keeping in `crates/core/src/project.rs` and `crates/core/src/replan.rs`, following `data-model.md`, `ProjectStep.declined`, `declined.ingredients`, `declined.suggested` and "Offer", and add `keep` and `declined` in `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`
 
 ### Colour by picture and point (FR-014, FR-027)
 

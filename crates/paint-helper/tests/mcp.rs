@@ -18,6 +18,7 @@ async fn completes_the_handshake_and_lists_the_tools() {
     assert_eq!(
         names,
         [
+            "mix_try",
             "paint_search",
             "project_delete",
             "project_list",

@@ -93,6 +93,19 @@ pub struct ProjectStep {
     pub advice: Advice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested: Option<SavedPaint>,
+    /// What the shelf would change in the step, if the user kept the recipe instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declined: Option<Declined>,
+}
+
+/// An offer for a step that was not taken. It has a recipe, a paint to buy, or both.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Declined {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ingredients: Vec<SavedIngredient>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<SavedPaint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,34 +256,60 @@ impl SavedRecipe {
         }
     }
 
-    /// The same drops of the same paints, in any order.
     fn is_same(&self, other: &Self) -> bool {
-        let parts = |recipe: &Self| {
-            let part = |i: &SavedIngredient| (key(&i.paint.vendor, &i.paint.code), i.drops);
-            recipe.ingredients.iter().map(part).collect::<HashSet<_>>()
-        };
-        parts(self) == parts(other)
+        same_drops(&self.ingredients, &other.ingredients)
     }
 
     fn check(&self) -> Result<(), String> {
-        let drops: u32 = self.ingredients.iter().map(|i| u32::from(i.drops)).sum();
-        if !(1..=MAX_PAINTS).contains(&self.ingredients.len()) {
-            return Err(format!("a recipe has 1 to {MAX_PAINTS} paints"));
-        }
-        if drops > u32::from(MAX_DROPS) || self.ingredients.iter().any(|i| i.drops == 0) {
-            return Err(format!(
-                "a recipe has at least 1 drop of each paint and at most {MAX_DROPS} in total"
-            ));
-        }
-        let keys = self.ingredients.iter();
-        let keys: HashSet<_> = keys.map(|i| key(&i.paint.vendor, &i.paint.code)).collect();
-        if keys.len() < self.ingredients.len() {
-            return Err("a recipe has the same paint twice".into());
-        }
+        check_drops(&self.ingredients)?;
         if self.delta_e.is_nan() || self.delta_e < 0.0 {
             return Err("delta_e must be 0 or more".into());
         }
         Ok(())
+    }
+}
+
+/// The same drops of the same paints, in any order.
+fn same_drops(a: &[SavedIngredient], b: &[SavedIngredient]) -> bool {
+    let parts = |list: &[SavedIngredient]| {
+        let part = |i: &SavedIngredient| (key(&i.paint.vendor, &i.paint.code), i.drops);
+        list.iter().map(part).collect::<HashSet<_>>()
+    };
+    parts(a) == parts(b)
+}
+
+fn check_drops(ingredients: &[SavedIngredient]) -> Result<(), String> {
+    let drops: u32 = ingredients.iter().map(|i| u32::from(i.drops)).sum();
+    if !(1..=MAX_PAINTS).contains(&ingredients.len()) {
+        return Err(format!("a recipe has 1 to {MAX_PAINTS} paints"));
+    }
+    if drops > u32::from(MAX_DROPS) || ingredients.iter().any(|i| i.drops == 0) {
+        return Err(format!(
+            "a recipe has at least 1 drop of each paint and at most {MAX_DROPS} in total"
+        ));
+    }
+    let keys = ingredients.iter();
+    let keys: HashSet<_> = keys.map(|i| key(&i.paint.vendor, &i.paint.code)).collect();
+    if keys.len() < ingredients.len() {
+        return Err("a recipe has the same paint twice".into());
+    }
+    Ok(())
+}
+
+impl Declined {
+    /// What the step offers. `None` if there is nothing to paint it with.
+    pub(crate) fn of(step: &ProjectStep) -> Option<Self> {
+        let recipe = step.recipe.as_ref();
+        let offer = Self {
+            ingredients: recipe.map(|r| r.ingredients.clone()).unwrap_or_default(),
+            suggested: step.suggested.clone(),
+        };
+        (!offer.ingredients.is_empty() || offer.suggested.is_some()).then_some(offer)
+    }
+
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        let paint = |offer: &Self| offer.suggested.as_ref().map(|p| key(&p.vendor, &p.code));
+        same_drops(&self.ingredients, &other.ingredients) && paint(self) == paint(other)
     }
 }
 
@@ -301,6 +340,7 @@ impl ProjectStep {
             verdict: result.verdict.filter(|_| recipe.is_some()),
             advice: result.advice,
             suggested: suggested.map(|s| SavedPaint::of(&s.paint)),
+            declined: None,
         }
     }
 
@@ -344,6 +384,7 @@ impl ProjectStep {
             if !is_new {
                 former.from = None;
                 self.alternatives.insert(0, former);
+                self.declined = None;
             }
         }
     }
@@ -559,9 +600,20 @@ impl ProjectStep {
                 return Err("an alternative has no from".into());
             }
         }
+        let declined = self.declined.as_ref();
+        if let Some(offer) = declined {
+            if !offer.ingredients.is_empty() {
+                check_drops(&offer.ingredients).map_err(|e| format!("declined: {e}"))?;
+            } else if offer.suggested.is_none() {
+                return Err("declined has neither ingredients nor suggested".into());
+            }
+        }
         let own = self.recipe.iter().chain(&self.alternatives);
-        let paints = own.flat_map(|r| r.ingredients.iter().map(|i| &i.paint));
-        let mut paints = paints.chain(&self.paint).chain(&self.suggested);
+        let own = own.map(|r| &r.ingredients);
+        let own = own.chain(declined.map(|d| &d.ingredients));
+        let paints = own.flat_map(|list| list.iter().map(|i| &i.paint));
+        let paints = paints.chain(&self.paint).chain(&self.suggested);
+        let mut paints = paints.chain(declined.and_then(|d| d.suggested.as_ref()));
         if paints.any(|p| p.vendor.trim().is_empty() || key("", &p.code).1.is_empty()) {
             return Err("vendor and code of a paint must not be empty".into());
         }
@@ -934,6 +986,23 @@ impl Project {
         Ok(step.on(area.name(), shelf))
     }
 
+    /// The colour that the recipe of a step comes as near to as possible.
+    pub fn wanted_at(&self, area: &str, step: Step) -> Result<Lab, String> {
+        let area = &self.areas[self.area(area)?];
+        let own = area.steps.iter().find(|s| s.step == step);
+        let own = own.ok_or_else(|| area.no_step(step))?;
+        match &own.paint {
+            Some(paint) => Err(format!(
+                "{} {} uses {} {} as it is, so there is no colour to mix",
+                area.name(),
+                step.name(),
+                paint.code,
+                paint.name
+            )),
+            None => Ok(own.aim()),
+        }
+    }
+
     fn picture(&self, label: &str) -> Result<usize, String> {
         let found = self
             .pictures
@@ -1267,50 +1336,59 @@ pub(crate) fn group<T>(
     [needed, optional].map(|g| g.into_iter().map(|(paint, _, r)| (paint, r)).collect())
 }
 
-impl OwnRecipe {
-    fn read(&self, shelf: &Shelf<'_>) -> Result<Vec<Ingredient>, String> {
-        if !(1..=MAX_PAINTS).contains(&self.ingredients.len()) {
+/// The paints with their whole drops. Each paint is owned and can be mixed.
+pub(crate) fn read_ingredients(
+    ingredients: &[OwnIngredient],
+    shelf: &Shelf<'_>,
+) -> Result<Vec<(ResolvedPaint, u64)>, String> {
+    if !(1..=MAX_PAINTS).contains(&ingredients.len()) {
+        return Err(format!(
+            "it needs 1 to {MAX_PAINTS} paints. Save anything else as a note"
+        ));
+    }
+    let mut read: Vec<(ResolvedPaint, u64)> = Vec::new();
+    for ingredient in ingredients {
+        let paint = match look_up(shelf.paints, &ingredient.paint) {
+            Lookup::One(paint) => paint,
+            other => return Err(no_match(&ingredient.paint, &other).to_string()),
+        };
+        let label = paint.label();
+        if !paint.owned {
             return Err(format!(
-                "it needs 1 to {MAX_PAINTS} paints. Save anything else as a note"
+                "{label} is not owned. If the user has it, add it with shelf_add first"
             ));
         }
-        let mut read: Vec<(ResolvedPaint, u64)> = Vec::new();
-        for ingredient in &self.ingredients {
-            let paint = match look_up(shelf.paints, &ingredient.paint) {
-                Lookup::One(paint) => paint,
-                other => return Err(no_match(&ingredient.paint, &other).to_string()),
-            };
-            let label = paint.label();
-            if !paint.owned {
-                return Err(format!(
-                    "{label} is not owned. If the user has it, add it with shelf_add first"
-                ));
-            }
-            if !paint.mixable {
-                return Err(format!(
-                    "{label} is {} and cannot be mixed. Save it as a note",
-                    paint.product_type.name()
-                ));
-            }
-            if paint.lab().is_none() {
-                return Err(format!(
-                    "{label} has no colour value. Set its measured_colour with shelf_update"
-                ));
-            }
-            if read
-                .iter()
-                .any(|(p, _)| p.is_same(&paint.vendor, &paint.code))
-            {
-                return Err(format!("{label} is there twice. Add its drops together"));
-            }
-            let drops = ingredient.drops;
-            if !(1.0..=1000.0).contains(&drops) || drops.fract() != 0.0 {
-                return Err(format!(
-                    "{drops} drops of {label}. Drops are whole numbers from 1. Save anything else as a note"
-                ));
-            }
-            read.push((paint.clone(), drops as u64));
+        if !paint.mixable {
+            return Err(format!(
+                "{label} is {} and cannot be mixed. Save it as a note",
+                paint.product_type.name()
+            ));
         }
+        if paint.lab().is_none() {
+            return Err(format!(
+                "{label} has no colour value. Set its measured_colour with shelf_update"
+            ));
+        }
+        if read
+            .iter()
+            .any(|(p, _)| p.is_same(&paint.vendor, &paint.code))
+        {
+            return Err(format!("{label} is there twice. Add its drops together"));
+        }
+        let drops = ingredient.drops;
+        if !(1.0..=1000.0).contains(&drops) || drops.fract() != 0.0 {
+            return Err(format!(
+                "{drops} drops of {label}. Drops are whole numbers from 1. Save anything else as a note"
+            ));
+        }
+        read.push((paint.clone(), drops as u64));
+    }
+    Ok(read)
+}
+
+impl OwnRecipe {
+    fn read(&self, shelf: &Shelf<'_>) -> Result<Vec<Ingredient>, String> {
+        let read = read_ingredients(&self.ingredients, shelf)?;
         let divisor = read
             .iter()
             .fold(0, |all, (_, drops)| common_divisor(all, *drops));
@@ -1328,7 +1406,7 @@ impl OwnRecipe {
     }
 }
 
-fn common_divisor(a: u64, b: u64) -> u64 {
+pub(crate) fn common_divisor(a: u64, b: u64) -> u64 {
     if b == 0 { a } else { common_divisor(b, a % b) }
 }
 

@@ -39,6 +39,7 @@ fn short(did: &[Did]) -> Vec<String> {
         Did::PictureAdded { label, .. } => format!("+ picture {label}"),
         Did::SamePicture(same) => format!("{} is {}", same.label, same.kept_as),
         Did::Recipe { at, .. } => format!("recipe {at}"),
+        Did::Kept { at, kept } => format!("kept {at} {kept}"),
         Did::Marked { steps, done } => format!("{} steps {done}", steps.len()),
         Did::Note { area, removed } => {
             format!("note {} {removed}", area.as_deref().unwrap_or("project"))

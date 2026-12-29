@@ -15,7 +15,7 @@ use crate::{
         NotPlanned, PictureInput, Pictures, PlanArea, PlanStep, SavedShare, Step, check_names,
         measure, problems, same_name, solve_areas,
     },
-    project::{Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
+    project::{Declined, Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
     projects::{OpenedPicture, Stored, lost},
 };
 
@@ -85,6 +85,9 @@ pub struct Replan {
     pub order: Vec<String>,
     /// Plan all areas with open steps again.
     pub use_shelf: bool,
+    /// Only with `use_shelf`: the recipes stay, and what the shelf would change is remembered as
+    /// declined.
+    pub keep: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -105,6 +108,8 @@ pub struct StepChange {
     pub after: Option<PlanStep>,
     /// The user's recipe no longer fits, because the colour is a different one.
     pub choice_dropped: bool,
+    /// The user kept the recipe before instead of taking the same change.
+    pub declined: bool,
 }
 
 /// A changed project that is not saved yet.
@@ -178,6 +183,25 @@ impl Replan {
         let lists = named && self.rename_areas.is_empty() && self.order.is_empty();
         lists && !self.use_shelf
     }
+
+    fn check_keep(&self) -> Result<(), String> {
+        let only = Self {
+            use_shelf: false,
+            ..self.clone()
+        };
+        if self.keep && !self.use_shelf {
+            return Err(
+                "keep belongs to use_shelf: it keeps the recipes that use_shelf would change"
+                    .into(),
+            );
+        }
+        if self.keep && !(only.is_empty() && self.pictures.is_empty()) {
+            return Err(
+                "keep cannot be used together with other changes. Make them in another call".into(),
+            );
+        }
+        Ok(())
+    }
 }
 
 /// An area of the changed plan before it is planned.
@@ -205,6 +229,7 @@ pub fn replan<M: PigmentMixer>(
                 .into(),
         );
     }
+    change.check_keep()?;
     let mut pictures = stored.pictures(|_| false);
     pictures.add_all(&change.pictures)?;
     let removed = removed_areas(project, change)?;
@@ -282,11 +307,16 @@ pub fn replan<M: PigmentMixer>(
             before: Some(step.on(area.name(), &shelf)),
             after: None,
             choice_dropped: false,
+            declined: false,
         }));
     }
 
     let mut project = project.clone();
-    project.areas = areas;
+    if change.keep {
+        keep(&mut project, &areas, &changes)?;
+    } else {
+        project.areas = areas;
+    }
     project.add_pictures(&pictures);
     let opened = project.pictures.iter().map(|own| {
         let place = pictures.list.iter().position(|p| p.id == own.id);
@@ -305,6 +335,31 @@ pub fn replan<M: PigmentMixer>(
         renamed,
         changes,
     })
+}
+
+/// Remembers what each step was offered. `offered` has the newly planned areas.
+fn keep(
+    project: &mut Project,
+    offered: &[ProjectArea],
+    changes: &[StepChange],
+) -> Result<(), String> {
+    let mut kept = false;
+    let changed = changes.iter().filter(|c| c.kind == ChangeKind::Changed);
+    for at in changed.map(|c| &c.at) {
+        let find = |area: &&ProjectArea| area.name() == at.area;
+        let new = offered.iter().find(find);
+        let new = new.and_then(|a| a.steps.iter().find(|s| s.step == at.step));
+        let own = project.areas.iter_mut().find(|a| a.name() == at.area);
+        let own = own.and_then(|a| a.steps.iter_mut().find(|s| s.step == at.step));
+        if let (Some(own), Some(offer)) = (own, new.and_then(Declined::of)) {
+            own.declined = Some(offer);
+            kept = true;
+        }
+    }
+    if !kept {
+        return Err("nothing to keep: use_shelf would not change a recipe".into());
+    }
+    Ok(())
 }
 
 fn at(area: &ProjectArea, step: Step) -> StepAt {
@@ -474,6 +529,9 @@ fn combine<M: PigmentMixer>(
         let position = planned.iter().position(|s| s.step == step);
         let mut after = position.map(|i| planned.remove(i));
         let mut choice_dropped = false;
+        let offer = after.as_ref().and_then(Declined::of);
+        let declined = old.and_then(|o| o.declined.as_ref()).zip(offer.as_ref());
+        let declined = declined.is_some_and(|(declined, offer)| declined.is_same(offer));
         let kind = match (old, &mut after) {
             (None, None) => continue,
             (Some(old), _) if old.done => {
@@ -501,6 +559,7 @@ fn combine<M: PigmentMixer>(
                 before: before.as_ref().map(show),
                 after: after.as_ref().map(show),
                 choice_dropped,
+                declined: declined && kind == ChangeKind::Changed,
             });
         }
         new.steps.extend(after);

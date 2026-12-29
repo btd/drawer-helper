@@ -6,9 +6,10 @@ use image::{RgbImage, codecs::jpeg::JpegEncoder, imageops};
 use resvg::{tiny_skia, usvg};
 
 use crate::{
-    advice::{Advice, Recipe, TargetResult, Wanted},
+    advice::{Advice, Ingredient, Recipe, TargetResult, Wanted},
     colour::{Colour, Lab, fits_screen, linear_rgb, screen_hex},
     measure::{Measurement, Outcome, Tile},
+    mix::{Compared, Mix},
     photo::{Area, Picture},
     plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface},
 };
@@ -28,8 +29,8 @@ struct Item {
     colour: Lab,
 }
 
-fn target_item(result: &TargetResult, colour: Lab) -> Item {
-    let mut lines = wrap(&result.target.name);
+fn wanted_item(name: &str, colour: Lab) -> Item {
+    let mut lines = wrap(name);
     if !fits_screen(colour) {
         lines.push("approximate on screen".into());
     }
@@ -41,7 +42,7 @@ fn target_item(result: &TargetResult, colour: Lab) -> Item {
 }
 
 fn recipe_item(title: String, recipe: &Recipe) -> Item {
-    let mut lines = recipe_lines(recipe);
+    let mut lines = ingredient_lines(&recipe.ingredients);
     lines.push(format!("delta E {:.1}", recipe.delta_e));
     Item {
         title,
@@ -50,9 +51,9 @@ fn recipe_item(title: String, recipe: &Recipe) -> Item {
     }
 }
 
-fn recipe_lines(recipe: &Recipe) -> Vec<String> {
+fn ingredient_lines(ingredients: &[Ingredient]) -> Vec<String> {
     let mut lines = Vec::new();
-    for i in &recipe.ingredients {
+    for i in ingredients {
         let unit = if i.drops == 1 { "drop" } else { "drops" };
         lines.extend(wrap(&format!(
             "{} {unit} {} {}",
@@ -69,7 +70,7 @@ fn items(result: &TargetResult, with_alternatives: bool) -> Vec<Item> {
     let Some(colour) = result.target.lab() else {
         return Vec::new();
     };
-    let mut items = vec![target_item(result, colour)];
+    let mut items = vec![wanted_item(&result.target.name, colour)];
     if let Some(recipe) = &result.recommended {
         items.push(recipe_item(result.recommended_label().into(), recipe));
     }
@@ -135,6 +136,47 @@ pub fn overview_svg(results: &[TargetResult]) -> Option<String> {
         y += SPHERE + text_height(items) + MARGIN;
     }
     Some(svg.finish(2 * MARGIN + 2 * columns * CELL, y))
+}
+
+/// A mix beside the wanted colour, and below it the same mix with one more drop of each paint.
+pub fn mix_svg(mix: &Mix, wanted: Option<&str>) -> String {
+    let compared = |compared: &Option<Compared>| {
+        let compared = compared.as_ref();
+        compared.map(|c| format!("delta E {:.1}", c.delta_e))
+    };
+    let mut first = Vec::new();
+    if let Some(colour) = mix.wanted {
+        first.push(wanted_item(wanted.unwrap_or_default(), colour));
+    }
+    let mut lines = ingredient_lines(&mix.ingredients);
+    lines.extend(compared(&mix.compared));
+    first.push(Item {
+        title: "Your mix".into(),
+        lines,
+        colour: mix.predicted,
+    });
+    let more = mix.one_more.iter().map(|more| {
+        let mut lines = wrap(&format!("{} {}", more.paint.code, more.paint.name));
+        lines.extend(compared(&more.compared));
+        Item {
+            title: "1 more drop".into(),
+            lines,
+            colour: more.predicted,
+        }
+    });
+    let rows = [first, more.collect()];
+    let mut svg = Svg::default();
+    let mut y = MARGIN;
+    for items in rows.iter().filter(|r| !r.is_empty()) {
+        for (column, item) in items.iter().enumerate() {
+            let x = MARGIN + column * CELL;
+            svg.sphere(x, y, item.colour);
+            svg.text(x, y + SPHERE, item);
+        }
+        y += SPHERE + text_height(items) + MARGIN;
+    }
+    let columns = rows.iter().map(Vec::len).max().unwrap_or_default();
+    svg.finish(2 * MARGIN + columns * CELL, y)
 }
 
 fn grey(colour: Lab) -> Lab {
@@ -855,7 +897,7 @@ fn step_text(step: &PlanStep) -> (String, Vec<String>) {
         .into(),
     );
     if let Some(recipe) = &step.result.recommended {
-        lines.extend(recipe_lines(recipe));
+        lines.extend(ingredient_lines(&recipe.ingredients));
         lines.push(format!("delta E {:.1}", recipe.delta_e));
     }
     if let Some(suggested) = &step.result.suggested

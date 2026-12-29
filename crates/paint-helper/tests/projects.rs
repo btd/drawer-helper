@@ -1163,3 +1163,142 @@ async fn a_former_name_in_use_is_named() {
     let error = session.fails("project_undo", input).await;
     has(&error, &["\"Knight\"", "Nothing was changed"]);
 }
+
+// Trying a mix
+
+#[tokio::test]
+async fn a_mix_is_compared_with_a_step_and_nothing_is_saved() {
+    let session = painter().await;
+    let saved = session.save("Knight").await;
+    let ingredients = json!([
+        { "paint": { "code": "72.021" }, "drops": 2 }, { "paint": { "code": "72.001" }, "drops": 2 }
+    ]);
+    let step = json!({ "project": "knight", "area": "cloak", "step": "base" });
+    let input = json!({ "ingredients": ingredients, "wanted": step });
+    let tried = session.call("mix_try", input.clone()).await;
+    assert_eq!(tried.formats, ["image/png"]);
+    has(
+        &tried.text,
+        &[
+            "Wanted: cloak base",
+            "2 drops Vallejo 72.021",
+            "than wanted",
+            "with fewer drops: 1 drop",
+            "With one more drop of:\n- Vallejo 72.021",
+        ],
+    );
+    assert_eq!(tried.data["one_more_drop"].as_array().unwrap().len(), 2);
+    assert!(tried.data["delta_e"].is_number());
+    assert_eq!(session.revision("Knight").await, saved.data["revision"]);
+
+    // Saved as the recipe of the step, it has the same colour.
+    let more = json!({ "recipes": [
+        { "area": "cloak", "step": "base", "ingredients": ingredients }
+    ] });
+    session.change("project_update", more).await;
+    let opened = session.open("Knight").await;
+    let recipe = &opened.data["areas"][0]["steps"][1]["recommended"];
+    assert_eq!(recipe["predicted_hex"], tried.data["predicted_hex"]);
+    assert_eq!(recipe["delta_e"], tried.data["delta_e"]);
+    let again = session.call("mix_try", input).await;
+    assert_eq!(again.data, tried.data);
+}
+
+#[tokio::test]
+async fn a_mix_is_compared_with_a_colour_or_a_paint() {
+    let session = painter().await;
+    let mix = json!([{ "paint": { "code": "72.021" }, "drops": 6 }]);
+    let with_wanted = |wanted: Value| json!({ "ingredients": mix, "wanted": wanted });
+    let alone = session.call("mix_try", json!({ "ingredients": mix })).await;
+    assert!(!alone.text.contains("delta E"), "{}", alone.text);
+    assert_eq!(alone.data["one_more_drop"], json!([]));
+    assert!(alone.data.get("delta_e").is_none());
+    has(&alone.text, &["at most 6 drops"]);
+
+    let colour = json!({ "colour": alone.data["predicted_hex"] });
+    let same = session.call("mix_try", with_wanted(colour)).await;
+    assert_eq!(same.data["verdict"], "close");
+    assert_eq!(same.data["difference"], Value::Null);
+    let paint = json!({ "paint": { "code": "72.024" } });
+    let other = session.call("mix_try", with_wanted(paint)).await;
+    has(&other.text, &["Wanted: Vallejo 72.024"]);
+
+    session.save("Knight").await;
+    let table = [
+        (json!({}), "exactly one"),
+        (
+            json!({ "colour": "#112233", "paint": { "code": "72.021" } }),
+            "exactly one",
+        ),
+        (
+            json!({ "project": "Knight", "area": "cloak" }),
+            "exactly one",
+        ),
+        (json!({ "colour": "blueish" }), "#133C7D"),
+        (
+            json!({ "paint": { "code": "72.052" } }),
+            "cannot look like it",
+        ),
+        (
+            json!({ "project": "Orc", "area": "cloak", "step": "base" }),
+            "Knight",
+        ),
+        (
+            json!({ "project": "Knight", "area": "boots", "step": "base" }),
+            "cloak, armour, belt",
+        ),
+        (
+            json!({ "project": "Knight", "area": "belt", "step": "shadow" }),
+            "Its steps: base",
+        ),
+    ];
+    for (wanted, expected) in table {
+        let error = session.fails("mix_try", with_wanted(wanted.clone())).await;
+        assert!(error.contains(expected), "{wanted}: {error}");
+    }
+    let too_many = json!({ "ingredients": [{ "paint": { "code": "72.021" }, "drops": 7 }] });
+    has(
+        &session.fails("mix_try", too_many).await,
+        &["7 drops, and at most 6"],
+    );
+}
+
+// Keeping recipes
+
+#[tokio::test]
+async fn declined_changes_are_remembered_for_both() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let opened = session.open("Knight").await;
+    let code = first_code(&opened.data, 0, 1);
+    session.lose(&code).await;
+
+    let kept = session
+        .change("project_replan", json!({ "use_shelf": true, "keep": true }))
+        .await;
+    in_order(
+        &kept.text,
+        &["Saved.", "The recipes stay as they are", "project_undo"],
+    );
+    assert_eq!(recipes(&kept.data).len(), recipes(&opened.data).len());
+    let codes = |data: &Value| first_code(data, 0, 1);
+    assert_eq!(codes(&kept.data), code);
+    // It is still a fact that the paint is missing.
+    assert_ne!(kept.data["shelf_changes"], json!([]));
+
+    let preview = json!({ "use_shelf": true, "preview": true });
+    let preview = session.change("project_replan", preview).await;
+    in_order(
+        &preview.text,
+        &["No recipe changes.", "Also would change", "- cloak base"],
+    );
+    let changes = preview.data["changes"].as_array().unwrap();
+    assert!(!changes.is_empty() && changes.iter().all(|c| c["declined"] == true));
+
+    let undone = session.change("project_undo", json!({})).await;
+    has(&undone.text, &["cloak base no longer marked as kept"]);
+    let error = session
+        .change_fails("project_replan", json!({ "keep": true, "order": ["belt"] }))
+        .await;
+    has(&error, &["belongs to use_shelf"]);
+}

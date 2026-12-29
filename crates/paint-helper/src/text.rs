@@ -5,10 +5,11 @@ pub mod projects;
 use std::collections::HashSet;
 
 use paint_core::{
-    advice::{Advice, Confidence, ListedPaint, Recipe, Report, TargetResult, Wanted},
+    advice::{Advice, Confidence, Ingredient, ListedPaint, Recipe, Report, TargetResult, Wanted},
     catalogue::{ColourUsed, PaintRef, ResolvedPaint},
     colour::{delta_e, screen_hex},
     measure::{Measurement, Outcome, Tile, TileWarning},
+    mix::{Compared, Mix},
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Surface, step_names},
     shelf::{AddOutcome, Change, Updated},
     swatches::{PaintReadings, Photo, Restored, SavedPhoto},
@@ -288,8 +289,16 @@ fn target(result: &TargetResult) -> String {
 }
 
 fn recipe(recipe: &Recipe) -> String {
-    let parts: Vec<_> = recipe
-        .ingredients
+    format!(
+        "{} = {}, delta E {:.1}",
+        ingredients(&recipe.ingredients),
+        screen_hex(recipe.predicted),
+        recipe.delta_e
+    )
+}
+
+fn ingredients(ingredients: &[Ingredient]) -> String {
+    let parts: Vec<_> = ingredients
         .iter()
         .map(|i| {
             let unit = if i.drops == 1 { "drop" } else { "drops" };
@@ -302,12 +311,56 @@ fn recipe(recipe: &Recipe) -> String {
             )
         })
         .collect();
-    format!(
-        "{} = {}, delta E {:.1}",
-        parts.join(" + "),
-        screen_hex(recipe.predicted),
-        recipe.delta_e
-    )
+    parts.join(" + ")
+}
+
+pub fn mix(mix: &Mix, wanted: Option<&str>) -> String {
+    let compared = |compared: &Option<Compared>| {
+        let Some(c) = compared else {
+            return String::new();
+        };
+        let how = match &c.difference {
+            None => "close".into(),
+            Some(difference) => format!("{difference} than wanted"),
+        };
+        format!(", delta E {:.1}, {how}", c.delta_e)
+    };
+    let mut lines = Vec::new();
+    if let Some((name, colour)) = wanted.zip(mix.wanted) {
+        let hex = screen_hex(colour);
+        lines.push(if name == hex {
+            format!("Wanted: {hex}")
+        } else {
+            format!("Wanted: {name}, {hex}")
+        });
+    }
+    lines.push(format!(
+        "{} = {}{}",
+        ingredients(&mix.ingredients),
+        screen_hex(mix.predicted),
+        compared(&mix.compared)
+    ));
+    if let Some(fewer) = mix.with_fewer_drops() {
+        lines.push(format!(
+            "The same mix with fewer drops: {}",
+            ingredients(&fewer)
+        ));
+    }
+    if mix.one_more.is_empty() {
+        lines.push("A mix has at most 6 drops, so no drop can be added.".into());
+    } else {
+        lines.push("With one more drop of:".into());
+    }
+    lines.extend(mix.one_more.iter().map(|more| {
+        format!(
+            "- {}: {}{}",
+            more.paint.label(),
+            screen_hex(more.predicted),
+            compared(&more.compared)
+        )
+    }));
+    lines.push(DRY_SWATCH.into());
+    lines.join("\n")
 }
 
 // Plans
