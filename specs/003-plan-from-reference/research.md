@@ -73,7 +73,8 @@ covers optional ones.
 recipe and is at most 1.5 further away. Sets of 3 paints count only if they beat the best simpler recipe by 1.5
 (constitution III). For each candidate of the base, pick the shadow and highlight candidates that add the fewest
 paints. The result with the fewest paints wins, then the lowest total error, then paint codes. In a flat area, the
-base keeps its own recommendation and only the optional steps adapt.
+base keeps its own recommendation and only the optional steps adapt. A step without a usable mix keeps its own
+recommendation; its paints still count as used by the area.
 
 | Colours, user's shelf | Paints per area before | After | Best possible | Extra error per step |
 | :---- | :---- | :---- | :---- | :---- |

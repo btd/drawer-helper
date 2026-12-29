@@ -96,7 +96,10 @@ Both were built on macOS and have not been started on Windows or Linux yet. Neve
    [swatch quickstart](../002-measure-swatch-colours/quickstart.md) with `swatch_measure` and `swatch_save`, then
    list and remove the photo with `swatch_list` and `swatch_remove`. In WSL with the Windows program, use a photo
    from the Linux file system. Expected: the agent converts the path with `wslpath -w`.
-7. **Remove the test entry** with `claude mcp remove paint-test` on each system. Then install the plugin as in
+7. **Plan.** Do the first two rows of section 2 in the
+   [plan quickstart](../003-plan-from-reference/quickstart.md) with `reference_plan`, with the picture path converted
+   as in step 6. Expected: both pictures and a plan.
+8. **Remove the test entry** with `claude mcp remove paint-test` on each system. Then install the plugin as in
    Setup, with `PAINT_HELPER_BIN` set to the full path of the Windows executable, and ask "What paints do
    I own?". Expected: an answer from the tool `shelf_list`.
 

@@ -394,3 +394,29 @@ fn a_metallic_without_a_usable_colour_is_drawn_without_one() {
     assert!(!svg.contains("#DADADA"), "the chart colour of a metallic");
     assert!(labels(&svg).contains("colour not known"));
 }
+
+#[test]
+fn ten_areas_have_outlines_in_different_colours() {
+    let dir = tempfile::tempdir().unwrap();
+    let grey = common::even(Lab::new(50.0, 0.0, 0.0));
+    let file = common::picture(
+        dir.path(),
+        "a.png",
+        (200, 100),
+        &[([0.0, 0.0, 1.0, 1.0], grey)],
+    );
+    let place = |n: i32| [f64::from(n) / 10.0, 0.0, f64::from(n + 1) / 10.0, 1.0];
+    let areas: Vec<_> = (0..10)
+        .map(|n| serde_json::json!({ "name": format!("a{n}"), "outlines": [common::outline(place(n))] }))
+        .collect();
+    let request =
+        serde_json::from_value(serde_json::json!({ "picture": file, "areas": areas })).unwrap();
+    let plan = plan(&KubelkaMunk, &common::paints_with(&common::SHELF), &request).unwrap();
+    let svg = area_outlines_svg(&plan);
+    let colours: std::collections::HashSet<_> = svg
+        .lines()
+        .filter(|line| line.contains(r#"class="area""#))
+        .map(|line| line.split("stroke=\"").nth(1).unwrap().split('"').next())
+        .collect();
+    assert_eq!(colours.len(), 10);
+}

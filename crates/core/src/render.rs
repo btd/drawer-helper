@@ -520,8 +520,9 @@ fn sheet_item(tile: &Tile) -> Option<Item> {
 const GAP: u32 = 10;
 /// Small pictures are enlarged up to this, so that names fit.
 const ENLARGE: f64 = 4.0;
-const OUTLINE_COLOURS: [&str; 6] = [
-    "#FFFFFF", "#FFD54A", "#7FE0FF", "#FF9EC7", "#A8F07A", "#FFB26B",
+const OUTLINE_COLOURS: [&str; 10] = [
+    "#FFFFFF", "#FFD54A", "#7FE0FF", "#FF9EC7", "#A8F07A", "#FFB26B", "#C9A6FF", "#FF7070",
+    "#4FE0B0", "#7FA8FF",
 ];
 
 /// A picture that is higher than wide has its greyscale copy beside it, others below.

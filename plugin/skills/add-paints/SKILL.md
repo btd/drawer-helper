@@ -1,6 +1,6 @@
 ---
 name: add-paints
-description: Add miniature paints to the user's shelf from photos of paint pots. Use when the user sends photos of paints they own, or says "add these" or "these are my paints" with a picture.
+description: Add miniature paints to the user's shelf from photos of paint pots. Use when the user sends photos of paints they own, or says "add these" or "these are my paints" with a picture of pots. Not for pictures of a miniature to paint or of painted swatch cards.
 ---
 
 # Add paints from photos

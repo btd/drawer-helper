@@ -64,8 +64,8 @@ or purchase advice, and there is one shopping list.
 - [X] T016 [US1] Put the whole plan together in `crates/core/src/plan.rs`, including special paints used as they are: shopping list following research.md section 4, and `data-model.md`, `PlanArea.paint`, `AreaPlan.paints`, `AreaPlan.warnings`, `PaintPlan.areas`, `PaintPlan.not_planned`, `PaintPlan.shopping_list` and `PaintPlan.take_from_shelf`
 - [X] T017 [P] [US1] Implement the area picture and the plan picture, each with its greyscale copy, in `crates/core/src/render.rs`, following research.md section 9; share the crop, outline and JPEG code with the check picture of feature 002
 - [X] T018 [US1] Add `reference_plan` to `crates/paint-helper/src/mcp.rs` and its text to `crates/paint-helper/src/text.rs`, following contracts/mcp-tools.md
-- [ ] T019 [US1] Write the skill `plugin/skills/plan-miniature/SKILL.md`: which miniature, areas and outlines, overlapping areas in order, textured or flat with the assumption stated, one question about metal, metallic paints from `shelf_list` and `paint_search` with owned ones first, asking when "base" could mean the stand, path rules for WSL, show both pictures, and present the plan in painting order with the user's paints first and optional paints as optional. State in its description that it is for pictures of a miniature to paint, not for paint pots or swatch cards, and make the descriptions of `plugin/skills/add-paints/SKILL.md` and `plugin/skills/measure-swatches/SKILL.md` as clear. Check it with `claude plugin validate plugin`
-- [ ] T020 [US1] Plan a computer-made picture with the finished tool on a separate data folder, look at both pictures, fix unreadable outlines, names or spheres in `crates/core/src/render.rs`, and show both to the user
+- [X] T019 [US1] Write the skill `plugin/skills/plan-miniature/SKILL.md`: which miniature, areas and outlines, overlapping areas in order, textured or flat with the assumption stated, one question about metal, metallic paints from `shelf_list` and `paint_search` with owned ones first, asking when "base" could mean the stand, path rules for WSL, show both pictures, and present the plan in painting order with the user's paints first and optional paints as optional. State in its description that it is for pictures of a miniature to paint, not for paint pots or swatch cards, and make the descriptions of `plugin/skills/add-paints/SKILL.md` and `plugin/skills/measure-swatches/SKILL.md` as clear. Check it with `claude plugin validate plugin`
+- [X] T020 [US1] Plan a computer-made picture with the finished tool on a separate data folder, look at both pictures, fix unreadable outlines, names or spheres in `crates/core/src/render.rs`, and show both to the user
 
 **Checkpoint**: the user can plan a miniature from a picture.
 
@@ -86,7 +86,7 @@ or purchase advice, and there is one shopping list.
 
 - [X] T023 [US2] Implement given colours, mixable paints, steps and shares in `crates/core/src/plan.rs`, following `data-model.md`, `PlanArea.colours`, `PlanArea.steps` and `PlanArea.share`
 - [X] T024 [US2] Read the new fields in `crates/paint-helper/src/mcp.rs` and tell given, measured and worked-out colours apart in `crates/paint-helper/src/text.rs`
-- [ ] T025 [US2] Extend `plugin/skills/plan-miniature/SKILL.md`: which input each kind of correction changes, shares when only part of a miniature is planned, and always send the complete request. Check it with `claude plugin validate plugin`
+- [X] T025 [US2] Extend `plugin/skills/plan-miniature/SKILL.md`: which input each kind of correction changes, shares when only part of a miniature is planned, and always send the complete request. Check it with `claude plugin validate plugin`
 
 **Checkpoint**: the plan follows what the user wants, not only the picture.
 
@@ -116,10 +116,10 @@ text names them.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T031 Add a speed test with 6 areas of 3 vivid colours and 100 mixable paints, including both pictures, to `crates/core/tests/performance.rs` (SC-003)
-- [ ] T032 [P] Describe planning from a picture in `README.md`
-- [ ] T033 Run all checks in `specs/003-plan-from-reference/quickstart.md` section 1, build for all three systems in `rust-toolchain.toml`, and add the tool to "Check on Windows and WSL" in `specs/001-find-paint-recipe/quickstart.md`
-- [ ] T034 Walk through every row of `specs/003-plan-from-reference/quickstart.md` section 2 with an agent on a separate data folder, compare it with the UX in spec.md and fix differences
+- [X] T031 Add a speed test with 6 areas of 3 vivid colours and 100 mixable paints, including both pictures, to `crates/core/tests/performance.rs` (SC-003)
+- [X] T032 [P] Describe planning from a picture in `README.md`
+- [X] T033 Run all checks in `specs/003-plan-from-reference/quickstart.md` section 1, build for all three systems in `rust-toolchain.toml`, and add the tool to "Check on Windows and WSL" in `specs/001-find-paint-recipe/quickstart.md`
+- [X] T034 Walk through every row of `specs/003-plan-from-reference/quickstart.md` section 2 with an agent on a separate data folder, compare it with the UX in spec.md and fix differences
 - [ ] T035 (owner) Plan the first miniature with an agent and the skill in `plugin/skills/plan-miniature/SKILL.md` (SC-007), and say what was wrong or awkward
 
 ---

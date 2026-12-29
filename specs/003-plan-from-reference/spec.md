@@ -221,7 +221,7 @@ of a colour is not reliable. There is no desktop interface in this feature.
 - **FR-029**: Neighbouring steps of an area whose predicted colours are too close to tell apart MUST be named.
 - **FR-011**: Within one area, a recipe that shares paints with the area's other steps MUST be recommended when its
   error is within a named margin of the closest recipe and its verdict is the same. The margin is set in the plan. The
-  closest recipe MUST stay visible as an alternative.
+  closest recipe MUST stay visible as an alternative. A step without a usable mix is not adapted.
 - **FR-012**: The result MUST say how many different owned paints the plan uses and list them, so that the user can take
   them off the shelf. This includes special paints used as they are. Paints only for optional steps are listed apart.
 

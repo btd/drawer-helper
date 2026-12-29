@@ -1,6 +1,6 @@
 ---
 name: measure-swatches
-description: Measure paint colours from photos of painted swatch cards, save them after the user confirms, and correct or remove what was saved. Use when the user sends a photo of painted swatches or tiles, says "measure these", asks how well a paint's colour is known, or says that a measured paint, code or reference was wrong.
+description: Measure paint colours from photos of painted swatch cards, save them after the user confirms, and correct or remove what was saved. Use when the user sends a photo of painted swatches or tiles, says "measure these", asks how well a paint's colour is known, or says that a measured paint, code or reference was wrong. Not for pictures of a miniature to paint or of paint pots.
 ---
 
 # Measure paint colours from swatch photos

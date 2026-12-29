@@ -1,0 +1,68 @@
+---
+name: plan-miniature
+description: Plan which paints to use for a miniature from a reference picture, such as a render, box art or a photo of a painted model, and correct that plan. Use when the user sends a picture of a miniature and says "I want to paint this", asks which paints or recipes it needs, or changes an earlier plan. Not for photos of paint pots or painted swatch cards.
+---
+
+# Plan a miniature from a picture
+
+You find the areas; `reference_plan` measures their colours and finds recipes from the user's paints. Never estimate a
+colour yourself. Nothing is saved, so there is nothing to confirm first.
+
+## Make the plan
+
+1. **Look at the picture.** If it shows several miniatures and the user did not say which, ask. With several pictures
+   of one miniature, use the clearest one.
+2. **List the areas** that would be painted differently: cloak, armour, skin, belt, and so on. Leave out the background.
+   Include the stand if the picture shows it as part of the model; the user can leave it out later.
+3. **Outline each area** with one or more simple polygons. Corners are `[x, y]` as fractions from 0 to 1 of the
+   upright picture.
+   - Stay a little inside the edge. The outline does not need to follow every curve.
+   - Use several polygons for an area that is split by something in front of it.
+   - Where areas overlap, the later one gets the pixels. List what lies behind first, then what lies on it: armour,
+     then belt.
+4. **Judge the surface.** Set `textured` for fur, hair, chain mail, folds, scales or a rough surface; `flat` for smooth
+   plates and panels. Leave it out if you cannot tell. This is about the user's model, so say what you assumed.
+5. **Metal**: if it is unclear whether metal should be metallic paint or ordinary colours, ask once, together with
+   your other questions. For metallic paint, look for a fitting one with `shelf_list`, then with `paint_search`, and
+   prefer an owned one. Give it as `paint`.
+6. Call `reference_plan`. Compare the outlines in the first picture with the miniature. If one is off its area, correct
+   it and call again before you answer.
+
+## Show it
+
+Show both pictures, then in this order, short:
+
+1. What to buy. Only `needed` paints are needed. Call `optional` ones optional: they come closer to the picture or are
+   for an optional step. The user does not have to match a render, so never urge them to buy those.
+2. What to take from the shelf.
+3. Per area: textured, flat or small, then the steps in painting order: shadow over everything, base, highlight on the
+   edges or by dry brush. Give the recommended recipe in drops. Mark optional steps.
+4. One line each: what you assumed about surfaces, areas hard to tell apart, areas not planned and why, and that light
+   in the picture is part of the colours.
+5. The reminder to check a dry swatch.
+
+If an area is reported with several colours, check its outline first. If the outline is right, propose to split the area.
+
+## Correct it
+
+Change the input and call `reference_plan` again. **Always send the complete request**: every area, with everything that
+was given before. Say what changed.
+
+| The user says | Change |
+| :---- | :---- |
+| An area is missing, wrong or two parts | Its `outlines`, or add an area |
+| "Leave out the stand" | Remove the area |
+| "The armour is flat", "the belt has texture" | `surface` |
+| "Only a base there", "I want a highlight there" | `steps` |
+| "Make it dark green", a colour value | `colours`, usually only `base`. Agree on a value or a paint if it is only a word |
+| "Use 72.024 for the cloak" | `paint` |
+| "Just plan the belt" | Only that area, with `share` as its rough part of the whole miniature, so that it still counts as small |
+
+"Base" is the base colour. If the user could mean the stand of the miniature, ask.
+
+`colours` and `paint` exclude each other. `steps` does not work with a paint that cannot be mixed, such as a metallic.
+
+## Files
+
+Give the full path of the picture. JPEG, PNG and WebP work. If the picture is only in the chat, ask for the file. If
+the program runs on Windows and you are in WSL, convert the path with `wslpath -w` first.

@@ -35,7 +35,7 @@ judged by this share. Only for drawing, all shares are divided by their sum.
 ### Choosing steps
 
 1. `steps`, if given.
-2. Otherwise by surface and size:
+2. Otherwise by surface and size, plus every step with a given colour:
 
 | Surface | Share below 5% | Other |
 | :---- | :---- | :---- |
@@ -50,7 +50,7 @@ judged by this share. Only for drawing, all shares are divided by their sum.
 3. worked out from the base: a highlight in a textured area, any step in `steps`, or any chosen step when the base was
    given.
    Not used if it is closer than delta E00 5 to the base,
-4. otherwise the step is left out, with a note if it was in `steps`.
+4. otherwise the step is left out, with a note if it was in `steps`. An area without any step left is not planned.
 
 ## Result
 
@@ -62,7 +62,7 @@ judged by this share. Only for drawing, all shares are divided by their sum.
 | `share`, `size` | `size` is `small` or `normal` |
 | `steps` | In painting order: shadow, base, highlight |
 | `paints` | Different owned paints it uses, including a special paint used as it is |
-| `warnings` | `several_colours`, `steps_alike` (with the steps), `share_estimated` |
+| `warnings` | `several_colours`, `steps_alike` (with the steps), `steps_left_out` (with the chosen steps that cannot be told apart from the base), `share_estimated` |
 
 ### PlanStep
 
@@ -72,7 +72,7 @@ judged by this share. Only for drawing, all shares are divided by their sum.
 | `source` | `measured`, `given` or `worked_out` |
 | `optional` | True for shadow and highlight of a flat area, unless chosen with `steps` |
 | `original_colour` | The measured, given or worked-out colour before any change |
-| `aim` | Colour the recipe aims for |
+| `aim` | Colour the recipe aims for. Empty for a paint that cannot be mixed; its `original_colour` is the colour in the picture |
 | `less_vivid` | True if `aim` is less vivid than `original_colour`. Never for `given` |
 | `original_delta_e` | From the predicted colour to `original_colour` |
 | recipe fields | As one result of `recipe_find`. `verdict` and `delta_e` refer to `aim` |
@@ -89,6 +89,7 @@ judged by this share. Only for drawing, all shares are divided by their sum.
 
 The planned base colour is the predicted colour of the recommended recipe, otherwise the colour of the paint to use or
 buy. For a paint that cannot be mixed, it is the paint's own measured colour, otherwise the colour of the area in the
-picture, never the chart colour. Without either, the area is left out of `alike` and drawn without a colour.
+picture, never the chart colour. Without either, the area is left out of `alike` and drawn without a colour. An area without a
+base step uses its first step.
 
 A paint is `needed` if a step that is not optional needs it under research.md section 4. Everything else is `optional`.

@@ -7,6 +7,8 @@ sense. You talk to an agent such as Claude; the agent uses this program.
 - "Plan these: cloak #2F6F73, trim #C9A227" gives a shopping list and a recipe per colour.
 - "Add these", with photos of your paint pots, puts them on your shelf after you confirm.
 - "Measure these", with a photo of painted swatches, saves the real colours of your paints after you confirm.
+- "I want to paint this", with a picture of a miniature, gives shadow, base and highlight recipes for each area,
+  one shopping list and a black-and-white contrast check.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
 The built-in catalogue has 1,414 Vallejo paints. Only matte and satin paints are mixed. Results are
@@ -51,6 +53,18 @@ Recipes use measured colours instead of the vendor's chart. They improve with ev
 One phone photo is only approximate. An error that all photos share, such as a wrong reference colour, does not
 go away with more photos. If a code or a reference was wrong, say so, and the saved readings are corrected.
 
+## Planning a miniature
+
+- Send one picture of the look you want, as a file. A render, a photo or box art works.
+- Check the outlined areas, then correct the plan in words: "the armour is flat", "the belt has a clear texture",
+  "make the cloak the colour of 72.024", "leave out the stand".
+- Textured areas always get a highlight. Small areas get one colour otherwise. On flat areas, shadow and highlight
+  are optional.
+- Colours that your paints cannot reach become less vivid. Paints that only come closer to the picture are listed as
+  optional.
+
+The colours include the light in the picture. The plan is not saved; it stays in the conversation.
+
 ## Your data
 
 Your paints are in `paint-helper/shelf.json` in your home folder, and readings from photos in
@@ -61,7 +75,8 @@ anywhere by the program itself.
 ## Development
 
 Checks and a walk-through are in
-the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md) and
-[swatches](specs/002-measure-swatch-colours/quickstart.md). `crates/core` has the rules, `crates/paint-helper`
+the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
+[swatches](specs/002-measure-swatch-colours/quickstart.md) and
+[plans](specs/003-plan-from-reference/quickstart.md). `crates/core` has the rules, `crates/paint-helper`
 the program. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.
