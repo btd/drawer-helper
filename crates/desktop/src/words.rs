@@ -280,6 +280,10 @@ impl Words {
         };
         let is_told = |d: &&Did| !matches!(d, Did::Recipe { at, .. } if is_changed(&at.area));
         let did: Vec<_> = did.iter().filter(is_told).collect();
+        let is_kept = |d: &&Did| matches!(d, Did::Kept { kept: true, .. });
+        if did.len() > 1 && did.iter().all(is_kept) {
+            return self.get("did-kept-all");
+        }
         if did.len() > MOST {
             return self.count("did-several", did.len());
         }

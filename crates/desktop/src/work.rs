@@ -1,5 +1,5 @@
 //! Background threads: one reads, saves and calculates in order, one decodes pictures, one works out
-//! outlines. The window never waits for any of them.
+//! outlines, and one compares the open project with the shelf. The window never waits for any of them.
 
 use std::{
     collections::VecDeque,
@@ -24,8 +24,9 @@ use paint_core::{
     photo::Picture,
     plan::{PictureInput, Pictures},
     project::{OwnIngredient, Project, ProjectPicture, Shelf, View},
-    projects::{DataError, Listing, ProjectStore, Stored},
+    projects::{DataError, Listing, ProjectShopping, ProjectStore, Stored},
     reference::Outline,
+    replan::StepChange,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto},
     watch::Watch,
@@ -34,6 +35,7 @@ use paint_core::{
 use crate::memory::{MemoryFile, MemoryProblem, Remember};
 
 mod change;
+mod offers;
 mod sketch;
 
 pub use change::{Change, Changed, ProjectChange, Touched};
@@ -81,9 +83,20 @@ pub enum Ask {
     /// those of one paint.
     RemoveReadings(String, Part),
     Restore(Box<Removed>),
+    /// What to buy. Also answers again after every change, until none is asked for.
+    Shopping(Option<ListFor>),
     Remember(Remember),
     /// Reads everything again now, as after a change by someone else.
     Again,
+}
+
+/// Whose shopping list it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListFor {
+    /// All unfinished projects.
+    All,
+    /// The project in this folder.
+    Project(String),
 }
 
 #[derive(Clone, Debug)]
@@ -198,6 +211,8 @@ pub enum Told {
     Projects(Outcome<Listing>),
     /// `None` when there is no such project any more.
     Project(String, Outcome<Option<Loaded>>),
+    /// What today's shelf would change in the project that was told with this view.
+    Compared(Arc<View>, Vec<StepChange>),
     Changed(u64, Outcome<Box<Changed>>),
     /// With the folder of the new project.
     Created(u64, Outcome<String>),
@@ -223,6 +238,7 @@ pub enum Told {
     PhotoLoaded(Outcome<Option<Box<Photo>>>),
     ReadingsRemoved(Outcome<Box<Removed>>),
     Restored(Outcome<Box<Restored>>),
+    Shopping(ListFor, Outcome<ProjectShopping>),
     NotRemembered(MemoryProblem),
 }
 
@@ -256,7 +272,10 @@ impl Work {
         let (tell, told) = channel();
         let pictures = Arc::<Waiting>::default();
         let answers = Answers { tell, wake };
-        let mut core = Core::new(data_dir, answers.clone());
+        let (compare, to_compare) = channel();
+        let own = answers.clone();
+        thread::spawn(move || offers::run(&to_compare, &own));
+        let mut core = Core::new(data_dir, answers.clone(), compare);
         let core = thread::spawn(move || core.run(&to_do));
         let waiting = pictures.clone();
         let (sketches, to_draw) = channel();
@@ -373,26 +392,30 @@ struct Core {
     projects: ProjectStore,
     memory: MemoryFile,
     answers: Answers,
+    compare: Sender<offers::Compare>,
     list_shown: bool,
     shelf_shown: bool,
     project: Option<String>,
     paint: Option<PaintId>,
     draft: Option<Draft>,
+    shopping: Option<ListFor>,
 }
 
 impl Core {
-    fn new(data_dir: &Path, answers: Answers) -> Self {
+    fn new(data_dir: &Path, answers: Answers, compare: Sender<offers::Compare>) -> Self {
         Self {
             data_dir: data_dir.to_owned(),
             shelf: ShelfStore::new(data_dir, built_in()),
             projects: ProjectStore::new(data_dir),
             memory: MemoryFile::new(data_dir),
             answers,
+            compare,
             list_shown: false,
             shelf_shown: false,
             project: None,
             paint: None,
             draft: None,
+            shopping: None,
         }
     }
 
@@ -515,6 +538,10 @@ impl Core {
                 let restored = restored.map(Box::new).map_err(Arc::new);
                 self.answers.send(Told::Restored(restored));
             }
+            Ask::Shopping(of) => {
+                self.shopping = of;
+                self.shop();
+            }
             Ask::Remember(change) => {
                 if let Err(problem) = self.memory.save(&change) {
                     self.answers.send(Told::NotRemembered(problem));
@@ -553,6 +580,7 @@ impl Core {
         if self.list_shown {
             self.list();
         }
+        self.shop();
     }
 
     fn create(&self, new: &NewProject) -> Result<String, DataError> {
@@ -646,14 +674,49 @@ impl Core {
     fn open_project(&self) {
         if let Some(folder) = &self.project {
             let project = self.load(folder).map_err(Arc::new);
+            let mut compare = None;
+            let project = project.map(|found| {
+                let (loaded, paints) = found?;
+                compare = Some(offers::Compare {
+                    loaded: loaded.clone(),
+                    paints,
+                });
+                Some(loaded)
+            });
             self.answers.send(Told::Project(folder.clone(), project));
+            if let Some(compare) = compare {
+                // Fails only if the thread panicked.
+                let _ = self.compare.send(compare);
+            }
         }
     }
 
-    fn load(&self, folder: &str) -> Result<Option<Loaded>, DataError> {
+    fn load(&self, folder: &str) -> Result<Option<(Loaded, Vec<ResolvedPaint>)>, DataError> {
         let Some(stored) = self.projects.open(folder)? else {
             return Ok(None);
         };
-        Ok(Some(Loaded::new(stored, &self.shelf.paints()?)))
+        let paints = self.shelf.paints()?;
+        Ok(Some((Loaded::new(stored, &paints), paints)))
+    }
+
+    fn shop(&self) {
+        let Some(of) = &self.shopping else { return };
+        if let Some(list) = self.shopping_list(of).transpose() {
+            let list = list.map_err(Arc::new);
+            self.answers.send(Told::Shopping(of.clone(), list));
+        }
+    }
+
+    /// `None` if the project is gone, because that is told in its place.
+    fn shopping_list(&self, of: &ListFor) -> Result<Option<ProjectShopping>, DataError> {
+        let names = match of {
+            ListFor::All => Vec::new(),
+            ListFor::Project(folder) => match self.projects.open(folder)? {
+                Some(stored) => vec![stored.project.name],
+                None => return Ok(None),
+            },
+        };
+        let paints = self.shelf.paints()?;
+        self.projects.shopping(&names, &paints).map(Some)
     }
 }

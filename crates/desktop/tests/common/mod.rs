@@ -25,7 +25,7 @@ use paint_core::{
     plan::Pictures,
     project::{Project, Shelf, StepRef},
     projects::Stored,
-    shelf::NewPaint,
+    shelf::{NewPaint, PaintChange},
 };
 use paint_desktop::{Desk, Start, prepare, words::ARTIFICIAL};
 use serde_json::{Value, json};
@@ -65,6 +65,21 @@ pub fn own(knight: &Knight, codes: &[&str]) {
     };
     let new = codes.iter().map(new).collect();
     core::store_in(&data(knight)).add(new).unwrap();
+}
+
+/// Takes a paint off the shelf.
+pub fn take_off(knight: &Knight, code: &str) {
+    let paint = PaintRef {
+        code: Some(code.into()),
+        ..Default::default()
+    };
+    let change = PaintChange {
+        owned: Some(false),
+        ..Default::default()
+    };
+    core::store_in(&data(knight))
+        .update(&paint, change)
+        .unwrap();
 }
 
 /// Changes a saved project as the agent would.

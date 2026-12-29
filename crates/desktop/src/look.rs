@@ -378,9 +378,26 @@ pub fn mark(content: impl Into<SharedString>) -> impl IntoElement {
 
 /// Drops, name, code, manufacturer, range and type of a paint.
 pub fn paint_line(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Div {
-    let marks = [(!paint.owned, "not-owned"), (paint.rough, "rough")];
+    let about = about_paint(words, paint, !paint.owned);
+    let amount = drops.map(|n| {
+        div()
+            .flex_none()
+            .w(px(DROPS))
+            .child(big(n.to_string()))
+            .child(dim(words.count("drops", n.into())))
+    });
+    div().flex().min_w_0().gap_3().children(amount).child(about)
+}
+
+/// A paint in a list where none is owned, so it is not marked.
+pub fn paint_to_buy(words: &Words, paint: &ResolvedPaint) -> Div {
+    about_paint(words, paint, false)
+}
+
+fn about_paint(words: &Words, paint: &ResolvedPaint, is_missing: bool) -> Div {
+    let marks = [(is_missing, "not-owned"), (paint.rough, "rough")];
     let marks: Vec<_> = marks.into_iter().filter(|(applies, _)| *applies).collect();
-    let about = div()
+    div()
         .flex_1()
         .min_w_0()
         .flex()
@@ -391,15 +408,7 @@ pub fn paint_line(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Di
         .when(!marks.is_empty(), |d| {
             let marks = marks.iter().map(|(_, key)| mark(words.get(key)));
             d.child(div().flex().flex_wrap().gap_2().pt_1().children(marks))
-        });
-    let amount = drops.map(|n| {
-        div()
-            .flex_none()
-            .w(px(DROPS))
-            .child(big(n.to_string()))
-            .child(dim(words.count("drops", n.into())))
-    });
-    div().flex().min_w_0().gap_3().children(amount).child(about)
+        })
 }
 
 /// What a mix is made of.

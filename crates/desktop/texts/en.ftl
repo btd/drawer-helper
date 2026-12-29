@@ -113,10 +113,36 @@ note = Note: { $note }
 project-note = About the project: { $note }
 change-missing = No longer on your shelf: { $paints }. The saved recipe is unchanged.
 change-bought-used = You own { $paint } now, so it is used.
-change-bought = You own { $paint } now. The saved recipe is unchanged. Ask your agent to update it.
-change-moved = The colours of your paints have changed, so this mix now comes out different. Ask your agent to update the recipe.
+change-bought = You own { $paint } now. The saved recipe is unchanged.
+change-moved = The colours of your paints have changed, so this mix now comes out different.
 no-picture = No picture belongs to this area.
 picture-failed = This picture cannot be shown.
+
+# After a change of the shelf
+shelf-changed = Your shelf has changed. { $count ->
+    [one] { $count } step that is not done would change.
+   *[other] { $count } steps that are not done would change.
+}
+area-step = { $area } – { $step }
+before = Before
+after = After
+step-new = There is no such step yet.
+step-left-out = This step is left out.
+take-offers = Update these steps
+keep-offers = Keep as they are
+comparing = Comparing with your shelf…
+
+# The shopping list
+shopping-list = Shopping list
+all-projects = All projects
+only-project = Only { $project }
+needed-to-buy = Needed
+optional-to-buy = Comes closer, optional
+needed-for = { $project }: { $areas }
+nothing-to-buy = Nothing needs to be bought.
+no-unfinished = There is no unfinished project, so there is nothing to buy.
+copy-list = Copy list
+copied = The list is copied.
 
 # One step
 other-recipes = Other recipes and colours
@@ -166,6 +192,7 @@ did-picture-added = The picture { $name } is added.
 did-same-picture = This picture is in the project already. It is called { $name }.
 did-recipe = { $area } – { $step } has another recipe.
 did-kept = The recipe stays as it is.
+did-kept-all = The recipes stay as they are.
 did-not-kept = The recipe may change with your shelf again.
 did-done = Done: { $steps }.
 did-not-done = No longer done: { $steps }.

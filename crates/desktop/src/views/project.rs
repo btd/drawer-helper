@@ -286,7 +286,11 @@ impl Desk {
         let plan = &loaded.view.plan;
         let about = |note: &str| self.words.with("project-note", [("note", note.into())]);
         let project_note = loaded.view.note.as_deref().map(about).map(look::dim);
-        let list = column().gap_4().p_4().children(self.last_change(open, cx));
+        let list = column()
+            .gap_4()
+            .p_4()
+            .children(self.last_change(open, cx))
+            .children(self.offers(open, cx));
         let Some(area) = plan.areas.get(open.chosen()) else {
             return list.children(project_note);
         };

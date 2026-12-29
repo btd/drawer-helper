@@ -37,7 +37,8 @@ fn begin(data: &Path) -> (Work, Arc<AtomicUsize>) {
 fn next(work: &Work) -> Told {
     let start = Instant::now();
     loop {
-        if let Some(told) = work.next() {
+        // The comparison with the shelf has its own thread, so it comes at any time.
+        if let Some(told) = work.next().filter(|t| !matches!(t, Told::Compared(..))) {
             return told;
         }
         assert!(start.elapsed() < Duration::from_secs(8), "no answer");

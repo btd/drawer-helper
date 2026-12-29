@@ -10,7 +10,7 @@ use std::{
 use common::{
     FIND, Screen,
     core::{Card, cell},
-    data, knight, mark, start_in,
+    data, knight, mark, start_in, take_off,
 };
 use gpui_kit::{TestAppContext, px};
 use serde_json::json;
@@ -254,6 +254,36 @@ fn mixing_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.reach_and_press(cx, "done-base");
         screen.settle(cx);
         screen.reach_and_press(cx, "step-base");
+        check(cx);
+    }
+}
+
+/// A changed shelf and the shopping list.
+#[gpui_kit::test]
+fn buying_is_translated_and_fits(cx: &mut TestAppContext) {
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let knight = knight();
+        let mut own: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        let names = ["Knight", "front", "back", "cloak", "armour", "belt", "pack"];
+        own.extend(names.map(String::from));
+        let stored = knight.save();
+        take_off(&knight, "72.001");
+        let memory = json!({ "version": 1, "language": "en-XA", "project": stored.folder() });
+        fs::write(data(&knight).join("desktop.json"), memory.to_string()).unwrap();
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
+        screen.settle(cx);
+        assert!(screen.mentions(cx, "Your shelf has changed"));
+        check(cx);
+        screen.reach_and_press(cx, "keep-offers");
+        screen.settle(cx);
+        check(cx);
+        screen.click(cx, "shopping-list");
+        screen.settle(cx);
+        check(cx);
+        screen.click(cx, "list-all");
+        screen.settle(cx);
+        screen.reach_and_press(cx, "copy-list");
         check(cx);
     }
 }

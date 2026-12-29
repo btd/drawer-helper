@@ -155,15 +155,15 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 4
 
-- [ ] T041 [P] [US4] Write screen tests in `crates/desktop/tests/offers.rs`: before and after for each step; "Update these steps"; "Keep as they are" still valid after a restart, until another offer appears; done steps; all steps done; a late result for an older state dropped; marking a step while the comparison runs
-- [ ] T042 [P] [US4] Write screen tests in `crates/desktop/tests/shopping.rs`: needed and optional paints with project and area, "Only" one project, the copied text in both languages, nothing to buy
-- [ ] T043 [P] [US4] Write parity tests in `crates/paint-helper/tests/parity.rs` for the offers, taking and keeping them, and the shopping list
+- [X] T041 [P] [US4] Write screen tests in `crates/desktop/tests/offers.rs`: before and after for each step; "Update these steps"; "Keep as they are" still valid after a restart, until another offer appears; done steps; all steps done; a late result for an older state dropped; marking a step while the comparison runs
+- [X] T042 [P] [US4] Write screen tests in `crates/desktop/tests/shopping.rs`: needed and optional paints with project and area, "Only" one project, the copied text in both languages, nothing to buy
+- [X] T043 [P] [US4] Write parity tests in `crates/paint-helper/tests/parity.rs` for the offers, taking and keeping them, and the shopping list
 
 ### Implementation for User Story 4
 
-- [ ] T044 [US4] Add the thread that compares a project with today's shelf, and the requests for updating, keeping and the shopping list, to `crates/desktop/src/work.rs`, following research.md section 7
-- [ ] T045 [US4] Show the offers in `crates/desktop/src/state.rs` and `crates/desktop/src/views/project.rs`, following `data-model.md`, "State of the app", "Offers" (FR-028, FR-029)
-- [ ] T046 [US4] Implement the shopping list in `crates/desktop/src/state/shopping.rs` and `crates/desktop/src/views/shopping.rs`, reached from the list and from a project, following contracts/desktop.md, "Copied shopping list" (FR-030)
+- [X] T044 [US4] Add the thread that compares a project with today's shelf, and the requests for updating, keeping and the shopping list, to `crates/desktop/src/work.rs`, following research.md section 7
+- [X] T045 [US4] Show the offers in `crates/desktop/src/state.rs` and `crates/desktop/src/views/project.rs`, following `data-model.md`, "State of the app", "Offers" (FR-028, FR-029)
+- [X] T046 [US4] Implement the shopping list in `crates/desktop/src/state/shopping.rs` and `crates/desktop/src/views/shopping.rs`, reached from the list and from a project, following contracts/desktop.md, "Copied shopping list" (FR-030)
 
 **Checkpoint**: shelf, plans and shopping list agree.
 

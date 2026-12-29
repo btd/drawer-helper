@@ -12,6 +12,7 @@ use crate::{
 mod choose;
 mod create;
 mod mixing;
+mod offers;
 mod outline;
 mod paint;
 mod project;
@@ -19,6 +20,7 @@ mod projects;
 mod refine;
 mod settings;
 mod shelf;
+mod shopping;
 mod step;
 
 /// What was not possible, and below it what the system or the file reports.
@@ -83,6 +85,7 @@ impl Desk {
                 Place::Refine => self.words.get("refine-colours"),
                 Place::Create => self.words.get("new-project"),
                 Place::Settings => self.words.get("edit-project"),
+                Place::Shopping => self.words.get("shopping-list"),
             };
             let label = self.words.with("back-to", [("place", name.into())]);
             look::button("back", label, cx)
@@ -96,6 +99,7 @@ impl Desk {
             Place::Shelf => self.words.get("shelf"),
             Place::Refine => self.refine_title(),
             Place::Step => self.step_name(),
+            Place::Shopping => self.words.get("shopping-list"),
             Place::Mixing => {
                 let args = [("step", self.step_name().into())];
                 self.words.with("mix-yourself", args)
@@ -103,8 +107,18 @@ impl Desk {
         };
         let has_shelf = matches!(
             self.state.place,
-            Place::Projects | Place::Project | Place::Outline | Place::Step | Place::Mixing
+            Place::Projects
+                | Place::Project
+                | Place::Outline
+                | Place::Step
+                | Place::Mixing
+                | Place::Shopping
         );
+        let has_list = matches!(self.state.place, Place::Projects | Place::Project);
+        let list = has_list.then(|| {
+            look::button("shopping-list", self.words.get("shopping-list"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.open_shopping(window, cx)))
+        });
         let can_edit = self.state.place == Place::Project && self.stored().is_some();
         let edit = can_edit.then(|| {
             look::button("edit-project", self.words.get("edit"), cx)
@@ -126,6 +140,7 @@ impl Desk {
             .border_color(grey(look::LINE))
             .children(back)
             .child(look::big(name).flex_1().min_w(px(NAME)))
+            .children(list)
             .children(edit)
             .children(shelf)
     }

@@ -27,15 +27,19 @@ use crate::{
 mod create;
 mod draft;
 mod mixing;
+mod offers;
 mod outline;
 mod refine;
+mod shopping;
 mod step;
 
 pub use create::*;
 pub use draft::*;
 pub use mixing::*;
+pub use offers::offer_change;
 pub use outline::*;
 pub use refine::*;
+pub use shopping::*;
 pub use step::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,6 +57,8 @@ pub enum Place {
     Step,
     /// A mix is put together.
     Mixing,
+    /// What to buy.
+    Shopping,
     Shelf,
     /// Colours are measured in a photo.
     Refine,
@@ -164,6 +170,7 @@ pub struct Open {
     /// Why it cannot be shown at the moment.
     pub error: Option<Arc<DataError>>,
     last: Option<Last>,
+    offers: Option<offers::Offers>,
     area: Option<String>,
     /// The picture the user picked instead of that of the area.
     picked: Option<String>,
@@ -185,6 +192,8 @@ pub struct State {
     pub step: Option<StepView>,
     /// It was opened because the project has no areas, not by the user.
     is_first_area: bool,
+    /// The shopping list, also while the user looks at the shelf in between.
+    pub shopping: Option<Shopping>,
     pub shelf: ShelfView,
     pub refine: Option<Refine>,
     pub notices: Vec<Notice>,
@@ -220,6 +229,9 @@ impl Open {
             {
                 self.picked = Some(label.clone());
             }
+        }
+        if !offers::keeps_recipes(&changed.did) {
+            self.offers = None;
         }
         self.last = Some(Last {
             did: changed.did,
@@ -384,6 +396,7 @@ impl State {
     pub fn open_project(&mut self, folder: &str) {
         self.place = Place::Project;
         self.step = None;
+        self.shopping = None;
         if self.open.as_ref().is_none_or(|o| o.folder != folder) {
             self.drafts.clear();
             self.open = Some(Open {
@@ -402,6 +415,9 @@ impl State {
                 (Place::Step, Some(step)) => step.mixing = None,
                 _ => self.step = None,
             }
+            if !matches!(place, Place::Shopping | Place::Shelf | Place::Refine) {
+                self.shopping = None;
+            }
             self.leave_messages();
         }
     }
@@ -413,6 +429,8 @@ impl State {
             Place::Refine => Some(Place::Shelf),
             Place::Settings | Place::Step => Some(Place::Project),
             Place::Mixing => Some(Place::Step),
+            Place::Shopping => Some(self.before_shopping()),
+            Place::Shelf if self.shopping.is_some() => Some(Place::Shopping),
             Place::Shelf if self.step.is_some() => {
                 let is_mixing = self.step.as_ref().is_some_and(|s| s.mixing.is_some());
                 Some(if is_mixing {
@@ -990,6 +1008,7 @@ impl State {
                 self.drafts.clear();
                 self.outlined = None;
                 self.outlinings.retain(|key, _| key.0 != folder);
+                self.leave_lost_list(folder);
                 if was_shown {
                     self.place = Place::Projects;
                 }
@@ -1007,7 +1026,14 @@ impl State {
         };
         open.error = None;
         let shown = open.area().map(|a| a.name().to_owned());
+        let revision = new.stored.revision.clone();
         let before = open.loaded.replace(new);
+        if before
+            .as_ref()
+            .is_some_and(|b| b.stored.revision != revision)
+        {
+            open.offers = None;
+        }
         if let (Some(before), Some(area), Some(after)) = (before, shown, &open.loaded) {
             let exists = after.view.plan.areas.iter().any(|a| a.name == area);
             if exists {

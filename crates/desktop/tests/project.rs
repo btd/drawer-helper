@@ -153,6 +153,9 @@ fn shows_the_paint_to_buy_if_nothing_else_helps(cx: &mut TestAppContext) {
     });
     let screen = open(cx, &knight, &stored);
     let needs = "Your paints cannot mix this. It needs this paint:";
+    screen.settle(cx);
+    screen.reach_and_press(cx, "keep-offers");
+    screen.settle(cx);
     screen.sees(cx, &[needs, &better, "Not owned"]);
     screen.sees_not(cx, &["drop", helps]);
 }
@@ -220,7 +223,7 @@ fn arrows_move_through_the_areas(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = knight.save();
     let screen = open(cx, &knight, &stored);
-    for _ in ["back", "edit-project", "shelf", "area-0"] {
+    for _ in ["back", "shopping-list", "edit-project", "shelf", "area-0"] {
         screen.press(cx, "tab");
     }
     assert_eq!(screen.find(cx, "area-0").focused(), Some(true));

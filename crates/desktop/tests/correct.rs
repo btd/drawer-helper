@@ -391,7 +391,7 @@ fn both_sides_change_the_same_note(cx: &mut TestAppContext) {
     assert!(screen.mentions(cx, "was changed elsewhere, so nothing was saved"));
     let note = || area(&saved(&knight).project, "cloak").note.clone();
     assert_eq!(note().as_deref(), Some("Theirs"));
-    screen.click(cx, "save-area-note");
+    screen.reach_and_press(cx, "save-area-note");
     screen.wait_for(cx, "Note: Mine");
     assert_eq!(note().as_deref(), Some("Mine"));
 }

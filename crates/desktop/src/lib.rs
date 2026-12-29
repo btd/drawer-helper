@@ -30,6 +30,7 @@ use paint_core::{
     shelf::{Details, NewPaint},
 };
 
+mod buying;
 mod choosing;
 mod correcting;
 pub mod drawing;
@@ -105,6 +106,7 @@ pub struct Desk {
     step_page: ScrollHandle,
     mix_page: ScrollHandle,
     mix_panel: ScrollHandle,
+    shopping_list: ScrollHandle,
     /// The photo in which colours are measured.
     photo: Option<Arc<RenderImage>>,
     refining: ScrollHandle,
@@ -295,6 +297,7 @@ impl Desk {
             step_page: ScrollHandle::new(),
             mix_page: ScrollHandle::new(),
             mix_panel: ScrollHandle::new(),
+            shopping_list: ScrollHandle::new(),
             photo: None,
             refining: ScrollHandle::new(),
             view: View::default(),
@@ -329,8 +332,15 @@ impl Desk {
                     if self.state.open.is_none() {
                         self.work.ask(Ask::CloseProject);
                         self.remember_project();
+                        self.ask_list();
                     }
                 }
+                Told::Compared(view, changes) => {
+                    if let Some(open) = &mut self.state.open {
+                        open.compared(view, changes);
+                    }
+                }
+                Told::Shopping(of, list) => self.state.shopping_read(&of, list),
                 Told::Changed(number, outcome) => {
                     let did = outcome.as_ref().map(|c| c.did.clone()).unwrap_or_default();
                     let had_note = self.state.note_draft().is_some();
@@ -351,6 +361,7 @@ impl Desk {
                     {
                         look::focus_of(&left.into(), cx).focus(window, cx);
                     }
+                    self.offers_answered(window, cx);
                     self.picture_added(number, &did, cx);
                 }
                 Told::Created(number, outcome) => {
@@ -417,10 +428,15 @@ impl Desk {
 
     /// Whether something that is shown is still being read.
     pub fn is_waiting(&self) -> bool {
-        let is_open = |o: &state::Open| o.loaded.is_some() || o.error.is_some();
+        let is_open = |o: &state::Open| o.is_compared() || o.error.is_some();
         let is_loading = match self.state.place {
             Place::Projects => self.state.list.is_none(),
             Place::Project => !self.state.open.as_ref().is_some_and(is_open),
+            Place::Shopping => self
+                .state
+                .shopping
+                .as_ref()
+                .is_some_and(|s| s.list.is_none()),
             Place::Settings | Place::Step | Place::Mixing => false,
             Place::Create => self
                 .state
@@ -471,6 +487,7 @@ impl Desk {
             }
             Place::Create => format!("{} – {NAME}", self.words.get("new-project")),
             Place::Shelf => format!("{} – {NAME}", self.words.get("shelf")),
+            Place::Shopping => format!("{} – {NAME}", self.words.get("shopping-list")),
             Place::Refine => format!("{} – {NAME}", self.words.get("refine-colours")),
         }
     }
@@ -548,7 +565,11 @@ impl Desk {
         if self.state.place == Place::Outline && place != Place::Shelf {
             self.close_outlining();
         }
+        let had_list = self.state.shopping.is_some();
         self.state.go(place);
+        if had_list {
+            self.ask_list();
+        }
         self.shown_changed(window, cx);
     }
 
@@ -746,6 +767,7 @@ impl Desk {
             Place::Outline => return self.leave_outline(window, cx),
             Place::Step | Place::Mixing => return self.leave_step(window, cx),
             Place::Create => return self.go(Place::Projects, window, cx),
+            Place::Shopping => return self.leave_list(window, cx),
             Place::Settings => return self.go(Place::Project, window, cx),
             Place::Project if self.state.note_draft().is_some() => {
                 return self.cancel_note(window, cx);
@@ -812,6 +834,7 @@ impl Render for Desk {
             Place::Create => self.create_page(window, cx).into_any_element(),
             Place::Outline => self.outline_page(window, cx),
             Place::Step => self.step_page(window, cx),
+            Place::Shopping => self.shopping_page(cx).into_any_element(),
             Place::Mixing => self.mixing_page(window, cx).into_any_element(),
         };
         div()

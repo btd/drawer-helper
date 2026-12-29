@@ -23,19 +23,19 @@ use paint_core::{
     photo::Area,
     plan::{PictureInput, PictureKind, PlanStep, Step, Surface},
     project::{StepAt, View},
-    projects::Stored,
-    replan::Replan,
+    projects::{ProjectWant, Stored},
+    replan::{Replan, StepChange},
     shelf::{Details, NewPaint},
 };
 use paint_desktop::{
     memory::Remember,
     state::{
         AreaColour, Draft as TextDraft, Mixing, Outlining, Part as MixPart, Ready, State, Text,
-        colour_at, colour_change, colour_of, parts_of, recipe_change,
+        colour_at, colour_change, colour_of, offer_change, parts_of, recipe_change,
     },
     work::{
-        Ask, Change, Draft, Loaded, NewProject, Opened, PaintId, Part, PictureSize, ProjectChange,
-        Sketch, Told, Touched, Work,
+        Ask, Change, Draft, ListFor, Loaded, NewProject, Opened, PaintId, Part, PictureSize,
+        ProjectChange, Sketch, Told, Touched, Work,
     },
 };
 use serde_json::{Value, json};
@@ -686,6 +686,118 @@ async fn recipes_and_mixes_are_the_same() {
         app.saved_the_same_as(&session);
         let opened = session.call("project_open", json!({ "project": "Knight" }));
         same_project(&now.view, &opened.await.data);
+    }
+}
+
+/// What the shelf would change, and what the app is told about it.
+fn compared(app: &App) -> Vec<StepChange> {
+    app.wait(|told| match told {
+        Told::Compared(_, changes) => Some(changes),
+        _ => None,
+    })
+}
+
+#[track_caller]
+fn same_offers(app: &[StepChange], tool: &Value) {
+    let tool = tool["changes"].as_array().unwrap();
+    assert_eq!(app.len(), tool.len());
+    for (own, theirs) in app.iter().zip(tool) {
+        assert_eq!(json!(own.at.area), theirs["area"]);
+        assert_eq!(json!(own.at.step), theirs["step"]);
+        assert_eq!(json!(own.kind), theirs["change"]);
+        assert_eq!(json!(own.declined), theirs["declined"]);
+        for (own, theirs) in
+            [(&own.before, "before"), (&own.after, "after")].map(|(own, name)| (own, &theirs[name]))
+        {
+            match own {
+                Some(own) => {
+                    let result = &own.result;
+                    assert_eq!(json!(result.advice), theirs["advice"]);
+                    let recommended = result.recommended.as_ref().map(recipe);
+                    assert_eq!(json!(recommended), theirs["recommended"]);
+                    let suggested = result.suggested.as_ref().map(|s| &s.paint);
+                    assert_eq!(json!(suggested), theirs["suggested"]);
+                }
+                None => assert!(theirs.is_null()),
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn offers_and_the_shopping_list_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let front = knight(&session);
+    let new = json!({
+        "name": "Knight", "pictures": [{ "file": front, "label": "knight" }],
+        "areas": [area("cloak", CLOAK, json!({})), area("armour", ARMOUR, json!({})),
+            { "name": "axe", "paint": vallejo("72.056") }],
+    });
+    session.call("project_save", new).await;
+    for code in ["72.001", "72.021"] {
+        let gone = json!({ "paint": vallejo(code), "owned": false });
+        session.call("shelf_update", gone).await;
+    }
+    let today = |revision: &Value, more: Value| {
+        let mut input = json!({ "project": "Knight", "revision": revision, "use_shelf": true });
+        let more = more.as_object().unwrap().clone();
+        input.as_object_mut().unwrap().extend(more);
+        input
+    };
+
+    for keep in [true, false] {
+        let app = App::beside(&session);
+        let folders = fs::read_dir(session.dir.path().join("projects")).unwrap();
+        let mut folders = folders.map(|f| f.unwrap()).filter(|f| f.path().is_dir());
+        let folder = folders.next().unwrap().file_name().into_string().unwrap();
+        let loaded = app.project(&folder);
+        let changes = compared(&app);
+        let opened = session.call("project_open", json!({ "project": "Knight" }));
+        let revision = opened.await.data["revision"].clone();
+        let preview = today(&revision, json!({ "preview": true }));
+        let preview = session.call("project_replan", preview).await.data;
+        same_offers(&changes, &preview);
+        // The second time, all of them are declined.
+        let known: Vec<_> = changes
+            .iter()
+            .map(|c| (c.at.to_string(), c.kind, c.declined))
+            .collect();
+        assert!(
+            known.len() > 1 && known.iter().all(|c| c.2 != keep),
+            "{known:?}"
+        );
+
+        let offers: Vec<_> = changes.iter().collect();
+        let now = app.change(offer_change(&loaded.stored, &offers, keep));
+        let input = today(&revision, json!({ "keep": keep }));
+        session.call("project_replan", input).await;
+        app.saved_the_same_as(&session);
+        let opened = session.call("project_open", json!({ "project": "Knight" }));
+        same_project(&now.view, &opened.await.data);
+
+        for (of, names) in [
+            (ListFor::All, json!([])),
+            (ListFor::Project(folder), json!(["Knight"])),
+        ] {
+            let list = app.ask(Ask::Shopping(Some(of.clone())), |told| match told {
+                Told::Shopping(own, list) if own == of => Some(list.unwrap()),
+                _ => None,
+            });
+            let theirs = session.call("project_shopping", json!({ "projects": names }));
+            let theirs = theirs.await.data;
+            let same = |own: &[ProjectWant], theirs: &Value| {
+                let own = own.iter().map(|w| {
+                    let reasons = w.needed_for.iter();
+                    let reasons = reasons
+                        .map(|(p, at)| json!({ "project": p, "area": at.area, "step": at.step }));
+                    json!({ "paint": w.paint, "for": reasons.collect::<Vec<_>>() })
+                });
+                assert_eq!(json!(own.collect::<Vec<_>>()), *theirs);
+            };
+            assert!(!list.needed.is_empty());
+            same(&list.needed, &theirs["needed"]);
+            same(&list.optional, &theirs["optional"]);
+        }
     }
 }
 

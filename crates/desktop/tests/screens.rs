@@ -15,7 +15,7 @@ use std::{
 
 use common::core::{cell, knight::Knight};
 use gpui_kit::{
-    Entity, HeadlessAppContext, Role, WindowHandle,
+    Entity, HeadlessAppContext, Pixels, Role, WindowHandle,
     assets::Assets,
     component::Root,
     platform, px, size,
@@ -28,7 +28,7 @@ use paint_desktop::{
     drawing::Press,
     prepare,
     state::{Choice, Choosing, Neutral, Place, Tool},
-    work::PaintId,
+    work::{ListFor, PaintId},
 };
 use tempfile::TempDir;
 
@@ -176,15 +176,14 @@ impl Faults {
     ) -> usize {
         let (width, height) = picture.dimensions();
         let mut checked = 0;
-        // The reminder at the bottom. What is above it can be half hidden by it.
-        let tops = elements.iter().map(|e| e.bounds().top());
-        let footer = tops.fold(px(0.0), |a, b| {
-            if b < px(height as f32 / scale) {
-                a.max(b)
-            } else {
-                a
-            }
-        });
+        // The reminder ends 4 points above the bottom. What is scrolled behind it is hidden.
+        let end = px(height as f32 / scale);
+        let is_last = |e: &&ElementSnapshot| {
+            let space = end - e.bounds().bottom();
+            e.role() == Some(Role::Label) && (space - px(4.0)).abs() < px(1.0)
+        };
+        let last = elements.iter().filter(is_last);
+        let footer = last.map(|e| e.bounds().top()).fold(end, Pixels::min);
         for element in elements {
             let bounds = element.bounds();
             let label = element.label().unwrap_or_default();
@@ -203,7 +202,9 @@ impl Faults {
                 fault(format!("is only {small} points"));
             }
             // What is scrolled away has no pixels.
-            let is_hidden = bounds.top() < footer && bounds.bottom() > footer - px(12.0);
+            let is_hidden = bounds.top() < footer - px(5.0) && bounds.bottom() > footer - px(12.0)
+                || bounds.bottom() > footer && bounds.bottom() < end - px(4.5)
+                || bounds.top() > footer;
             if is_hidden
                 || !element.visible()
                 || bottom > height as f32
@@ -347,6 +348,7 @@ fn main() {
             begin(&mut camera, language, width);
             correct(&mut camera, language, width);
             choose(&mut camera, language, width);
+            buy(&mut camera, language, width);
         }
     }
     let faults = camera.faults.0;
@@ -547,6 +549,27 @@ fn choose(camera: &mut Camera, language: &str, width: f32) {
         desk.start_mixing(window, cx);
     });
     camera.save(&shot, &name("mixing"));
+}
+
+fn buy(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    let folder = knight.save().folder();
+    let axe = serde_json::json!([{ "name": "axe", "paint": { "code": "72.056" } }]);
+    common::save_areas(&knight, "Orc", axe);
+    common::take_off(&knight, "72.001");
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_project(&folder, window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("shelf-changed"));
+    camera.update(&shot, Desk::open_shopping);
+    camera.update(&shot, |desk, _, cx| desk.list_for(ListFor::All, cx));
+    camera.settle(&shot);
+    camera.update(&shot, |desk, _, cx| desk.copy_list(cx));
+    camera.save(&shot, &name("shopping"));
 }
 
 /// Goes through the states of refining. The places to press are in `places.txt` beside the photo:
