@@ -140,7 +140,7 @@ it change without a photo being sent.
 - [X] T035 Run all checks in `specs/002-measure-swatch-colours/quickstart.md` section 1
 - [X] T036 Build for all three systems from `Cargo.toml`, run `cargo install --path crates/paint-helper --locked`, and add the four tools to "Check on Windows and WSL" in `specs/001-find-paint-recipe/quickstart.md`
 - [X] T037 Walk through every row of `specs/002-measure-swatch-colours/quickstart.md` section 2 with an agent on a separate data folder, compare it with the UX in spec.md and fix differences
-- [ ] T038 (owner) Measure the first card for the real shelf with the skill in `plugin/skills/measure-swatches/SKILL.md`: the user sends the photo and confirms the result
+- [X] T038 (owner) Measure the first card for the real shelf with the skill in `plugin/skills/measure-swatches/SKILL.md`: the user sends the photo and confirms the result
 
 ---
 
