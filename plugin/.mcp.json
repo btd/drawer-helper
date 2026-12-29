@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "paint-helper": {
-      "command": "${PAINT_HELPER_BIN:-paint-helper}",
+      "command": "target/release/paint-helper",
       "args": ["mcp"]
     }
   }
