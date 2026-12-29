@@ -4,12 +4,15 @@ use std::{collections::HashSet, sync::Arc};
 
 use paint_core::{
     advice::{TargetResult, Wanted},
-    catalogue::{ProductType, ResolvedPaint, search_with},
+    catalogue::{
+        Lookup, PaintRef, ProductType, ResolvedPaint, by_last_digits, look_up, search_with,
+    },
     message::Missing,
     plan::{PlanStep, Step},
     project::{ProjectArea, ProjectPicture},
     projects::{DataError, Listing},
     shelf::{AddOutcome, Updated},
+    swatches::{PaintReadings, Removed, Restored, SavedPhoto},
 };
 
 use crate::{
@@ -17,12 +20,18 @@ use crate::{
     work::{Loaded, Outcome, PaintId, can_be_replaced},
 };
 
+mod refine;
+
+pub use refine::*;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Place {
     #[default]
     Projects,
     Project,
     Shelf,
+    /// Colours are measured in a photo.
+    Refine,
 }
 
 /// A message that stays until it is closed, or until it no longer applies.
@@ -50,12 +59,18 @@ impl PartialEq for Failure {
 impl Eq for Failure {}
 
 /// What happened last on the shelf.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Said {
     Added(String),
     AlreadyOwned(String),
     /// Can be undone.
     Removed(PaintId, String),
+    Measured(usize),
+    /// Can be undone.
+    ReadingsRemoved(Box<Removed>),
+    Restored,
+    /// These paints have a newer measurement from the photo.
+    NotRestored(Vec<String>),
 }
 
 /// What is wrong with a paint that is not in the catalogue.
@@ -84,6 +99,8 @@ pub struct ShelfView {
     pub said: Option<Said>,
     /// What owned paints can do in place of the opened one.
     pub mix: Option<(PaintId, Box<TargetResult>)>,
+    /// What photos say about the opened one.
+    pub readings: Option<(PaintId, Option<Box<PaintReadings>>)>,
     /// A change is being saved.
     pub is_saving: bool,
 }
@@ -94,6 +111,15 @@ pub struct Found<'a> {
     /// Owned ones by type, in the order of their codes.
     pub groups: Vec<(ProductType, Vec<&'a ResolvedPaint>)>,
     pub not_owned: Vec<&'a ResolvedPaint>,
+}
+
+/// The paint that a typed code or name means.
+#[derive(Debug)]
+pub enum Named<'a> {
+    Nothing,
+    One(&'a ResolvedPaint),
+    Several(Vec<&'a ResolvedPaint>),
+    Unknown,
 }
 
 #[derive(Debug, Default)]
@@ -116,6 +142,7 @@ pub struct State {
     pub list: Option<Outcome<Listing>>,
     pub open: Option<Open>,
     pub shelf: ShelfView,
+    pub refine: Option<Refine>,
     pub notices: Vec<Notice>,
 }
 
@@ -293,6 +320,7 @@ impl State {
     pub fn back(&self) -> Option<Place> {
         match self.place {
             Place::Projects => None,
+            Place::Refine => Some(Place::Shelf),
             Place::Shelf if self.open.is_some() => Some(Place::Project),
             Place::Project | Place::Shelf => Some(Place::Projects),
         }
@@ -336,6 +364,44 @@ impl State {
             groups: groups.collect(),
             not_owned,
         })
+    }
+
+    /// Finds a paint by its code, the last digits of it, or its name. Owned ones come first.
+    pub fn named(&self, typed: &str, type_words: impl Fn(ProductType) -> String) -> Named<'_> {
+        let (Some(Ok(paints)), typed) = (&self.shelf.paints, typed.trim()) else {
+            return Named::Nothing;
+        };
+        if typed.is_empty() {
+            return Named::Nothing;
+        }
+        let whole_name = PaintRef {
+            name: Some(typed.into()),
+            ..Default::default()
+        };
+        let by_name = || match look_up(paints, &whole_name) {
+            Lookup::One(paint) => vec![paint],
+            Lookup::Several(paints) => paints,
+            Lookup::None(_) => search_with(paints, typed, type_words),
+        };
+        let all = match by_last_digits(paints, typed) {
+            Lookup::One(paint) => vec![paint],
+            Lookup::Several(paints) => paints,
+            Lookup::None(_) => by_name(),
+        };
+        let owned: Vec<_> = all.iter().copied().filter(|p| p.owned).collect();
+        let found = if owned.is_empty() { all } else { owned };
+        match found.as_slice() {
+            [] => Named::Unknown,
+            [one] => Named::One(one),
+            _ => Named::Several(found),
+        }
+    }
+
+    pub fn paint(&self, id: &PaintId) -> Option<&ResolvedPaint> {
+        match &self.shelf.paints {
+            Some(Ok(paints)) => id.find(paints),
+            _ => None,
+        }
     }
 
     pub fn has_paints(&self) -> bool {
@@ -382,6 +448,76 @@ impl State {
         let own = self.shelf.mix.as_ref();
         let own = own.filter(|(id, _)| paint.is_same(&id.vendor, &id.code));
         Some(own.map(|(_, result)| &**result))
+    }
+
+    /// An answer for a paint that is no longer open is dropped.
+    pub fn read(&mut self, paint: PaintId, readings: Option<Box<PaintReadings>>) {
+        if self.shelf.side == Some(Side::Paint(paint.clone())) {
+            self.shelf.readings = Some((paint, readings));
+        }
+    }
+
+    /// The measurements of the opened paint, if it has any.
+    pub fn readings(&self) -> Option<&PaintReadings> {
+        let paint = self.opened_paint()?;
+        let own = self.shelf.readings.as_ref();
+        let own = own.filter(|(id, _)| paint.is_same(&id.vendor, &id.code));
+        own?.1.as_deref()
+    }
+
+    /// Whether the photo was saved. Then its place is left.
+    pub fn photo_saved(&mut self, outcome: Outcome<Box<SavedPhoto>>) -> bool {
+        self.photo_done(outcome.map(|photo| Said::Measured(photo.saved.len())))
+    }
+
+    pub fn readings_removed(&mut self, outcome: Outcome<Box<Removed>>) -> bool {
+        let outcome = outcome.map(Said::ReadingsRemoved);
+        if self.place == Place::Refine {
+            return self.photo_done(outcome);
+        }
+        match outcome {
+            Ok(said) => {
+                self.saved();
+                self.shelf.said = Some(said);
+            }
+            Err(error) => self.not_saved(error),
+        }
+        false
+    }
+
+    fn photo_done(&mut self, outcome: Outcome<Said>) -> bool {
+        match outcome {
+            Ok(said) => {
+                self.refine = None;
+                self.go(Place::Shelf);
+                self.shelf.said = Some(said);
+                true
+            }
+            Err(error) => {
+                if let Some(refine) = &mut self.refine {
+                    refine.is_saving = false;
+                    refine.leaving = None;
+                    refine.problem = Some(RefineProblem::Data(error));
+                }
+                false
+            }
+        }
+    }
+
+    pub fn restored(&mut self, outcome: Outcome<Box<Restored>>) {
+        match outcome {
+            Ok(restored) => {
+                self.saved();
+                let left = restored.not_restored.iter().map(ResolvedPaint::label);
+                let left: Vec<_> = left.collect();
+                self.shelf.said = Some(if left.is_empty() {
+                    Said::Restored
+                } else {
+                    Said::NotRestored(left)
+                });
+            }
+            Err(error) => self.not_saved(error),
+        }
     }
 
     fn saved(&mut self) {

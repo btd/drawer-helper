@@ -16,11 +16,14 @@ use image::RgbImage;
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
     catalogue::{PaintRef, ResolvedPaint, built_in},
-    message::PictureProblem,
+    measure::{Measurement, ReferenceInput, TileInput},
+    message::{PictureProblem, Problem},
     mixer::KubelkaMunk,
+    photo::Picture,
     project::{ProjectPicture, Shelf, View},
     projects::{DataError, Listing, ProjectStore, Stored},
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
+    swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto},
     watch::Watch,
 };
 
@@ -45,12 +48,54 @@ pub enum Ask {
     Add(Box<NewPaint>),
     /// Whether the user has this paint.
     Own(PaintId, bool),
-    /// What owned paints can do in place of this one. Also answers again after every change, until
-    /// another one is asked for.
-    Mix(Option<PaintId>),
+    /// What photos say about this paint, and what owned paints can do in its place. Also answers
+    /// again after every change, until another one is asked for.
+    Paint(Option<PaintId>),
+    OpenPhoto(PathBuf),
+    /// Also measures again after every change, until the photo is saved or closed.
+    Measure(Box<Draft>),
+    /// Needs the revision of what is saved from the photo, if anything is.
+    SavePhoto(Box<Draft>, Option<String>),
+    /// What is saved from the photo with this id.
+    LoadPhoto(String),
+    ClosePhoto,
+    /// Measurements from the photo with this id: all of them if they still have this revision, or
+    /// those of one paint.
+    RemoveReadings(String, Part),
+    Restore(Box<Removed>),
     Remember(Remember),
     /// Reads everything again now, as after a change by someone else.
     Again,
+}
+
+#[derive(Clone, Debug)]
+pub enum Part {
+    All { revision: Option<String> },
+    Paint(PaintId),
+}
+
+/// The places in a photo that are measured.
+#[derive(Clone, Debug)]
+pub struct Draft {
+    /// Tells answers apart.
+    pub number: u64,
+    pub picture: Arc<Picture>,
+    /// The picture as it is shown, not corrected.
+    pub view: Arc<RgbImage>,
+    pub references: Vec<ReferenceInput>,
+    pub tiles: Vec<TileInput>,
+    /// Whether the picture has to be corrected too.
+    pub redraw: bool,
+}
+
+#[derive(Debug)]
+pub struct Opened {
+    pub picture: Arc<Picture>,
+    pub view: Arc<RgbImage>,
+    /// What is saved from this photo.
+    pub saved: Option<Photo>,
+    /// A neutral area of the photo that was saved last.
+    pub last: Option<Reference>,
 }
 
 /// Names one paint, as the shelf file does.
@@ -108,6 +153,16 @@ pub enum Told {
     Added(Outcome<Box<AddOutcome>>),
     Owned(Outcome<Box<Updated>>),
     Mix(PaintId, Box<TargetResult>),
+    /// `None` if the paint was never measured.
+    Readings(PaintId, Option<Box<PaintReadings>>),
+    PhotoOpened(Box<Result<Opened, PictureProblem>>),
+    Measured(u64, Outcome<Box<Measurement>>),
+    /// The photo in corrected colours.
+    Corrected(RgbImage),
+    PhotoSaved(Outcome<Box<SavedPhoto>>),
+    PhotoLoaded(Outcome<Option<Box<Photo>>>),
+    ReadingsRemoved(Outcome<Box<Removed>>),
+    Restored(Outcome<Box<Restored>>),
     NotRemembered(MemoryProblem),
 }
 
@@ -251,7 +306,8 @@ struct Core {
     list_shown: bool,
     shelf_shown: bool,
     project: Option<String>,
-    mix: Option<PaintId>,
+    paint: Option<PaintId>,
+    draft: Option<Draft>,
 }
 
 impl Core {
@@ -265,7 +321,8 @@ impl Core {
             list_shown: false,
             shelf_shown: false,
             project: None,
-            mix: None,
+            paint: None,
+            draft: None,
         }
     }
 
@@ -315,9 +372,56 @@ impl Core {
                 let updated = updated.map(Box::new).map_err(Arc::new);
                 self.answers.send(Told::Owned(updated));
             }
-            Ask::Mix(paint) => {
-                self.mix = paint;
-                self.mix_or_buy();
+            Ask::Paint(paint) => {
+                self.paint = paint;
+                self.about_paint();
+            }
+            Ask::OpenPhoto(file) => {
+                let opened = Box::new(self.open_photo(&file));
+                self.answers.send(Told::PhotoOpened(opened));
+            }
+            Ask::Measure(draft) => {
+                self.measure(&draft);
+                self.draft = Some(*draft);
+            }
+            Ask::SavePhoto(draft, revision) => {
+                let Draft {
+                    picture,
+                    references,
+                    tiles,
+                    ..
+                } = *draft;
+                let revision = revision.as_deref();
+                let saved = self
+                    .shelf
+                    .save_picture(picture, &references, &tiles, revision);
+                if saved.is_ok() {
+                    self.draft = None;
+                }
+                self.again();
+                let saved = saved.map(Box::new).map_err(Arc::new);
+                self.answers.send(Told::PhotoSaved(saved));
+            }
+            Ask::LoadPhoto(id) => {
+                let saved = self.saved_photo(&id).map(|p| p.map(Box::new));
+                self.answers
+                    .send(Told::PhotoLoaded(saved.map_err(Arc::new)));
+            }
+            Ask::ClosePhoto => self.draft = None,
+            Ask::RemoveReadings(photo, part) => {
+                let removed = self.remove_readings(&photo, part);
+                if removed.is_ok() {
+                    self.draft = None;
+                }
+                self.again();
+                let removed = removed.map(Box::new).map_err(Arc::new);
+                self.answers.send(Told::ReadingsRemoved(removed));
+            }
+            Ask::Restore(removed) => {
+                let restored = self.shelf.restore_readings(&removed);
+                self.again();
+                let restored = restored.map(Box::new).map_err(Arc::new);
+                self.answers.send(Told::Restored(restored));
             }
             Ask::Remember(change) => {
                 if let Err(problem) = self.memory.save(&change) {
@@ -331,7 +435,14 @@ impl Core {
     fn again(&self) {
         if self.shelf_shown {
             self.read_shelf();
-            self.mix_or_buy();
+            self.about_paint();
+        }
+        if let Some(draft) = &self.draft {
+            let draft = Draft {
+                redraw: true,
+                ..draft.clone()
+            };
+            self.measure(&draft);
         }
         self.open_project();
         if self.list_shown {
@@ -344,12 +455,66 @@ impl Core {
         self.answers.send(Told::Projects(list));
     }
 
+    fn open_photo(&self, file: &Path) -> Result<Opened, PictureProblem> {
+        let picture = Picture::open(file)?;
+        // A damaged file is told when measuring.
+        let mut photos = self.shelf.swatches().unwrap_or_default().photos;
+        let last = photos.last().and_then(|p| p.references.last()).cloned();
+        let own = photos.iter().position(|p| p.id == picture.id);
+        Ok(Opened {
+            view: Arc::new(picture.reduced(LARGE)),
+            picture: Arc::new(picture),
+            saved: own.map(|at| photos.swap_remove(at)),
+            last,
+        })
+    }
+
+    fn saved_photo(&self, id: &str) -> Result<Option<Photo>, DataError> {
+        let photos = self.shelf.swatches()?.photos;
+        Ok(photos.into_iter().find(|p| p.id == id))
+    }
+
+    fn measure(&self, draft: &Draft) {
+        let picture = draft.picture.clone();
+        let measured = self
+            .shelf
+            .measure_picture(picture, &draft.references, &draft.tiles);
+        if let (Ok(measurement), true) = (&measured, draft.redraw) {
+            let corrected = measurement.corrected((*draft.view).clone());
+            self.answers.send(Told::Corrected(corrected));
+        }
+        let measured = measured.map(Box::new).map_err(Arc::new);
+        self.answers.send(Told::Measured(draft.number, measured));
+    }
+
+    fn remove_readings(&self, photo: &str, part: Part) -> Result<Removed, DataError> {
+        let paint = match part {
+            Part::Paint(paint) => Some(paint.to_ref()),
+            Part::All { revision } => {
+                let saved = self.saved_photo(photo)?;
+                if saved.as_ref().map(Photo::revision) != revision {
+                    let file = saved.map(|p| p.file).unwrap_or_default();
+                    return Err(DataError::Request(Problem::PhotoChanged(file)));
+                }
+                None
+            }
+        };
+        let done = self.shelf.remove_readings(photo, paint.as_ref())?;
+        Ok(done.removed)
+    }
+
     /// Says nothing if the shelf cannot be read, because that is told in its place.
-    fn mix_or_buy(&self) {
-        let Some(id) = &self.mix else { return };
+    fn about_paint(&self) {
+        let Some(id) = &self.paint else { return };
         let Ok(paints) = self.shelf.paints() else {
             return;
         };
+        if let Ok(readings) = self.shelf.readings() {
+            let mut readings = readings.into_iter();
+            let own = readings.find(|r| r.paint.is_same(&id.vendor, &id.code));
+            self.answers
+                .send(Told::Readings(id.clone(), own.map(Box::new)));
+        }
         let paint = id.find(&paints).filter(|p| can_be_replaced(p));
         let Some(paint) = paint.cloned() else { return };
         let target = Target::new(paint.name.clone(), Wanted::Paint(paint));

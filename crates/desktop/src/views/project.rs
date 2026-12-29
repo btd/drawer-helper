@@ -33,7 +33,7 @@ const RECIPES: f32 = 480.0;
 const PICTURE: f32 = 420.0;
 
 /// The part of `space` that a picture fills, in its middle.
-fn fitted(space: Bounds<Pixels>, picture: Size<Pixels>) -> Bounds<Pixels> {
+pub(super) fn fitted(space: Bounds<Pixels>, picture: Size<Pixels>) -> Bounds<Pixels> {
     let scale = (space.size.width / picture.width).min(space.size.height / picture.height);
     let own = size(picture.width * scale, picture.height * scale);
     let rest = space.size - own;

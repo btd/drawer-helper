@@ -78,15 +78,29 @@ impl Desk {
 
     /// What was saved last, above everything so that it is seen from both the list and a paint.
     fn said(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let (key, name, undo) = match self.state.shelf.said.as_ref()? {
-            Said::Added(name) => ("said-added", name, None),
-            Said::AlreadyOwned(name) => ("said-owned", name, None),
-            Said::Removed(id, name) => ("said-removed", name, Some(id.clone())),
+        let words = &self.words;
+        let said = self.state.shelf.said.as_ref()?;
+        let of_paint = |key, name: &str| words.with(key, [("paint", name.into())]);
+        let text = match said {
+            Said::Added(name) => of_paint("said-added", name),
+            Said::AlreadyOwned(name) => of_paint("said-owned", name),
+            Said::Removed(_, name) => of_paint("said-removed", name),
+            Said::Measured(count) => words.count("said-measured", *count),
+            Said::ReadingsRemoved(removed) => {
+                let count = removed.readings.len().into();
+                let args = [("photo", removed.file.as_str().into()), ("count", count)];
+                words.with("said-readings-removed", args)
+            }
+            Said::Restored => words.get("said-restored"),
+            Said::NotRestored(paints) => {
+                let args = [("paints", words.list(paints).into())];
+                words.with("said-not-restored", args)
+            }
         };
-        let text = self.words.with(key, [("paint", name.as_str().into())]);
-        let undo = undo.map(|id| {
-            look::button("undo", self.words.get("undo"), cx)
-                .on_click(cx.listener(move |desk, _, _, cx| desk.own(id.clone(), true, cx)))
+        let can_undo = matches!(said, Said::Removed(..) | Said::ReadingsRemoved(_));
+        let undo = can_undo.then(|| {
+            look::button("undo", words.get("undo"), cx)
+                .on_click(cx.listener(|desk, _, _, cx| desk.undo(cx)))
         });
         let line = row()
             .flex_none()
@@ -123,6 +137,11 @@ impl Desk {
             .py_3()
             .child(field)
             .children(only)
+            .child(
+                look::button("refine", self.words.get("refine"), cx).on_click(
+                    cx.listener(|desk, _, window, cx| desk.start_refining(None, window, cx)),
+                ),
+            )
     }
 
     fn paints_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

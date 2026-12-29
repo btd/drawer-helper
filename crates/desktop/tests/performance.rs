@@ -8,7 +8,11 @@ use std::{
 };
 
 use common::{
-    core::knight::{CLOAK, on},
+    core::{
+        Card, cell,
+        knight::{CLOAK, on},
+        store_in,
+    },
     *,
 };
 use gpui_kit::TestAppContext;
@@ -72,4 +76,39 @@ fn a_search_answers_while_typing(cx: &mut TestAppContext) {
     }
     println!("slowest letter {slowest:?}");
     assert!(slowest < Duration::from_millis(100));
+}
+
+/// A photo from a phone with a whole card of swatches.
+#[cfg_attr(debug_assertions, ignore = "measures a release build")]
+#[gpui_kit::test]
+fn a_photo_is_measured_soon(cx: &mut TestAppContext) {
+    let knight = knight();
+    let mut card = Card::new();
+    card.size = (4000, 3000);
+    card = card.patch(cell(0, 0), [128; 3]);
+    let photo = card.save(&data(&knight), "card.jpg");
+    let screen = shelf(cx, &data(&knight));
+    screen.click(cx, "refine");
+    let begin = Instant::now();
+    screen.choose_photo(cx, &photo);
+    let opened = begin.elapsed();
+    screen.click(cx, "neutral-grey");
+    let begin = Instant::now();
+    screen.click_photo(cx, cell(0, 0));
+    let corrected = begin.elapsed();
+    let mut slowest = Duration::ZERO;
+    let paints = store_in(&data(&knight)).paints().unwrap();
+    let mut paints = paints.iter().filter(|p| p.vendor == "Vallejo" && p.mixable);
+    for at in 1..19 {
+        let paint = paints.next().unwrap();
+        let begin = Instant::now();
+        screen.click_photo(cx, cell(at % 5, at / 5));
+        slowest = slowest.max(begin.elapsed());
+        screen.input(cx, &format!("{} {}", paint.vendor, paint.code));
+        screen.press(cx, "enter");
+        screen.settle(cx);
+    }
+    println!("opened {opened:?}, corrected {corrected:?}, slowest place {slowest:?}");
+    assert!(opened < Duration::from_secs(2) && corrected < Duration::from_secs(1));
+    assert!(slowest < Duration::from_millis(500));
 }

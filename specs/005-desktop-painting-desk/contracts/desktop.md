@@ -23,7 +23,7 @@ both leave open.
 | Page Up/Down, Home/End | In a photo: move the cross by 10 % |
 | Ctrl+F, on a Mac Cmd+F | To the search of the shelf, from any place |
 | Enter in the search | Adds the paint if exactly one is not owned |
-| Escape | Clears the search; closes an opened paint; from refining back to the shelf, with the question about unsaved measurements |
+| Escape | Clears the search; closes an opened paint; while refining, closes the opened place or question first, then goes back to the shelf, with the question about unsaved measurements |
 
 ## Sizes
 

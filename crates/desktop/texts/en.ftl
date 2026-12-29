@@ -72,6 +72,16 @@ undo = Undo
 said-added = { $paint } is on your shelf.
 said-owned = { $paint } was already on your shelf.
 said-removed = { $paint } is no longer on your shelf.
+said-measured = { $count ->
+    [one] { $count } colour is saved.
+   *[other] { $count } colours are saved.
+}
+said-readings-removed = { $photo }: { $count ->
+    [one] { $count } measurement is removed.
+   *[other] { $count } measurements are removed.
+}
+said-restored = The measurements are back.
+said-not-restored = The photo has a newer measurement of { $paints }. It was left as it is.
 
 # One paint
 colour-photos = { $count ->
@@ -91,6 +101,11 @@ mix-far = Buying makes more sense. This is as close as your paints get:
 compared-with-paint = Compared with this paint: { $difference }.
 nothing-to-mix = You have no paints to mix it from.
 not-mixable = Paints of this kind cannot be mixed from others.
+measurements = Your measurements
+reading-odd = Far from the others
+reading-unused = Not used, because there is a better one.
+by-hand-wins = The colour given by hand is used, not the ones from photos.
+remove-reading = Remove the measurement from { $photo }
 new-paint = New paint
 field-vendor = Manufacturer
 field-code = Code
@@ -209,6 +224,52 @@ missing-code = Code is missing.
 missing-name = Name is missing.
 missing-type = Type is missing.
 missing-colour = Matte and satin paints need a colour code, such as #2F6F73.
+
+# Refining
+refine = Refine colours with a photo
+refine-paint = Refine with a photo
+refine-colours = Refine colours
+refine-how = Take a photo of your dry swatches with something grey or white in it, in the same light. An empty tile with grey primer works best.
+choose-photo = Choose a photo
+photo = { $photo }. Click a place, or move the cross with the arrow keys and press Enter.
+photo-again = You measured this photo before. This is what you saved.
+no-dialog = The files of this computer cannot be shown.
+correct-light = 1. Correct the light
+correct-light-how = Say what is neutral in the photo, then click it.
+another-neutral = Another neutral place
+another-neutral-how = Say what it is, then click it.
+this-neutral = This neutral place
+neutral-paint = A paint
+neutral-white = White paper
+neutral-grey = Something that looks grey
+neutral-given = A given colour
+neutral-guess = Its colour is a guess, so the results are rough.
+neutral-which = Say first which paint it is.
+neutral-measured = { $paint } is measured in this photo already. Remove it there first, or choose something else.
+light-corrected = ✓ Light corrected with { $names }
+click-paint = 2. Click a paint
+click-next = Click the next paint
+click-this = 2. Click { $paint }
+which-paint = Which paint is this?
+which-paint-field = Code, last digits or name
+which-of = Several paints match. Choose one:
+measuring = Measuring…
+ok = OK
+cancel = Cancel
+change = Change
+change-paint = Change { $paint }
+remove-place = Remove
+no-chart = No chart colour
+save-colours = { $count ->
+    [one] Save { $count } colour
+   *[other] Save { $count } colours
+}
+remove-all = Remove what was saved
+unsaved = Your changes are not saved. Save them?
+save = Save
+discard = Discard
+stay = Keep measuring
+load-saved = Load what is saved now
 
 # Measuring
 spot-invalid = This place is outside the photo.

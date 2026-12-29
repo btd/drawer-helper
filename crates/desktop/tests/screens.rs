@@ -11,10 +11,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use common::core::cell;
 use gpui_kit::{
     Entity, HeadlessAppContext, WindowHandle, assets::Assets, component::Root, platform, px, size,
 };
-use paint_desktop::{Desk, prepare, state::Place, work::PaintId};
+use paint_desktop::{
+    Desk, prepare,
+    state::{Choice, Neutral, Place},
+    work::PaintId,
+};
 
 struct Camera {
     cx: HeadlessAppContext,
@@ -115,6 +120,15 @@ fn main() {
         knight.save_simple("Dragon");
         common::data(&knight)
     });
+    let photo = data.join("photo.jpeg");
+    if !photo.exists() {
+        common::core::Card::new()
+            .patch(cell(0, 0), [192; 3])
+            .patch(cell(1, 1), [150, 40, 40])
+            .patch(cell(2, 1), [40, 60, 150])
+            .light(|_, _| [0.9, 0.8, 0.6])
+            .save(&data, "photo.jpeg");
+    }
     for language in ["en", "ru", "en-XA"] {
         for width in [480.0, 700.0, 1100.0, 1440.0] {
             let shot = camera.open(&data, language, width);
@@ -148,6 +162,7 @@ fn main() {
                 desk.describe_new(window, cx);
             });
             camera.save(&shot, &name("shelf-new"));
+            refine(&mut camera, &shot, &photo, name);
         }
     }
 }
@@ -158,4 +173,46 @@ fn first_project(camera: &mut Camera, shot: &Shot) -> String {
         let list = desk.read(cx).state.list.as_ref().unwrap();
         list.as_ref().unwrap().projects[0].folder()
     })
+}
+
+/// Goes through the states of refining. The places to press are in `places.txt` beside the photo:
+/// x, y and code in each line, the neutral one first.
+fn refine(camera: &mut Camera, shot: &Shot, photo: &Path, name: impl Fn(&str) -> String) {
+    let places = fs::read_to_string(photo.with_file_name("places.txt"));
+    let places = places.unwrap_or_else(|_| "0.1 0.1 74.601\n0.3 0.3 72.010\n0.5 0.3 72.021".into());
+    let places = places.lines().map(|line| {
+        let parts: Vec<_> = line.split(' ').collect();
+        let at = [parts[0], parts[1]].map(|v| v.parse().unwrap());
+        let (vendor, code) = ("Vallejo".into(), parts[2].into());
+        (at, PaintId { vendor, code })
+    });
+    let places: Vec<([f64; 2], PaintId)> = places.collect();
+    camera.update(shot, |desk, window, cx| {
+        desk.start_refining(None, window, cx);
+    });
+    camera.save(shot, &name("refine"));
+    camera.update(shot, |desk, _, cx| desk.open_photo(photo.to_owned(), cx));
+    camera.save(shot, &name("refine-photo"));
+    for (index, (at, paint)) in places.iter().enumerate() {
+        camera.update(shot, |desk, window, cx| {
+            let refine = desk.state.refine.as_mut().unwrap();
+            let photo = refine.photo.as_mut().unwrap();
+            if index == 0 {
+                photo.choice = Choice::Is(Neutral::Paint(paint.clone()));
+            }
+            desk.press_photo(*at, window, cx);
+        });
+        camera.settle(shot);
+        if index == 1 {
+            camera.save(shot, &name("refine-which"));
+        }
+        camera.update(shot, |desk, window, cx| {
+            desk.take(paint.clone(), window, cx);
+        });
+        camera.settle(shot);
+    }
+    camera.save(shot, &name("refine-list"));
+    camera.update(shot, |desk, window, cx| desk.open_shelf(window, cx));
+    camera.save(shot, &name("refine-leave"));
+    camera.update(shot, Desk::discard);
 }

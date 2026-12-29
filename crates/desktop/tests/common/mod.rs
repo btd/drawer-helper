@@ -14,9 +14,10 @@ use std::{
 
 use core::{SHELF, knight::Knight};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, TestAppContext, Window,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, TestAppContext, VisualTestContext,
+    Window,
     component::Root,
-    px, size,
+    point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use paint_core::{
@@ -257,6 +258,48 @@ impl Screen {
         self.refresh(cx);
     }
 
+    /// Clicks a place of a square picture, as fractions of its sides.
+    pub fn click_in(&self, cx: &mut TestAppContext, id: &str, x: f64, y: f64) {
+        let space = self.find(cx, id).bounds().size;
+        let side = space.width.min(space.height);
+        let at = |place: f64, whole| (whole - side) / 2.0 + side * place as f32;
+        let offset = point(at(x, space.width), at(y, space.height));
+        let id = id.to_owned();
+        self.update(cx, |window, cx| window.click_at(id, offset, cx));
+        self.refresh(cx);
+    }
+
+    /// Clicks the middle of a patch in the photo that is refined, and waits for the result.
+    pub fn click_photo(&self, cx: &mut TestAppContext, [x0, y0, x1, y1]: [f64; 4]) {
+        self.click_in(cx, "photo", (x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        self.settle(cx);
+    }
+
+    /// Waits until everything that is shown is there.
+    pub fn settle(&self, cx: &mut TestAppContext) {
+        self.wait_until(cx, "the answer", |s, cx| {
+            s.desk.read_with(cx, |desk, _| !desk.is_waiting())
+        });
+    }
+
+    /// Chooses a file as the dialog of the system would.
+    pub fn choose_photo(&self, cx: &mut TestAppContext, file: &Path) {
+        self.click(cx, "choose-photo");
+        assert!(cx.did_prompt_for_paths());
+        let file = file.to_owned();
+        cx.simulate_path_prompt_response(|_| Some(vec![file]));
+        self.refresh(cx);
+        self.settle(cx);
+    }
+
+    /// Clicks a patch and says which paint it is.
+    pub fn measure(&self, cx: &mut TestAppContext, patch: [f64; 4], paint: &str) {
+        self.click_photo(cx, patch);
+        self.input(cx, paint);
+        self.press(cx, "enter");
+        self.settle(cx);
+    }
+
     pub fn press(&self, cx: &mut TestAppContext, key: &str) {
         self.update(cx, |window, cx| window.press(key, cx));
         self.refresh(cx);
@@ -268,11 +311,21 @@ impl Screen {
         self.refresh(cx);
     }
 
+    /// Replaces the text of the field that has the focus.
+    pub fn replace(&self, cx: &mut TestAppContext, text: &str) {
+        self.press(cx, SELECT_ALL);
+        self.input(cx, text);
+    }
+
+    /// Whether the window may be closed.
+    pub fn close(&self, cx: &mut TestAppContext) -> bool {
+        VisualTestContext::from_window(self.window, cx).simulate_close()
+    }
+
     /// Fills a field of the form for a new paint.
     pub fn desk_input(&self, cx: &mut TestAppContext, field: &str, text: &str) {
         self.click(cx, &format!("field-{field}"));
-        self.press(cx, SELECT_ALL);
-        self.input(cx, text);
+        self.replace(cx, text);
     }
 
     /// Whether a text contains this one.

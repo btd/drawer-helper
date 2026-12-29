@@ -17,15 +17,21 @@ impl Desk {
         let id = PaintId::of(paint);
         let change = if paint.owned {
             let remove = look::button("remove", self.words.get("remove"), cx);
-            row().child(
+            row().flex_wrap().gap_3().child(
                 remove.on_click(cx.listener(move |desk, _, _, cx| desk.own(id.clone(), false, cx))),
             )
         } else {
             let add = look::main_button("add", self.words.get("add-to-shelf"), cx);
-            row().child(
+            row().flex_wrap().gap_3().child(
                 add.on_click(cx.listener(move |desk, _, window, cx| desk.add(&id, window, cx))),
             )
         };
+        let own = PaintId::of(paint);
+        let refine = look::button("refine-paint", self.words.get("refine-paint"), cx).on_click(
+            cx.listener(move |desk, _, window, cx| {
+                desk.start_refining(Some(own.clone()), window, cx);
+            }),
+        );
         column()
             .gap_4()
             .p_4()
@@ -33,7 +39,60 @@ impl Desk {
             .child(look::paint_line(&self.words, paint, None))
             .child(self.colour_of(paint))
             .children(self.instead(paint))
-            .child(change)
+            .child(change.child(refine))
+            .children(self.measurements(cx))
+    }
+
+    /// The photos in which the opened paint was measured.
+    fn measurements(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let words = &self.words;
+        let measured = self.state.readings()?;
+        let is_by_hand = measured.paint.colour_used == Some(ColourUsed::Measured);
+        let by_hand = is_by_hand.then(|| look::text(words.get("by-hand-wins")));
+        let newest_first = measured.readings.iter().enumerate().rev();
+        let rows = newest_first.map(|(index, reading)| {
+            let marks = [(reading.odd, "reading-odd"), (reading.rough, "rough")];
+            let marks = marks.iter().filter(|(applies, _)| *applies);
+            let marks: Vec<_> = marks.map(|(_, key)| look::mark(words.get(key))).collect();
+            let problem = reading.message.as_ref();
+            let problem = problem.map(|p| look::text(words.reading_problem(p)));
+            let is_unused = !reading.used && !is_by_hand && reading.colour.is_some();
+            let unused = is_unused.then(|| look::dim(words.get("reading-unused")));
+            let photo = reading.photo.clone();
+            let name = [("photo", reading.file.as_str().into())];
+            let remove = look::control(
+                format!("remove-reading-{index}"),
+                words.with("remove-reading", name),
+                cx,
+            )
+            .flex()
+            .child(look::framed().px_3().child(words.get("remove-place")))
+            .on_click(cx.listener(move |desk, _, _, cx| desk.remove_reading(photo.clone(), cx)));
+            let about = column()
+                .flex_1()
+                .gap_1()
+                .child(look::text(reading.file.clone()))
+                .child(look::dim(words.date(&reading.added)))
+                .child(row().flex_wrap().gap_2().children(marks))
+                .children(unused)
+                .children(problem)
+                .child(row().pt_1().child(remove));
+            div()
+                .flex()
+                .gap_3()
+                .child(look::sample(words, reading.colour, look::SAMPLE_SMALL))
+                .child(about)
+        });
+        let part = column()
+            .gap_4()
+            .pt_3()
+            .border_t_1()
+            .border_color(look::grey(look::LINE));
+        Some(
+            part.child(look::big(words.get("measurements")))
+                .children(by_hand)
+                .children(rows),
+        )
     }
 
     fn close_side(&self, cx: &mut Context<Self>) -> Div {

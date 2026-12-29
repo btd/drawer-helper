@@ -26,13 +26,14 @@ use paint_core::{
 
 pub mod look;
 pub mod memory;
+mod refining;
 pub mod state;
 mod views;
 pub mod words;
 pub mod work;
 
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
-use state::{FormProblem, Notice, Place, Side, State};
+use state::{FormProblem, Goal, Notice, Place, Side, State};
 use words::{Language, Words, choose};
 use work::{Ask, PaintId, PictureKey, PictureSize, Told, Wake, Work};
 
@@ -69,6 +70,11 @@ pub struct Desk {
     side: ScrollHandle,
     search: Entity<InputState>,
     form: Form,
+    /// Names the paint at a place of a photo.
+    naming: Entity<InputState>,
+    /// The photo in which colours are measured.
+    photo: Option<Arc<RenderImage>>,
+    refining: ScrollHandle,
     frame: Option<Frame>,
     remember_frame: Option<Task<()>>,
 }
@@ -166,6 +172,7 @@ impl Desk {
             colour: input(),
             kind: None,
         };
+        let naming = input();
         search.update(cx, |search, cx| {
             search.set_placeholder(words.get("find"), window, cx);
         });
@@ -183,6 +190,12 @@ impl Desk {
             })
             .detach();
         }
+        cx.subscribe_in(&naming, window, |desk, _, event, window, cx| match event {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => desk.take_named(window, cx),
+            _ => {}
+        })
+        .detach();
         listen(window, cx);
         Self {
             state,
@@ -196,6 +209,9 @@ impl Desk {
             side: ScrollHandle::new(),
             search,
             form,
+            naming,
+            photo: None,
+            refining: ScrollHandle::new(),
             frame: memory.window,
             remember_frame: None,
         }
@@ -246,6 +262,20 @@ impl Desk {
                     }
                 }
                 Told::Mix(paint, result) => self.state.mixed(paint, result),
+                Told::Readings(paint, readings) => self.state.read(paint, readings),
+                Told::PhotoOpened(opened) => self.photo_opened(*opened, window, cx),
+                Told::Corrected(picture) => self.corrected(&picture, window, cx),
+                Told::Measured(number, outcome) => {
+                    self.photo_measured(number, outcome, window, cx);
+                }
+                Told::PhotoSaved(outcome) => {
+                    self.photo_done(window, cx, |state| state.photo_saved(outcome));
+                }
+                Told::ReadingsRemoved(outcome) => {
+                    self.photo_done(window, cx, |state| state.readings_removed(outcome));
+                }
+                Told::PhotoLoaded(outcome) => self.photo_loaded(outcome, window, cx),
+                Told::Restored(outcome) => self.state.restored(outcome),
                 Told::Owned(outcome) => self.state.owned(outcome),
                 Told::NotRemembered(problem) => {
                     self.state.notify(Notice::MemoryNotSaved(problem));
@@ -268,6 +298,7 @@ impl Desk {
                     || self.state.shelf.is_saving
                     || matches!(self.state.mix(), Some(None))
             }
+            Place::Refine => self.state.refine.as_ref().is_some_and(|r| r.is_waiting()),
         };
         is_loading || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
@@ -288,6 +319,7 @@ impl Desk {
             Place::Projects => NAME.to_owned(),
             Place::Project => format!("{} – {NAME}", self.project_name()),
             Place::Shelf => format!("{} – {NAME}", self.words.get("shelf")),
+            Place::Refine => format!("{} – {NAME}", self.words.get("refine-colours")),
         }
     }
 
@@ -355,6 +387,9 @@ impl Desk {
     }
 
     fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.may_leave(Goal::Place(place), window, cx) {
+            return;
+        }
         self.state.go(place);
         if place == Place::Shelf && self.state.shelf.paints.is_none() {
             self.work.ask(Ask::Shelf);
@@ -392,6 +427,9 @@ impl Desk {
 
     /// To the search, from any place.
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.may_leave(Goal::Search, window, cx) {
+            return;
+        }
         self.open_shelf(window, cx);
         self.focus_search(window, cx);
     }
@@ -464,7 +502,7 @@ impl Desk {
             Some(Side::Paint(paint)) => Some(paint.clone()),
             _ => None,
         };
-        self.work.ask(Ask::Mix(paint));
+        self.work.ask(Ask::Paint(paint));
         self.state.shelf.side = side;
         self.side.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
@@ -503,6 +541,9 @@ impl Desk {
 
     /// Escape: clears the search, or closes what is opened.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.place == Place::Refine {
+            return self.leave_place(window, cx);
+        }
         if self.state.place != Place::Shelf {
             return;
         }
@@ -560,6 +601,7 @@ impl Render for Desk {
             Place::Projects => self.projects_page(cx).into_any_element(),
             Place::Shelf => self.shelf_page(width, window, cx),
             Place::Project => self.project_page(width, cx).into_any_element(),
+            Place::Refine => self.refine_page(window, cx),
         };
         div()
             .size_full()
@@ -634,7 +676,6 @@ pub fn prepare(cx: &mut App) {
         KeyBinding::new(KEYS[1], Find, None),
         KeyBinding::new("escape", Leave, None),
     ]);
-    cx.on_action(|_: &Quit, cx| cx.quit());
     // For the whole app, so they also work when nothing has the focus.
     cx.on_action(|_: &Next, cx| move_focus(cx, Window::focus_next));
     cx.on_action(|_: &Previous, cx| move_focus(cx, Window::focus_prev));
@@ -657,6 +698,18 @@ fn listen(window: &Window, cx: &mut Context<Desk>) {
     };
     let find = on(cx.weak_entity(), Desk::find);
     let leave = on(cx.weak_entity(), Desk::leave);
+    let quit = on(cx.weak_entity(), |desk, window, cx| {
+        if desk.may_leave(Goal::Close, window, cx) {
+            cx.quit();
+        }
+    });
+    let desk = cx.weak_entity();
+    window.on_window_should_close(cx, move |window, cx| {
+        let may_leave =
+            |desk: &mut Desk, cx: &mut Context<Desk>| desk.may_leave(Goal::Close, window, cx);
+        desk.update(cx, may_leave).unwrap_or(true)
+    });
+    App::on_action(cx, move |_: &Quit, cx| quit(cx));
     App::on_action(cx, move |_: &Find, cx| find(cx));
     App::on_action(cx, move |_: &Leave, cx| leave(cx));
 }

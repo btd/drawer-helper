@@ -2,9 +2,16 @@
 
 mod common;
 
-use std::fs;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
-use common::{FIND, Screen, data, knight, mark, start_in};
+use common::{
+    FIND, Screen,
+    core::{Card, cell},
+    data, knight, mark, start_in,
+};
 use gpui_kit::{TestAppContext, px};
 use serde_json::json;
 
@@ -31,6 +38,58 @@ fn check(cx: &mut TestAppContext, screen: &Screen, own: &[String], width: f32) {
     }
 }
 
+fn card(dir: &Path) -> PathBuf {
+    let card = Card::new()
+        .patch(cell(0, 0), [128; 3])
+        .patch(cell(1, 1), [150, 40, 40])
+        .patch(cell(4, 4), [3; 3]);
+    card.save(dir, "photo.png")
+}
+
+/// Goes through the states of refining, saves, and removes it again.
+fn refine(
+    cx: &mut TestAppContext,
+    screen: &Screen,
+    photo: &Path,
+    check: impl Fn(&Screen, &mut TestAppContext),
+) {
+    screen.click(cx, "refine-paint");
+    check(screen, cx);
+    let heic = photo.with_extension("heic");
+    fs::write(&heic, "not a picture").unwrap();
+    screen.choose_photo(cx, &heic);
+    check(screen, cx);
+    screen.choose_photo(cx, photo);
+    check(screen, cx);
+    screen.click(cx, "neutral-paint");
+    screen.click_photo(cx, cell(0, 0));
+    check(screen, cx);
+    screen.click(cx, "neutral-grey");
+    screen.click_photo(cx, cell(0, 0));
+    check(screen, cx);
+    screen.click_photo(cx, cell(4, 4));
+    check(screen, cx);
+    screen.press(cx, "escape");
+    screen.settle(cx);
+    screen.click_photo(cx, cell(1, 1));
+    check(screen, cx);
+    screen.click_photo(cx, cell(1, 1));
+    for text in ["1", "010", "vallejo 72.021"] {
+        screen.replace(cx, text);
+        check(screen, cx);
+    }
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    screen.click(cx, "back");
+    check(screen, cx);
+    screen.click(cx, "save-changes");
+    screen.settle(cx);
+    check(screen, cx);
+    screen.wait_until(cx, "the measurement", |s, cx| s.shows(cx, "photo.png"));
+    check(screen, cx);
+    fs::remove_file(photo.with_file_name("swatches.json")).unwrap();
+}
+
 #[gpui_kit::test]
 fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
     let knight = knight();
@@ -41,6 +100,9 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
     own.extend(project.areas.iter().map(|a| a.name().to_owned()));
     own.extend(project.pictures.iter().map(|p| p.label.clone()));
     own.extend(knight.paints.iter().map(|p| p.name.clone()));
+
+    let photo = card(&data(&knight));
+    own.push("photo.png".into());
 
     for width in [480.0, 700.0, 1100.0, 1440.0] {
         for place in [None, Some(stored.folder())] {
@@ -82,6 +144,10 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
                 });
                 check(cx, &screen, &own, width);
                 screen.click(cx, "undo");
+                screen.settle(cx);
+                refine(cx, &screen, &photo, |screen, cx| {
+                    check(cx, screen, &own, width);
+                });
             }
         }
     }

@@ -12,6 +12,7 @@ use crate::{
 mod paint;
 mod project;
 mod projects;
+mod refine;
 mod shelf;
 
 /// What was not possible, and below it what the system or the file reports.
@@ -35,6 +36,7 @@ impl Desk {
                 Place::Projects => self.words.get("projects"),
                 Place::Project => self.project_name(),
                 Place::Shelf => self.words.get("shelf"),
+                Place::Refine => self.words.get("refine-colours"),
             };
             let label = self.words.with("back-to", [("place", name.into())]);
             look::button("back", label, cx)
@@ -44,8 +46,9 @@ impl Desk {
             Place::Projects => self.words.get("projects"),
             Place::Project => self.project_name(),
             Place::Shelf => self.words.get("shelf"),
+            Place::Refine => self.refine_title(),
         };
-        let shelf = (self.state.place != Place::Shelf).then(|| {
+        let shelf = matches!(self.state.place, Place::Projects | Place::Project).then(|| {
             look::button("shelf", self.words.get("shelf"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)))
         });
