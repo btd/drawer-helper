@@ -47,6 +47,10 @@ nothing to take back. Deleting a project deletes it. `project_undo` needs no pic
 
 ## Values in the core
 
+### Colour by picture and point
+
+`picture` and `at` (contracts/mcp-tools.md) are only an input. They become the colour that is read there; only this colour is saved. The core reads it, for app and agent.
+
 ### Outlining
 
 | Value | Contents |

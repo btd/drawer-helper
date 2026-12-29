@@ -6,7 +6,7 @@
 
 The app gets everything the agent can already do with projects: create, outline, correct, mark, choose, mix, update, buy, undo, delete. Most of it exists in
 `paint-core` and only needs screens. New in the core are four things: outlines proposed from brush strokes, the colour of a given mix, taking back the
-last change, and remembering that the user keeps a recipe although the shelf changed. The last three come to the agent before the app.
+last change, and remembering that the user keeps a recipe although the shelf changed. The last three come to the agent before the app. The agent can also give a colour by picture and point, as the app does.
 
 ## Technical Context
 
@@ -27,7 +27,7 @@ last change, and remembering that the user keeps a recipe although the shelf cha
 
 **Constraints**: offline; the window never waits for files or long calculations; nothing needs dragging
 
-**Scale/Scope**: 8 new places in the app, 2 new tools, 6 changed tools, about 20 areas per project
+**Scale/Scope**: 8 new places in the app, 2 new tools, 8 changed tools, about 20 areas per project
 
 No unknowns remain that change what is built; see [research.md](./research.md).
 
@@ -46,7 +46,7 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | VII. The App and the Agent Can Do the Same | ✅ | ✅ | Two tools close the last gaps for the agent; the [parity list](./contracts/mcp-tools.md#parity) names a test for each outcome |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | Agreed sketches; keys and sizes in the [app contract](./contracts/desktop.md). Clicks do what strokes do |
 
-**Confirmed by the project owner on 2026-12-29**: the files in [data-model.md](./data-model.md) and the tools in
+**Confirmed by the project owner on 2026-12-29**, also the colour by picture and point: the files in [data-model.md](./data-model.md) and the tools in
 [contracts/mcp-tools.md](./contracts/mcp-tools.md).
 
 ## Project Structure

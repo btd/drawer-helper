@@ -30,6 +30,7 @@ cargo test -p paint-helper --no-default-features
 | :---- | :---- |
 | "New project", name, a render, "Create project" | The picture waits for the first stroke |
 | Brush over a part, name it, "Show recipes" | Recipes from dark to light, within a minute of the start (SC-001) |
+| "Add area" in a grey render, then add a picture found on the internet and point at a colour in it | The outline stays; the recipes are for that colour |
 | "Add area" with single clicks only; another one with the keyboard only | The same result as with the brush (SC-011) |
 | "Edit area", "Take away", "Save" | Only this area changes |
 | "Mark as done", "Remove area", "Undo" | The area is back, still done |
@@ -46,6 +47,7 @@ Start it with the same data folder while the app is open.
 | :---- | :---- |
 | "Open the knight and add the boots" | The area appears in the app within 2 seconds |
 | "What would 3 drops of 72.015 and 1 of white give for the cloak base?" | `mix_try`, nothing saved, same colour as in the app |
+| "Use the red at this place of the picture I found for the cloak" | The same colour as pointing there in the app |
 | "Take that back" after a change | `project_undo`; the app shows the former state |
 | "Start a project with this picture, areas later" | A project without areas, ready to outline in the app |
 

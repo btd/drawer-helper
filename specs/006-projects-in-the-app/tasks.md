@@ -57,8 +57,13 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Keeping recipes after the shelf changed (FR-029)
 
-- [ ] T012 [P] Write tests in `crates/core/tests/replan.rs` and `crates/paint-helper/tests/projects.rs`: `keep` saves only the declined offers; the same offer comes back with `declined`, another one without; an offer without recipe; `declined` goes away with another recipe or a new plan; `keep` without `use_shelf` or with other changes is an error; done steps are never touched
+- [ ] T012 Write tests in `crates/core/tests/replan.rs` and `crates/paint-helper/tests/projects.rs`: `keep` saves only the declined offers; the same offer comes back with `declined`, another one without; an offer without recipe; `declined` goes away with another recipe or a new plan; `keep` without `use_shelf` or with other changes is an error; done steps are never touched
 - [ ] T013 Implement keeping in `crates/core/src/project.rs` and `crates/core/src/replan.rs`, following `data-model.md`, `ProjectStep.declined`, `declined.ingredients`, `declined.suggested` and "Offer", and add `keep` and `declined` in `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`
+
+### Colour by picture and point (FR-014, FR-027)
+
+- [ ] T073 Write tests in `crates/core/tests/plan.rs`, `crates/paint-helper/tests/projects.rs` and `crates/paint-helper/tests/mcp.rs`: a point gives the colour that `area_around` reads; a picture of the project and one of the same call; shadow and highlight follow a base; only the colour is saved; `recipe_find` with a point; the marked place in the image; all errors in contracts/mcp-tools.md, "Colour by picture and point"
+- [ ] T074 Implement it in `crates/core/src/photo.rs` and `crates/core/src/plan.rs`, following `data-model.md`, "Colour by picture and point", with the marked place in `crates/core/src/render.rs`, and add the input in `crates/paint-helper/src/mcp.rs`, `crates/paint-helper/src/mcp/projects.rs`, `crates/paint-helper/src/text.rs` and `crates/paint-helper/src/text/projects.rs`
 
 ### App: saving changes
 
@@ -66,7 +71,7 @@ implementation and see them fail first. Add empty functions or types where neede
 - [ ] T015 Add requests for changing a project and taking a change back to `crates/desktop/src/work.rs`, following research.md section 9 (FR-037)
 - [ ] T016 Add the new places, the line with "Undo" and Ctrl+Z or Cmd+Z in `crates/desktop/src/state.rs`, `crates/desktop/src/lib.rs` and `crates/desktop/src/look.rs`, following `data-model.md`, "State of the app", "Place", "Undo" and "Entered but not saved". "Undo" shows only for the app's own last change and goes away with another revision. Tests in `crates/desktop/src/state.rs`
 
-**Checkpoint**: the agent can start a project without areas, rename areas, try mixes, keep recipes and take changes back. The app looks as before.
+**Checkpoint**: the agent can start a project without areas, rename areas, try mixes, keep recipes, take changes back and give a colour by picture and point. The app looks as before.
 
 ---
 
@@ -80,8 +85,8 @@ implementation and see them fail first. Add empty functions or types where neede
 
 - [ ] T017 [P] [US1] Write tests in `crates/core/tests/outline.rs` with the figures of T002: outline after 1, 3 and 5 strokes; a marked place stays as marked after later marks (FR-006); "Take away"; undo of each mark; several pieces; a hole; small islands dropped; saved outlines as the start; a shape added and taken away; a mark at the edge and outside the picture. Marked to run only when asked, in release: SC-003 (near for at least 85 % of the steps, none missing) and SC-004 (each stroke within 0.1 seconds)
 - [ ] T018 [P] [US1] Write tests in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/state/create.rs`, without GPUI: tools, name missing, too long or used, nothing outlined, the unfinished area kept when the user leaves and returns, marks made while an outline is worked out, late results dropped, colour from a picture or a paint
-- [ ] T019 [P] [US1] Write screen tests in `crates/desktop/tests/start.rs`: from "New project" to recipes with the brush, with single clicks only, and with the keyboard only (FR-007, SC-011); "Draw"; the second area in another picture; a project with only a grey render, where each area gets its colour from a paint before its recipes are shown; a used name; a damaged, too large or unknown picture; the same picture twice; an empty shelf; the agent changing the project meanwhile; saving that fails
-- [ ] T020 [P] [US1] Write parity tests in `crates/paint-helper/tests/parity.rs` for creating a project, adding an area, and a colour from another picture or a paint, and one project that is started in the app, continued through the tools and finished in the app (FR-004, SC-006, SC-007)
+- [ ] T019 [P] [US1] Write screen tests in `crates/desktop/tests/start.rs`: from "New project" to recipes with the brush, with single clicks only, and with the keyboard only (FR-007, SC-011); "Draw"; the second area in another picture; a project with only a grey render, where each area gets its colour from a paint before its recipes are shown; a picture added while choosing a colour, with the outline kept; a colour that no recipe comes close to, with the paint that would help labelled "not owned"; a used name; a damaged, too large or unknown picture; the same picture twice; an empty shelf; the agent changing the project meanwhile; saving that fails
+- [ ] T020 [P] [US1] Write parity tests in `crates/paint-helper/tests/parity.rs` for creating a project, adding an area, and a colour from another picture or a paint, with the colour read at the same point on both sides, and one project that is started in the app and continued through the tools (FR-004, SC-006)
 
 ### Implementation for User Story 1
 
@@ -90,9 +95,9 @@ implementation and see them fail first. Add empty functions or types where neede
 - [ ] T023 [US1] Add the thread for outlines and the requests for creating a project and adding an area to `crates/desktop/src/work.rs`
 - [ ] T024 [US1] Implement the picture that can be enlarged 1, 2 and 4 times and moved, with strokes, outline and keyboard cross, in `crates/desktop/src/drawing.rs`, following contracts/desktop.md, "Outlining" (FR-010). Build clicks and the cross first, then the brush. Use it in `crates/desktop/src/views/refine.rs` in place of the cross there
 - [ ] T025 [US1] Implement "New project" in `crates/desktop/src/state/create.rs` and `crates/desktop/src/views/create.rs`, reached from `crates/desktop/src/views/projects.rs`, also as the main action of an empty list (FR-001, FR-002)
-- [ ] T026 [US1] Implement outlining a new area in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/views/outline.rs`, following `data-model.md`, "State of the app", "Outlining", and the spec, "What the user sees while outlining" (FR-005 to FR-009, FR-011 to FR-013)
-- [ ] T027 [US1] Let the user give an area its colour by pointing at another picture or choosing a paint, in `crates/desktop/src/views/outline.rs`, with a paint chooser in `crates/desktop/src/views/choose.rs` that later stories use too, following research.md section 3 (FR-014). It can be given before "Show recipes", because grey renders and renders of the printed parts do not show the real colours. A paint given as the base also leads to shadow and highlight. A paint that cannot be mixed becomes the area's only step
-- [ ] T028 [US1] Show "Add area" and a project without areas in `crates/desktop/src/views/project.rs` and `crates/desktop/src/views/projects.rs`, with recipes appearing in their place when they are ready, steps that are missing with the reason, and an outline with several colours named
+- [ ] T026 [US1] Implement outlining a new area in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/views/outline.rs`, following `data-model.md`, "State of the app", "Outlining", and the spec, "What the user sees while outlining", without "Black and white", which follows in T053 (FR-005 to FR-009, FR-011 to FR-013)
+- [ ] T027 [US1] Let the user give an area its colour by pointing at another picture or choosing a paint, in `crates/desktop/src/views/outline.rs`, with a paint chooser in `crates/desktop/src/views/choose.rs` that later stories use too, following research.md section 3 (FR-014). It can be given before "Show recipes", because grey renders and renders of the printed parts do not show the real colours. "Add picture" is there too, following contracts/desktop.md, "Ways", with its request in `crates/desktop/src/work.rs`. A paint given as the base also leads to shadow and highlight. A paint that cannot be mixed becomes the area's only step
+- [ ] T028 [US1] Show "Add area" and a project without areas in `crates/desktop/src/views/project.rs` and `crates/desktop/src/views/projects.rs`, with recipes appearing in their place when they are ready, steps that are missing with the reason, a wanted colour that no recipe comes close to beside the best mix with the helpful paint labelled "not owned", and an outline with several colours named
 
 **Checkpoint**: MVP. The user plans a miniature without an agent.
 
@@ -114,7 +119,7 @@ implementation and see them fail first. Add empty functions or types where neede
 - [ ] T031 [US2] Add requests for changing, removing and ordering areas to `crates/desktop/src/work.rs`
 - [ ] T032 [US2] Implement "Edit area" with outline, picture, name, surface, number of colours and "Remove area" in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/views/outline.rs`, following contracts/desktop.md, "Questions before something is lost" (FR-015)
 - [ ] T033 [US2] Add "Mark as done" for a step and an area, and the note of an area, to `crates/desktop/src/views/project.rs` (FR-017, FR-018)
-- [ ] T034 [US2] Add the order of areas with "Earlier" and "Later" to `crates/desktop/src/views/settings.rs`, reached with "Edit" from `crates/desktop/src/views/project.rs` (FR-015)
+- [ ] T034 [US2] Add the order of areas with "Earlier" and "Later", and the note of the project, to `crates/desktop/src/views/settings.rs`, reached with "Edit" from `crates/desktop/src/views/project.rs` (FR-015, FR-018)
 
 **Checkpoint**: a plan can be corrected and followed in the app.
 
@@ -129,13 +134,13 @@ implementation and see them fail first. Add empty functions or types where neede
 ### Tests for User Story 3
 
 - [ ] T035 [P] [US3] Write tests in `crates/desktop/src/state/mixing.rs` and `crates/desktop/src/state/step.rs`, without GPUI: plus, minus, adding and removing a paint; both limits named; the last drop stays; "Start again"; a paint that is no longer owned; the start of a mix
-- [ ] T036 [P] [US3] Write screen tests in `crates/desktop/tests/mixing.rs`: ready recipes with the one in use marked; choosing one, with the former still available; another colour from a picture or a paint; mixing and "Use this mix", also for a done step; leaving without saving; everything with the keyboard; sizes from contracts/desktop.md
+- [ ] T036 [P] [US3] Write screen tests in `crates/desktop/tests/mixing.rs`: ready recipes with the one in use marked; choosing one, with the former still available; another colour from a picture, also one added there, or a paint; a colour that no recipe comes close to, as in T019; mixing and "Use this mix", also for a done step; leaving without saving; everything with the keyboard; sizes from contracts/desktop.md
 - [ ] T037 [P] [US3] Write parity tests in `crates/paint-helper/tests/parity.rs` for choosing a recipe, an own mix, a new colour of a step, and the colours of a mix and of one more drop
 
 ### Implementation for User Story 3
 
 - [ ] T038 [US3] Add requests for recipes of a step and for its new colour or recipe to `crates/desktop/src/work.rs`. An own mix is saved in lowest terms, and the former recipe stays (FR-024)
-- [ ] T039 [US3] Implement the step in `crates/desktop/src/state/step.rs` and `crates/desktop/src/views/step.rs`, with `crates/desktop/src/views/choose.rs` (FR-019, FR-020)
+- [ ] T039 [US3] Implement the step in `crates/desktop/src/state/step.rs` and `crates/desktop/src/views/step.rs`, with `crates/desktop/src/views/choose.rs` (FR-019, FR-020), and a colour that no recipe comes close to shown as in T028
 - [ ] T040 [US3] Implement mixing in `crates/desktop/src/state/mixing.rs` and `crates/desktop/src/views/mixing.rs`, following `data-model.md`, "State of the app", "Mixing", with `try_mix` called directly (FR-021 to FR-023, FR-025)
 
 **Checkpoint**: every recipe can be replaced, with the result visible first.
@@ -172,14 +177,14 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 5
 
-- [ ] T047 [P] [US5] Write screen tests in `crates/desktop/tests/settings.rs`: name, note, finished and reopened; adding a picture, its name and kind; the same picture twice; removing refused with the areas named (FR-033); the one question before deleting, with done steps and pictures (FR-036); "Undo" after each change except deleting; the project deleted by the agent while it is open
+- [ ] T047 [P] [US5] Write screen tests in `crates/desktop/tests/settings.rs`: name, finished and reopened; adding a picture, its name and kind; the same picture twice; removing refused with the areas named (FR-033); the one question before deleting, with done steps and pictures (FR-036); "Undo" after each change except deleting; the project deleted by the agent while it is open
 - [ ] T048 [P] [US5] Write tests in `crates/core/tests/render.rs` for the grey copies: L* of the picture, L* of the planned base in each area with the later one on top, and an area without a base
-- [ ] T049 [P] [US5] Write parity tests in `crates/paint-helper/tests/parity.rs` for name, note, finished, pictures and deleting, and for the areas named as too alike
+- [ ] T049 [P] [US5] Write parity tests in `crates/paint-helper/tests/parity.rs` for name, finished, pictures and deleting, and for the areas named as too alike, and one project that is started in the app, continued through the tools and finished in the app, without a step lost or done twice (SC-007)
 
 ### Implementation for User Story 5
 
 - [ ] T050 [US5] Add requests for project settings, pictures and deleting to `crates/desktop/src/work.rs`
-- [ ] T051 [US5] Implement project settings in `crates/desktop/src/views/settings.rs`, with adding pictures also beside the pictures in `crates/desktop/src/views/project.rs` (FR-018, FR-032, FR-033, FR-036)
+- [ ] T051 [US5] Implement project settings in `crates/desktop/src/views/settings.rs`, with adding pictures also beside the pictures in `crates/desktop/src/views/project.rs` (FR-032, FR-033, FR-036)
 - [ ] T052 [US5] Draw the grey copies in `crates/core/src/render.rs`, following research.md section 10
 - [ ] T053 [US5] Add "Black and white" for the picture and for the planned colours, with the sentence about areas that are too alike, to `crates/desktop/src/views/project.rs` and `crates/desktop/src/views/outline.rs` (FR-034)
 
@@ -215,7 +220,7 @@ implementation and see them fail first. Add empty functions or types where neede
 - [ ] T061 [P] Write a screen test in `crates/desktop/tests/keyboard.rs` that does every action of contracts/desktop.md, "Ways" and "Outlining", without the mouse, and check that no action needs dragging (SC-011)
 - [ ] T062 [P] Add to `crates/core/tests/performance.rs`: recipes of a new area within 1 second with 38 mixable paints (SC-004), and a mix within 0.1 seconds (SC-005)
 - [ ] T063 Go through both tables in the spec, "Agent interface", and the table in contracts/mcp-tools.md, "Parity", and add what no test in `crates/paint-helper/tests/parity.rs` covers (SC-008)
-- [ ] T064 [P] Update `plugin/skills/paint-project/SKILL.md` (taking back, keeping recipes, renaming areas, projects without areas) and `plugin/skills/plan-miniature/SKILL.md` (trying a mix, areas later in the app)
+- [ ] T064 [P] Update `plugin/skills/paint-project/SKILL.md` (taking back, keeping recipes, renaming areas, projects without areas) and `plugin/skills/plan-miniature/SKILL.md` (trying a mix, a colour by picture and point, areas later in the app)
 - [ ] T065 [P] Update `README.md`: starting a project in the app, taking back, the two new tools, and that the programs on Windows and in WSL are rebuilt before they use the same data folder
 - [ ] T066 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
 - [ ] T067 Compare today's shelf, recipes and projects of the real data folder (`~/paint-helper`) with T001, reading only; explain each difference
@@ -229,8 +234,8 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ## Dependencies & Execution Order
 
-- **Setup → Foundational → stories → Polish.** T001 comes before any change to the core.
-- **Foundational**: T003 → T004. T005 → T006. T007 → T008 → T009. T010 → T011. T012 → T013. T014 → T015 → T016, after T005 and T008.
+- **Setup → Foundational → stories → Polish.** T001 comes before any change to the core. T073 and T074 were added by the analysis, so their numbers are out of order.
+- **Foundational**: T003 → T004. T005 → T006. T007 → T008 → T009. T010 → T011. T012 → T013, after T003. T073 → T074, after T010 and T012. T014 → T015 → T016, after T005 and T008.
 - **US1**: needs T002 and Phase 2 without T010 to T013. T017 → T021 → T022 → T023 → T026. T024 before T026. T027 and T028 after T026.
 - **US2**: needs the outlining place of US1.
 - **US3**: needs T011, the paint chooser (T027) and the picture of T024.
@@ -242,7 +247,7 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Parallel Examples
 
-- **Foundational**: T003, T007, T010 and T012, if the tests in `crates/paint-helper/tests/projects.rs` are added one after the other.
+- **Foundational**: T003, T007 and T010.
 - **US1**: T017, T018, T019 and T020; then T021 beside T024.
 - **US2**: T029 and T030.
 - **US3**: T035, T036 and T037.

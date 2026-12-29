@@ -40,7 +40,7 @@ with an agent.
 7. **Given** a project started in the app, **When** an agent opens it, **Then** it sees the same areas, recipes and pictures, and can continue. The same
    works in the other direction.
 8. **Given** a picture without the wanted colours, such as a photo of an unpainted miniature, **When** an area is outlined, **Then** the user can
-   point at its colour in another picture or choose a paint for it.
+   point at its colour in another picture, add one that they found, or choose a paint for it.
 
 ---
 
@@ -241,7 +241,7 @@ The app does not lead to a next step and shows no delta E.
 | User action in the app | Agent access |
 | :---- | :---- |
 | Create a project with pictures, without areas | Tool `project_save`. New: areas are optional |
-| Outline an area; correct its outline, name, surface or colours; give its colour from another picture or a paint | Tool `project_replan` |
+| Outline an area; correct its outline, name, surface or colours; give its colour from another picture or a paint | Tool `project_replan`. New: a colour may be given as a picture and a point |
 | Remove areas, also the last one; change their order | Tool `project_replan`. New: a project may have no areas |
 | See today's shelf applied to open steps, before saving and after | Tool `project_replan` with `use_shelf` and `preview` |
 | Keep the recipes as they are after the shelf changed | Nothing to do. New: the note that the user keeps them is saved and shown to both |
@@ -250,7 +250,7 @@ The app does not lead to a next step and shows no delta E.
 | Take back the last change of a project | New tool |
 | Delete a project | Tool `project_delete` |
 | Shopping list for all projects or one | Tool `project_shopping` |
-| Recipes for a colour in a picture, a paint or a code | Tool `recipe_find`; for a picture, `reference_plan` |
+| Recipes for a colour in a picture, a paint or a code | Tool `recipe_find`. New: a colour may be given as a picture and a point |
 | See the colour of a mix, its difference from the wanted colour, and what one more drop gives | New tool. It saves nothing |
 | Correct a paint or give its colour by hand | Tool `shelf_update` |
 | Picture in black and white | In the images of `reference_plan` and `project_open` |
@@ -297,7 +297,8 @@ result, paints on the shelf, is reached in the app by typing codes.
 
 - **FR-013**: An area MUST need only an outline and a name. Everything else MUST have a default, and its recipes MUST be shown at once.
 - **FR-014**: The user MUST be able to give the colour of an area by pointing at it in any picture of the project or by choosing a paint, independent of the
-  picture in which the area is outlined.
+  picture in which the area is outlined. They MUST be able to add a picture at that place, for example one found on the internet, without losing the outline. The agent MUST
+  be able to give the same colour by picture and point.
 - **FR-015**: The user MUST be able to change outline, picture, name, surface and number of colours of an area, to remove it, and to change the order of areas.
 - **FR-016**: A change of one area MUST NOT change the recipes of others. Done steps MUST keep their recipes, unless the user confirms that they are lost.
 - **FR-017**: The user MUST be able to mark a step or a whole area as done and to take that back.
@@ -373,7 +374,7 @@ This feature replaces FR-015 of feature 005 ("The app MUST NOT change projects")
 - The outlines were tested on the owner's photo and on renders made for the test. A single click mostly caught only a part of an area, a few strokes most of it. Parts of
   grey on grey are the hardest.
 - A model often comes with grey renders from all sides, a render with a false colour for each printed part, and painted renders from few sides or none. Areas are then outlined where
-  they are seen best, and their colours come from another picture or a paint (FR-014).
+  they are seen best, and their colours come from another picture, often one found on the internet, or a paint (FR-014).
 - The owner paints from the renders supplied with a model, guesses some colours, and paints over what does not fit. So a recipe can be changed at any time, also for a
   done step, and no picture has to be exact.
 - Pictures are what the user has: renders, box art and photos. Showing a 3D model file (STL) in the app and using it as a picture is a separate feature after this one. STL

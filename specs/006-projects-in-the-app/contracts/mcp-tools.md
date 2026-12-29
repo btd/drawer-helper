@@ -40,6 +40,28 @@ Take back the last change of a project. Called again, it brings the change back.
 
 Deleting cannot be taken back.
 
+## Colour by picture and point
+
+A colour in `colours` of an area may be given as a place in a picture instead of a value:
+
+```json
+{ "project": "Knight", "revision": "…", "pictures": [ { "label": "found", "file": "/pictures/cape.jpg" } ],
+  "areas": [ { "name": "cloak", "colours": { "base": { "picture": "found", "at": [0.42, 0.31] } } } ] }
+```
+
+| Input | Meaning |
+| :---- | :---- |
+| `picture` | Label of a picture of the project or of this call. May be missing if there is only one |
+| `at` | Required. `[x, y]` as fractions from 0 to 1 of the upright picture |
+
+`recipe_find` takes it as `point` of a target, in place of `colour` or `paint`: `{ "point": { "picture": "/pictures/cape.jpg", "at": [0.42, 0.31] } }`. There `picture` is a full path and
+required.
+
+The colour is the one that the app reads at this point: the middle of a small square, without correction for light. It is saved as a value, so files do not change. The
+result names the colour that was read, and an image shows the picture with the place marked. `reference_plan` and `project_save` use the same input for areas and accept it too.
+
+**Errors**: unknown label; `at` missing or outside 0 to 1; a file that cannot be opened, as for all pictures.
+
 ## Changed
 
 | Tool | Change |
@@ -47,6 +69,7 @@ Deleting cannot be taken back.
 | `project_save` | `areas` may be missing or empty if there is at least one picture. The text then says how to add areas |
 | `project_open`, `project_list` | A project without areas: "no areas yet". No plan picture; the pictures of the project instead, so that the agent can outline |
 | `project_replan` | `remove_areas` may name all areas |
+| `project_replan`, `reference_plan`, `project_save`, `recipe_find` | A colour may be given as a picture and a point, see above |
 | `project_replan` | New input `rename_areas`: list of `name` and `new_name`. Recipes, notes and progress stay. Until now an area could not be renamed |
 | `project_replan` | New input `keep`: `true` with `use_shelf`: the user saw the changes and keeps the recipes. Saves only that. Not together with other changes |
 | `project_replan` | Each entry of `changes` has `declined`: the user already kept the recipe instead of this one. The text puts them last |
@@ -59,7 +82,7 @@ Deleting cannot be taken back.
 | :---- | :---- | :---- | :---- |
 | Create a project from pictures | New project | `project_save` | new: without areas |
 | Add an area, correct outline, name, surface, colours | Outline, edit area | `project_replan` | new |
-| Colour from another picture or a paint | Edit area, step | `project_replan` with `colours` or `paint` | new |
+| Colour from another picture or a paint | Outline, edit area, step | `project_replan` with `colours` (picture and point) or `paint` | new |
 | Remove areas, change their order | Edit area, project settings | `project_replan` | new: the last one |
 | Mark steps, notes, name, finished, pictures | Area, project settings | `project_update` | new |
 | Choose a ready recipe, use an own mix | Step, mixing | `project_update` | new |
@@ -68,7 +91,7 @@ Deleting cannot be taken back.
 | Take back the last change | Undo | `project_undo` | new |
 | Delete a project | Project settings | `project_delete` | new |
 | Shopping list | Shopping list | `project_shopping` | new |
-| Recipes for any colour | Mix a colour | `recipe_find` | new: colour |
+| Recipes for any colour | Mix a colour | `recipe_find` | new: picture and point, paint, code |
 | Correct a paint, colour by hand | Paint, correct | `shelf_update` | new |
 | Brightness of areas | Black and white | `project_open` | same `alike` |
 

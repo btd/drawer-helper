@@ -70,6 +70,9 @@ This works today together with outlines in another picture **[code]**, so no fil
 
 - **Base**: shadow and highlight that are not given are worked out from it **[code]**. So they follow a new base, and the app shows all three.
 - **Shadow or highlight**: only this step changes.
+- **Found pictures**: the owner and an agent looked for pictures on the internet and picked colours in them **[user]**. So a picture can be added where the colour is chosen.
+- **For the agent**: outlining a small area with `reference_plan` groups the pixels into tones, which is another calculation than `area_around` **[code]**. So the tools take a picture and a
+  point and use the same function as the app.
 - **A paint** gives its colour to the step. A paint that cannot be mixed is given to the area as `paint` and becomes its only step **[code]**.
 
 ## 4. A project without areas

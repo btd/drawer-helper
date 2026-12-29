@@ -17,7 +17,8 @@ Adds to the [contract of feature 005](../../005-desktop-painting-desk/contracts/
 | Shelf | "Mix a colour" | Mix a colour |
 | Paint | "Correct" | Correct a paint |
 
-"Back" and Escape lead to where the place was opened. Adding pictures is in project settings and beside the pictures of a project.
+"Back" and Escape lead to where the place was opened. Adding pictures is in project settings, beside the pictures of a project, and
+where a colour is chosen from a picture. There the added picture opens at once for pointing, and the outline stays.
 
 ## Outlining
 
