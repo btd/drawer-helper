@@ -17,7 +17,8 @@
   three views: paint, all steps and colours, pictures. Pictures are switched with one press, next to the recipe and in the large view.
 - Q: How should it look? → A: Modern, like the Zed editor: side bar, tabs, thin lines, compact status line, keys shown on controls. The behaviour
   follows proven patterns such as those of the Cloudscape design system, without copying it.
-- Q: Can the app be translated? → A: Yes. All its texts can be translated from the start. The first version contains English.
+- Q: Can the app be translated? → A: Yes. All its texts can be translated from the start. The first version contains English and Russian.
+- Q: Dark or light? → A: Dark only.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -280,6 +281,7 @@ change what is on screen.
 - **FR-036**: After a mark or undo, the keyboard focus MUST stay on the control for marking. Otherwise the focus MUST move only when the user moves it.
 - **FR-037**: Every text of the app MUST be translatable, including differences between colours, states, shelf changes, errors, plurals, numbers and
   dates. Adding a language MUST need only its texts, no change to the app's behaviour.
+  English and Russian MUST be complete in the first version, with the right Russian plural forms.
 - **FR-038**: The app MUST use the language of the system if it has it, otherwise English. The user MUST be able to choose another one, and
   the app MUST remember it. A text that is missing in a language MUST appear in English.
 - **FR-039**: Paint names, codes, and texts written by the user or agent, such as names of projects and areas and notes, MUST be shown as they are.
@@ -325,7 +327,7 @@ change what is on screen.
 - The user mainly runs the app on Windows. In WSL they start the Windows program, so that both use the same shelf.
 - There is one look, dark neutral grey, whatever theme the system uses, because the surroundings change how a paint colour appears.
 - Colours are shown for a normal screen (sRGB). The screen is not calibrated by the app.
-- The first version contains English only. Languages are written from left to right.
+- The first version contains English and Russian. Further languages are written from left to right.
 - One project is open at a time in one window.
 - The app is built for Windows and Linux, but checked on macOS first. A check on Windows follows when a machine is available, together with the
   open check of the existing program.
