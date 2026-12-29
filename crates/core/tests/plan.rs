@@ -1136,3 +1136,77 @@ fn one_picture_in_the_list_gives_the_same_plan_as_picture() {
     }
     assert_eq!(format!("{one:?}"), format!("{list:?}"));
 }
+
+#[test]
+fn a_colour_can_be_a_place_in_a_picture() {
+    let scene = scene();
+    let at = |x: f64, y: f64| json!({ "at": [x, y] });
+    let given = json!({ "name": "cape", "share": 0.3, "colours": { "base": at(0.25, 0.5) } });
+    let parts = [
+        (CLOAK, even(Lab::new(45.0, -2.0, -20.0))),
+        (ARMOUR, even(Lab::new(40.0, 25.0, 10.0))),
+    ];
+    let plan = scene.plan(&parts, json!([given]));
+    let cape = find(&plan, "cape");
+    let base = step(cape, Step::Base);
+    let read = base.original_colour.unwrap();
+    assert!(delta_e(read, Lab::new(45.0, -2.0, -20.0)) < 0.5);
+    assert_eq!(base.source, Source::Given);
+    for other in [Step::Shadow, Step::Highlight] {
+        assert_eq!(step(cape, other).source, Source::WorkedOut);
+    }
+
+    let [picture] = plan.points.as_slice() else {
+        panic!("one picture has points");
+    };
+    assert_eq!(picture.label, "reference");
+    let [point] = picture.points.as_slice() else {
+        panic!("one point");
+    };
+    assert_eq!(point.name, "cape base");
+    assert_eq!(point.at, [0.25, 0.5]);
+    assert_eq!(point.colour, read);
+
+    // The result is the same as with the colour itself.
+    let value = json!({ "lab": [read.l, read.a, read.b] });
+    let given = json!({ "name": "cape", "share": 0.3, "colours": { "base": value } });
+    let same = scene.plan(&parts, json!([given]));
+    assert!(same.points.is_empty());
+    assert_eq!(
+        step(find(&same, "cape"), Step::Base).planned_colour,
+        base.planned_colour
+    );
+}
+
+#[test]
+fn explains_points_it_cannot_read() {
+    let scene = scene();
+    let parts = [(CLOAK, even(Lab::new(45.0, -2.0, -20.0)))];
+    for (colour, expected) in [
+        (
+            json!({ "picture": "back", "at": [0.5, 0.5] }),
+            "no picture \"back\". Use one of: reference",
+        ),
+        (json!({ "picture": "reference" }), "no point"),
+        (json!({ "at": [0.5] }), "from 0 to 1"),
+        (json!({ "at": [0.5, 1.5] }), "from 0 to 1"),
+        (json!({ "at": [0.5, 0.5], "side": 3 }), "side"),
+        (json!({ "at": [0.5, 0.5], "picture": 3 }), "label"),
+    ] {
+        let good = area("cloak", CLOAK);
+        let bad = json!({ "name": "cape", "colours": { "highlight": colour } });
+        let error = scene.try_plan(&parts, json!([good, bad])).unwrap_err();
+        assert!(error.starts_with("cape highlight: "), "{error}");
+        assert!(error.contains(expected), "{error}");
+    }
+
+    let file = scene.draw(&parts);
+    let other = picture(scene.dir.path(), "other.png", (60, 60), &parts);
+    let request = json!({
+        "pictures": [{ "label": "front", "file": file }, { "label": "side", "file": other }],
+        "areas": [{ "name": "cape", "colours": { "base": { "at": [0.5, 0.5] } } }],
+    });
+    let request = serde_json::from_value(request).unwrap();
+    let error = plan(&KubelkaMunk, &scene.paints, &request).unwrap_err();
+    assert!(error.contains("front, side"), "{error}");
+}

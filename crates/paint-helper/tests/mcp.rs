@@ -1679,3 +1679,51 @@ async fn rough_colours_are_marked_and_give_way_to_better_ones() {
         .await;
     assert!(late.text.contains("not used for"), "{}", late.text);
 }
+
+#[tokio::test]
+async fn finds_a_recipe_for_a_place_in_a_picture() {
+    let session = with_paints(&SHELF).await;
+    let file = knight(&session);
+    let point = |picture: &str, at: Value| json!({ "point": { "picture": picture, "at": at } });
+    let mut belt = point(&file, json!([0.7, 0.95]));
+    belt["name"] = json!("belt");
+    let answer = session.find(json!([belt])).await;
+    let read = &answer.data["points"][0];
+    assert_eq!(read["name"], "belt");
+    assert_eq!(read["picture"], "knight.png");
+    assert_eq!(answer.formats, ["image/png", "image/jpeg"]);
+    assert!(answer.text.contains("[0.7, 0.95] of knight.png"));
+
+    let colour = read["hex"].clone();
+    let same = session.find(json!([{ "colour": colour }])).await;
+    assert_eq!(
+        answer.data["results"][0]["recommended"]["ingredients"],
+        same.data["results"][0]["recommended"]["ingredients"]
+    );
+    assert_eq!(same.data["points"], Value::Null);
+
+    // Two places in one picture share its image.
+    let both = json!([
+        point(&file, json!([0.2, 0.5])),
+        point(&file, json!([0.7, 0.95]))
+    ]);
+    let both = session.find(both).await;
+    assert_eq!(both.data["points"].as_array().unwrap().len(), 2);
+    let jpegs = both.formats.iter().filter(|f| *f == "image/jpeg");
+    assert_eq!(jpegs.count(), 1);
+
+    let mut two = point(&file, json!([0.5, 0.5]));
+    two["colour"] = json!("#fff");
+    for (target, expected) in [
+        (point("/nowhere/cape.jpg", json!([0.5, 0.5])), "cape.jpg"),
+        (point(&file, json!([0.5, -1])), "from 0 to 1"),
+        (json!({ "point": { "picture": file } }), "no point"),
+        (json!({ "point": { "at": [0.5, 0.5] } }), "full path"),
+        (two, "exactly one"),
+    ] {
+        let error = session
+            .fails("recipe_find", json!({ "targets": [target] }))
+            .await;
+        assert!(error.contains(expected), "{error}");
+    }
+}

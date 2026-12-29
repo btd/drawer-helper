@@ -10,11 +10,13 @@ use crate::{
     advice::predict,
     catalogue::ResolvedPaint,
     colour::{Colour, delta_e},
+    message::PictureProblem,
     mixer::PigmentMixer,
     plan::{
-        NotPlanned, PictureInput, Pictures, PlanArea, PlanStep, SavedShare, Step, check_names,
-        measure, problems, same_name, solve_areas,
+        Labelled, NotPlanned, PictureInput, Pictures, PlanArea, PlanStep, SavedShare, Step,
+        check_names, measure, problems, same_name, solve_areas,
     },
+    point::{PointPicture, read_points},
     project::{Declined, Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
     projects::{OpenedPicture, Stored, lost},
 };
@@ -121,6 +123,8 @@ pub struct Replanned {
     pub opened: Vec<OpenedPicture>,
     /// Former and new names of areas.
     pub renamed: Vec<(String, String)>,
+    /// Pictures with places that colours were read from.
+    pub points: Vec<PointPicture>,
     /// Steps of newly planned and removed areas. Steps that stay the same are left out.
     pub changes: Vec<StepChange>,
 }
@@ -236,8 +240,19 @@ pub fn replan<M: PigmentMixer>(
     let mut entries = entries(project, change, &pictures, &removed)?;
     let renamed = rename(project, &mut entries, &change.rename_areas)?;
     sort(&mut entries, &change.order)?;
-    let inputs: Vec<PlanArea> = entries.iter().map(|e| e.input.clone()).collect();
+    let mut inputs: Vec<PlanArea> = entries.iter().map(|e| e.input.clone()).collect();
     check_names(&inputs)?;
+    let open = |labelled: &Labelled| {
+        let saved = project.pictures.iter().find(|p| p.id == labelled.id);
+        match (&labelled.picture, saved) {
+            (Err(PictureProblem::Skipped), Some(saved)) => stored.open_picture(saved),
+            _ => labelled.picture.clone(),
+        }
+    };
+    let points = read_points(&mut inputs, &mut pictures, open)?;
+    for (entry, input) in entries.iter_mut().zip(&inputs) {
+        entry.input.clone_from(input);
+    }
 
     let is_used = |label: &str| {
         let mut own = inputs.iter().filter(|i| !i.outlines.is_empty());
@@ -249,16 +264,9 @@ pub fn replan<M: PigmentMixer>(
         })
     };
     let used: Vec<bool> = pictures.list.iter().map(|p| is_used(&p.label)).collect();
-    for (labelled, _) in pictures
-        .list
-        .iter_mut()
-        .zip(&used)
-        .filter(|(_, used)| **used)
-    {
-        let saved = project.pictures.iter().find(|p| p.id == labelled.id);
-        if let Some(saved) = saved.filter(|_| labelled.picture.is_err()) {
-            labelled.picture = stored.open_picture(saved);
-        }
+    let used_ones = pictures.list.iter_mut().zip(&used).filter(|(_, u)| **u);
+    for (labelled, _) in used_ones {
+        labelled.picture = open(labelled);
     }
 
     let saved: Vec<Option<SavedShare>> = entries.iter().map(Entry::saved_share).collect();
@@ -333,6 +341,7 @@ pub fn replan<M: PigmentMixer>(
         project,
         pictures,
         renamed,
+        points,
         changes,
     })
 }

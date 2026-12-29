@@ -8,6 +8,7 @@ use paint_core::{
     mixer::KubelkaMunk,
     photo::Picture,
     plan::{PictureInput, PlanArea, PlanRequest, PlanStep, plan_in},
+    point::read_points,
     project::{
         Marked, OwnRecipe, Project, ProjectPicture, Shelf, ShelfChange, StepAt, StepRef, View,
     },
@@ -24,10 +25,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    Answer, JPEG, PaintServer, area_data, area_pictures, plan_picture, recipe_data, round,
-    shopping_data, step_data,
+    Answer, JPEG, PaintServer, add_points, area_data, area_pictures, plan_picture, point_pictures,
+    recipe_data, round, shopping_data, step_data,
 };
-use crate::text::projects as text;
+use crate::text::{projects as text, with_points};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -334,13 +335,14 @@ fn save(shelf: &ShelfStore, projects: &ProjectStore, input: SaveInput) -> Result
     projects
         .check_new(&input.name, replace.as_ref())
         .map_err(|e| e.to_string())?;
-    let request = PlanRequest {
+    let mut request = PlanRequest {
         picture: input.picture,
         pictures: input.pictures,
         areas: input.areas,
     };
     let paints = shelf.paints().map_err(|e| e.to_string())?;
-    let pictures = request.open()?;
+    let mut pictures = request.open()?;
+    let points = read_points(&mut request.areas, &mut pictures, |p| p.picture.clone())?;
     let note = input.note.as_deref();
     let mut project = if request.areas.is_empty() {
         Project::without_areas(&input.name, note, &pictures)?
@@ -359,10 +361,14 @@ fn save(shelf: &ShelfStore, projects: &ProjectStore, input: SaveInput) -> Result
         .save_new(project, &pictures, replace.as_ref())
         .map_err(|e| e.to_string())?;
     let view = stored.project.view(&KubelkaMunk, &shelf, &[]);
-    Ok(Answer::new(
-        text::saved(&view, &stored.revision, &pictures.same, replace.is_some()),
-        saved_data(&view, &stored.revision, &pictures.same),
-    ))
+    let text = text::saved(&view, &stored.revision, &pictures.same, replace.is_some());
+    let mut data = saved_data(&view, &stored.revision, &pictures.same);
+    add_points(&mut data, &points);
+    Ok(Answer {
+        text: with_points(text, &points),
+        data,
+        images: point_pictures(&points)?,
+    })
 }
 
 /// Only what is needed to compare the saved recipes with the planned ones: agents move large results
@@ -521,15 +527,15 @@ fn change_plan(
     let renamed = renamed.map(|(name, new)| json!({ "name": name, "new_name": new }));
     data["renamed"] = renamed.collect();
     data["same_pictures"] = json!(new.pictures.same);
+    add_points(&mut data, &new.points);
+    let mut images = images(&view, open_picture, &project)?;
+    images.extend(point_pictures(&new.points)?);
+    let project = text::project(&view, &revision);
+    let text = text::replanned(&new, &project, input.preview, input.keep);
     Ok(Answer {
-        text: text::replanned(
-            &new,
-            &text::project(&view, &revision),
-            input.preview,
-            input.keep,
-        ),
+        text: with_points(text, &new.points),
         data,
-        images: images(&view, open_picture, &project)?,
+        images,
     })
 }
 

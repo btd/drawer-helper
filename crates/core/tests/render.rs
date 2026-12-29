@@ -7,10 +7,12 @@ use paint_core::{
     colour::{Colour, Lab, screen_hex},
     measure::Measurement,
     mixer::KubelkaMunk,
+    photo::Picture,
     plan::{PaintPlan, plan},
+    point::{Point, PointPicture},
     render::{
         area_outlines_svg, area_picture, check_picture, colour_sheet_svg, comparison_svg,
-        outlines_svg, overview_svg, plan_svg, to_png,
+        outlines_svg, overview_svg, plan_svg, point_picture, points_svg, to_png,
     },
 };
 
@@ -463,5 +465,49 @@ fn a_viewed_picture_is_reduced_but_never_enlarged() {
         let jpeg = paint_core::render::view_picture(&picture).unwrap();
         let image = image::load_from_memory(&jpeg).unwrap();
         assert_eq!((image.width(), image.height()), shown);
+    }
+}
+
+#[test]
+fn the_point_picture_marks_and_names_every_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let blue = Lab::new(45.0, -2.0, -30.0);
+    let parts = [([0.0, 0.0, 1.0, 1.0], common::even(blue))];
+    let file = common::picture(dir.path(), "cape.png", (300, 600), &parts);
+    let picture = Picture::open(&file).unwrap();
+    let point = |name: &str, at| Point {
+        name: name.into(),
+        at,
+        colour: picture.colour_at(at).unwrap(),
+    };
+    let points = vec![
+        point("cape <base>", [0.5, 0.5]),
+        point("cape shadow", [0.5, 0.51]),
+        point("edge", [1.0, 0.0]),
+    ];
+    let shown = PointPicture {
+        label: "found".into(),
+        picture: picture.clone(),
+        points,
+    };
+    let svg = points_svg(&shown);
+    let text = labels(&svg);
+    for name in ["cape &lt;base&gt;", "cape shadow", "edge"] {
+        assert!(text.contains(name), "{name} missing in {text}");
+    }
+    assert!(svg.contains(&screen_hex(shown.points[0].colour)));
+
+    let image = image::load_from_memory(&point_picture(&shown).unwrap()).unwrap();
+    let (width, height) = (image.width(), image.height());
+    assert_eq!((width, height), (600, 1200));
+    // Names do not cover each other or leave the picture.
+    let boxes = numbers(&svg, "<rect class=\"name\"", ["x", "y", "width"]);
+    assert_eq!(boxes.len(), 3);
+    for (n, [x, y, wide]) in boxes.iter().enumerate() {
+        assert!(*x >= 0.0 && x + wide <= 600.0 && *y >= 0.0 && *y <= 1175.0);
+        for [other_x, other_y, other_wide] in &boxes[n + 1..] {
+            let apart = x + wide <= *other_x || other_x + other_wide <= *x;
+            assert!(apart || (y - other_y).abs() >= 25.0);
+        }
     }
 }

@@ -1302,3 +1302,74 @@ async fn declined_changes_are_remembered_for_both() {
         .await;
     has(&error, &["belongs to use_shelf"]);
 }
+
+#[tokio::test]
+async fn a_colour_comes_from_a_point_in_a_picture() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let given = |colour: Value| json!([{ "name": "cloak", "colours": { "base": colour } }]);
+    let more = json!({
+        "pictures": [{ "label": "found", "file": back(&session) }],
+        "areas": given(json!({ "picture": "found", "at": [0.42, 0.31] })),
+    });
+    let changed = session.change("project_replan", more).await;
+    let [point] = changed.data["points"].as_array().unwrap().as_slice() else {
+        panic!("one point");
+    };
+    assert_eq!(point["name"], "cloak base");
+    assert_eq!(point["picture"], "found");
+    assert_eq!(point["at"], json!([0.42, 0.31]));
+    let hex = point["hex"].as_str().unwrap();
+    has(
+        &changed.text,
+        &["cloak base: ", hex, "[0.42, 0.31] of found"],
+    );
+    assert_eq!(
+        changed.formats,
+        ["image/png", "image/jpeg", "image/jpeg"],
+        "plan, outlines, marked place"
+    );
+    let marked = image::load_from_memory(&changed.files[2]).unwrap();
+    assert_eq!((marked.width(), marked.height()), (1200, 400));
+    let base = &changed.data["areas"][0]["steps"][1];
+    assert_eq!(base["step"], "base");
+    assert_eq!(base["source"], "given");
+
+    let file = fs::read_to_string(session.folder().join("project.json")).unwrap();
+    assert!(!file.contains("\"at\""), "only the colour is saved");
+    let opened = session.open("Knight").await;
+    assert_eq!(opened.data["points"], Value::Null);
+    assert_eq!(opened.data["areas"], changed.data["areas"]);
+
+    for (colour, expected) in [
+        (
+            json!({ "picture": "top", "at": [0.5, 0.5] }),
+            "reference, found",
+        ),
+        (json!({ "at": [0.5, 0.5] }), "reference, found"),
+        (json!({ "picture": "found" }), "no point"),
+        (json!({ "picture": "found", "at": [0.5, 2] }), "from 0 to 1"),
+    ] {
+        let more = json!({ "areas": given(colour) });
+        let error = session.change_fails("project_replan", more).await;
+        has(&error, &["cloak base: ", expected]);
+    }
+}
+
+#[tokio::test]
+async fn a_plan_with_points_is_saved_as_it_was_planned() {
+    let session = painter().await;
+    let mut areas = areas();
+    areas[0]["colours"] = json!({ "base": { "at": [0.1, 0.5] }, "shadow": { "at": [0.2, 0.5] } });
+    let request = json!({ "picture": knight(&session), "areas": areas });
+    let planned = session.call("reference_plan", request.clone()).await;
+    assert_eq!(planned.formats, ["image/jpeg", "image/png", "image/jpeg"]);
+    assert_eq!(planned.data["points"].as_array().unwrap().len(), 2);
+
+    let named = with(request, json!({ "name": "Knight" }));
+    let saved = session.call("project_save", named).await;
+    assert_eq!(saved.data["points"], planned.data["points"]);
+    assert_eq!(saved.formats, ["image/jpeg"]);
+    let opened = session.open("Knight").await;
+    assert_eq!(recipes(&opened.data), recipes(&planned.data));
+}

@@ -11,6 +11,7 @@ pub mod mix;
 pub mod mixer;
 pub mod photo;
 pub mod plan;
+pub mod point;
 pub mod project;
 pub mod projects;
 pub mod reference;

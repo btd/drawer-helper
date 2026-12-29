@@ -222,7 +222,7 @@ pub(crate) fn saved_share(share: f64) -> f64 {
     ((share * 1e8).round() / 1e8).max(1e-8)
 }
 
-fn saved_colour(lab: Lab) -> Colour {
+pub(crate) fn saved_colour(lab: Lab) -> Colour {
     Colour::Lab([
         rounded(lab.l.clamp(0.0, 100.0)),
         rounded(lab.a),

@@ -12,6 +12,7 @@ use crate::{
     mix::{Compared, Mix},
     photo::{Area, Picture},
     plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface},
+    point::PointPicture,
 };
 
 const CELL: usize = 260;
@@ -273,6 +274,28 @@ impl Svg {
         line(0, 19, "#111111", title);
         for (n, text) in lines.iter().enumerate() {
             line(n + 1, 16, "#444444", text);
+        }
+    }
+
+    /// A name on a dark strip, with a box of a colour before it.
+    fn name(&mut self, [left, top, own]: [f64; 3], name: &str, text: &str, boxed: Option<Lab>) {
+        let before = if boxed.is_some() { NAME } else { 0.0 };
+        let (middle, base) = (left + (own + before) / 2.0, top + 19.0);
+        let name = escape(name);
+        writeln!(
+            self.body,
+            r##"<rect class="name" x="{left:.1}" y="{top:.1}" width="{own}" height="{NAME}" fill="#000" fill-opacity="0.75"/>
+<text x="{middle:.1}" y="{base:.1}" font-size="19" fill="{text}">{name}</text>"##
+        )
+        .expect("writing to a string");
+        if let Some(colour) = boxed {
+            let (x, y, side) = (left + 4.0, top + 4.0, NAME - 8.0);
+            let hex = screen_hex(colour);
+            writeln!(
+                self.body,
+                r##"<rect x="{x:.1}" y="{y:.1}" width="{side}" height="{side}" fill="{hex}" stroke="#FFF"/>"##
+            )
+            .expect("writing to a string");
         }
     }
 
@@ -677,35 +700,100 @@ pub fn area_outlines_svg(shown: &PlanPicture) -> String {
     }
     svg.body.push_str(&lines);
 
-    let mut taken: Vec<[f64; 4]> = Vec::new();
-    for (name, colour, [x, y]) in names {
-        const HEIGHT: f64 = 25.0;
-        let own = (14 + 11 * name.chars().count()) as f64;
-        let left = (x - own / 2.0).min(f64::from(width) - own).max(0.0);
-        let lowest = f64::from(height) - HEIGHT;
-        let is_free = |top: f64| {
-            let free = |t: &[f64; 4]| {
-                left + own <= t[0] || left >= t[2] || top + HEIGHT <= t[1] || top >= t[3]
-            };
-            (0.0..=lowest).contains(&top) && taken.iter().all(free)
-        };
-        let first = (y - HEIGHT / 2.0).clamp(0.0, lowest.max(0.0));
-        let top = (0..40)
-            .flat_map(|n| [f64::from(n), -f64::from(n)])
-            .map(|n| first + n * HEIGHT / 2.0)
-            .find(|top| is_free(*top))
-            .unwrap_or(first);
-        taken.push([left, top, left + own, top + HEIGHT]);
-        let (middle, base) = (left + own / 2.0, top + 19.0);
-        let name = escape(&name);
-        writeln!(
-            svg.body,
-            r##"<rect x="{left:.1}" y="{top:.1}" width="{own}" height="{HEIGHT}" fill="#000" fill-opacity="0.75"/>
-<text x="{middle:.1}" y="{base:.1}" font-size="19" fill="{colour}">{name}</text>"##
-        )
-        .expect("writing to a string");
+    let mut places = Places::new((width, height));
+    for (name, colour, place) in names {
+        svg.name(places.near(&name, place, 0.0), &name, colour, None);
     }
     svg.finish_on(width as usize, height as usize, "")
+}
+
+/// Height of a name on a picture.
+const NAME: f64 = 25.0;
+
+/// Finds room for names on a picture, so that they do not cover each other.
+struct Places {
+    size: [f64; 2],
+    taken: Vec<[f64; 4]>,
+}
+
+impl Places {
+    fn new((width, height): (u32, u32)) -> Self {
+        Self {
+            size: [f64::from(width), f64::from(height)],
+            taken: Vec::new(),
+        }
+    }
+
+    /// Left, top and width of the free place that is nearest above or below. `more` is width for
+    /// what stands beside the name.
+    fn near(&mut self, name: &str, [x, y]: [f64; 2], more: f64) -> [f64; 3] {
+        let own = (14 + 11 * name.chars().count()) as f64 + more;
+        let left = (x - own / 2.0).min(self.size[0] - own).max(0.0);
+        let lowest = self.size[1] - NAME;
+        let is_free = |top: f64| {
+            let free = |t: &[f64; 4]| {
+                left + own <= t[0] || left >= t[2] || top + NAME <= t[1] || top >= t[3]
+            };
+            (0.0..=lowest).contains(&top) && self.taken.iter().all(free)
+        };
+        let first = (y - NAME / 2.0).clamp(0.0, lowest.max(0.0));
+        let top = (0..40)
+            .flat_map(|n| [f64::from(n), -f64::from(n)])
+            .map(|n| first + n * NAME / 2.0)
+            .find(|top| is_free(*top))
+            .unwrap_or(first);
+        self.taken.push([left, top, left + own, top + NAME]);
+        [left, top, own]
+    }
+}
+
+/// The picture with every point marked and named. The box beside a name has the colour there.
+pub fn points_svg(shown: &PointPicture) -> String {
+    let frame = point_frame(&shown.picture);
+    let (width, height) = frame.size();
+    let (across, down) = shown.picture.image.dimensions();
+    let mut svg = Svg::default();
+    let mut places = Places::new((width, height));
+    let mut names = Vec::new();
+    for point in &shown.points {
+        let [left, top, right, bottom] = shown.picture.area_around(point.at).0;
+        let [x, y] = [
+            (left + right) / 2.0 * f64::from(across) * frame.scale,
+            (top + bottom) / 2.0 * f64::from(down) * frame.scale,
+        ];
+        let radius = (right - left) * f64::from(across) * frame.scale / 2.0;
+        // A dark and a light ring can be seen on any colour.
+        for (colour, stroke) in [("#000", 6), ("#FFF", 2)] {
+            writeln!(
+                svg.body,
+                r#"<circle cx="{x:.1}" cy="{y:.1}" r="{radius:.1}" fill="none" stroke="{colour}" stroke-width="{stroke}"/>"#
+            )
+            .expect("writing to a string");
+        }
+        places
+            .taken
+            .push([x - radius, y - radius, x + radius, y + radius]);
+        names.push((point, [x, y]));
+    }
+    for (point, place) in names {
+        let at = places.near(&point.name, place, NAME);
+        svg.name(at, &point.name, "#FFF", Some(point.colour));
+    }
+    svg.finish_on(width as usize, height as usize, "")
+}
+
+/// The whole picture, so that the place can be recognised.
+fn point_frame(picture: &Picture) -> Frame {
+    let mut frame = Frame::new(picture, std::iter::empty());
+    let longest = f64::from(frame.width.max(frame.height));
+    frame.scale = (f64::from(PICTURE_WIDTH) / longest).min(ENLARGE);
+    frame
+}
+
+/// The picture with every point marked. JPEG.
+pub fn point_picture(shown: &PointPicture) -> Result<Vec<u8>, RenderError> {
+    let picture = point_frame(&shown.picture).cut(&shown.picture);
+    to_jpeg(&draw_over(&picture, &points_svg(shown))?)
 }
 
 /// The middle of the widest part of the shapes, where a name fits best.

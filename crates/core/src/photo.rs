@@ -11,7 +11,7 @@ use std::{
 use image::{
     DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbImage, metadata::Orientation,
 };
-use palette::{LinSrgb, Srgb, convert::FromColorUnclamped};
+use palette::{FromColor, LinSrgb, Srgb, convert::FromColorUnclamped};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -155,6 +155,17 @@ impl Picture {
             [start, (start + share).min(1.0)]
         });
         Area([x[0], y[0], x[1], y[1]])
+    }
+
+    /// The colour around a point as it is in the picture, without correction for light.
+    pub fn colour_at(&self, point: [f64; 2]) -> Result<Lab, AreaProblem> {
+        if !point.iter().all(|v| (0.0..=1.0).contains(v)) {
+            let [x, y] = point;
+            return Err(AreaProblem::Invalid(Area([x, y, x, y])));
+        }
+        let raw = self.sample(&self.area_around(point))?.raw;
+        let [r, g, b] = raw.map(|v| v / 255.0);
+        Ok(Lab::from_color(Srgb::new(r, g, b).into_linear()))
     }
 
     /// The upright picture, at most `longest` pixels on its longer side.

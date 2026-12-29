@@ -12,8 +12,9 @@ use paint_core::{
     measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
     mix::{Compared, try_mix},
     mixer::KubelkaMunk,
-    photo::Area,
+    photo::{Area, Picture},
     plan::{AreaPlan, PaintPlan, PlanRequest, PlanStep, Step, plan},
+    point::{Point, PointPicture, add_point, read_at, read_colour as colour_at},
     project::{OwnIngredient, Shelf, StepAt},
     projects::ProjectStore,
     render,
@@ -40,7 +41,7 @@ pub struct RecipeFindInput {
     targets: Vec<TargetInput>,
 }
 
-/// Give exactly one of colour or paint.
+/// Give exactly one of colour, paint or point.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct TargetInput {
@@ -53,6 +54,22 @@ struct TargetInput {
     /// A known paint to match, owned or not.
     #[serde(default)]
     paint: Option<PaintRef>,
+    /// The colour at a place in a picture, without correction for light.
+    #[serde(default)]
+    point: Option<PointInput>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(extend("required" = ["picture", "at"]))]
+struct PointInput {
+    /// Full path of a JPEG, PNG or WebP file on the user's computer.
+    #[serde(default)]
+    picture: Option<PathBuf>,
+    /// [x, y] as fractions from 0 to 1 of the upright picture.
+    #[serde(default)]
+    #[schemars(with = "Vec<f64>")]
+    at: Option<Value>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -840,9 +857,10 @@ fn recipe_find(store: &ShelfStore, input: RecipeFindInput) -> Result<Answer, Str
     let paints = store.paints().map_err(|e| e.to_string())?;
     let mut targets = Vec::new();
     let mut errors = Vec::new();
+    let mut points = Vec::new();
     for (index, target) in input.targets.into_iter().enumerate() {
         let name = target.name.clone().filter(|n| !n.trim().is_empty());
-        match read_target(target, &paints) {
+        match read_target(target, name.as_deref(), &paints, &mut points) {
             Ok((wanted, label)) => targets.push(Target::new(name.unwrap_or(label), wanted)),
             Err(message) => {
                 errors.push((
@@ -871,27 +889,52 @@ fn recipe_find(store: &ShelfStore, input: RecipeFindInput) -> Result<Answer, Str
         .iter()
         .map(|svg| render::to_png(svg).map(|png| (png, PNG)))
         .collect();
+    let mut images = images.map_err(|e| e.to_string())?;
+    images.extend(point_pictures(&points)?);
+    let mut data = report_data(&report, &errors, &notes, several);
+    add_points(&mut data, &points);
     Ok(Answer {
-        text: text::report(&report, &errors, &notes, several),
-        data: report_data(&report, &errors, &notes, several),
-        images: images.map_err(|e| e.to_string())?,
+        text: text::with_points(text::report(&report, &errors, &notes, several), &points),
+        data,
+        images,
     })
 }
 
-/// The wanted colour, and a label for a target without a name.
-fn read_target(target: TargetInput, paints: &[ResolvedPaint]) -> Result<(Wanted, String), String> {
-    match (target.colour, target.paint) {
-        (Some(value), None) => {
+/// The wanted colour, and a label for a target without a name. A place in a picture is added to
+/// `points`.
+fn read_target(
+    target: TargetInput,
+    name: Option<&str>,
+    paints: &[ResolvedPaint],
+    points: &mut Vec<PointPicture>,
+) -> Result<(Wanted, String), String> {
+    match (target.colour, target.paint, target.point) {
+        (None, None, Some(PointInput { picture, at })) => {
+            let at = read_at(at.as_ref())?;
+            let file = picture.ok_or("the point has no picture. Give the full path of its file")?;
+            let picture = Picture::open(&file).map_err(|e| e.to_string())?;
+            let colour = colour_at(&picture, at)?;
+            let label = screen_hex(colour);
+            let point = Point {
+                name: name.unwrap_or(&label).to_owned(),
+                at,
+                colour,
+            };
+            add_point(points, &picture.file, &picture, point);
+            Ok((Wanted::Colour(colour), label))
+        }
+        (Some(value), None, None) => {
             let lab = Colour::parse(&value).map_err(|e| e.to_string())?.lab();
             Ok((Wanted::Colour(lab), screen_hex(lab)))
         }
-        (None, Some(wanted)) => {
+        (None, Some(wanted), None) => {
             let paint = advice::find_paint(paints, &wanted)?;
             Ok((Wanted::Paint(paint.clone()), paint.label()))
         }
-        _ => {
-            Err("give exactly one of colour or paint, for example {\"colour\": \"#2F6F73\"}".into())
-        }
+        _ => Err(
+            "give exactly one of colour, paint or point, for example {\"colour\": \"#2F6F73\"}"
+                .into(),
+        ),
     }
 }
 
@@ -1008,18 +1051,43 @@ fn reference_plan(store: &ShelfStore, input: &PlanRequest) -> Result<Answer, Str
     let plan = plan(&KubelkaMunk, &paints, input)?;
     let mut images = area_pictures(&plan)?;
     images.push(plan_picture(&plan)?);
+    images.extend(point_pictures(&plan.points)?);
+    let mut data = json!({
+        "areas": plan.areas.iter().map(area_data).collect::<Vec<_>>(),
+        "not_planned": plan.not_planned,
+        "same_pictures": plan.same_pictures,
+        "shopping_list": shopping_data(&plan.shopping_list),
+        "take_from_shelf": plan.take_from_shelf,
+        "alike": plan.alike,
+    });
+    add_points(&mut data, &plan.points);
     Ok(Answer {
-        text: text::plan(&plan),
-        data: json!({
-            "areas": plan.areas.iter().map(area_data).collect::<Vec<_>>(),
-            "not_planned": plan.not_planned,
-            "same_pictures": plan.same_pictures,
-            "shopping_list": shopping_data(&plan.shopping_list),
-            "take_from_shelf": plan.take_from_shelf,
-            "alike": plan.alike,
-        }),
+        text: text::with_points(text::plan(&plan), &plan.points),
+        data,
         images,
     })
+}
+
+/// Colours that were read from pictures. Nothing is added if there are none.
+fn add_points(data: &mut Value, pictures: &[PointPicture]) {
+    let points = pictures.iter().flat_map(|picture| {
+        let one = |p: &Point| {
+            json!({
+                "name": p.name, "picture": picture.label, "at": p.at, "hex": screen_hex(p.colour),
+            })
+        };
+        picture.points.iter().map(one)
+    });
+    let points: Vec<Value> = points.collect();
+    if !points.is_empty() {
+        data["points"] = json!(points);
+    }
+}
+
+/// One for each picture that colours were read from.
+fn point_pictures(pictures: &[PointPicture]) -> Result<Vec<Image>, String> {
+    let draw = |p| Ok((render::point_picture(p).map_err(|e| e.to_string())?, JPEG));
+    pictures.iter().map(draw).collect()
 }
 
 type Image = (Vec<u8>, &'static str);

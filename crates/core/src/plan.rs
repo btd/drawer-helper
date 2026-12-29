@@ -19,6 +19,7 @@ use crate::{
     message::PictureProblem,
     mixer::PigmentMixer,
     photo::Picture,
+    point::{ColourOrPoint, PointPicture, read_points},
     reference::{Outline, Reading, STEP_LIMIT, read_areas},
     solver::{self, Choice, Verdict},
 };
@@ -94,7 +95,8 @@ pub struct PlanArea {
     /// over.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outlines: Vec<Outline>,
-    /// Colours the user wants instead of those in the picture. Never your own estimate.
+    /// Colours the user wants instead of those in the picture, as values or as places in a picture.
+    /// Never your own estimate.
     #[serde(default, skip_serializing_if = "StepColours::is_empty")]
     pub colours: StepColours,
     /// A known paint to use. A mixable one is the base colour. One that cannot be mixed, such as a
@@ -117,13 +119,13 @@ pub struct PlanArea {
 #[serde(deny_unknown_fields)]
 pub struct StepColours {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<Colour>")]
+    #[schemars(with = "Option<ColourOrPoint>")]
     pub shadow: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<Colour>")]
+    #[schemars(with = "Option<ColourOrPoint>")]
     pub base: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<Colour>")]
+    #[schemars(with = "Option<ColourOrPoint>")]
     pub highlight: Option<Value>,
 }
 
@@ -274,6 +276,8 @@ pub struct PaintPlan {
     pub pictures: Vec<PlanPicture>,
     /// Pictures that were given twice.
     pub same_pictures: Vec<SamePicture>,
+    /// Pictures with places that colours were read from.
+    pub points: Vec<PointPicture>,
     pub areas: Vec<AreaPlan>,
     pub not_planned: Vec<NotPlanned>,
     pub shopping_list: ShoppingList,
@@ -390,25 +394,41 @@ impl Pictures {
         labels.join(", ")
     }
 
-    /// The picture that an area is measured in. `None` if it has no outlines.
-    fn place(&self, area: &PlanArea) -> Result<Option<usize>, String> {
-        if area.outlines.is_empty() {
-            return Ok(None);
-        }
-        match (&area.picture, self.list.len()) {
-            (Some(label), _) => self.find(label).map(Some).ok_or_else(|| {
+    /// The picture with this label, or the only one. `none` and `unclear` say what is wrong without
+    /// a label.
+    pub(crate) fn named(
+        &self,
+        label: Option<&str>,
+        none: &str,
+        unclear: &str,
+    ) -> Result<usize, String> {
+        match (label, self.list.len()) {
+            (Some(label), _) => self.find(label).ok_or_else(|| {
                 format!(
                     "there is no picture \"{label}\". Use one of: {}",
                     self.labels()
                 )
             }),
-            (None, 1) => Ok(Some(0)),
-            (None, 0) => Err("it has outlines, but there is no picture".into()),
+            (None, 1) => Ok(0),
+            (None, 0) => Err(none.into()),
             (None, _) => Err(format!(
-                "it does not say which picture its outlines belong to. Set picture to one of: {}",
+                "{unclear}. Set picture to one of: {}",
                 self.labels()
             )),
         }
+    }
+
+    /// The picture that an area is measured in. `None` if it has no outlines.
+    fn place(&self, area: &PlanArea) -> Result<Option<usize>, String> {
+        if area.outlines.is_empty() {
+            return Ok(None);
+        }
+        let place = self.named(
+            area.picture.as_deref(),
+            "it has outlines, but there is no picture",
+            "it does not say which picture its outlines belong to",
+        )?;
+        Ok(Some(place))
     }
 }
 
@@ -436,11 +456,15 @@ pub fn plan<M: PigmentMixer>(
     request: &PlanRequest,
 ) -> Result<PaintPlan, String> {
     check_areas(&request.areas)?;
-    let pictures = request.open()?;
-    plan_in(mixer, paints, &request.areas, &pictures)
+    let mut pictures = request.open()?;
+    let mut areas = request.areas.clone();
+    let points = read_points(&mut areas, &mut pictures, |label| label.picture.clone())?;
+    let mut plan = plan_in(mixer, paints, &areas, &pictures)?;
+    plan.points = points;
+    Ok(plan)
 }
 
-/// Plans with pictures that are already open.
+/// Plans with pictures that are already open and colours that are values.
 pub fn plan_in<M: PigmentMixer>(
     mixer: &M,
     paints: &[ResolvedPaint],
@@ -515,6 +539,7 @@ impl PaintPlan {
         Self {
             pictures,
             same_pictures: Vec::new(),
+            points: Vec::new(),
             alike: alike(&areas),
             take_from_shelf: take_from_shelf(&areas, paints),
             areas,
@@ -984,6 +1009,14 @@ impl Draft {
 }
 
 impl StepColours {
+    pub(crate) fn steps_mut(&mut self) -> [(Step, &mut Option<Value>); 3] {
+        [
+            (Step::Shadow, &mut self.shadow),
+            (Step::Base, &mut self.base),
+            (Step::Highlight, &mut self.highlight),
+        ]
+    }
+
     fn is_empty(&self) -> bool {
         *self == Self::default()
     }

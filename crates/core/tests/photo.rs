@@ -489,3 +489,18 @@ fn the_corrected_photo_shows_the_measured_colours() {
         }
     }
 }
+
+#[test]
+fn the_colour_at_a_point_is_the_uncorrected_one_around_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = Card::new()
+        .patch(cell(1, 1), [120, 60, 40])
+        .save(dir.path(), "card.png");
+    let picture = Picture::open(&file).unwrap();
+    let there = picture.colour_at([0.3, 0.3]).unwrap();
+    assert!(delta_e(there, lab([120, 60, 40])) < 0.01);
+    let corner = picture.colour_at([1.0, 1.0]).unwrap();
+    assert!(delta_e(corner, lab([225; 3])) < 0.01);
+    assert!(picture.colour_at([1.2, 0.5]).is_err());
+    assert!(picture.colour_at([f64::NAN, 0.5]).is_err());
+}

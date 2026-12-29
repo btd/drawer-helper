@@ -62,8 +62,8 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Colour by picture and point (FR-014, FR-027)
 
-- [ ] T073 Write tests in `crates/core/tests/plan.rs`, `crates/paint-helper/tests/projects.rs` and `crates/paint-helper/tests/mcp.rs`: a point gives the colour that `area_around` reads; a picture of the project and one of the same call; shadow and highlight follow a base; only the colour is saved; `recipe_find` with a point; the marked place in the image; all errors in contracts/mcp-tools.md, "Colour by picture and point"
-- [ ] T074 Implement it in `crates/core/src/photo.rs` and `crates/core/src/plan.rs`, following `data-model.md`, "Colour by picture and point", with the marked place in `crates/core/src/render.rs`, and add the input in `crates/paint-helper/src/mcp.rs`, `crates/paint-helper/src/mcp/projects.rs`, `crates/paint-helper/src/text.rs` and `crates/paint-helper/src/text/projects.rs`
+- [X] T073 Write tests in `crates/core/tests/plan.rs`, `crates/paint-helper/tests/projects.rs` and `crates/paint-helper/tests/mcp.rs`: a point gives the colour that `area_around` reads; a picture of the project and one of the same call; shadow and highlight follow a base; only the colour is saved; `recipe_find` with a point; the marked place in the image; all errors in contracts/mcp-tools.md, "Colour by picture and point"
+- [X] T074 Implement it in `crates/core/src/photo.rs` and `crates/core/src/plan.rs`, following `data-model.md`, "Colour by picture and point", with the marked place in `crates/core/src/render.rs`, and add the input in `crates/paint-helper/src/mcp.rs`, `crates/paint-helper/src/mcp/projects.rs`, `crates/paint-helper/src/text.rs` and `crates/paint-helper/src/text/projects.rs`
 
 ### App: saving changes
 

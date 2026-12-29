@@ -625,3 +625,41 @@ fn keeping_goes_alone_and_with_the_shelf() {
         assert!(error.contains(expected), "{change}: {error}");
     }
 }
+
+#[test]
+fn a_point_in_a_saved_or_new_picture_gives_a_colour() {
+    let knight = Knight::new();
+    let stored = knight.save_simple("Knight");
+    let base = |project: &Project| step(project, "cloak", Step::Base).original_colour.clone();
+    let colour =
+        |colour: Value| json!({ "areas": [{ "name": "cloak", "colours": { "base": colour } }] });
+
+    // The saved picture is not opened for outlines, so the point has to open it.
+    let new = knight.replan(&stored, colour(json!({ "at": [0.25, 0.5] })));
+    assert_eq!(new.points.len(), 1);
+    assert_eq!(new.points[0].label, "front");
+    let read = new.points[0].points[0].colour;
+    assert_eq!(base(&new.project).unwrap().lab(), read);
+    let input = serde_json::to_value(&area(&new.project, "cloak").input).unwrap();
+    assert_eq!(
+        input["colours"],
+        json!({ "base": { "lab": [read.l, read.a, read.b] } })
+    );
+
+    let mut change = colour(json!({ "picture": "found", "at": [0.5, 0.5] }));
+    change["pictures"] = json!([{ "label": "found", "file": knight.file("back.png") }]);
+    let new = knight.replan(&stored, change);
+    assert_eq!(new.points[0].label, "found");
+    assert_ne!(new.points[0].points[0].colour, read);
+    assert_eq!(new.project.pictures.len(), 2);
+
+    let unknown = colour(json!({ "picture": "top", "at": [0.5, 0.5] }));
+    let error = knight.try_replan(&stored, unknown).unwrap_err();
+    assert!(error.contains("no picture \"top\""), "{error}");
+
+    let copies = knight.projects().join(stored.folder()).join("pictures");
+    fs::remove_dir_all(copies).unwrap();
+    let error = knight.try_replan(&stored, colour(json!({ "at": [0.5, 0.5] })));
+    let error = error.unwrap_err();
+    assert!(error.starts_with("cloak base: "), "{error}");
+}

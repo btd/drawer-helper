@@ -11,6 +11,7 @@ use paint_core::{
     measure::{Measurement, Outcome, Tile, TileWarning},
     mix::{Compared, Mix},
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Surface, step_names},
+    point::PointPicture,
     shelf::{AddOutcome, Change, Updated},
     swatches::{PaintReadings, Photo, Restored, SavedPhoto},
 };
@@ -170,6 +171,25 @@ pub fn notes(report: &Report) -> Vec<String> {
         ));
     }
     notes
+}
+
+/// Adds the colours that were read from pictures.
+pub fn with_points(text: String, pictures: &[PointPicture]) -> String {
+    let lines = pictures.iter().flat_map(|picture| {
+        picture.points.iter().map(|point| {
+            let [x, y] = point.at;
+            let hex = screen_hex(point.colour);
+            format!("- {}: {hex} at [{x}, {y}] of {}", point.name, picture.label)
+        })
+    });
+    let lines: Vec<String> = lines.collect();
+    if lines.is_empty() {
+        return text;
+    }
+    format!(
+        "{text}\n\nColours read from pictures, marked in the last image of each picture:\n{}",
+        lines.join("\n")
+    )
 }
 
 pub fn report(
