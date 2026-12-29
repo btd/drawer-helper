@@ -29,6 +29,10 @@ use paint_core::{
 
 use crate::memory::{MemoryFile, MemoryProblem, Remember};
 
+mod change;
+
+pub use change::{Change, Changed, ProjectChange, Touched};
+
 /// How often the data folder is checked for changes by others.
 const LOOK: Duration = Duration::from_secs(1);
 /// Longer side of a picture in a project, and in the list of projects.
@@ -43,6 +47,10 @@ pub enum Ask {
     /// Also reads it again after every change, until another one is asked for.
     Project(String),
     CloseProject,
+    /// The number tells answers apart.
+    Change(u64, ProjectChange),
+    /// Takes back the change that led to this state.
+    Undo(u64, Arc<Stored>),
     /// Also reads it again after every change.
     Shelf,
     Add(Box<NewPaint>),
@@ -133,6 +141,16 @@ pub struct Loaded {
     pub view: Arc<View>,
 }
 
+impl Loaded {
+    fn new(stored: Stored, paints: &[ResolvedPaint]) -> Self {
+        let view = stored.project.view(&KubelkaMunk, &Shelf::new(paints), &[]);
+        Self {
+            stored: Arc::new(stored),
+            view: Arc::new(view),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PictureSize {
     Large,
@@ -147,6 +165,7 @@ pub enum Told {
     Projects(Outcome<Listing>),
     /// `None` when there is no such project any more.
     Project(String, Outcome<Option<Loaded>>),
+    Changed(u64, Outcome<Box<Changed>>),
     Picture(PictureKey, Result<RgbImage, PictureProblem>),
     /// Every known paint, also those that the user does not have.
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
@@ -352,6 +371,14 @@ impl Core {
                 self.open_project();
             }
             Ask::CloseProject => self.project = None,
+            Ask::Change(number, change) => {
+                let changed = self.change(&change);
+                self.changed(number, changed);
+            }
+            Ask::Undo(number, seen) => {
+                let undone = self.undo(&seen);
+                self.changed(number, undone);
+            }
             Ask::Shelf => {
                 self.shelf_shown = true;
                 self.read_shelf();
@@ -430,6 +457,13 @@ impl Core {
             }
             Ask::Again => self.again(),
         }
+    }
+
+    /// Told before what is read again, so that the app knows its own changes.
+    fn changed(&self, number: u64, outcome: Result<Changed, DataError>) {
+        let outcome = outcome.map(Box::new).map_err(Arc::new);
+        self.answers.send(Told::Changed(number, outcome));
+        self.again();
     }
 
     fn again(&self) {
@@ -539,11 +573,6 @@ impl Core {
         let Some(stored) = self.projects.open(folder)? else {
             return Ok(None);
         };
-        let paints: Vec<ResolvedPaint> = self.shelf.paints()?;
-        let view = stored.project.view(&KubelkaMunk, &Shelf::new(&paints), &[]);
-        Ok(Some(Loaded {
-            stored: Arc::new(stored),
-            view: Arc::new(view),
-        }))
+        Ok(Some(Loaded::new(stored, &self.shelf.paints()?)))
     }
 }

@@ -109,7 +109,9 @@ impl Desk {
                 text: words.get("memory-damaged"),
                 detail: Some(format!("{}: {}", problem.file, problem.detail)),
             },
-            Notice::ShelfNotSaved(failure) => words.data_error(&failure.0),
+            Notice::ShelfNotSaved(failure) | Notice::ProjectNotSaved(failure) => {
+                words.data_error(&failure.0)
+            }
             Notice::MemoryNotSaved(problem) => Told {
                 text: words.get("memory-failed"),
                 detail: Some(format!("{}: {}", problem.file, problem.detail)),

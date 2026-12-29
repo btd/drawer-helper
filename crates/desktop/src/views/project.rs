@@ -85,7 +85,7 @@ impl Desk {
             return div().flex_1().p_6().child(loading).into_any_element();
         };
         let areas = self.areas(open, width < NARROW, cx);
-        let recipes = self.recipes(open, loaded);
+        let recipes = self.recipes(open, loaded, cx);
         let page = div().flex_1().min_h_0().flex();
         if width >= WIDE {
             let recipes = look::scroller("recipes", &self.recipes, recipes)
@@ -285,11 +285,11 @@ impl Desk {
 
     // Recipes
 
-    fn recipes(&self, open: &Open, loaded: &Loaded) -> Div {
+    fn recipes(&self, open: &Open, loaded: &Loaded, cx: &mut Context<Self>) -> Div {
         let plan = &loaded.view.plan;
         let about = |note: &str| self.words.with("project-note", [("note", note.into())]);
         let project_note = loaded.view.note.as_deref().map(about).map(look::dim);
-        let list = column().gap_4().p_4();
+        let list = column().gap_4().p_4().children(self.last_change(open, cx));
         let Some(area) = plan.areas.get(open.chosen()) else {
             return list.children(project_note);
         };
@@ -304,6 +304,26 @@ impl Desk {
             .children(note)
             .children(steps)
             .children(project_note)
+    }
+
+    /// What the app changed last, until someone else changes the project.
+    fn last_change(&self, open: &Open, cx: &mut Context<Self>) -> Option<Div> {
+        let last = open.last()?;
+        let text = if last.undone {
+            self.words.get("taken-back")
+        } else {
+            self.words.changes(&last.did)
+        };
+        let undo = open.to_undo().map(|_| {
+            look::button("undo", self.words.get("undo"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.undo_change(window, cx)))
+        });
+        Some(
+            row()
+                .gap_3()
+                .child(look::text(text).flex_1())
+                .children(undo),
+        )
     }
 
     fn step(&self, loaded: &Loaded, area: &AreaPlan, step: &PlanStep, is_only: bool) -> Div {

@@ -35,7 +35,7 @@ pub mod work;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
 use state::{FormProblem, Goal, Notice, Place, Side, State};
 use words::{Language, Words, choose};
-use work::{Ask, PaintId, PictureKey, PictureSize, Told, Wake, Work};
+use work::{Ask, PaintId, PictureKey, PictureSize, ProjectChange, Told, Wake, Work};
 
 /// Not translated, because it is a name.
 pub const NAME: &str = "Paint Helper";
@@ -43,14 +43,14 @@ const SMALLEST: f32 = 480.0;
 /// How long the window must rest before its place is remembered.
 const REST: Duration = Duration::from_millis(500);
 
-/// Quit and find.
-const KEYS: [&str; 2] = if cfg!(target_os = "macos") {
-    ["cmd-q", "cmd-f"]
+/// Quit, find and undo.
+const KEYS: [&str; 3] = if cfg!(target_os = "macos") {
+    ["cmd-q", "cmd-f", "cmd-z"]
 } else {
-    ["ctrl-q", "ctrl-f"]
+    ["ctrl-q", "ctrl-f", "ctrl-z"]
 };
 
-actions!(desk, [Next, Previous, Quit, Find, Leave]);
+actions!(desk, [Next, Previous, Quit, Find, Leave, Undo]);
 
 enum Shown {
     Asked,
@@ -245,6 +245,7 @@ impl Desk {
                         self.remember_project();
                     }
                 }
+                Told::Changed(number, outcome) => self.state.changed(number, outcome),
                 Told::Picture(key, picture) => {
                     let shown = match picture {
                         Ok(picture) => Shown::Ready(Arc::new(on_screen(&picture))),
@@ -300,7 +301,9 @@ impl Desk {
             }
             Place::Refine => self.state.refine.as_ref().is_some_and(|r| r.is_waiting()),
         };
-        is_loading || self.pictures.values().any(|p| matches!(p, Shown::Asked))
+        is_loading
+            || self.state.is_saving()
+            || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
 
     /// Pictures that failed are tried again after a change.
@@ -419,6 +422,26 @@ impl Desk {
 
     pub fn pick_picture(&mut self, label: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.change(cx, window, |open| open.pick_picture(label));
+    }
+
+    pub fn change_project(&mut self, change: ProjectChange, cx: &mut Context<Self>) -> u64 {
+        let number = self.state.save();
+        self.work.ask(Ask::Change(number, change));
+        cx.notify();
+        number
+    }
+
+    /// Takes back the app's last change of the open project.
+    pub fn undo_change(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.state.place == Place::Project
+            && !self.state.is_saving()
+            && let Some(open) = &self.state.open
+            && let Some(stored) = open.to_undo().cloned()
+        {
+            let number = self.state.save();
+            self.work.ask(Ask::Undo(number, stored));
+            cx.notify();
+        }
     }
 
     pub fn open_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -683,6 +706,7 @@ pub fn prepare(cx: &mut App) {
         KeyBinding::new(KEYS[0], Quit, None),
         KeyBinding::new(KEYS[1], Find, None),
         KeyBinding::new("escape", Leave, None),
+        KeyBinding::new(KEYS[2], Undo, None),
     ]);
     // For the whole app, so they also work when nothing has the focus.
     cx.on_action(|_: &Next, cx| move_focus(cx, Window::focus_next));
@@ -706,6 +730,7 @@ fn listen(window: &Window, cx: &mut Context<Desk>) {
     };
     let find = on(cx.weak_entity(), Desk::find);
     let leave = on(cx.weak_entity(), Desk::leave);
+    let undo = on(cx.weak_entity(), Desk::undo_change);
     let quit = on(cx.weak_entity(), |desk, window, cx| {
         if desk.may_leave(Goal::Close, window, cx) {
             cx.quit();
@@ -720,6 +745,7 @@ fn listen(window: &Window, cx: &mut Context<Desk>) {
     App::on_action(cx, move |_: &Quit, cx| quit(cx));
     App::on_action(cx, move |_: &Find, cx| find(cx));
     App::on_action(cx, move |_: &Leave, cx| leave(cx));
+    App::on_action(cx, move |_: &Undo, cx| undo(cx));
 }
 
 fn move_focus(cx: &mut App, to: fn(&mut Window, &mut App)) {

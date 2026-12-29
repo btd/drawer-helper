@@ -67,9 +67,9 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### App: saving changes
 
-- [ ] T014 [P] Write tests in `crates/desktop/src/work.rs`: a change is applied to the newest state on disk; it is refused only if the area or step it touches has changed since it was opened; a failed save changes nothing; results in order
-- [ ] T015 Add requests for changing a project and taking a change back to `crates/desktop/src/work.rs`, following research.md section 9 (FR-037)
-- [ ] T016 Add the new places, the line with "Undo" and Ctrl+Z or Cmd+Z in `crates/desktop/src/state.rs`, `crates/desktop/src/lib.rs` and `crates/desktop/src/look.rs`, following `data-model.md`, "State of the app", "Place", "Undo" and "Entered but not saved". "Undo" shows only for the app's own last change and goes away with another revision. Tests in `crates/desktop/src/state.rs`
+- [X] T014 [P] Write tests in `crates/desktop/src/work.rs`: a change is applied to the newest state on disk; it is refused only if the area or step it touches has changed since it was opened; a failed save changes nothing; results in order
+- [X] T015 Add requests for changing a project and taking a change back to `crates/desktop/src/work.rs`, following research.md section 9 (FR-037)
+- [X] T016 Add the new places, the line with "Undo" and Ctrl+Z or Cmd+Z in `crates/desktop/src/state.rs`, `crates/desktop/src/lib.rs` and `crates/desktop/src/look.rs`, following `data-model.md`, "State of the app", "Place", "Undo" and "Entered but not saved". "Undo" shows only for the app's own last change and goes away with another revision. Tests in `crates/desktop/src/state.rs`
 
 **Checkpoint**: the agent can start a project without areas, rename areas, try mixes, keep recipes, take changes back and give a colour by picture and point. The app looks as before.
 

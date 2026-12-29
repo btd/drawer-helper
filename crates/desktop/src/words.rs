@@ -6,13 +6,14 @@ use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use paint_core::{
     catalogue::{ProductType, ResolvedPaint},
     colour::{Difference, Direction, Strength},
+    edit::Did,
     measure::TileWarning,
     message::{
         AreaProblem, MeasureWarning, Missing, NoMatch, PictureProblem, Problem, ReadingProblem,
         ReferenceProblem, TileProblem,
     },
     plan::Step,
-    project::ShelfChange,
+    project::{Marked, ShelfChange},
     projects::DataError,
 };
 use unic_langid::LanguageIdentifier;
@@ -266,6 +267,55 @@ impl Words {
                 self.with("change-bought", [("paint", paint.label().into())])
             }
             ShelfChange::ColourMoved(_) => self.get("change-moved"),
+        }
+    }
+
+    /// What was changed in a project.
+    pub fn changes(&self, did: &[Did]) -> String {
+        const MOST: usize = 2;
+        if did.len() > MOST {
+            return self.count("did-several", did.len());
+        }
+        let texts: Vec<_> = did.iter().map(|d| self.did(d)).collect();
+        texts.join(" ")
+    }
+
+    pub fn did(&self, did: &Did) -> String {
+        let named = |key, name: &str| self.with(key, [("name", name.into())]);
+        let either = |is: bool, yes, no| self.get(if is { yes } else { no });
+        match did {
+            Did::PictureRemoved(label) => named("did-picture-removed", label),
+            Did::PictureChanged { label, .. } => named("did-picture-changed", label),
+            Did::PictureAdded { label, .. } => named("did-picture-added", label),
+            Did::SamePicture(same) => named("did-same-picture", &same.kept_as),
+            Did::Recipe { at, .. } => {
+                let step = self.step(at.step).into();
+                self.with(
+                    "did-recipe",
+                    [("area", at.area.as_str().into()), ("step", step)],
+                )
+            }
+            Did::Kept { kept, .. } => either(*kept, "did-kept", "did-not-kept"),
+            Did::Marked { steps, done } => {
+                let name = |m: &Marked| format!("{} – {}", m.at.area, self.step(m.at.step));
+                let steps: Vec<_> = steps.iter().map(name).collect();
+                let key = if *done { "did-done" } else { "did-not-done" };
+                self.with(key, [("steps", self.list(&steps).into())])
+            }
+            Did::Note { removed, .. } => either(*removed, "did-note-removed", "did-note"),
+            Did::Renamed(name) => named("did-renamed", name),
+            Did::Finished(finished) => either(*finished, "did-finished", "did-reopened"),
+            Did::AreaAdded(name) => named("did-area-added", name),
+            Did::AreaRemoved(name) => named("did-area-removed", name),
+            Did::AreaChanged(name) => named("did-area-changed", name),
+            Did::AreaRenamed { former, name } => {
+                let args = [
+                    ("former", former.as_str().into()),
+                    ("name", name.as_str().into()),
+                ];
+                self.with("did-area-renamed", args)
+            }
+            Did::OrderChanged => self.get("did-order"),
         }
     }
 

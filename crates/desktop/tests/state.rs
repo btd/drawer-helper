@@ -7,6 +7,7 @@ use std::sync::Arc;
 use common::*;
 use paint_core::{
     catalogue::built_in,
+    edit::Did,
     mixer::KubelkaMunk,
     plan::Step,
     project::Shelf,
@@ -15,7 +16,7 @@ use paint_core::{
 use paint_desktop::{
     memory::MemoryProblem,
     state::{Notice, Place, State},
-    work::Loaded,
+    work::{Changed, Loaded},
 };
 
 fn load(stored: &Stored) -> Loaded {
@@ -94,6 +95,72 @@ fn a_removed_area_leads_to_the_first_one() {
     state.loaded(&stored.folder(), Ok(Some(load(&stored))));
     assert_eq!(state.notices, [Notice::AreaGone("pack".into())]);
     assert_eq!(state.open.unwrap().chosen(), 0);
+}
+
+fn done(stored: &Stored, did: Did) -> Box<Changed> {
+    Box::new(Changed {
+        did: vec![did],
+        loaded: load(stored),
+        undone: false,
+    })
+}
+
+#[test]
+fn a_change_of_the_app_is_no_news_and_can_be_taken_back() {
+    let knight = knight();
+    let stored = knight.save();
+    let mut state = opened(&stored);
+    assert!(state.open.as_ref().unwrap().to_undo().is_none());
+    let stored = change(&knight, &stored, |p| {
+        p.areas[0].input.name = "cape".into();
+        p.areas[0].steps[0].recipe.as_mut().unwrap().ingredients[0].drops += 1;
+    });
+    let renamed = Did::AreaRenamed {
+        former: "cloak".into(),
+        name: "cape".into(),
+    };
+    state.open.as_mut().unwrap().choose(0);
+    let number = state.save();
+    assert!(state.is_saving());
+    state.changed(number, Ok(done(&stored, renamed)));
+    state.loaded(&stored.folder(), Ok(Some(load(&stored))));
+    assert!(!state.is_saving() && state.notices.is_empty());
+    let open = state.open.as_ref().unwrap();
+    assert_eq!(open.area().unwrap().name(), "cape");
+    assert_eq!(open.to_undo().unwrap().revision, stored.revision);
+
+    let others = change(&knight, &stored, |p| p.note = Some("Mine".into()));
+    state.loaded(&stored.folder(), Ok(Some(load(&others))));
+    let open = state.open.as_ref().unwrap();
+    assert!(open.to_undo().is_none() && open.last().is_none());
+}
+
+#[test]
+fn a_change_taken_back_offers_nothing_more() {
+    let knight = knight();
+    let stored = knight.save();
+    let mut state = opened(&stored);
+    let mut undone = done(&stored, Did::OrderChanged);
+    undone.undone = true;
+    state.changed(1, Ok(undone));
+    let open = state.open.as_ref().unwrap();
+    assert!(open.last().is_some() && open.to_undo().is_none());
+    state.go(Place::Projects);
+    assert!(state.open.unwrap().last().is_none());
+}
+
+#[test]
+fn a_refused_change_is_told_until_the_next_one() {
+    let knight = knight();
+    let stored = knight.save();
+    let mut state = opened(&stored);
+    let error = Arc::new(DataError::Changed { file: "a".into() });
+    let number = state.save();
+    state.changed(number, Err(error));
+    assert!(matches!(state.notices[..], [Notice::ProjectNotSaved(_)]));
+    assert!(state.open.as_ref().unwrap().to_undo().is_none());
+    state.changed(2, Ok(done(&stored, Did::OrderChanged)));
+    assert_eq!(state.notices, []);
 }
 
 #[test]

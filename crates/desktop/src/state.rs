@@ -1,23 +1,27 @@
 //! What is shown: places, choices and messages. Knows no window and no files.
 
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashSet},
+    sync::Arc,
+};
 
 use paint_core::{
     advice::{TargetResult, Wanted},
     catalogue::{
         Lookup, PaintRef, ProductType, ResolvedPaint, by_last_digits, look_up, search_with,
     },
+    edit::Did,
     message::Missing,
     plan::{PlanStep, Step},
     project::{ProjectArea, ProjectPicture},
-    projects::{DataError, Listing},
+    projects::{DataError, Listing, Stored},
     shelf::{AddOutcome, Updated},
     swatches::{PaintReadings, Removed, Restored, SavedPhoto},
 };
 
 use crate::{
     memory::MemoryProblem,
-    work::{Loaded, Outcome, PaintId, can_be_replaced},
+    work::{Changed, Loaded, Outcome, PaintId, can_be_replaced},
 };
 
 mod refine;
@@ -44,6 +48,7 @@ pub enum Notice {
     MemoryDamaged(MemoryProblem),
     MemoryNotSaved(MemoryProblem),
     ShelfNotSaved(Failure),
+    ProjectNotSaved(Failure),
 }
 
 /// Why something failed. Equal only to itself.
@@ -71,6 +76,15 @@ pub enum Said {
     Restored,
     /// These paints have a newer measurement from the photo.
     NotRestored(Vec<String>),
+}
+
+/// What the app itself changed last in the open project.
+#[derive(Debug)]
+pub struct Last {
+    pub did: Vec<Did>,
+    pub undone: bool,
+    /// The project after it.
+    stored: Arc<Stored>,
 }
 
 /// What is wrong with a paint that is not in the catalogue.
@@ -129,6 +143,7 @@ pub struct Open {
     pub loaded: Option<Loaded>,
     /// Why it cannot be shown at the moment.
     pub error: Option<Arc<DataError>>,
+    last: Option<Last>,
     area: Option<String>,
     /// The picture the user picked instead of that of the area.
     picked: Option<String>,
@@ -144,9 +159,46 @@ pub struct State {
     pub shelf: ShelfView,
     pub refine: Option<Refine>,
     pub notices: Vec<Notice>,
+    /// Numbers of the changes that are being saved.
+    saving: BTreeSet<u64>,
+    asked: u64,
 }
 
 impl Open {
+    /// Gone as soon as someone else changes the project.
+    pub fn last(&self) -> Option<&Last> {
+        let now = &self.loaded.as_ref()?.stored.revision;
+        self.last.as_ref().filter(|l| l.stored.revision == *now)
+    }
+
+    /// The state to take back.
+    pub fn to_undo(&self) -> Option<&Arc<Stored>> {
+        self.last().filter(|l| !l.undone).map(|l| &l.stored)
+    }
+
+    /// Takes over a change of the app itself, which is no news for the user.
+    fn change(&mut self, changed: Changed) {
+        for did in &changed.did {
+            if let Did::AreaRenamed { former, name } = did
+                && self.area.as_ref() == Some(former)
+            {
+                self.area = Some(name.clone());
+            }
+            if let Did::PictureChanged { former, label, .. } = did
+                && self.picked.as_ref() == Some(former)
+            {
+                self.picked = Some(label.clone());
+            }
+        }
+        self.last = Some(Last {
+            did: changed.did,
+            undone: changed.undone,
+            stored: changed.loaded.stored.clone(),
+        });
+        self.loaded = Some(changed.loaded);
+        self.error = None;
+    }
+
     pub fn areas(&self) -> &[ProjectArea] {
         let loaded = self.loaded.as_ref();
         loaded.map_or(&[], |l| l.stored.project.areas.as_slice())
@@ -331,10 +383,46 @@ impl State {
         self.notices.retain(|n| {
             matches!(
                 n,
-                Notice::MemoryDamaged(_) | Notice::MemoryNotSaved(_) | Notice::ShelfNotSaved(_)
+                Notice::MemoryDamaged(_)
+                    | Notice::MemoryNotSaved(_)
+                    | Notice::ShelfNotSaved(_)
+                    | Notice::ProjectNotSaved(_)
             )
         });
         self.shelf.said = None;
+        if self.place == Place::Projects
+            && let Some(open) = &mut self.open
+        {
+            open.last = None;
+        }
+    }
+
+    // Changes of a project
+
+    /// A number for the next change.
+    pub fn save(&mut self) -> u64 {
+        self.asked += 1;
+        self.saving.insert(self.asked);
+        self.asked
+    }
+
+    pub fn is_saving(&self) -> bool {
+        !self.saving.is_empty()
+    }
+
+    pub fn changed(&mut self, number: u64, outcome: Outcome<Box<Changed>>) {
+        self.saving.remove(&number);
+        self.notices
+            .retain(|n| !matches!(n, Notice::ProjectNotSaved(_)));
+        match outcome {
+            Ok(changed) => {
+                let folder = changed.loaded.stored.folder();
+                if let Some(open) = self.open.as_mut().filter(|o| o.folder == folder) {
+                    open.change(*changed);
+                }
+            }
+            Err(error) => self.notify(Notice::ProjectNotSaved(Failure(error))),
+        }
     }
 
     // Shelf

@@ -52,6 +52,29 @@ change-moved = The colours of your paints have changed, so this mix now comes ou
 no-picture = No picture belongs to this area.
 picture-failed = This picture cannot be shown.
 
+# What the app changed in a project
+taken-back = The last change is taken back.
+did-several = { $count } changes are saved.
+did-picture-removed = The picture { $name } is removed.
+did-picture-changed = The picture { $name } is changed.
+did-picture-added = The picture { $name } is added.
+did-same-picture = This picture is in the project already. It is called { $name }.
+did-recipe = { $area } – { $step } has another recipe.
+did-kept = The recipe stays as it is.
+did-not-kept = The recipe may change with your shelf again.
+did-done = Done: { $steps }.
+did-not-done = No longer done: { $steps }.
+did-note = The note is saved.
+did-note-removed = The note is removed.
+did-renamed = The project is called { $name } now.
+did-finished = The project is finished.
+did-reopened = The project is open again.
+did-area-added = { $name } is added.
+did-area-removed = { $name } is removed.
+did-area-changed = { $name } is changed. Done steps and other areas keep their recipes.
+did-area-renamed = { $former } is called { $name } now.
+did-order = The areas have another order.
+
 # Shelf
 shelf = Shelf
 to-shelf = Go to your shelf
@@ -214,7 +237,7 @@ file-busy = Another program is saving to the data folder. Nothing was saved. Try
 request-refused = This was not possible, and nothing was changed.
 no-paint = No paint matches “{ $wanted }”. Check the code or name.
 several-paints = Several paints match “{ $wanted }”: { $paints }. Type the whole code.
-project-changed = { $project } was changed elsewhere. Nothing was changed.
+project-changed = { $project } was changed elsewhere, so nothing was saved. You see its newest state now.
 nothing-to-undo = There is no change of { $project } to take back.
 former-name-used = Another project is called { $project } now, so the change cannot be taken back. Rename that project first.
 nothing-to-save = There is nothing to save yet. Measure at least one paint.
