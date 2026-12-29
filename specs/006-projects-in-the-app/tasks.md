@@ -222,10 +222,10 @@ implementation and see them fail first. Add empty functions or types where neede
 - [X] T063 Go through both tables in the spec, "Agent interface", and the table in contracts/mcp-tools.md, "Parity", and add what no test in `crates/paint-helper/tests/parity.rs` covers (SC-008)
 - [X] T064 [P] Update `plugin/skills/paint-project/SKILL.md` (taking back, keeping recipes, renaming areas, projects without areas) and `plugin/skills/plan-miniature/SKILL.md` (trying a mix, a colour by picture and point, areas later in the app)
 - [X] T065 [P] Update `README.md`: starting a project in the app, taking back, the two new tools, and that the programs on Windows and in WSL are rebuilt before they use the same data folder
-- [ ] T066 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
-- [ ] T067 Compare today's shelf, recipes and projects of the real data folder (`~/paint-helper`) with T001, reading only; explain each difference
-- [ ] T068 Go through `specs/006-projects-in-the-app/quickstart.md`, "By hand in the app" and "With an agent", with a copy of the data in a separate folder, in English and Russian, and correct what is found
-- [ ] T069 Build `target/release/paint-helper` with `cargo build --release`, so that the plugin has the new tools
+- [X] T066 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
+- [X] T067 Compare today's shelf, recipes and projects of the real data folder (`~/paint-helper`) with T001, reading only; explain each difference
+- [X] T068 Go through `specs/006-projects-in-the-app/quickstart.md`, "By hand in the app" and "With an agent", with a copy of the data in a separate folder, in English and Russian, and correct what is found
+- [X] T069 Build `target/release/paint-helper` with `cargo build --release`, so that the plugin has the new tools
 - [ ] T070 (owner) Start projects in the app: recipes of the first area within 1 minute (SC-001), eight areas in 6 minutes (SC-002), as in `specs/006-projects-in-the-app/quickstart.md`
 - [ ] T071 (owner) Plan and paint one miniature without an agent (SC-010), as in `specs/006-projects-in-the-app/quickstart.md`
 - [ ] T072 (owner) Rebuild on Windows and check the app there, as in `specs/006-projects-in-the-app/quickstart.md`, together with T064 of `specs/005-desktop-painting-desk/tasks.md`

@@ -190,10 +190,10 @@ fn lists_50_projects_and_opens_one_with_large_pictures_in_time() {
 #[ignore = "needs a release build"]
 fn a_new_area_and_a_mix_are_there_at_once() {
     let mut paints = a_hundred_mixable_paints();
-    paints.truncate(OWNED);
-    for paint in &mut paints {
-        paint.owned = true;
+    for paint in paints.iter_mut().filter(|p| p.owned).skip(OWNED) {
+        paint.owned = false;
     }
+    assert_eq!(paints.iter().filter(|p| p.owned).count(), OWNED);
     let dir = tempfile::tempdir().unwrap();
     let tone = |l: f64| (Lab::new(l, 45.0, 25.0), 1.0 / 3.0);
     let whole = [0.0, 0.0, 1.0, 1.0];
@@ -208,11 +208,13 @@ fn a_new_area_and_a_mix_are_there_at_once() {
     let plan = plan_in(&KubelkaMunk, &paints, &request.areas, &opened).unwrap();
     let time = start.elapsed();
     println!("A new area: {time:?}");
-    assert_eq!(plan.areas[0].steps.len(), 3);
+    let steps = &plan.areas[0].steps;
+    assert!(steps.len() == 3 && steps.iter().all(|s| s.planned_colour.is_some()));
     assert!(time <= Duration::from_secs(1));
 
     let parts: Vec<OwnIngredient> = paints
         .iter()
+        .filter(|p| p.owned)
         .take(3)
         .map(|p| {
             serde_json::from_value(json!({ "paint": { "code": p.code }, "drops": 1 })).unwrap()
