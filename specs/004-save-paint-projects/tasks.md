@@ -140,8 +140,8 @@ step is the first one that is not done.
 
 - [X] T036 Add speed tests with 50 projects and with a project from 3 pictures of 12 megapixels to `crates/core/tests/performance.rs` (SC-004)
 - [X] T037 [P] Describe projects, several pictures and the `projects` folder in `README.md`, including backing it up
-- [ ] T038 Run all checks in `specs/004-save-paint-projects/quickstart.md` section 1, build for all three systems in `rust-toolchain.toml`, and add saving and opening a project from both Windows and WSL to section 3 of `specs/001-find-paint-recipe/quickstart.md`
-- [ ] T039 Walk through every row of `specs/004-save-paint-projects/quickstart.md` section 2 with an agent on a separate data folder, look at all pictures, compare with the UX in spec.md and fix differences
+- [X] T038 Run all checks in `specs/004-save-paint-projects/quickstart.md` section 1, build for all three systems in `rust-toolchain.toml`, and add saving and opening a project from both Windows and WSL to section 3 of `specs/001-find-paint-recipe/quickstart.md`
+- [X] T039 Walk through every row of `specs/004-save-paint-projects/quickstart.md` section 2 with an agent on a separate data folder, look at all pictures, compare with the UX in spec.md and fix differences
 - [ ] T040 (owner) Paint the first miniature from a saved project over at least two sessions (SC-007), and say what was wrong or awkward
 
 ---

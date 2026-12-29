@@ -38,7 +38,8 @@ Plan and save a new project.
 | `replace` | Optional. Revision of the project with this name to replace completely, with notes, progress and pictures |
 | `lose_done` | Needed with `replace` if that project has done steps |
 
-**Result**: the data of `project_open`, but no images. The text is short: name, number of areas and steps, paints to buy, and pictures kept once
+**Result**: `name`, `revision`, `progress`, `next`, `shopping_list`, `same_pictures`, and in `areas` only the recipe of each step, so that
+the agent can compare it with the planned one. No images. The text is short: name, number of areas and steps, paints to buy, and pictures kept once
 under another label. If an area cannot be planned, nothing is saved.
 
 ## `project_list`

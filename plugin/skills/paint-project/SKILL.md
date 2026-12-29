@@ -48,7 +48,8 @@ line. Keep it short, and never urge the user to buy optional paints.
 ## When the shelf changed
 
 Saved recipes never change by themselves. If the result names steps whose paints are missing, bought or measured
-differently, tell the user and offer to update.
+differently, tell the user and offer to update. "Update it" always means the steps below, never switching to a saved
+alternative: an alternative counts as the user's own choice, and later updates keep it.
 
 1. Call `project_replan` with `use_shelf: true` and `preview: true`. Show what would change. Nothing is saved yet.
 2. After a yes, call it again without `preview`.

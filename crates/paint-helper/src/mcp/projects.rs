@@ -339,12 +339,41 @@ fn save(shelf: &ShelfStore, projects: &ProjectStore, input: SaveInput) -> Result
         .save_new(project, &pictures, replace.as_ref())
         .map_err(|e| e.to_string())?;
     let view = stored.project.view(&KubelkaMunk, &shelf, &[]);
-    let mut data = project_data(&view, &stored.revision);
-    data["same_pictures"] = json!(pictures.same);
     Ok(Answer::new(
         text::saved(&view, &stored.revision, &pictures.same),
-        data,
+        saved_data(&view, &stored.revision, &pictures.same),
     ))
+}
+
+/// Only what is needed to compare the saved recipes with the planned ones: agents move large results
+/// out of the conversation.
+fn saved_data<S: serde::Serialize>(view: &View, revision: &str, same_pictures: &S) -> Value {
+    let step = |step: &PlanStep| {
+        let recipe = step.result.recommended.as_ref();
+        let paints = recipe
+            .into_iter()
+            .flat_map(|r| &r.ingredients)
+            .map(|i| json!({ "code": i.paint.code, "name": i.paint.name, "drops": i.drops }));
+        json!({
+            "step": step.step,
+            "optional": step.optional,
+            "recipe_from": step.recipe_from,
+            "recipe": paints.collect::<Vec<_>>(),
+            "paint": text::special_paint(step),
+        })
+    };
+    let areas = view.plan.areas.iter().map(|area| {
+        json!({ "name": area.name, "steps": area.steps.iter().map(step).collect::<Vec<_>>() })
+    });
+    json!({
+        "name": view.name,
+        "revision": revision,
+        "progress": view.progress,
+        "next": view.next,
+        "areas": areas.collect::<Vec<_>>(),
+        "shopping_list": shopping_data(&view.plan.shopping_list),
+        "same_pictures": same_pictures,
+    })
 }
 
 fn list(projects: &ProjectStore) -> Result<Answer, String> {

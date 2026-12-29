@@ -152,7 +152,26 @@ async fn a_saved_plan_opens_with_the_same_recipes() {
         ],
     );
     assert!(saved.text.lines().count() <= 5, "{}", saved.text);
-    assert_eq!(recipes(&saved.data), recipes(&plan.data));
+    let drops = |step: &Value| {
+        let used = step["recommended"]["ingredients"]
+            .as_array()
+            .unwrap()
+            .iter();
+        used.map(|i| json!({ "code": i["paint"]["code"], "name": i["paint"]["name"], "drops": i["drops"] }))
+            .collect::<Vec<_>>()
+    };
+    let areas = plan.data["areas"].as_array().unwrap().iter();
+    let planned: Vec<_> = areas
+        .flat_map(|a| a["steps"].as_array().unwrap())
+        .map(drops)
+        .collect();
+    let areas = saved.data["areas"].as_array().unwrap().iter();
+    let steps = areas.flat_map(|a| a["steps"].as_array().unwrap());
+    assert_eq!(
+        steps.map(|s| s["recipe"].clone()).collect::<Value>(),
+        json!(planned)
+    );
+    assert!(saved.data.to_string().len() < 5000);
     assert_eq!(fs::read(session.shelf_file()).unwrap(), shelf);
     assert_eq!(
         fs::read(session.dir.path().join("knight.png")).unwrap(),
@@ -218,7 +237,7 @@ async fn chosen_recipes_and_a_note_are_saved_with_the_plan() {
     let saved = session.call("project_save", input).await;
     let base = &saved.data["areas"][0]["steps"][1];
     assert_eq!(base["recipe_from"], "own");
-    assert_eq!(base["recommended"]["ingredients"][0]["drops"], 1);
+    assert_eq!(base["recipe"][0]["drops"], 1);
     let opened = session.open("Knight").await;
     has(
         &opened.text,
@@ -384,7 +403,8 @@ async fn a_failed_save_says_the_previous_state_is_intact() {
 #[tokio::test]
 async fn one_area_changes_and_the_others_stay() {
     let session = painter().await;
-    let saved = session.save("Knight").await;
+    session.save("Knight").await;
+    let saved = session.open("Knight").await;
     let changed = session
         .change("project_replan", json!({ "areas": [{ "name": "armour", "surface": null, "colours": { "base": "#804020" } }] }))
         .await;
@@ -737,7 +757,8 @@ async fn all_changes_of_a_call_are_saved_or_none() {
 #[tokio::test]
 async fn pictures_are_added_shown_changed_and_removed() {
     let session = painter().await;
-    let saved = session.save("Knight").await;
+    session.save("Knight").await;
+    let saved = session.open("Knight").await;
     let large = session.dir.path().join("large.jpg");
     image::RgbImage::from_pixel(2000, 1000, image::Rgb([90; 3]))
         .save(&large)
