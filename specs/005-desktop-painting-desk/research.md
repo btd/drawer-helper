@@ -5,27 +5,22 @@ Sources: **[measured]** tried on this Mac on 2026-12-29, **[code]** read in this
 
 ## 1. GUI framework
 
-**Decision**: egui with eframe 0.38.1, OpenGL renderer (`glow`).
+**Decision**: GPUI 0.3.0 with gpui-kit 1.2.0, chosen by the user on 2026-12-29 as the more promising and better supported one.
 
-What decides is that the user builds on a Mac and in WSL and runs on Windows, and that SC-007, SC-008, SC-011 and SC-012 need automatic checks of
-what is on screen.
-
-| | egui 0.38.1 | GPUI 0.3.0 with gpui-kit 1.2.0 |
+| | GPUI 0.3.0 with gpui-kit 1.2.0 | egui 0.38.1 |
 | :---- | :---- | :---- |
-| Mac | builds **[measured]** | builds, with `runtime_shaders`, because no Metal compiler is installed **[measured]** |
-| Windows, optimised, from the Mac | builds in 30 s, 19 MB **[measured]** | fails: "Release builds for Windows compile shaders with fxc.exe, which only runs on Windows" **[measured]** |
-| Windows, debug, from the Mac | builds **[measured]** | builds, 703 MB **[measured]** |
-| Operating and photographing without a window | works: click by name, keyboard, picture, and it reports controls without a name **[measured]** | functions exist **[code]**, not tried |
-| Russian | drawn correctly **[measured]** | not tried |
-| Look | plain by default, own drawing needed | closest to Zed |
-| Stability | versions with breaking changes, last 2026-12-14 **[docs]** | "pre-1.0 … releases can include breaking API changes" **[docs]** |
+| Mac | builds. Needs `font-kit` and `runtime_shaders`, because no Metal compiler is installed **[measured]** | builds **[measured]** |
+| Windows from the Mac | builds only with finished shader files, see section 2 **[measured]** | builds, 19 MB **[measured]** |
+| Clicking, keyboard, typing, pictures without a window | works **[measured]** | works **[measured]** |
+| Russian | drawn correctly; typing works **[measured]**. The built-in texts of the kit have 132 Russian ones of 172 **[code]** | drawn correctly **[measured]** |
+| Look | a first test screen is close to the wanted one **[measured]** | plain by default |
+| File dialog, screen readers, switch for reduced motion | included **[code]** | file dialog extra, no switch **[code]** |
+| Stability | "pre-1.0 … releases can include breaking API changes"; gpui-kit follows semantic versions since 1.0 **[docs]** | breaking changes in most versions **[docs]** |
 
-**Rejected**: GPUI, because a released Windows program needs a Windows machine for the shaders, and none is available. It stays the best alternative
-if the look of egui does not satisfy: only `lib.rs`, `look.rs` and `views/` would be replaced. The handoff notes suggest GPUI; they are ideas, not a decision.
-Slint was not tried: it has its own markup language and translation system, and gave no reason to prefer it. Web views (Tauri) need a
-web runtime on each system.
+**Rejected**: egui, the first proposal, because it builds for Windows without further steps. Its look needs more own work. Slint and web views were not tried.
 
-OpenGL instead of `wgpu` **[choice]**: fewer dependencies, and this app draws only text, rectangles, lines and pictures.
+From gpui-kit only text fields, buttons and scrolling are used, with own colours. Its test support finds controls by name. If one of its Russian texts is missing on
+a screen of the app, the app sets its own.
 
 ## 2. One executable
 
@@ -35,6 +30,17 @@ contains the GUI.
 - `mcp` never calls the GUI crate, so it needs no screen (FR-004).
 - **Linux**: the static build (musl) is made with `--no-default-features`. Windows and graphics libraries are loaded at run time on Linux, which a static program
   cannot do reliably **[choice]**, not tried. In WSL, `cargo build --release` makes the normal Linux program with the app.
+- **Windows, shaders**: GPUI embeds 16 shader files. Its build script makes them with `fxc.exe`, which only runs on Windows; elsewhere it takes them from
+  `GPUI_SHADERS_DIR` **[code]**. With stand-in files, the optimised Windows build from the Mac succeeds **[measured]**. A debug build without files also
+  succeeds, but "cannot create a D3D11 renderer" **[code]**. The files depend only on the version of GPUI. So they are made once, kept in
+  `crates/desktop/shaders/`, and named in `.cargo/config.toml`. Until then, Windows is built with `--no-default-features`, as today's program.
+
+  | Way to make them | For | Against |
+  | :---- | :---- | :---- |
+  | `vkd3d-compiler` of the Wine project, in a Linux container on the Mac | Possible now | Not tried: it may not accept all of GPUI's shaders. Needs a download. Not the compiler GPUI is tested with |
+  | `fxc.exe` of the Windows SDK, on the user's Windows machine or from its WSL | The compiler GPUI uses | Only when the machine is available. Needs the SDK |
+
+  The first way is tried first. Files made that way are replaced by those of `fxc.exe` if something is drawn wrongly on Windows.
 - **Windows**: the program stays a console program, because agents start it with pipes and `--help` must print. When it was started by a double-click,
   the app closes its console first. A console may flash up for a moment.
 
@@ -133,8 +139,8 @@ tiles stay on screen. The agent's `swatch_save` keeps replacing everything, as i
 
 ## 11. Look
 
-- **Font**: Noto Sans, already in `data/fonts` **[code]**, with Latin and Cyrillic. System fonts fill in other characters in names and notes.
+- **Font**: that of the system, as in the test screen. It has Latin and Cyrillic on all three systems **[docs]**; other characters come from further system fonts.
 - **Sizes**: names of areas, steps and paints, and drops, are 26 points or larger. Capital letters are then about 18 points high: 5 mm on a 24 inch screen
   with 1920 × 1080 pixels, or 17 arc minutes at 1 metre. 16 is a usual minimum for reading. Everything else is at least 16 points.
-- **Animations**: none. egui does not read the system's setting for reduced motion **[code]**.
+- **Animations**: none, and GPUI's switch for reduced motion is on, so that the kit has none either.
 - **Contrast**: greys are named values. A test calculates all pairs that FR-042 names, and another reads them from pictures of the screens.

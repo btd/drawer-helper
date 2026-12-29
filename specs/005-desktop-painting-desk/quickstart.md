@@ -9,7 +9,8 @@ cargo clippy -p paint-helper --no-default-features -- -D warnings
 cargo test
 cargo test --release -p paint-core -p paint-desktop --test performance -- --ignored
 cargo build --release
-cargo build --release --target x86_64-pc-windows-gnu
+cargo build --release --target x86_64-pc-windows-gnu            # with app: needs crates/desktop/shaders
+cargo build --release --target x86_64-pc-windows-gnu --no-default-features
 cargo build --release --target x86_64-unknown-linux-musl --no-default-features
 ```
 

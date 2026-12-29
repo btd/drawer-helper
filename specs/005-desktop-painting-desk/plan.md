@@ -4,7 +4,7 @@
 
 ## Summary
 
-`paint-helper` without a subcommand opens a window; `paint-helper mcp` works as before. The window is a new crate built with egui. It shows what
+`paint-helper` without a subcommand opens a window; `paint-helper mcp` works as before. The window is a new crate built with GPUI. It shows what
 `paint-core` returns and calculates nothing about paints itself. The core changes in three ways: messages keep their meaning apart from their
 English words, so that the app can translate them; rough readings count only until there is a better one; and the photo functions the app needs
 (point to area, corrected view, taking a removal back) are added for both clients.
@@ -13,14 +13,15 @@ English words, so that the app can translate them; rough readings count only unt
 
 **Language/Version**: Rust 1.101.0 (edition 2024), pinned in `rust-toolchain.toml`
 
-**Primary Dependencies**: new: `eframe` 0.38.1 (egui, OpenGL renderer, AccessKit), `rfd` 0.18 (file dialog), `fluent-bundle` 0.16 with
-`unic-langid` 0.9 (translations), `sys-locale` 0.3 (system language); for tests `egui_kittest` 0.38.1. Rest as before
+**Primary Dependencies**: new: `gpui-kit` =1.2.0 (brings GPUI 0.3.0 with file dialogs and AccessKit), `fluent-bundle` 0.16 with
+`unic-langid` 0.9 (translations), `sys-locale` 0.3 (system language). Rest as before
 
 **Storage**: the existing files, plus `<data-dir>/desktop.json` for the app memory; see [data-model.md](./data-model.md)
 
-**Testing**: `cargo test`. The app is operated and photographed without a window by `egui_kittest`; MCP tests in process
+**Testing**: `cargo test`. The app is operated and photographed without a window with the test support of `gpui-kit`; MCP tests in process
 
-**Target Platform**: Windows and macOS with app; Linux with app when built on Linux; static Linux build without app
+**Target Platform**: macOS with app; Windows with app once the shader files exist (research, section 2), until then without; Linux with app when
+built on Linux; static Linux build without app
 
 **Project Type**: core library, desktop library, one executable
 
@@ -85,12 +86,13 @@ crates/
 ├── desktop/               # new crate `paint-desktop`
 │   ├── src/lib.rs         # run(data_dir): opens the window
 │   ├── src/work.rs        # one background thread that calls the core
-│   ├── src/state.rs       # places, choices, what is loaded. No egui
+│   ├── src/state.rs       # places, choices, what is loaded. No GPUI
 │   ├── src/memory.rs      # desktop.json
 │   ├── src/words.rs       # messages of the core to texts, plurals, dates, fallback to English
 │   ├── src/look.rs        # greys, sizes, colour sample, buttons
 │   ├── src/views/         # projects.rs, project.rs, shelf.rs, paint.rs, refine.rs
 │   ├── texts/en.ftl, ru.ftl
+│   ├── shaders/           # 16 finished Windows shader files of GPUI 0.3.0, and the hash of their source
 │   └── tests/             # one file per place, look.rs, words.rs, keyboard.rs, performance.rs
 └── paint-helper/
     ├── Cargo.toml         # feature `desktop`, on by default
@@ -100,7 +102,7 @@ plugin/skills/measure-swatches/SKILL.md   # rough readings, taking a removal bac
 ```
 
 **Structure Decision**: the app is its own crate, so that `paint-core` and the MCP code cannot come to depend on it, and `--no-default-features`
-leaves it out completely. `state.rs` knows no egui and `views/` no files, so each can be tested alone.
+leaves it out completely. `state.rs` knows no GPUI and `views/` no files, so each can be tested alone.
 
 ## Delivery Steps
 
@@ -108,6 +110,7 @@ leaves it out completely. `state.rs` knows no egui and `views/` no files, so eac
    the additions in the contract.
 2. **Paint an area (US1)**: window, look, languages, watching files, projects, project.
 3. **Shelf (US2)**, 4. **mix or buy (US3)**, 5. **refine (US4)**. Each is usable on its own.
+6. **Windows with app**: shader files, build, check. It can be done at any time after step 2 and holds up nothing.
 
 Languages and the automated look checks belong to step 2, because adding them later means touching every screen again.
 
@@ -115,7 +118,8 @@ Languages and the automated look checks belong to step 2, because adding them la
 
 | Risk | Effect | Response |
 | :---- | :---- | :---- |
-| The Windows program was never started | It may not open, or look different | It is built from the first step on. OpenGL is part of Windows drivers; a virtual machine without one would fail with a message. Check when a machine is available |
-| egui changes its interface with most releases | Work on every update | Exact version pinned; egui is used only in `lib.rs`, `look.rs` and `views/` |
-| egui looks plainer than Zed out of the box | The app misses the wanted look | Own sample, buttons and spacing in `look.rs`; the user sees the first screen at the end of step 2 |
+| The shader files cannot be made without a Windows machine | No app on Windows until one is available. The user mainly works there | Two ways in research, section 2. The agent's access on Windows keeps working, built without app |
+| The Windows program was never started | It may not open, or look different | Check when a machine is available |
+| GPUI is before 1.0 and may break with each release | Work on every update, and new shader files | Exact versions pinned; GPUI is used only in `lib.rs`, `look.rs` and `views/`. A test compares the hash of the shader source |
+| The ready-made controls of gpui-kit miss the contrast of FR-042, such as the frame of its text field | Text fields are hard to see | Own colours in `look.rs`, covered by the contrast tests |
 | Rewriting texts in the core as data changes what the agent reads | Regressions in four features | The existing tests compare the English texts and must pass unchanged |
