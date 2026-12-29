@@ -219,8 +219,14 @@ fn compare_areas(before: &Project, after: &Project, shelf: &Shelf<'_>, did: &mut
     let mut lost: Vec<&ProjectArea> = before.areas.iter().collect();
     lost.retain(|a| find(after, a.name()).is_none());
     let mut order = Vec::new();
-    for area in &after.areas {
-        let renamed = || lost.iter().position(|l| l.steps == area.steps);
+    let as_many = before.areas.len() == after.areas.len();
+    for (index, area) in after.areas.iter().enumerate() {
+        // A renamed area keeps its place, also if its steps were changed at the same time.
+        let is_there = |l: &&ProjectArea| as_many && find(before, l.name()) == Some(index);
+        let renamed = || {
+            let same = lost.iter().position(|l| l.steps == area.steps);
+            same.or_else(|| lost.iter().position(is_there))
+        };
         let old = match find(before, area.name()) {
             Some(index) => &before.areas[index],
             None => match renamed() {

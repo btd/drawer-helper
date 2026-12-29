@@ -159,6 +159,21 @@ fn an_empty_edit_did_nothing() {
 }
 
 #[test]
+fn an_area_that_is_renamed_and_changed_at_once_is_the_same_area() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let change = json!({
+        "rename_areas": [{ "name": "armour", "new_name": "plate" }],
+        "areas": [{ "name": "armour", "steps": ["base"] }],
+    });
+    let new = knight.replan(&stored, change).project;
+    let found = short(&differences(&knight, &stored.project, &new));
+    assert_eq!(found[..2], ["armour = plate", "changed plate"], "{found:?}");
+    let back = short(&differences(&knight, &new, &stored.project));
+    assert_eq!(back[..2], ["plate = armour", "changed armour"], "{back:?}");
+}
+
+#[test]
 fn comparing_finds_what_an_edit_did_and_the_way_back() {
     let knight = Knight::new();
     let stored = knight.save();

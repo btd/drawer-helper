@@ -111,15 +111,15 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 2
 
-- [ ] T029 [P] [US2] Write screen tests in `crates/desktop/tests/correct.rs`: each change of an area; other areas and done steps keep their recipes, and the app says so (FR-016); the question before done steps are lost; removing, also the last area, and "Undo"; marking a step and a whole area, and taking it back; notes; order; both sides changing the same area, with the entered data kept; everything with the keyboard
-- [ ] T030 [P] [US2] Write parity tests in `crates/paint-helper/tests/parity.rs` for changing, renaming, removing and ordering areas, marking, notes and undo
+- [X] T029 [P] [US2] Write screen tests in `crates/desktop/tests/correct.rs`: each change of an area; other areas and done steps keep their recipes, and the app says so (FR-016); the question before done steps are lost; removing, also the last area, and "Undo"; marking a step and a whole area, and taking it back; notes; order; both sides changing the same area, with the entered data kept; everything with the keyboard
+- [X] T030 [P] [US2] Write parity tests in `crates/paint-helper/tests/parity.rs` for changing, renaming, removing and ordering areas, marking, notes and undo
 
 ### Implementation for User Story 2
 
-- [ ] T031 [US2] Add requests for changing, removing and ordering areas to `crates/desktop/src/work.rs`
-- [ ] T032 [US2] Implement "Edit area" with outline, picture, name, surface, number of colours and "Remove area" in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/views/outline.rs`, following contracts/desktop.md, "Questions before something is lost" (FR-015)
-- [ ] T033 [US2] Add "Mark as done" for a step and an area, and the note of an area, to `crates/desktop/src/views/project.rs` (FR-017, FR-018)
-- [ ] T034 [US2] Add the order of areas with "Earlier" and "Later", and the note of the project, to `crates/desktop/src/views/settings.rs`, reached with "Edit" from `crates/desktop/src/views/project.rs` (FR-015, FR-018)
+- [X] T031 [US2] Add requests for changing, removing and ordering areas to `crates/desktop/src/work.rs`
+- [X] T032 [US2] Implement "Edit area" with outline, picture, name, surface, number of colours and "Remove area" in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/views/outline.rs`, following contracts/desktop.md, "Questions before something is lost" (FR-015)
+- [X] T033 [US2] Add "Mark as done" for a step and an area, and the note of an area, to `crates/desktop/src/views/project.rs` (FR-017, FR-018)
+- [X] T034 [US2] Add the order of areas with "Earlier" and "Later", and the note of the project, to `crates/desktop/src/views/settings.rs`, reached with "Edit" from `crates/desktop/src/views/project.rs` (FR-015, FR-018)
 
 **Checkpoint**: a plan can be corrected and followed in the app.
 

@@ -145,7 +145,7 @@ pub struct Outlining {
     pub wants_save: bool,
     /// Asks before done steps are lost.
     pub asks_removal: bool,
-    /// Someone else changed the area. The next attempt starts from its newest state.
+    /// Someone else changed the area.
     is_outdated: bool,
     last: u64,
 }
@@ -425,24 +425,32 @@ impl Outlining {
         self.problem = Some(OutlineProblem::Data(error));
     }
 
+    /// After someone else changed the area, the next attempt starts from its newest state. If it is
+    /// gone, what the user entered becomes a new one.
+    pub fn refresh(&mut self, now: &Arc<Stored>) {
+        if !std::mem::take(&mut self.is_outdated) {
+            return;
+        }
+        let Some(opened) = &mut self.opened else {
+            return;
+        };
+        let mut areas = now.project.areas.iter();
+        if let Some(area) = areas.find(|a| a.name() == opened.area.name()) {
+            opened.area = area.clone();
+            opened.seen = now.clone();
+            return;
+        }
+        self.opened = None;
+        if self.colour == AreaColour::Saved {
+            self.colour = AreaColour::Outlined;
+        }
+    }
+
     /// What has to be saved, and nothing if something is missing, which is told then.
     pub fn ready(&mut self, now: &Arc<Stored>) -> Ready {
         let project = &now.project;
         self.problem = None;
-        if self.is_outdated
-            && let Some(opened) = &mut self.opened
-        {
-            let mut areas = project.areas.iter();
-            let area = areas.find(|a| a.name() == opened.area.name());
-            match area.cloned() {
-                Some(area) => {
-                    opened.seen = now.clone();
-                    opened.area = area;
-                }
-                None => self.opened = None,
-            }
-        }
-        self.is_outdated = false;
+        self.refresh(now);
         let own = self.opened.as_ref().map(|o| o.area.name());
         let others = project.areas.iter().map(ProjectArea::name);
         self.name_problem = NameProblem::of(&self.name, others.filter(|n| Some(*n) != own));
@@ -564,15 +572,6 @@ impl Outlining {
             touches,
             change: Change::Plan(Box::new(plan)),
         })
-    }
-
-    /// The area is gone, so what the user entered becomes a new one.
-    pub fn make_new(&mut self) {
-        self.opened = None;
-        self.asks_removal = false;
-        if self.colour == AreaColour::Saved {
-            self.colour = AreaColour::Outlined;
-        }
     }
 }
 

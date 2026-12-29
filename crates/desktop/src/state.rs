@@ -1,7 +1,7 @@
 //! What is shown: places, choices and messages. Knows no window and no files.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -21,14 +21,16 @@ use paint_core::{
 
 use crate::{
     memory::MemoryProblem,
-    work::{Changed, Loaded, Outcome, PaintId, can_be_replaced},
+    work::{Changed, Loaded, Outcome, PaintId, Touched, can_be_replaced},
 };
 
 mod create;
+mod draft;
 mod outline;
 mod refine;
 
 pub use create::*;
+pub use draft::*;
 pub use outline::*;
 pub use refine::*;
 
@@ -41,6 +43,8 @@ pub enum Place {
     Project,
     /// An area is outlined.
     Outline,
+    /// Name, note and areas of the open project.
+    Settings,
     Shelf,
     /// Colours are measured in a photo.
     Refine,
@@ -174,8 +178,10 @@ pub struct State {
     pub shelf: ShelfView,
     pub refine: Option<Refine>,
     pub notices: Vec<Notice>,
-    /// Numbers of the changes that are being saved.
-    saving: BTreeSet<u64>,
+    /// Texts of the open project that are being changed.
+    pub drafts: Vec<Draft>,
+    /// What the changes touch that are being saved, by their numbers.
+    saving: BTreeMap<u64, Vec<Touched>>,
     asked: u64,
 }
 
@@ -368,6 +374,7 @@ impl State {
     pub fn open_project(&mut self, folder: &str) {
         self.place = Place::Project;
         if self.open.as_ref().is_none_or(|o| o.folder != folder) {
+            self.drafts.clear();
             self.open = Some(Open {
                 folder: folder.to_owned(),
                 ..Default::default()
@@ -388,6 +395,7 @@ impl State {
         match self.place {
             Place::Projects => None,
             Place::Refine => Some(Place::Shelf),
+            Place::Settings => Some(Place::Project),
             Place::Shelf if self.outlined.is_some() => Some(Place::Outline),
             Place::Shelf if self.open.is_some() => Some(Place::Project),
             Place::Outline if self.open.as_ref().is_some_and(|o| !o.areas().is_empty()) => {
@@ -424,11 +432,15 @@ impl State {
         self.asked
     }
 
-    /// A number for the next change.
-    pub fn save(&mut self) -> u64 {
+    /// A number for the next change. None if the same thing is being changed already.
+    pub fn save(&mut self, touches: &[Touched]) -> Option<u64> {
+        let mut pending = self.saving.values().flatten();
+        if pending.any(|t| touches.contains(t)) {
+            return None;
+        }
         let number = self.next_number();
-        self.saving.insert(number);
-        number
+        self.saving.insert(number, touches.to_vec());
+        Some(number)
     }
 
     pub fn is_saving(&self) -> bool {
@@ -540,7 +552,8 @@ impl State {
     /// Returns the id of the outlining that is finished with it.
     pub fn changed(&mut self, number: u64, outcome: Outcome<Box<Changed>>) -> Option<u64> {
         self.saving.remove(&number);
-        let (is_own, finished) = self.outlining_saved(number, &outcome);
+        let (is_outlining, finished) = self.outlining_saved(number, &outcome);
+        let is_own = is_outlining || self.draft_saved(number, &outcome);
         self.notices
             .retain(|n| !matches!(n, Notice::ProjectNotSaved(_)));
         match outcome {
@@ -554,6 +567,45 @@ impl State {
             Err(error) => self.notify(Notice::ProjectNotSaved(Failure(error))),
         }
         finished
+    }
+
+    // Texts
+
+    pub fn draft(&self, text: &Text) -> Option<&Draft> {
+        self.drafts.iter().find(|d| d.text == *text)
+    }
+
+    pub fn draft_mut(&mut self, text: &Text) -> Option<&mut Draft> {
+        self.drafts.iter_mut().find(|d| d.text == *text)
+    }
+
+    /// The note of an area that is being written.
+    pub fn note_draft(&self) -> Option<&Draft> {
+        let is_note = |d: &&Draft| matches!(d.text, Text::AreaNote(_));
+        self.drafts.iter().find(is_note)
+    }
+
+    pub fn close_note(&mut self) {
+        self.drafts.retain(|d| !matches!(d.text, Text::AreaNote(_)));
+    }
+
+    /// Whether this change belongs to a text.
+    fn draft_saved(&mut self, number: u64, outcome: &Outcome<Box<Changed>>) -> bool {
+        let mut drafts = self.drafts.iter();
+        let Some(index) = drafts.position(|d| d.saving == Some(number)) else {
+            return false;
+        };
+        match outcome {
+            Err(error) => self.drafts[index].refused(error.clone()),
+            Ok(_) if matches!(self.drafts[index].text, Text::AreaNote(_)) => {
+                self.drafts.remove(index);
+            }
+            Ok(changed) => {
+                self.drafts[index].saving = None;
+                self.drafts[index].seen = changed.loaded.stored.clone();
+            }
+        }
+        true
     }
 
     // New project
@@ -851,7 +903,11 @@ impl State {
                 let name = open.loaded.as_ref().map(|l| l.view.name.clone());
                 let last_time = open.from_last_time;
                 self.open = None;
-                let was_shown = matches!(self.place, Place::Project | Place::Outline);
+                let was_shown = matches!(
+                    self.place,
+                    Place::Project | Place::Outline | Place::Settings
+                );
+                self.drafts.clear();
                 self.outlined = None;
                 self.outlinings.retain(|key, _| key.0 != folder);
                 if was_shown {

@@ -9,7 +9,7 @@ use gpui_kit::{
     App, Bounds, Div, Entity, FocusHandle, Focusable as _, FontWeight, PathBuilder, Pixels, Rgba,
     Role, ScrollHandle, SharedString, Stateful, TestSupportExt as _, Window, canvas,
     component::{
-        input::{Input, InputState},
+        input::{Input, InputState, Textarea, TextareaState},
         scroll::{Scrollbar, ScrollbarMode},
     },
     div, point,
@@ -45,6 +45,8 @@ pub const BIG_TEXT: f32 = 26.0;
 pub const CONTROL: f32 = 44.0;
 /// Width of the number of drops, so that the names of all paints of a mix start in one line.
 const DROPS: f32 = 64.0;
+/// Height of a field for several lines.
+const TEXT_FIELD: f32 = 120.0;
 pub const SAMPLE_BIG: f32 = 120.0;
 pub const SAMPLE_SMALL: f32 = 80.0;
 /// Width of the ring that shows the keyboard focus.
@@ -252,13 +254,33 @@ pub fn field(
     window: &Window,
     cx: &App,
 ) -> Div {
-    let focus = state.focus_handle(cx);
-    let is_focused = focus.is_focused(window);
     let input = Input::new(state)
         .id(id)
         .aria_label(label)
         .appearance(false)
         .text_size(px(SMALL_TEXT + 2.0));
+    ringed(state.focus_handle(cx), input, window)
+}
+
+/// A field for a text of several lines.
+pub fn text_field(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    state: &Entity<TextareaState>,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let input = Textarea::new(state)
+        .aria_label(label)
+        .appearance(false)
+        .h(px(TEXT_FIELD))
+        .text_size(px(SMALL_TEXT + 2.0));
+    let input = div().id(id).test_support().w_full().child(input);
+    ringed(state.focus_handle(cx), input, window)
+}
+
+fn ringed(focus: FocusHandle, input: impl IntoElement, window: &Window) -> Div {
+    let is_focused = focus.is_focused(window);
     let face = framed().bg(grey(GROUND)).px_1().child(input);
     div()
         .relative()

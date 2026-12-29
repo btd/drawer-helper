@@ -156,6 +156,56 @@ fn starting_a_project_is_translated_and_fits(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let knight = knight();
+        let mut own: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        let names = [
+            "Knight", "front", "back", "cloak", "armour", "belt", "pack", "Thin",
+        ];
+        own.extend(names.map(String::from));
+        let stored = knight.save();
+        mark(&knight, &stored, "cloak");
+        let memory = json!({ "version": 1, "language": "en-XA", "project": stored.folder() });
+        fs::write(data(&knight).join("desktop.json"), memory.to_string()).unwrap();
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
+        screen.settle(cx);
+        screen.reach_and_press(cx, "done-all");
+        screen.settle(cx);
+        check(cx);
+        screen.press(cx, "enter");
+        screen.settle(cx);
+        screen.reach_and_press(cx, "write-note");
+        check(cx);
+        screen.input(cx, "Thin");
+        screen.press(cx, "tab");
+        screen.press(cx, "enter");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "edit-area");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "textured");
+        screen.reach_and_press(cx, "remove-area");
+        check(cx);
+        screen.press(cx, "enter");
+        screen.reach_and_press(cx, "save-area");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "edit-project");
+        check(cx);
+        screen.reach(cx, "new-name");
+        screen.replace(cx, " ");
+        screen.press(cx, "enter");
+        check(cx);
+        screen.reach_and_press(cx, "later-cloak");
+        screen.settle(cx);
+        check(cx);
+    }
+}
+
+#[gpui_kit::test]
 fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = knight.save();

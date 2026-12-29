@@ -514,11 +514,17 @@ impl Core {
         }
     }
 
-    /// Told before what is read again, so that the app knows its own changes.
+    /// A change is told before what is read again, so that the app knows that it is its own. A
+    /// refusal is told after it, so that the next attempt starts from the newest state.
     fn changed(&self, number: u64, outcome: Result<Changed, DataError>) {
         let outcome = outcome.map(Box::new).map_err(Arc::new);
-        self.answers.send(Told::Changed(number, outcome));
-        self.again();
+        if outcome.is_err() {
+            self.again();
+            self.answers.send(Told::Changed(number, outcome));
+        } else {
+            self.answers.send(Told::Changed(number, outcome));
+            self.again();
+        }
     }
 
     fn again(&self) {

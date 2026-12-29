@@ -120,7 +120,7 @@ fn a_change_of_the_app_is_no_news_and_can_be_taken_back() {
         name: "cape".into(),
     };
     state.open.as_mut().unwrap().choose(0);
-    let number = state.save();
+    let number = state.save(&[]).unwrap();
     assert!(state.is_saving());
     state.changed(number, Ok(done(&stored, renamed)));
     state.loaded(&stored.folder(), Ok(Some(load(&stored))));
@@ -155,7 +155,7 @@ fn a_refused_change_is_told_until_the_next_one() {
     let stored = knight.save();
     let mut state = opened(&stored);
     let error = Arc::new(DataError::Changed { file: "a".into() });
-    let number = state.save();
+    let number = state.save(&[]).unwrap();
     state.changed(number, Err(error));
     assert!(matches!(state.notices[..], [Notice::ProjectNotSaved(_)]));
     assert!(state.open.as_ref().unwrap().to_undo().is_none());

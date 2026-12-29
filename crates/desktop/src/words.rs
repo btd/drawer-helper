@@ -273,10 +273,17 @@ impl Words {
     /// What was changed in a project.
     pub fn changes(&self, did: &[Did]) -> String {
         const MOST: usize = 2;
+        // The recipes of a changed area belong to its change.
+        let is_changed = |area: &str| {
+            did.iter()
+                .any(|d| matches!(d, Did::AreaChanged(a) if a == area))
+        };
+        let is_told = |d: &&Did| !matches!(d, Did::Recipe { at, .. } if is_changed(&at.area));
+        let did: Vec<_> = did.iter().filter(is_told).collect();
         if did.len() > MOST {
             return self.count("did-several", did.len());
         }
-        let texts: Vec<_> = did.iter().map(|d| self.did(d)).collect();
+        let texts: Vec<_> = did.into_iter().map(|d| self.did(d)).collect();
         texts.join(" ")
     }
 

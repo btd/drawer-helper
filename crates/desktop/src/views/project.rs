@@ -4,7 +4,7 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     AnyElement, Bounds, ClickEvent, Context, Corners, Div, KeyDownEvent, Pixels, RenderImage, Role,
-    SharedString, TestSupportExt as _, canvas, div, prelude::*, px, size,
+    SharedString, TestSupportExt as _, Window, canvas, div, prelude::*, px, size,
 };
 use paint_core::{
     advice::{Advice, Wanted},
@@ -17,9 +17,10 @@ use paint_core::{
 use super::{column, row, told, warning};
 use crate::{
     Desk, Shown,
+    correcting::NOTE_BUTTON,
     drawing::{fitted, paint_outline},
     look::{self, grey},
-    state::{Open, paints_of},
+    state::{Open, Text, paints_of},
     words::Told,
     work::{Loaded, PictureSize},
 };
@@ -35,13 +36,26 @@ fn area_id(index: usize) -> SharedString {
     format!("area-{index}").into()
 }
 
+fn done_id(step: Step) -> &'static str {
+    match step {
+        Step::Shadow => "done-shadow",
+        Step::Base => "done-base",
+        Step::Highlight => "done-highlight",
+    }
+}
+
 fn is_done(area: &ProjectArea) -> bool {
     let mut steps = area.steps.iter();
     steps.clone().any(|s| s.done) && steps.all(|s| s.done || s.optional)
 }
 
 impl Desk {
-    pub(crate) fn project_page(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn project_page(
+        &self,
+        width: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(open) = &self.state.open else {
             return div().into_any_element();
         };
@@ -54,7 +68,7 @@ impl Desk {
             return div().flex_1().p_6().child(loading).into_any_element();
         };
         let areas = self.areas(open, width < NARROW, cx);
-        let recipes = self.recipes(open, loaded, cx);
+        let recipes = self.recipes(open, loaded, window, cx);
         let page = div().flex_1().min_h_0().flex();
         if width >= WIDE {
             let recipes = look::scroller("recipes", &self.recipes, recipes)
@@ -256,7 +270,13 @@ impl Desk {
 
     // Recipes
 
-    fn recipes(&self, open: &Open, loaded: &Loaded, cx: &mut Context<Self>) -> Div {
+    fn recipes(
+        &self,
+        open: &Open,
+        loaded: &Loaded,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let plan = &loaded.view.plan;
         let about = |note: &str| self.words.with("project-note", [("note", note.into())]);
         let project_note = loaded.view.note.as_deref().map(about).map(look::dim);
@@ -264,23 +284,80 @@ impl Desk {
         let Some(area) = plan.areas.get(open.chosen()) else {
             return list.children(project_note);
         };
-        let note = area.note.as_deref();
-        let note = note.map(|n| look::text(self.words.with("note", [("note", n.into())])));
         let several = open.area().is_some_and(|a| a.several_colours);
         let several = several.then(|| warning(look::text(self.words.get("several-colours"))));
         let missing = self.missing_steps(open, area).map(look::dim);
         let is_only = area.steps.len() == 1;
         let steps = area.steps.iter().enumerate().map(|(index, step)| {
-            self.step(loaded, area, step, is_only)
+            self.step(loaded, area, step, is_only, cx)
                 .when(index > 0, |d| d.border_t_1().border_color(grey(look::LINE)))
         });
-        list.child(look::big(area.name.clone()))
-            .children(note)
+        let steps: Vec<_> = steps.collect();
+        let name = area.name.clone();
+        let edit = look::button("edit-area", self.words.get("edit-area"), cx).on_click(
+            cx.listener(move |desk, _, window, cx| desk.outline(Some(&name), window, cx)),
+        );
+        let title = row().gap_3().child(look::big(area.name.clone()).flex_1());
+        list.child(title.child(edit))
+            .children(self.area_note(area, window, cx))
             .children(self.no_paints(cx))
             .children(several)
             .children(steps)
             .children(missing)
+            .children(self.area_buttons(area, cx))
             .children(project_note)
+    }
+
+    /// The note of the area, or the field to change it.
+    fn area_note(&self, area: &AreaPlan, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let words = &self.words;
+        let text = Text::AreaNote(area.name.clone());
+        let Some(draft) = self.state.draft(&text) else {
+            let note = words.with("note", [("note", area.note.as_deref()?.into())]);
+            let change = self.note_button("change-note", area, cx);
+            return Some(row().gap_3().child(look::text(note).flex_1()).child(change));
+        };
+        let label = words.get("note-title");
+        let field = look::text_field("area-note", label.clone(), &self.area_note, window, cx);
+        let save = look::button("save-area-note", words.get("save"), cx)
+            .on_click(cx.listener(move |desk, _, window, cx| desk.save_text(&text, window, cx)));
+        let cancel = look::button("cancel-note", words.get("cancel"), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.cancel_note(window, cx)));
+        Some(
+            column()
+                .gap_1()
+                .child(look::text(label))
+                .child(field)
+                .children(self.draft_problem(draft))
+                .child(row().gap_2().child(save).child(cancel)),
+        )
+    }
+
+    fn note_button(
+        &self,
+        key: &str,
+        area: &AreaPlan,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let name = area.name.clone();
+        look::button(NOTE_BUTTON, self.words.get(key), cx)
+            .on_click(cx.listener(move |desk, _, window, cx| desk.write_note(&name, window, cx)))
+    }
+
+    fn area_buttons(&self, area: &AreaPlan, cx: &mut Context<Self>) -> Option<Div> {
+        let is_open = self.state.draft(&Text::AreaNote(area.name.clone()));
+        let has_note = is_open.is_some() || area.note.is_some();
+        let note = (!has_note).then(|| self.note_button("add-note", area, cx));
+        let all = (area.steps.len() > 1).then(|| {
+            let is_done = area.steps.iter().all(|s| s.done);
+            let key = if is_done { "all-done" } else { "mark-all" };
+            let name = area.name.clone();
+            look::choice("done-all", self.words.get(key), is_done, cx)
+                .on_click(cx.listener(move |desk, _, _, cx| desk.mark(&name, None, !is_done, cx)))
+        });
+        let is_empty = note.is_none() && all.is_none();
+        let buttons = row().flex_wrap().gap_2().pt_3();
+        (!is_empty).then(|| buttons.children(all).children(note))
     }
 
     /// Which steps the area does not have, and why. Nothing if the user chose its steps.
@@ -323,22 +400,28 @@ impl Desk {
         )
     }
 
-    fn step(&self, loaded: &Loaded, area: &AreaPlan, step: &PlanStep, is_only: bool) -> Div {
+    fn step(
+        &self,
+        loaded: &Loaded,
+        area: &AreaPlan,
+        step: &PlanStep,
+        is_only: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let words = &self.words;
-        let marks = [(step.done, "done"), (step.optional, "optional")];
-        let marks: Vec<_> = marks.iter().filter(|(applies, _)| *applies).collect();
-        let marks = marks.into_iter().map(|(_, key)| look::mark(words.get(key)));
-        let marks: Vec<_> = marks.collect();
-        let has_title = !is_only || !marks.is_empty();
-        let title = has_title.then(|| {
-            row()
-                .gap_3()
-                .pb_2()
-                .when(!is_only, |d| {
-                    d.child(look::big(words.step(step.step)).flex_1())
-                })
-                .children(marks)
-        });
+        let optional = step.optional.then(|| look::mark(words.get("optional")));
+        let (name, own, is_done) = (area.name.clone(), step.step, step.done);
+        let key = if is_done { "done" } else { "mark-done" };
+        let done = look::choice(done_id(own), words.get(key), is_done, cx)
+            .on_click(cx.listener(move |desk, _, _, cx| desk.mark(&name, Some(own), !is_done, cx)));
+        let title = row()
+            .gap_3()
+            .pb_2()
+            .when(!is_only, |d| {
+                d.child(look::big(words.step(step.step)).flex_1())
+            })
+            .children(optional)
+            .child(done);
 
         let changes = &loaded.view.shelf_changes;
         let own = changes
@@ -357,7 +440,7 @@ impl Desk {
         column()
             .gap_3()
             .pt_3()
-            .children(title)
+            .child(title)
             .child(self.how(step))
             .children(changes)
             .children(alternatives)

@@ -22,6 +22,7 @@ use gpui_kit::{
     test::{ElementSnapshot, TestQueryExt as _},
 };
 use image::{Rgba, RgbaImage};
+use paint_core::plan::Step;
 use paint_desktop::{
     Desk,
     drawing::Press,
@@ -344,6 +345,7 @@ fn main() {
             camera.save(&shot, &name("shelf-no-match"));
             refine(&mut camera, &shot, &photo, name);
             begin(&mut camera, language, width);
+            correct(&mut camera, language, width);
         }
     }
     let faults = camera.faults.0;
@@ -480,6 +482,38 @@ fn begin(camera: &mut Camera, language: &str, width: f32) {
     camera.save(&shot, &name("outline-larger"));
     camera.update(&shot, Desk::save_area);
     camera.save(&shot, &name("first-area"));
+}
+
+/// Changes a saved project.
+fn correct(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    let folder = knight.save().folder();
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_project(&folder, window, cx)
+    });
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.mark("cloak", Some(Step::Shadow), true, cx);
+        desk.write_note("cloak", window, cx);
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("note"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.outline(Some("cloak"), window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("edit-area"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.remove_area(false, window, cx);
+    });
+    camera.save(&shot, &name("edit-area-question"));
+    camera.update(&shot, Desk::keep_area);
+    camera.save(&shot, &name("edit-area-end"));
+    camera.update(&shot, Desk::open_settings);
+    camera.save(&shot, &name("settings"));
 }
 
 /// Goes through the states of refining. The places to press are in `places.txt` beside the photo:

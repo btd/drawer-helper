@@ -58,6 +58,17 @@ point-how = Click the colour you want. You can also add a picture that shows it.
 empty-shelf-recipes = Your shelf is empty, so there are no recipes yet.
 show-recipes = Show recipes
 working-out = Working out the recipes…
+edit-area = Edit area
+surface = Surface
+flat = Flat
+textured = Textured
+colours = Colours
+colours-auto = Automatic
+colours-one = One
+colours-three = Shadow, base, highlight
+remove-area = Remove area
+remove-area-asks = Done in { $area }: { $steps }. If you remove the area, this is lost too.
+keep-it = Keep it
 
 # A project
 areas = Areas
@@ -67,6 +78,12 @@ step-shadow = Shadow
 step-base = Base
 step-highlight = Highlight
 done = ✓ Done
+mark-done = Mark as done
+mark-all = Mark all as done
+all-done = ✓ All done
+add-note = Add note
+change-note = Change note
+note-title = Note
 optional = Optional
 not-owned = Not owned
 rough = Rough colour
@@ -99,6 +116,13 @@ change-bought = You own { $paint } now. The saved recipe is unchanged. Ask your 
 change-moved = The colours of your paints have changed, so this mix now comes out different. Ask your agent to update the recipe.
 no-picture = No picture belongs to this area.
 picture-failed = This picture cannot be shown.
+
+# Editing a project
+edit = Edit
+edit-project = Edit project
+order-how = Where areas overlap, the later one lies on top.
+earlier = Earlier
+later = Later
 
 # What the app changed in a project
 taken-back = The last change is taken back.

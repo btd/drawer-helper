@@ -160,7 +160,7 @@ impl Desk {
             touches: Vec::new(),
             change: Change::Edit(Box::new(edit)),
         };
-        self.adding = Some(self.change_project(change, cx));
+        self.adding = self.change_project(change, cx);
     }
 
     /// Shows a picture that this change has added.
@@ -244,13 +244,14 @@ impl Desk {
 
     // Outlining
 
-    fn stored(&self) -> Option<Arc<Stored>> {
+    pub(crate) fn stored(&self) -> Option<Arc<Stored>> {
         let open = self.state.open.as_ref()?;
         open.loaded.as_ref().map(|l| l.stored.clone())
     }
 
     /// Outlines a new area, or this one.
     pub fn outline(&mut self, area: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_note(window, cx);
         self.state.outline(area);
         self.outline_opened(window, cx);
         self.shown_changed(window, cx);
@@ -297,7 +298,7 @@ impl Desk {
         cx.notify();
     }
 
-    fn sketch(
+    pub(crate) fn sketch(
         &mut self,
         cx: &mut Context<Self>,
         act: impl FnOnce(&mut Outlining) -> Option<Sketch>,
@@ -461,7 +462,7 @@ impl Desk {
             Ready::Save(change) => {
                 let number = self.change_project(*change, cx);
                 if let Some(own) = self.state.outlining_mut() {
-                    own.saving = Some(number);
+                    own.saving = number;
                 }
             }
         }
@@ -484,7 +485,9 @@ impl Desk {
     /// Escape: closes the choice of a colour, or leads back.
     pub(crate) fn leave_outline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let own = self.state.outlining();
-        if own.is_some_and(|o| o.choosing.is_some()) {
+        if own.is_some_and(|o| o.asks_removal) {
+            self.keep_area(window, cx);
+        } else if own.is_some_and(|o| o.choosing.is_some()) {
             self.choose_colour(None, window, cx);
         } else if let Some(back) = self.state.back() {
             self.go(back, window, cx);

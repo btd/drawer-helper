@@ -222,7 +222,7 @@ fn arrows_move_through_the_areas(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = knight.save();
     let screen = open(cx, &knight, &stored);
-    for _ in ["back", "shelf", "area-0"] {
+    for _ in ["back", "edit-project", "shelf", "area-0"] {
         screen.press(cx, "tab");
     }
     assert_eq!(screen.find(cx, "area-0").focused(), Some(true));

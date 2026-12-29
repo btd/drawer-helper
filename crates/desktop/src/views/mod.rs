@@ -16,6 +16,7 @@ mod paint;
 mod project;
 mod projects;
 mod refine;
+mod settings;
 mod shelf;
 
 /// What was not possible, and below it what the system or the file reports.
@@ -23,6 +24,9 @@ fn told(told: Told) -> Div {
     let detail = told.detail.map(look::dim);
     column().child(look::text(told.text)).children(detail)
 }
+
+/// The buttons beside a name go to another line before it has less space than this.
+const NAME: f32 = 180.0;
 
 fn column() -> Div {
     div().flex().flex_col().min_w_0()
@@ -73,6 +77,7 @@ impl Desk {
                 Place::Shelf => self.words.get("shelf"),
                 Place::Refine => self.words.get("refine-colours"),
                 Place::Create => self.words.get("new-project"),
+                Place::Settings => self.words.get("edit-project"),
             };
             let label = self.words.with("back-to", [("place", name.into())]);
             look::button("back", label, cx)
@@ -82,6 +87,7 @@ impl Desk {
             Place::Projects => self.words.get("projects"),
             Place::Project | Place::Outline => self.open_name(),
             Place::Create => self.words.get("new-project"),
+            Place::Settings => self.words.get("edit-project"),
             Place::Shelf => self.words.get("shelf"),
             Place::Refine => self.refine_title(),
         };
@@ -89,12 +95,18 @@ impl Desk {
             self.state.place,
             Place::Projects | Place::Project | Place::Outline
         );
+        let can_edit = self.state.place == Place::Project && self.stored().is_some();
+        let edit = can_edit.then(|| {
+            look::button("edit-project", self.words.get("edit"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.open_settings(window, cx)))
+        });
         let shelf = has_shelf.then(|| {
             look::button("shelf", self.words.get("shelf"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)))
         });
         row()
             .flex_none()
+            .flex_wrap()
             .gap_3()
             .px_4()
             .py_2()
@@ -103,7 +115,8 @@ impl Desk {
             .border_b_1()
             .border_color(grey(look::LINE))
             .children(back)
-            .child(look::big(name).flex_1())
+            .child(look::big(name).flex_1().min_w(px(NAME)))
+            .children(edit)
             .children(shelf)
     }
 

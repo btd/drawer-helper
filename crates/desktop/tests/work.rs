@@ -279,10 +279,12 @@ fn a_change_that_is_not_possible_changes_nothing() {
         }));
         change
     }));
+    // What is there now is shown again before the refusal, so that the next attempt starts from it.
+    for _ in ["when it was opened", "again"] {
+        assert!(matches!(next(&work), Told::Project(_, Ok(Some(_)))));
+    }
     assert!(changed(&work).1.is_err());
     assert_eq!(knight.store.find("Knight").unwrap().revision, seen.revision);
-    // What is there now is shown again.
-    assert!(matches!(next(&work), Told::Project(_, Ok(Some(_)))));
     // Saving fails too without a folder to write to.
     fs::remove_dir_all(knight.projects()).unwrap();
     work.ask(Ask::Change(2, marking(&seen, "cloak")));

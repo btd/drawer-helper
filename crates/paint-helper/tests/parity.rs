@@ -17,19 +17,21 @@ use paint_core::{
     advice::{Recipe, TargetResult},
     catalogue::{PaintRef, ProductType, ResolvedPaint},
     colour::{Colour, screen_hex},
+    edit::ProjectEdit,
     measure::{Measurement, ReferenceInput, TileInput},
     photo::Area,
-    plan::{PictureInput, PictureKind, PlanStep, Step},
+    plan::{PictureInput, PictureKind, PlanStep, Step, Surface},
     project::View,
     projects::Stored,
+    replan::Replan,
     shelf::{Details, NewPaint},
 };
 use paint_desktop::{
     memory::Remember,
-    state::{AreaColour, Outlining, Ready, State},
+    state::{AreaColour, Draft as TextDraft, Outlining, Ready, State, Text},
     work::{
-        Ask, Draft, Loaded, NewProject, Opened, PaintId, Part, PictureSize, ProjectChange, Sketch,
-        Told, Work,
+        Ask, Change, Draft, Loaded, NewProject, Opened, PaintId, Part, PictureSize, ProjectChange,
+        Sketch, Told, Touched, Work,
     },
 };
 use serde_json::{Value, json};
@@ -429,6 +431,155 @@ async fn starting_a_project_is_the_same() {
     let steps = |area: usize| now.project.areas[area].steps.len();
     assert_eq!([steps(2), steps(3)], [3, 1]);
     app.saved_the_same_as(&session);
+}
+
+/// Outlines the area anew where the app shows it.
+fn opened(app: &App, number: u64, now: &Arc<Stored>, name: &str) -> Outlining {
+    let mut areas = now.project.areas.iter();
+    let area = areas.find(|a| a.name() == name).unwrap();
+    let shown = now.project.pictures[0].clone();
+    let mut own = Outlining::of(number, &shown.id, now, area);
+    let ask = own.show(now, &shown);
+    app.sketch(&mut own, ask);
+    own
+}
+
+/// Marks these steps, given as in the tools.
+fn marks(seen: &Arc<Stored>, input: &Value) -> ProjectChange {
+    let steps = |field: &str| match input.get(field) {
+        Some(steps) => serde_json::from_value(steps.clone()).unwrap(),
+        None => Vec::new(),
+    };
+    let edit = ProjectEdit {
+        done: steps("done"),
+        not_done: steps("not_done"),
+        ..Default::default()
+    };
+    ProjectChange {
+        seen: seen.clone(),
+        touches: Vec::new(),
+        change: Change::Edit(Box::new(edit)),
+    }
+}
+
+#[tokio::test]
+async fn correcting_a_project_is_the_same() {
+    let session = with_paints(&SHELF).await;
+    let front = knight(&session);
+    let areas = [("cloak", CLOAK), ("armour", ARMOUR), ("belt", BELT)];
+    let areas = areas.map(|(name, place)| area(name, place, json!({})));
+    let new = json!({
+        "name": "Knight", "pictures": [{ "file": front, "label": "knight" }], "areas": areas,
+    });
+    let first = session.call("project_save", new).await;
+    let app = App::beside(&session);
+    let folders = fs::read_dir(session.dir.path().join("projects")).unwrap();
+    let mut folders = folders.map(|f| f.unwrap()).filter(|f| f.path().is_dir());
+    let folder = folders.next().unwrap().file_name();
+    let mut now = app.project(folder.to_str().unwrap()).stored;
+    let mut revision = first.data["revision"].clone();
+
+    let text = |text, value: &str, now: &Arc<Stored>| {
+        let mut draft = TextDraft::new(text, now);
+        draft.ready(value, now, []).unwrap()
+    };
+    let order = |now: &Arc<Stored>| ProjectChange {
+        seen: now.clone(),
+        touches: vec![Touched::Order],
+        change: Change::Plan(Box::new(Replan {
+            order: ["belt", "cloak", "plate"].map(String::from).into(),
+            ..Default::default()
+        })),
+    };
+    for number in 1..=10 {
+        let (change, tool, input) = match number {
+            1 => {
+                let steps = json!([{ "area": "armour", "step": "shadow" }]);
+                let input = json!({ "done": steps });
+                (marks(&now, &input), "project_update", input)
+            }
+            2 => {
+                let mut own = opened(&app, number, &now, "armour");
+                own.surface = Some(Surface::Textured);
+                own.steps = Some(Step::ALL.to_vec());
+                own.take_paint(id("72.021"), true);
+                let Ready::Save(change) = own.ready(&now) else {
+                    panic!("{own:?}");
+                };
+                let input = json!({ "areas": [{
+                    "name": "armour", "surface": "textured", "paint": vallejo("72.021"),
+                    "steps": ["shadow", "base", "highlight"],
+                }] });
+                (*change, "project_replan", input)
+            }
+            3 => {
+                let mut own = opened(&app, number, &now, "armour");
+                own.name = "plate".into();
+                let Ready::Save(change) = own.ready(&now) else {
+                    panic!("{own:?}");
+                };
+                let renamed = json!([{ "name": "armour", "new_name": "plate" }]);
+                let input = json!({ "rename_areas": renamed });
+                (*change, "project_replan", input)
+            }
+            4 => {
+                let input = json!({ "order": ["belt", "cloak", "plate"] });
+                (order(&now), "project_replan", input)
+            }
+            5 => {
+                let change = text(Text::AreaNote("belt".into()), " Thin layers ", &now);
+                let input = json!({ "notes": [{ "area": "belt", "text": "Thin layers" }] });
+                (change, "project_update", input)
+            }
+            6 => {
+                let change = text(Text::Note, "A gift", &now);
+                (
+                    change,
+                    "project_update",
+                    json!({ "notes": [{ "text": "A gift" }] }),
+                )
+            }
+            7 => {
+                let change = text(Text::Name, "Paladin", &now);
+                (change, "project_update", json!({ "rename": "Paladin" }))
+            }
+            8 => {
+                let input = json!({ "done": [{ "area": "cloak" }] });
+                (marks(&now, &input), "project_update", input)
+            }
+            9 => {
+                let input = json!({ "not_done": [{ "area": "cloak", "step": "base" }] });
+                (marks(&now, &input), "project_update", input)
+            }
+            _ => {
+                let change = opened(&app, number, &now, "plate").removal(true).unwrap();
+                let input = json!({ "remove_areas": ["plate"], "lose_done": true });
+                (change, "project_replan", input)
+            }
+        };
+        let mut input = input;
+        input["project"] = json!(now.project.name);
+        input["revision"] = revision;
+        let loaded = app.change(change);
+        let theirs = session.call(tool, input).await;
+        app.saved_the_same_as(&session);
+        let opened = json!({ "project": loaded.stored.project.name });
+        let opened = session.call("project_open", opened).await;
+        same_project(&loaded.view, &opened.data);
+        revision = theirs.data["revision"].clone();
+        now = loaded.stored;
+    }
+    assert_eq!(now.project.areas.len(), 2);
+
+    let undone = app.ask(Ask::Undo(1, now.clone()), |told| match told {
+        Told::Changed(1, changed) => Some(changed.unwrap()),
+        _ => None,
+    });
+    assert!(undone.undone);
+    let input = json!({ "project": "Paladin", "revision": revision });
+    session.call("project_undo", input).await;
+    app.saved_the_same_as(&session);
+    assert_eq!(undone.loaded.stored.project.areas.len(), 3);
 }
 
 /// Both sides work on the same files.

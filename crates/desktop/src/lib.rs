@@ -16,7 +16,7 @@ use gpui_kit::{
     assets::Assets,
     component::{
         Root, Theme, ThemeMode,
-        input::{InputEvent, InputState},
+        input::{InputEvent, InputState, TextareaState},
     },
     div, point,
     prelude::*,
@@ -30,6 +30,7 @@ use paint_core::{
     shelf::{Details, NewPaint},
 };
 
+mod correcting;
 pub mod drawing;
 pub mod look;
 pub mod memory;
@@ -40,11 +41,12 @@ mod views;
 pub mod words;
 pub mod work;
 
+use correcting::NOTE_BUTTON;
 use drawing::View;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
 pub use outlining::CANVAS;
 use outlining::Files;
-use state::{FormProblem, Goal, Notice, Place, Side, State};
+use state::{FormProblem, Goal, Notice, Place, Side, State, Text};
 use words::{Language, Words, choose};
 use work::{Ask, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work};
 
@@ -93,6 +95,11 @@ pub struct Desk {
     adding: Option<u64>,
     outline_panel: ScrollHandle,
     create_page: ScrollHandle,
+    /// Texts of the open project.
+    new_name: Entity<InputState>,
+    project_note: Entity<TextareaState>,
+    area_note: Entity<TextareaState>,
+    settings: ScrollHandle,
     /// The photo in which colours are measured.
     photo: Option<Arc<RenderImage>>,
     refining: ScrollHandle,
@@ -196,7 +203,23 @@ impl Desk {
             kind: None,
         };
         let naming = input();
-        let (project_name, area_name) = (input(), input());
+        let (project_name, area_name, new_name) = (input(), input(), input());
+        let mut note = || cx.new(|cx| TextareaState::new(window, cx));
+        let (project_note, area_note) = (note(), note());
+        for note in [&project_note, &area_note] {
+            cx.subscribe(note, |_, _, _: &InputEvent, cx| cx.notify())
+                .detach();
+        }
+        cx.subscribe_in(&new_name, window, |desk, _, event, window, cx| {
+            if let Some(draft) = desk.state.draft_mut(&Text::Name) {
+                draft.name_problem = None;
+            }
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                desk.save_text(&Text::Name, window, cx);
+            }
+            cx.notify();
+        })
+        .detach();
         search.update(cx, |search, cx| {
             search.set_placeholder(words.get("find"), window, cx);
         });
@@ -260,6 +283,10 @@ impl Desk {
             adding: None,
             outline_panel: ScrollHandle::new(),
             create_page: ScrollHandle::new(),
+            new_name,
+            project_note,
+            area_note,
+            settings: ScrollHandle::new(),
             photo: None,
             refining: ScrollHandle::new(),
             view: View::default(),
@@ -298,8 +325,12 @@ impl Desk {
                 }
                 Told::Changed(number, outcome) => {
                     let did = outcome.as_ref().map(|c| c.did.clone()).unwrap_or_default();
+                    let had_note = self.state.note_draft().is_some();
                     if let Some(finished) = self.state.changed(number, outcome) {
                         self.work.sketch(Sketch::Close(finished));
+                    }
+                    if had_note && self.state.note_draft().is_none() {
+                        look::focus_of(&NOTE_BUTTON.into(), cx).focus(window, cx);
                     }
                     self.picture_added(number, &did, cx);
                 }
@@ -371,6 +402,7 @@ impl Desk {
         let is_loading = match self.state.place {
             Place::Projects => self.state.list.is_none(),
             Place::Project => !self.state.open.as_ref().is_some_and(is_open),
+            Place::Settings => false,
             Place::Create => self
                 .state
                 .create
@@ -406,6 +438,7 @@ impl Desk {
                 self.close_outlining();
             }
         }
+        self.follow_drafts(window, cx);
         self.ask_pictures();
         window.set_window_title(&self.title());
         cx.notify();
@@ -414,7 +447,9 @@ impl Desk {
     fn title(&self) -> String {
         match self.state.place {
             Place::Projects => NAME.to_owned(),
-            Place::Project | Place::Outline => format!("{} – {NAME}", self.open_name()),
+            Place::Project | Place::Outline | Place::Settings => {
+                format!("{} – {NAME}", self.open_name())
+            }
             Place::Create => format!("{} – {NAME}", self.words.get("new-project")),
             Place::Shelf => format!("{} – {NAME}", self.words.get("shelf")),
             Place::Refine => format!("{} – {NAME}", self.words.get("refine-colours")),
@@ -467,6 +502,9 @@ impl Desk {
 
     pub fn open_project(&mut self, folder: &str, window: &mut Window, cx: &mut Context<Self>) {
         let is_other = self.state.open.as_ref().is_none_or(|o| o.folder != folder);
+        if is_other {
+            self.finish_texts(window, cx);
+        }
         self.state.open_project(folder);
         if is_other {
             let large = self
@@ -519,21 +557,26 @@ impl Desk {
         self.change(cx, window, |open| open.pick_picture(label));
     }
 
-    pub fn change_project(&mut self, change: ProjectChange, cx: &mut Context<Self>) -> u64 {
-        let number = self.state.save();
+    /// Returns the number of the change, unless the same thing is being changed already.
+    pub fn change_project(&mut self, change: ProjectChange, cx: &mut Context<Self>) -> Option<u64> {
+        let number = self.state.save(&change.touches)?;
         self.work.ask(Ask::Change(number, change));
         cx.notify();
-        number
+        Some(number)
     }
 
     /// Takes back the app's last change of the open project.
     pub fn undo_change(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.state.place, Place::Project | Place::Outline)
+        let is_there = matches!(
+            self.state.place,
+            Place::Project | Place::Outline | Place::Settings
+        );
+        if is_there
             && !self.state.is_saving()
             && let Some(open) = &self.state.open
             && let Some(stored) = open.to_undo().cloned()
+            && let Some(number) = self.state.save(&[])
         {
-            let number = self.state.save();
             self.work.ask(Ask::Undo(number, stored));
             cx.notify();
         }
@@ -683,6 +726,10 @@ impl Desk {
             Place::Refine => return self.leave_place(window, cx),
             Place::Outline => return self.leave_outline(window, cx),
             Place::Create => return self.go(Place::Projects, window, cx),
+            Place::Settings => return self.go(Place::Project, window, cx),
+            Place::Project if self.state.note_draft().is_some() => {
+                return self.cancel_note(window, cx);
+            }
             Place::Projects | Place::Project => return,
             Place::Shelf => {}
         }
@@ -739,7 +786,8 @@ impl Render for Desk {
         let place: AnyElement = match self.state.place {
             Place::Projects => self.projects_page(cx).into_any_element(),
             Place::Shelf => self.shelf_page(width, window, cx),
-            Place::Project => self.project_page(width, cx).into_any_element(),
+            Place::Project => self.project_page(width, window, cx).into_any_element(),
+            Place::Settings => self.settings_page(window, cx).into_any_element(),
             Place::Refine => self.refine_page(window, cx),
             Place::Create => self.create_page(window, cx).into_any_element(),
             Place::Outline => self.outline_page(window, cx),
@@ -813,6 +861,9 @@ pub fn prepare(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("tab", Next, None),
         KeyBinding::new("shift-tab", Previous, None),
+        // Otherwise a note would keep the focus.
+        KeyBinding::new("tab", Next, Some("Input")),
+        KeyBinding::new("shift-tab", Previous, Some("Input")),
         KeyBinding::new(KEYS[0], Quit, None),
         KeyBinding::new(KEYS[1], Find, None),
         KeyBinding::new("escape", Leave, None),

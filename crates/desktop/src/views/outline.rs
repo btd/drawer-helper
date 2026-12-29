@@ -1,11 +1,15 @@
 //! An area is outlined in a picture, and gets its name and colour.
 
 use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
-use paint_core::plan::Step;
+use paint_core::{
+    advice::Wanted,
+    plan::{Step, Surface},
+};
 
 use super::{beside, column, row, told, warning};
 use crate::{
     CANVAS, Desk, Shown,
+    correcting::{KEEP_AREA, REMOVE_AREA},
     drawing::{Drawing, paint_corners, paint_mark, paint_outline},
     look,
     outlining::Files,
@@ -144,6 +148,9 @@ impl Desk {
         if own.saving.is_some() || own.wants_save {
             return panel.child(look::text(words.get("working-out")));
         }
+        if own.asks_removal {
+            return panel.child(self.removal(own, cx));
+        }
         let label = words.get("name");
         let field = look::field("area-name", label.clone(), &self.area_name, window, cx);
         let name = column()
@@ -159,8 +166,95 @@ impl Desk {
             .children(self.outline_problem(own))
             .child(name)
             .child(self.area_colour(own, cx))
+            .children((!is_new).then(|| self.surface(own, cx)))
+            .children((!is_new && !self.is_special(own)).then(|| self.colours(own, cx)))
             .children(self.no_paints(cx))
             .child(row().child(save))
+            .children((!is_new).then(|| {
+                let remove = look::button(REMOVE_AREA, words.get("remove-area"), cx).on_click(
+                    cx.listener(|desk, _, window, cx| desk.remove_area(false, window, cx)),
+                );
+                row().pt_4().child(remove)
+            }))
+    }
+
+    /// Asks before done steps are lost.
+    fn removal(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let area = own.opened.as_ref().map_or("", |o| o.area.name());
+        let steps = own.done().into_iter().map(|s| words.step(s));
+        let steps = words.list(&steps.collect::<Vec<_>>());
+        let args = [("area", area.into()), ("steps", steps.into())];
+        let remove = look::button("remove-anyway", words.get("remove-place"), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.remove_area(true, window, cx)));
+        let keep = look::button(KEEP_AREA, words.get("keep-it"), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.keep_area(window, cx)));
+        warning(
+            column()
+                .gap_3()
+                .child(look::text(words.with("remove-area-asks", args)))
+                .child(row().gap_2().child(remove).child(keep)),
+        )
+    }
+
+    fn surface(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let choices = [("flat", Surface::Flat), ("textured", Surface::Textured)];
+        let choices = choices.map(|(key, surface)| {
+            let is_chosen = own.surface == Some(surface);
+            look::choice(key, words.get(key), is_chosen, cx).on_click(cx.listener(
+                move |desk, _, _, cx| {
+                    desk.sketch(cx, |own| {
+                        own.surface = (!is_chosen).then_some(surface);
+                        None
+                    });
+                },
+            ))
+        });
+        column()
+            .gap_2()
+            .child(look::text(words.get("surface")))
+            .child(row().flex_wrap().gap_2().children(choices))
+    }
+
+    /// Whether the area is painted with one paint that cannot be mixed.
+    fn is_special(&self, own: &Outlining) -> bool {
+        match &own.colour {
+            AreaColour::Paint(id) => self.state.paint(id).is_some_and(|p| !p.mixable),
+            AreaColour::Saved => {
+                let area = own.opened.as_ref().map(|o| o.area.name());
+                let loaded = self.state.open.as_ref().and_then(|o| o.loaded.as_ref());
+                let mut areas = loaded.into_iter().flat_map(|l| &l.view.plan.areas);
+                let area = areas.find(|a| Some(a.name.as_str()) == area);
+                let mut steps = area.into_iter().flat_map(|a| &a.steps);
+                steps.any(|s| matches!(&s.result.target.wanted, Wanted::Paint(p) if !p.mixable))
+            }
+            _ => false,
+        }
+    }
+
+    /// How many colours the area is painted with.
+    fn colours(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let choices = [
+            ("colours-auto", None),
+            ("colours-one", Some(vec![Step::Base])),
+            ("colours-three", Some(Step::ALL.to_vec())),
+        ];
+        let choices = choices.map(|(key, steps)| {
+            look::choice(key, words.get(key), own.steps == steps, cx).on_click(cx.listener(
+                move |desk, _, _, cx| {
+                    desk.sketch(cx, |own| {
+                        own.steps.clone_from(&steps);
+                        None
+                    });
+                },
+            ))
+        });
+        column()
+            .gap_2()
+            .child(look::text(words.get("colours")))
+            .child(row().flex_wrap().gap_2().children(choices))
     }
 
     /// Without paints there are no recipes.
