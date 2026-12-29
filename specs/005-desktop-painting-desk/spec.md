@@ -24,6 +24,7 @@
   design system, without copying it.
 - Q: Can the app be translated? → A: Yes. The first version contains English and Russian.
 - Q: Should the app show delta E next to every recipe? → A: No. It uses words, and only when the difference matters. The agent always gives the number.
+- Q: Are colours measured with a guessed grey used in recipes? → A: Yes, marked as rough, until the same paint is measured with a known grey.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -295,7 +296,8 @@ change what is on screen.
 - **FR-026**: The user MUST be able to choose a photo or another picture on the computer, from the shelf for several paints or from the page of one paint.
 - **FR-027**: The app MUST ask for at least one neutral area before it measures, and what it is: a known paint, white paper, or something that only looks
   neutral. It MUST propose the one used last, and MUST NOT choose the place in the photo by itself.
-- **FR-028**: With a guessed neutral colour, the results MUST be marked as rough, before and after saving.
+- **FR-028**: With a guessed neutral colour, the results MUST be marked as rough, before and after saving. Recipes MUST use a rough colour only while the
+  paint has no measurement with a known neutral colour. The same rule MUST apply to the agent.
 - **FR-029**: After the neutral area is chosen, the photo MUST be shown in corrected colours.
 - **FR-030**: The user MUST be able to add further neutral areas. Measured colours MUST follow at once.
 - **FR-031**: One click MUST be enough to measure a paint. The measured area MUST be visible in the photo, and small enough to fit on a tile without aiming

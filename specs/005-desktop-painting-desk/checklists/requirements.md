@@ -32,5 +32,4 @@
 ## Notes
 
 - Tool names in "Agent interface" are required by the constitution (principle VIII); all exist already. One tool gets an additional warning (FR-034).
-- One decision of the owner is open: whether principle VI is amended so that the app may leave out delta E. It does not change any other requirement.
 - Contrast ratios and control sizes are measurable user outcomes, not implementation details.
