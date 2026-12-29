@@ -241,6 +241,7 @@ exact sizes. Its shelf is the owner's real shelf; its projects are invented. Whe
 | Save measured colours | Tool `swatch_save` |
 | See the photos of a paint and what was saved from a photo | Tool `swatch_list` |
 | Remove a measurement | Tool `swatch_remove` |
+| Take that back | Tool `swatch_restore`, new |
 
 Choosing an area or picture to look at, returning to the last project, searching while typing, and choosing the language of the app only
 change what is on screen.
@@ -344,7 +345,8 @@ change what is on screen.
   meaning and the same numbers as the English one.
 - **FR-052**: The app MUST use the language of the system if it has it, otherwise English. The user MUST be able to choose another one, and
   the app MUST remember it. A text that is missing in a language MUST appear in English.
-- **FR-053**: Names of paints, manufacturers and ranges, codes, and texts written by the user or agent MUST be shown as they are. The search MUST find
+- **FR-053**: Names of paints, manufacturers and ranges, codes, and texts written by the user or agent MUST be shown as they are.
+  So MUST the technical detail that a damaged file or the system reports, below a translated text that says what is wrong and what to do. The search MUST find
   types in English and in the language of the app.
 - **FR-054**: Every screen MUST stay readable and complete with texts that are 40 % longer than the English ones.
 - **FR-055**: The agent's access MUST stay in English. The language of the app MUST NOT change any saved data.

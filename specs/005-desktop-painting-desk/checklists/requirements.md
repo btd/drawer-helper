@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Tool names in "Agent interface" are required by the constitution (principle VIII); all exist already. One tool gets an additional warning (FR-034).
+- Tool names in "Agent interface" are required by the constitution (principle VIII); all exist already except `swatch_restore`, which takes a removed measurement back (FR-037). One tool gets an additional warning (FR-034).
 - Contrast ratios and control sizes are measurable user outcomes, not implementation details.
