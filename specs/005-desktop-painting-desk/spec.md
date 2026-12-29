@@ -149,6 +149,8 @@ what is most prominent, not exact sizes.
 - **Recipes**, most prominent first:
   1. One box per area. In it, one row per step, from dark to light: the step, one line per paint with drops as number and as dots, the
      paint's colour, code and name.
+     An area with a single step is one element: the area's name, its state and the recipe, without a separate step name such as "base".
+     The side bar then shows "done" or "open" for it instead of a count.
   2. In the same row, the predicted colour next to the wanted one, as spheres, with the difference in words. The delta E is smaller.
   3. Beside the boxes, the picture with the chosen area outlined. Below it, all pictures of the project by label, and "Show large". It stays in
      view while the recipes scroll.
@@ -214,7 +216,7 @@ change what is on screen.
 
 **Recipes**
 
-- **FR-007**: The app MUST show all areas of the project with all their steps, and for each step: its name, whether it is done or optional, the
+- **FR-007**: The app MUST show all areas of the project with all their steps, and for each step: its name (left out if it is the area's only step), whether it is done or optional, the
   recipe in whole drops, predicted and wanted colour, and the difference in words and as delta E.
 - **FR-008**: Recipes, progress, texts about differences and shelf changes MUST be the same as those the agent gets. In another language they
   MUST have the same meaning and the same numbers.
