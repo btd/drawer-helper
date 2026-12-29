@@ -84,11 +84,15 @@ One executable keeps both on the same version.
 **Rationale**: the mixing model is an approximation of real acrylic paint. Hiding its error wastes
 paint and time.
 
-### VII. MCP Is a First-Class Interface
+### VII. The App and the Agent Can Do the Same
 
 - Everything a user can accomplish in the desktop app, an agent MUST be able to accomplish through
   MCP, without the desktop app running. Parity covers outcomes, not gestures: a mask painted with a
   brush in the app may be supplied as a file or shape through MCP.
+- Everything an agent can accomplish through MCP, a user MUST be able to accomplish in the desktop app,
+  without an agent. Where the agent relies on understanding a picture or a sentence, the app MUST offer
+  another way to the same outcome, such as pointing at an area.
+- What is missing on one side MUST be listed in the feature's spec, with the feature that adds it.
 - A feature MUST NOT ship in the desktop app before its MCP access is available. It MAY ship in MCP
   first.
 - Visual results (recoloured photos, A/B grids, previews, greyscale copies) MUST be available
@@ -96,8 +100,8 @@ paint and time.
 - Work saved by one client MUST be readable and editable by the other.
 - Purely presentational actions, such as resizing a window or scrolling, are exempt.
 
-**Rationale**: the agent is an equal way to use the tool. A desktop-only feature splits the workflow
-and leaves the agent unable to finish the job.
+**Rationale**: both are equal ways to use the tool. A feature that only one of them has splits the
+workflow and leaves the user or the agent unable to finish the job.
 
 ### VIII. Every Feature Has Designed UX
 
@@ -132,7 +136,8 @@ versions, belong in feature plans, not in this document.
 
 - Work MUST be delivered in increments that are usable on their own.
 - Every feature spec MUST list each user action with the MCP tool, resource or prompt that achieves
-  the same outcome. A missing entry blocks the feature.
+  the same outcome, and each outcome of an MCP tool with the way to it in the desktop app. A missing
+  entry blocks the feature.
 - Workspace structure, data schemas and MCP contracts MUST be confirmed by the project owner before
   code that depends on them is written.
 - Core rules in Principles II and III MUST be covered by automated tests, including product type
@@ -157,4 +162,4 @@ versions, belong in feature plans, not in this document.
   again before implementation. Any exception MUST be recorded in the plan with its reason and the
   simpler alternative that was rejected.
 
-**Version**: 1.5.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29
+**Version**: 1.6.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29
