@@ -40,6 +40,14 @@ up to 3 ms **[measured]**.
 | `TAKE_AWAY` | 0.5 of `REACH` |
 | `STROKE_COLOURS` | 6 |
 
+**On a commercial model's pictures** (2026-12-29, one stroke each on 24 parts of three renders, judged by eye) **[measured]**: with `REACH` 8 nearly every outline stays
+inside its part, but large parts such as smoke, a helmet or a body are filled only in part, so they need more strokes. The one clear spill is grey cape onto grey skirt. With
+14 or 20, more is filled, but a grey light sabre runs into the background and grey parts run into each other. So 8 stays. Strokes took up to 6 ms.
+
+Such a set has three kinds of pictures **[user]**: grey renders from all sides, one with a false colour for each printed part, and painted ones, here only from the front, with
+coloured light. For two figures the owner had to guess the colours. The colours of the first two kinds mean nothing, so an outline there needs a colour from another picture or a
+paint (section 3).
+
 The remaining factors are in the [prototype](prototype/outline.rs) (rough test code, first of its variants) and move into `outline.rs` of the core. The test renders move into the tests, so that a change of a value is checked.
 
 **Rejected**: a trained segmentation model (a download of many megabytes, a runtime for three systems); the first prototype (slow, and "Take away" removed good parts);

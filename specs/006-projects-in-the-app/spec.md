@@ -372,6 +372,8 @@ This feature replaces FR-015 of feature 005 ("The app MUST NOT change projects")
 - The outlines are proposed on the user's computer, without a network connection.
 - The outlines were tested on the owner's photo and on renders made for the test. A single click mostly caught only a part of an area, a few strokes most of it. Parts of
   grey on grey are the hardest.
+- A model often comes with grey renders from all sides, a render with a false colour for each printed part, and painted renders from few sides or none. Areas are then outlined where
+  they are seen best, and their colours come from another picture or a paint (FR-014).
 - The owner paints from the renders supplied with a model, guesses some colours, and paints over what does not fit. So a recipe can be changed at any time, also for a
   done step, and no picture has to be exact.
 - Pictures are what the user has: renders, box art and photos. Showing a 3D model file (STL) in the app and using it as a picture is a separate feature after this one. STL

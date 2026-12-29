@@ -46,7 +46,7 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | VII. The App and the Agent Can Do the Same | ✅ | ✅ | Two tools close the last gaps for the agent; the [parity list](./contracts/mcp-tools.md#parity) names a test for each outcome |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | Agreed sketches; keys and sizes in the [app contract](./contracts/desktop.md). Clicks do what strokes do |
 
-**To be confirmed by the project owner before code**: the files in [data-model.md](./data-model.md) and the tools in
+**Confirmed by the project owner on 2026-12-29**: the files in [data-model.md](./data-model.md) and the tools in
 [contracts/mcp-tools.md](./contracts/mcp-tools.md).
 
 ## Project Structure
@@ -105,7 +105,7 @@ plugin/skills/             # paint-project: undo, keeping recipes, starting with
 
 | Risk | Effect | Response |
 | :---- | :---- | :---- |
-| The outlines were tested on one photo and on renders of one figure, not on a commercial render | More strokes are needed than measured | Limits are named values in one place. "Take away" and "Draw" always work. A rough outline is enough: 89 % of the recipes stay near |
+| On a commercial model's renders, one stroke fills only a piece of a large part; more strokes were not measured there | More strokes are needed than measured on the test renders | Limits are named values in one place. "Take away" and "Draw" always work. A rough outline is enough: 89 % of the recipes stay near |
 | A program version from before this feature reads a project without areas or with `declined` | It calls the project damaged, and changes nothing | Rebuild both programs, on Windows and in WSL, before using the same data folder |
 | `edit.rs` moves working code | The agent's results change | Existing tests of `project_update` must pass unchanged |
 | Enlarging, scrolling and brushing in one picture are new for GPUI in this project | US1 takes longer | Clicks and the keyboard cross already work in feature 005 and are built first |
