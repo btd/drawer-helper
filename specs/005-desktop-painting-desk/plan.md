@@ -106,8 +106,8 @@ leaves it out completely. `state.rs` knows no GPUI and `views/` no files, so eac
 
 ## Delivery Steps
 
-1. **Core and MCP**: messages as data, rough readings, same-direction warning, search by type, restore. The agent's texts stay the same, except for
-   the additions in the contract.
+1. **Core and MCP**: messages as data, rough readings. The agent's texts stay the same, except for the additions in the contract. Search by type comes
+   with step 3, the same-direction warning and restore with step 5, each before its screens.
 2. **Paint an area (US1)**: window, look, languages, watching files, projects, project.
 3. **Shelf (US2)**, 4. **mix or buy (US3)**, 5. **refine (US4)**. Each is usable on its own.
 6. **Windows with app**: shader files, build, check. It can be done at any time after step 2 and holds up nothing.
@@ -118,7 +118,7 @@ Languages and the automated look checks belong to step 2, because adding them la
 
 | Risk | Effect | Response |
 | :---- | :---- | :---- |
-| The shader files cannot be made without a Windows machine | No app on Windows until one is available. The user mainly works there | Two ways in research, section 2. The agent's access on Windows keeps working, built without app |
+| Windows may reject the shader files, which were made with another compiler than GPUI's | The app does not open on Windows, where the user mainly works. `mcp` is not affected | Make them with `fxc.exe` once a Windows machine is available; see research, section 2 |
 | The Windows program was never started | It may not open, or look different | Check when a machine is available |
 | GPUI is before 1.0 and may break with each release | Work on every update, and new shader files | Exact versions pinned; GPUI is used only in `lib.rs`, `look.rs` and `views/`. A test compares the hash of the shader source |
 | The ready-made controls of gpui-kit miss the contrast of FR-042, such as the frame of its text field | Text fields are hard to see | Own colours in `look.rs`, covered by the contrast tests |

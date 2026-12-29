@@ -37,10 +37,15 @@ contains the GUI.
 
   | Way to make them | For | Against |
   | :---- | :---- | :---- |
-  | `vkd3d-compiler` of the Wine project, in a Linux container on the Mac | Possible now | Not tried: it may not accept all of GPUI's shaders. Needs a download. Not the compiler GPUI is tested with |
+  | `vkd3d-compiler` of the Wine project, in a Linux container on the Mac | Works without a Windows machine: version 2.1 from Debian made all 16 files **[measured]** | Not the compiler GPUI is tested with, and never tried on Windows |
   | `fxc.exe` of the Windows SDK, on the user's Windows machine or from its WSL | The compiler GPUI uses | Only when the machine is available. Needs the SDK |
 
-  The first way is tried first. Files made that way are replaced by those of `fxc.exe` if something is drawn wrongly on Windows.
+  **Decision**: the first way, with the user's permission of 2026-12-29. If Windows rejects the files or draws something wrongly, `fxc.exe` makes them.
+  - Command: `vkd3d-compiler -x hlsl -b dxbc-tpf -p vs_5_0 -e quad_vertex -o quad_vs.cso shaders.hlsl`, and the same for each of the 8 names and for
+    `ps_5_0` with `_fragment`. Image: `debian:sid-slim`, digest `sha256:519babd7eb8bea95d110bfcd2c322c1a4ddb453dcba0aec454073917eec5d28a`.
+  - Profile 5.0 instead of GPUI's 4.1: with 4.1, the compiler leaves out the flag that allows structured buffers **[measured]**, which Windows
+    probably requires there **[choice]**. 5.0 has no such flag, but needs graphics hardware of Direct3D level 11, where GPUI alone needs 10.1.
+  - The optimised Windows build with the 4.1 files succeeds **[measured]**. A build does not check their content, so only a start on Windows shows whether they work.
 - **Windows**: the program stays a console program, because agents start it with pipes and `--help` must print. When it was started by a double-click,
   the app closes its console first. A console may flash up for a moment.
 
