@@ -183,7 +183,7 @@ of a colour is not reliable. There is no desktop interface in this feature.
   | Flat | Base | Base; shadow and highlight are optional |
   | Not given | Base | Shadow, base and highlight |
 
-- **FR-023**: A textured area MUST always have a highlight. If the picture shows none, the tool MUST work out a lighter
+- **FR-023**: Unless the user chooses the steps, a textured area MUST have a highlight. If the picture shows none, the tool MUST work out a lighter
   version of the base by a named amount set in the plan, and mark it as not measured.
 - **FR-024**: Paints needed only for optional steps MUST be listed as optional in the shopping list.
 - **FR-025**: The agent MUST say which areas it assumed to be textured or flat.
@@ -240,7 +240,7 @@ of a colour is not reliable. There is no desktop interface in this feature.
   within 10 seconds.
 - **SC-004**: Every recipe in a plan follows the owned-paint and drop rules, in all tests.
 - **SC-005**: Every paint to buy appears exactly once in the shopping list, in all tests.
-- **SC-006**: Changing one area leaves the measured colours and offered recipes of all others unchanged, in all tests.
+- **SC-006**: Changing one area, without changing which others count as small, leaves the measured colours and offered recipes of all others unchanged, in all tests.
 - **SC-007**: In a walk-through with a real reference picture, the user recognises every area in the area picture and
   can start painting from the plan without asking what a step means.
 - **SC-008**: Every textured area has a highlight, and every small area without texture has only a base, in all tests
