@@ -435,7 +435,7 @@ pub fn plan<M: PigmentMixer>(
     paints: &[ResolvedPaint],
     request: &PlanRequest,
 ) -> Result<PaintPlan, String> {
-    check_names(&request.areas)?;
+    check_areas(&request.areas)?;
     let pictures = request.open()?;
     plan_in(mixer, paints, &request.areas, &pictures)
 }
@@ -447,7 +447,7 @@ pub fn plan_in<M: PigmentMixer>(
     areas: &[PlanArea],
     pictures: &Pictures,
 ) -> Result<PaintPlan, String> {
-    check_names(areas)?;
+    check_areas(areas)?;
     let measured = measure(areas, pictures, &[])?;
     let (results, shopping_list) = solve_areas(mixer, paints, areas, pictures, &measured);
     let mut shown: Vec<PlanPicture> = Vec::new();
@@ -636,11 +636,15 @@ pub(crate) fn solve_areas<M: PigmentMixer>(
     (areas, shopping_list)
 }
 
+fn check_areas(areas: &[PlanArea]) -> Result<(), String> {
+    if areas.is_empty() {
+        return Err(format!("no areas given. Example of an area: {EXAMPLE}"));
+    }
+    check_names(areas)
+}
+
 pub(crate) fn check_names(areas: &[PlanArea]) -> Result<(), String> {
     let example = format!("Example of an area: {EXAMPLE}");
-    if areas.is_empty() {
-        return Err(format!("no areas given. {example}"));
-    }
     let mut seen = HashSet::new();
     for (index, area) in areas.iter().enumerate() {
         let name = area.name.trim();

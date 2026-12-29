@@ -204,10 +204,6 @@ fn a_wrong_change_says_what_is_wrong() {
             "cloak, armour, belt, pack",
         ),
         (
-            json!({ "remove_areas": ["cloak", "armour", "belt", "pack"] }),
-            "project_delete",
-        ),
-        (
             json!({ "order": ["cloak", "belt"] }),
             "cloak, armour, belt, pack",
         ),

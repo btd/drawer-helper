@@ -215,6 +215,8 @@ request-refused = This was not possible, and nothing was changed.
 no-paint = No paint matches “{ $wanted }”. Check the code or name.
 several-paints = Several paints match “{ $wanted }”: { $paints }. Type the whole code.
 project-changed = { $project } was changed elsewhere. Nothing was changed.
+nothing-to-undo = There is no change of { $project } to take back.
+former-name-used = Another project is called { $project } now, so the change cannot be taken back. Rename that project first.
 nothing-to-save = There is nothing to save yet. Measure at least one paint.
 no-tile-measured = No place in the photo could be measured.
 

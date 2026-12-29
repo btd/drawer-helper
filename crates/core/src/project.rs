@@ -598,6 +598,16 @@ impl ProjectArea {
         &self.input.name
     }
 
+    fn no_step(&self, step: Step) -> String {
+        let names: Vec<_> = self.steps.iter().map(|s| s.step.name()).collect();
+        format!(
+            "{} has no step {}. Its steps: {}",
+            self.name(),
+            step.name(),
+            names.join(", ")
+        )
+    }
+
     fn on(&self, shelf: &Shelf<'_>) -> AreaPlan {
         let steps: Vec<_> = self
             .steps
@@ -785,6 +795,18 @@ impl Project {
         pictures: &Pictures,
         plan: &PaintPlan,
     ) -> Result<Self, String> {
+        let mut project = Self::without_areas(name, note, pictures)?;
+        let areas = inputs.iter().zip(&plan.areas);
+        project.areas = areas.map(|(i, area)| ProjectArea::of(i, area)).collect();
+        Ok(project)
+    }
+
+    /// A project whose areas follow later.
+    pub fn without_areas(
+        name: &str,
+        note: Option<&str>,
+        pictures: &Pictures,
+    ) -> Result<Self, String> {
         check_name(name)?;
         let mut project = Self {
             version: VERSION,
@@ -794,11 +816,7 @@ impl Project {
             finished: false,
             note: None,
             pictures: Vec::new(),
-            areas: inputs
-                .iter()
-                .zip(&plan.areas)
-                .map(|(input, area)| ProjectArea::of(input, area))
-                .collect(),
+            areas: Vec::new(),
         };
         project.add_pictures(pictures);
         project.set_note(None, note.unwrap_or_default())?;
@@ -861,9 +879,6 @@ impl Project {
                 return Err(place("added must be a date such as 2026-12-29".into()));
             }
         }
-        if self.areas.is_empty() {
-            return Err("areas is empty".into());
-        }
         let mut names = HashSet::new();
         for (index, area) in self.areas.iter().enumerate() {
             let place = |e: String| format!("area {} ({}): {e}", index + 1, area.name());
@@ -887,6 +902,9 @@ impl Project {
     pub fn area(&self, name: &str) -> Result<usize, String> {
         let found = self.areas.iter().position(|a| same_name(a.name(), name));
         found.ok_or_else(|| {
+            if self.areas.is_empty() {
+                return format!("\"{}\" has no areas yet", self.name);
+            }
             let names: Vec<_> = self.areas.iter().map(ProjectArea::name).collect();
             format!(
                 "\"{}\" has no area \"{name}\". Its areas: {}",
@@ -903,15 +921,17 @@ impl Project {
             area: area.name().to_owned(),
             step,
         };
-        let names: Vec<_> = area.steps.iter().map(|s| s.step.name()).collect();
-        let missing = format!(
-            "{} has no step {}. Its steps: {}",
-            at.area,
-            step.name(),
-            names.join(", ")
-        );
+        let missing = area.no_step(step);
         let step = area.steps.iter_mut().find(|s| s.step == step);
         Ok((at, step.ok_or(missing)?))
+    }
+
+    /// A step with today's shelf.
+    pub fn step_on(&self, at: &StepAt, shelf: &Shelf<'_>) -> Result<PlanStep, String> {
+        let area = &self.areas[self.area(&at.area)?];
+        let step = area.steps.iter().find(|s| s.step == at.step);
+        let step = step.ok_or_else(|| area.no_step(at.step))?;
+        Ok(step.on(area.name(), shelf))
     }
 
     fn picture(&self, label: &str) -> Result<usize, String> {

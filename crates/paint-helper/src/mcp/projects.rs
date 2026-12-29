@@ -3,12 +3,17 @@
 use std::path::PathBuf;
 
 use paint_core::{
+    edit::{Did, NoteInput, PictureChange, ProjectEdit, compare},
+    message::PictureProblem,
     mixer::KubelkaMunk,
-    plan::{PictureInput, PictureKind, PlanArea, PlanRequest, PlanStep, plan_in},
-    project::{OwnRecipe, Project, Shelf, ShelfChange, StepAt, StepRef, View},
+    photo::Picture,
+    plan::{PictureInput, PlanArea, PlanRequest, PlanStep, plan_in},
+    project::{
+        Marked, OwnRecipe, Project, ProjectPicture, Shelf, ShelfChange, StepAt, StepRef, View,
+    },
     projects::{ProjectStore, ProjectWant, Replace},
     render,
-    replan::{AreaChange, Replan, StepChange, replan},
+    replan::{AreaChange, AreaRename, Replan, StepChange, replan},
     shelf::ShelfStore,
 };
 use rmcp::{
@@ -35,7 +40,9 @@ pub struct SaveInput {
     /// As in reference_plan.
     #[serde(default)]
     pictures: Vec<PictureInput>,
-    /// The areas exactly as in the plan the user agreed to.
+    /// The areas exactly as in the plan the user agreed to. Without areas, only the pictures are
+    /// saved, and areas follow with project_replan.
+    #[serde(default)]
     areas: Vec<PlanArea>,
     /// Recipes the user chose instead of the recommended ones.
     #[serde(default)]
@@ -75,6 +82,10 @@ pub struct ReplanInput {
     /// New pictures that these areas are measured in.
     #[serde(default)]
     pictures: Vec<PictureInput>,
+    /// New names for areas. Their recipes, notes and progress stay. Everywhere else in this call use
+    /// the former names, except in order.
+    #[serde(default)]
+    rename_areas: Vec<AreaRename>,
     /// Names of areas to remove.
     #[serde(default)]
     remove_areas: Vec<String>,
@@ -128,22 +139,12 @@ pub struct UpdateInput {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct NoteInput {
-    /// Without it, the note is for the whole project.
+#[schemars(extend("required" = ["project", "revision"]))]
+pub struct UndoInput {
+    project: String,
+    /// The revision from the last result for this project.
     #[serde(default)]
-    area: Option<String>,
-    /// Replaces the note. Empty text removes it.
-    text: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct PictureChange {
-    label: String,
-    #[serde(default)]
-    new_label: Option<String>,
-    #[serde(default)]
-    kind: Option<PictureKind>,
+    revision: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -175,7 +176,7 @@ pub struct DeleteInput {
 #[tool_router(router = project_router, vis = "pub(super)")]
 impl PaintServer {
     #[tool(
-        description = "Plan a miniature as reference_plan does and save it as a new project with copies of its pictures. Only when the user asks for it or agreed. If an area cannot be planned, nothing is saved.",
+        description = "Plan a miniature as reference_plan does and save it as a new project with copies of its pictures. Only when the user asks for it or agreed. If an area cannot be planned, nothing is saved. To start with pictures only and add areas later, leave out areas.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -211,7 +212,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Change the plan of a project: correct, add, remove or reorder areas, or update open steps to the current shelf. Send only what changes. Other areas and done steps stay. With preview, nothing is saved.",
+        description = "Change the plan of a project: correct, add, rename, remove or reorder areas, or update open steps to the current shelf. Send only what changes. Other areas and done steps stay. With preview, nothing is saved.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -238,7 +239,23 @@ impl PaintServer {
         &self,
         Parameters(input): Parameters<UpdateInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_project(move |shelf, projects| update(shelf, projects, &input))
+        self.run_project(move |shelf, projects| update(shelf, projects, input))
+            .await
+    }
+
+    #[tool(
+        description = "Take back the last change of a project, whoever made it: a new plan, a replaced project, marked steps, recipes, notes, pictures or names. Only one change can be taken back. Called again, it brings the change back.",
+        annotations(
+            destructive_hint = true,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn project_undo(
+        &self,
+        Parameters(input): Parameters<UndoInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run_project(move |shelf, projects| undo(shelf, projects, &input))
             .await
     }
 
@@ -267,7 +284,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Delete a project with its pictures for good. Always ask the user first.",
+        description = "Delete a project with its pictures for good. project_undo cannot bring it back. Always ask the user first.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -320,17 +337,16 @@ fn save(shelf: &ShelfStore, projects: &ProjectStore, input: SaveInput) -> Result
     };
     let paints = shelf.paints().map_err(|e| e.to_string())?;
     let pictures = request.open()?;
-    let plan = plan_in(&KubelkaMunk, &paints, &request.areas, &pictures)?;
-    if !plan.not_planned.is_empty() {
-        return Err(text::not_saved(&plan.not_planned));
-    }
-    let mut project = Project::new(
-        &input.name,
-        input.note.as_deref(),
-        &request.areas,
-        &pictures,
-        &plan,
-    )?;
+    let note = input.note.as_deref();
+    let mut project = if request.areas.is_empty() {
+        Project::without_areas(&input.name, note, &pictures)?
+    } else {
+        let plan = plan_in(&KubelkaMunk, &paints, &request.areas, &pictures)?;
+        if !plan.not_planned.is_empty() {
+            return Err(text::not_saved(&plan.not_planned));
+        }
+        Project::new(&input.name, note, &request.areas, &pictures, &plan)?
+    };
     let shelf = Shelf::new(&paints);
     for recipe in &input.recipes {
         project.choose_recipe(&KubelkaMunk, &shelf, recipe)?;
@@ -340,7 +356,7 @@ fn save(shelf: &ShelfStore, projects: &ProjectStore, input: SaveInput) -> Result
         .map_err(|e| e.to_string())?;
     let view = stored.project.view(&KubelkaMunk, &shelf, &[]);
     Ok(Answer::new(
-        text::saved(&view, &stored.revision, &pictures.same),
+        text::saved(&view, &stored.revision, &pictures.same, replace.is_some()),
         saved_data(&view, &stored.revision, &pictures.same),
     ))
 }
@@ -385,6 +401,7 @@ fn list(projects: &ProjectStore) -> Result<Answer, String> {
             "finished": p.project.finished,
             "done": progress.done,
             "total": progress.total,
+            "areas": p.project.areas.len(),
             "changed": p.project.changed,
             "pictures": p.project.pictures.len(),
         })
@@ -410,7 +427,7 @@ fn open(shelf: &ShelfStore, projects: &ProjectStore, input: &OpenInput) -> Resul
         return Ok(Answer {
             text: text::project(&view, &stored.revision),
             data: project_data(&view, &stored.revision),
-            images: images(&view)?,
+            images: images(&view, |own| stored.open_picture(own), &stored.project)?,
         });
     }
     let text = text::next(&view, &stored.revision);
@@ -431,15 +448,29 @@ fn open(shelf: &ShelfStore, projects: &ProjectStore, input: &OpenInput) -> Resul
         text,
         data,
         images: if view.next.is_some() {
-            images(&view)?
+            plan_images(&view)?
         } else {
             Vec::new()
         },
     })
 }
 
+/// What shows the state of a project. Without areas, all its pictures, so that they can be outlined.
+fn images(
+    view: &View,
+    open: impl Fn(&ProjectPicture) -> Result<Picture, PictureProblem>,
+    project: &Project,
+) -> Result<Vec<super::Image>, String> {
+    if !project.areas.is_empty() {
+        return plan_images(view);
+    }
+    let pictures = project.pictures.iter().filter_map(|own| open(own).ok());
+    let draw = |p: Picture| Ok((render::view_picture(&p).map_err(|e| e.to_string())?, JPEG));
+    pictures.map(draw).collect()
+}
+
 /// The plan picture first: it shows how far the user is.
-fn images(view: &View) -> Result<Vec<super::Image>, String> {
+fn plan_images(view: &View) -> Result<Vec<super::Image>, String> {
     let mut images = vec![plan_picture(&view.plan)?];
     images.extend(area_pictures(&view.plan)?);
     Ok(images)
@@ -456,6 +487,7 @@ fn change_plan(
     let paints = shelf.paints().map_err(|e| e.to_string())?;
     let change = Replan {
         areas: input.areas,
+        rename_areas: input.rename_areas,
         pictures: input.pictures,
         remove_areas: input.remove_areas,
         lose_done: input.lose_done,
@@ -464,124 +496,104 @@ fn change_plan(
     };
     let new = replan(&KubelkaMunk, &paints, &stored, &change)?;
     let (project, revision) = if input.preview {
-        (new.project, stored.revision)
+        (new.project.clone(), stored.revision.clone())
     } else {
         let saved = projects
-            .save_change(&stored, new.project, &new.pictures)
+            .save_change(&stored, new.project.clone(), &new.pictures)
             .map_err(|e| e.to_string())?;
         (saved.project, saved.revision)
     };
     let view = project.view(&KubelkaMunk, &Shelf::new(&paints), &new.opened);
+    let open_picture = |own: &ProjectPicture| {
+        let opened = new.pictures.list.iter().find(|p| p.id == own.id);
+        let opened = opened.and_then(|p| p.picture.as_ref().ok());
+        opened.map_or_else(|| stored.open_picture(own), |p| Ok(p.clone()))
+    };
     let mut data = project_data(&view, &revision);
     data["saved"] = json!(!input.preview);
     data["changes"] = new.changes.iter().map(change_data).collect();
+    let renamed = new.renamed.iter();
+    let renamed = renamed.map(|(name, new)| json!({ "name": name, "new_name": new }));
+    data["renamed"] = renamed.collect();
     data["same_pictures"] = json!(new.pictures.same);
     Ok(Answer {
-        text: [
-            text::replanned(&new.changes, &new.pictures.same, input.preview),
-            text::project(&view, &revision),
-        ]
-        .join("\n\n"),
+        text: text::replanned(&new, &text::project(&view, &revision), input.preview),
         data,
-        images: images(&view)?,
+        images: images(&view, open_picture, &project)?,
     })
 }
 
 fn update(
     shelf: &ShelfStore,
     projects: &ProjectStore,
-    input: &UpdateInput,
+    input: UpdateInput,
 ) -> Result<Answer, String> {
     let stored = projects
         .find_revision(&input.project, &input.revision)
         .map_err(|e| e.to_string())?;
     let paints = shelf.paints().map_err(|e| e.to_string())?;
     let shelf = Shelf::new(&paints);
-    let mut changed = stored.clone();
-    let project = &mut changed.project;
-    let mut lines = Vec::new();
-    let mut not_owned = Vec::new();
-    for label in &input.remove_pictures {
-        project.remove_picture(label)?;
-        lines.push(format!("Picture {} removed", label.trim()));
-    }
-    for change in &input.change_pictures {
-        project.relabel_picture(&change.label, change.new_label.as_deref(), change.kind)?;
-        let label = change.new_label.as_ref().unwrap_or(&change.label);
-        lines.push(format!("Picture {} changed to {}", change.label.trim(), {
-            let kind = project.find_picture(label)?.kind;
-            text::picture_name(label, kind)
-        }));
-    }
-    let mut pictures = changed.pictures(|_| false);
-    pictures.add_all(&input.add_pictures)?;
-    let project = &mut changed.project;
-    let before = project.pictures.len();
-    project.add_pictures(&pictures);
-    for added in &project.pictures[before..] {
-        lines.push(format!(
-            "Picture {} added",
-            text::picture_name(&added.label, added.kind)
-        ));
-    }
-    lines.extend(pictures.same.iter().map(text::same_picture));
-    for recipe in &input.recipes {
-        let at = project.choose_recipe(&KubelkaMunk, &shelf, recipe)?;
-        lines.push(format!("Recipe saved for {at}: {}", {
-            let view = project.view(&KubelkaMunk, &shelf, &[]);
-            text::recipe_at(&view, &at)
-        }));
-    }
-    for (steps, done) in [(&input.done, true), (&input.not_done, false)] {
-        for step in steps {
-            let marked = project.mark(step, done, &shelf)?;
-            lines.push(text::marked(&marked, done));
-            not_owned.extend(marked.into_iter().filter(|m| !m.not_owned.is_empty()));
-        }
-    }
-    for note in &input.notes {
-        project.set_note(note.area.as_deref(), &note.text)?;
-        let place = note.area.as_deref().map_or("the project", str::trim);
-        let what = if note.text.trim().is_empty() {
-            "removed from"
-        } else {
-            "saved for"
-        };
-        lines.push(format!("Note {what} {place}"));
-    }
-    if let Some(name) = &input.rename {
-        name.trim().clone_into(&mut project.name);
-        lines.push(format!("Renamed to {}", project.name));
-    }
-    if let Some(finished) = input.finished {
-        project.finished = finished;
-        lines.push(if finished { "Finished" } else { "Not finished" }.into());
-    }
-    if lines.is_empty() {
+    let edit = ProjectEdit {
+        done: input.done,
+        not_done: input.not_done,
+        recipes: input.recipes,
+        notes: input.notes,
+        rename: input.rename,
+        finished: input.finished,
+        add_pictures: input.add_pictures,
+        change_pictures: input.change_pictures,
+        remove_pictures: input.remove_pictures,
+    };
+    let edited = edit.apply(&KubelkaMunk, &shelf, &stored)?;
+    if edited.did.is_empty() {
         return Err("nothing to change. Give at least one of done, not_done, recipes, notes, rename, finished, add_pictures, change_pictures and remove_pictures. To change the plan, use project_replan".into());
     }
-
     let saved = projects
-        .save_change(&stored, changed.project, &pictures)
+        .save_change(&stored, edited.project, &edited.pictures)
         .map_err(|e| e.to_string())?;
     let view = saved.project.view(&KubelkaMunk, &shelf, &[]);
+    let (text, mut data) = changed(&view, &saved.revision, &edited.did);
+    data["same_pictures"] = json!(edited.pictures.same);
+    Ok(Answer::new(text, data))
+}
+
+fn undo(shelf: &ShelfStore, projects: &ProjectStore, input: &UndoInput) -> Result<Answer, String> {
+    let undone = projects
+        .undo(&input.project, &input.revision)
+        .map_err(|e| e.to_string())?;
+    let paints = shelf.paints().map_err(|e| e.to_string())?;
+    let shelf = Shelf::new(&paints);
+    let did = compare(&undone.before.project, &undone.after.project, &shelf);
+    let view = undone.after.project.view(&KubelkaMunk, &shelf, &[]);
+    let (text, data) = changed(&view, &undone.after.revision, &did);
+    Ok(Answer::new(format!("Taken back. {text}"), data))
+}
+
+/// What a saved change did, and what is next.
+fn changed(view: &View, revision: &str, did: &[Did]) -> (String, Value) {
+    let lines: Vec<String> = did.iter().map(text::did).collect();
+    let marked = did.iter().filter_map(|did| match did {
+        Did::Marked { steps, .. } => Some(steps),
+        _ => None,
+    });
+    let not_owned: Vec<&Marked> = marked
+        .flatten()
+        .filter(|m| !m.not_owned.is_empty())
+        .collect();
     let missing = not_owned
         .iter()
         .map(|m| json!({ "area": m.at.area, "step": m.at.step, "paints": m.not_owned }));
-    Ok(Answer::new(
-        text::updated(&view, &saved.revision, &lines, &not_owned),
-        json!({
-            "name": view.name,
-            "revision": saved.revision,
-            "finished": view.finished,
-            "changes": lines,
-            "progress": view.progress,
-            "next": view.next,
-            "only_optional": view.only_optional,
-            "not_owned": missing.collect::<Vec<_>>(),
-            "same_pictures": pictures.same,
-        }),
-    ))
+    let data = json!({
+        "name": view.name,
+        "revision": revision,
+        "finished": view.finished,
+        "changes": lines,
+        "progress": view.progress,
+        "next": view.next,
+        "only_optional": view.only_optional,
+        "not_owned": missing.collect::<Vec<_>>(),
+    });
+    (text::updated(view, revision, &lines, &not_owned), data)
 }
 
 fn picture(projects: &ProjectStore, input: &PictureViewInput) -> Result<Answer, String> {

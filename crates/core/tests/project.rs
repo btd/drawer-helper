@@ -317,7 +317,6 @@ fn each_broken_rule_names_its_place() {
         ("/changed", json!("2026-12-29"), "changed"),
         ("/note", json!(""), "note"),
         ("/finished", json!("no"), "boolean"),
-        ("/areas", json!([]), "areas is empty"),
         ("/pictures/0/label", json!(""), "picture 1"),
         ("/pictures/0/label", json!("x".repeat(61)), "60"),
         ("/pictures/0/kind", json!("photo"), "picture 1 (front)"),

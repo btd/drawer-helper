@@ -3,6 +3,7 @@
 pub mod advice;
 pub mod catalogue;
 pub mod colour;
+pub mod edit;
 mod file;
 pub mod measure;
 pub mod message;

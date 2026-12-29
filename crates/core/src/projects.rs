@@ -7,6 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     file::DataFile,
     message::{PictureProblem, Problem},
@@ -82,6 +84,30 @@ pub struct ProjectStore {
     folder: PathBuf,
 }
 
+/// Both states of a project whose last change was taken back.
+#[derive(Clone, Debug)]
+pub struct Undone {
+    pub before: Stored,
+    pub after: Stored,
+}
+
+const UNDO_VERSION: u64 = 1;
+
+/// What `undo.json` holds.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LastChange {
+    version: u64,
+    /// Revision that the change led to.
+    after: String,
+    /// The complete former file.
+    project: String,
+}
+
+fn revision(bytes: &[u8]) -> String {
+    sha256(bytes)[..12].to_owned()
+}
+
 fn request(message: String) -> DataError {
     DataError::Request(Problem::Call(message))
 }
@@ -90,7 +116,7 @@ impl Stored {
     fn at(folder: PathBuf, bytes: &[u8], project: Project) -> Self {
         Self {
             project,
-            revision: sha256(bytes)[..12].to_owned(),
+            revision: revision(bytes),
             folder,
         }
     }
@@ -187,6 +213,11 @@ impl ProjectStore {
 
     fn file(&self, folder: &Path) -> DataFile {
         DataFile::new(folder.join("project.json"), "state is").locked_in(&self.data_folder)
+    }
+
+    /// The state before the last change.
+    fn undo_file(&self, folder: &Path) -> DataFile {
+        DataFile::new(folder.join("undo.json"), "state is").locked_in(&self.data_folder)
     }
 
     fn read(&self, folder: PathBuf) -> Result<Option<Stored>, DataError> {
@@ -384,9 +415,9 @@ impl ProjectStore {
             let _ = fs::remove_dir(folder.join("pictures"));
             let _ = fs::remove_dir(&folder);
         }
-        let json = saved?;
+        let (json, former) = saved?;
         let stored = Stored::at(folder, json.as_bytes(), project);
-        remove_unused(&stored);
+        remove_unused(&stored, former.as_ref());
         Ok(stored)
     }
 
@@ -396,7 +427,7 @@ impl ProjectStore {
         folder: &Path,
         project: &Project,
         pictures: &Pictures,
-    ) -> Result<String, DataError> {
+    ) -> Result<(String, Option<Project>), DataError> {
         let copies = folder.join("pictures");
         for own in &project.pictures {
             let opened = pictures.list.iter().find(|p| p.id == own.id);
@@ -406,8 +437,59 @@ impl ProjectStore {
         }
         let json = project.to_json();
         let original = file.read()?;
-        file.save(original.as_deref(), &json)?;
-        Ok(json)
+        self.replace(folder, original.as_deref(), &json)?;
+        let former = original.and_then(|bytes| Project::parse(&bytes).ok());
+        Ok((json, former))
+    }
+
+    /// Writes the project after the state it replaces, so that the last change can be taken back.
+    fn replace(&self, folder: &Path, original: Option<&[u8]>, new: &str) -> Result<(), DataError> {
+        let file = self.file(folder);
+        let Some(original) = original else {
+            return file.save(None, new);
+        };
+        if original == new.as_bytes() {
+            return Ok(());
+        }
+        let undo = self.undo_file(folder);
+        let before = undo.read()?;
+        let last = LastChange {
+            version: UNDO_VERSION,
+            after: revision(new.as_bytes()),
+            project: String::from_utf8_lossy(original).into_owned(),
+        };
+        let last = serde_json::to_string_pretty(&last).expect("text is always valid JSON");
+        undo.save(before.as_deref(), &last)?;
+        file.save(Some(original), new).inspect_err(|_| {
+            if let Some(before) = before.as_deref().and_then(|b| str::from_utf8(b).ok()) {
+                let _ = undo.save(Some(last.as_bytes()), before);
+            }
+        })
+    }
+
+    /// Puts back the state before the last change. The change can be brought back the same way.
+    pub fn undo(&self, name: &str, revision: &str) -> Result<Undone, DataError> {
+        let _lock = self.file(&self.folder).lock()?;
+        let before = self.find_revision(name, revision)?;
+        let nothing = || DataError::Request(Problem::NothingToUndo(before.project.name.clone()));
+        let last = self.undo_file(&before.folder).read()?;
+        let last = last.and_then(|bytes| serde_json::from_slice::<LastChange>(&bytes).ok());
+        let fits = |l: &LastChange| l.version == UNDO_VERSION && l.after == before.revision;
+        let last = last.filter(fits).ok_or_else(nothing)?;
+        let former = Project::parse(last.project.as_bytes()).map_err(|_| nothing())?;
+        let listing = self.list()?;
+        let mut others = listing
+            .projects
+            .iter()
+            .filter(|p| p.folder != before.folder);
+        if others.any(|p| same_name(&p.project.name, &former.name)) {
+            return Err(DataError::Request(Problem::FormerNameUsed(former.name)));
+        }
+        let current = self.file(&before.folder).read()?;
+        self.replace(&before.folder, current.as_deref(), &last.project)?;
+        let after = Stored::at(before.folder.clone(), last.project.as_bytes(), former);
+        remove_unused(&after, Some(&before.project));
+        Ok(Undone { before, after })
     }
 
     pub fn delete(&self, name: &str, revision: &str) -> Result<Deleted, DataError> {
@@ -415,6 +497,7 @@ impl ProjectStore {
         let stored = self.find_revision(name, revision)?;
         let file = self.file(&stored.folder);
         fs::remove_file(file.path()).map_err(|e| file.failed(e))?;
+        let _ = fs::remove_file(self.undo_file(&stored.folder).path());
         let copies = stored.folder.join("pictures");
         let count = stored.project.pictures.len();
         for name in files_in(&copies).into_iter().filter(|n| is_own(n)) {
@@ -578,10 +661,12 @@ fn copy(folder: &Path, name: &str, picture: &Picture) -> io::Result<()> {
     Ok(())
 }
 
-/// The project is saved already, so a copy that cannot be removed now is removed next time.
-fn remove_unused(stored: &Stored) {
+/// The project is saved already, so a copy that cannot be removed now is removed next time. Copies
+/// of the former state stay, because the change can be taken back.
+fn remove_unused(stored: &Stored, former: Option<&Project>) {
     let folder = stored.folder.join("pictures");
-    let used = |name: &str| stored.project.pictures.iter().any(|p| p.file == name);
+    let states = || former.into_iter().chain([&stored.project]);
+    let used = |name: &str| states().any(|p| p.pictures.iter().any(|p| p.file == name));
     let copies = files_in(&folder).into_iter();
     for name in copies.filter(|n| is_own(n) && !used(n)) {
         let _ = fs::remove_file(folder.join(name));

@@ -3,22 +3,29 @@
 use paint_core::{
     advice::{Advice, Wanted},
     catalogue::ResolvedPaint,
+    edit::Did,
     plan::{NotPlanned, PictureKind, PlanStep, RecipeFrom, SamePicture, step_names},
     project::{Marked, Next, Progress, ShelfChange, StepAt, View},
     projects::{Deleted, Listing, ProjectShopping, ProjectWant},
-    replan::{ChangeKind, StepChange},
+    replan::{ChangeKind, Replanned, StepChange},
 };
 
 use super::{DRY_SWATCH, areas, count, plan_notes, plan_step, recipe, take_from_shelf};
 
 const HOW_TO_START: &str = "No projects yet. Plan a miniature from a picture with reference_plan. If the user likes the plan, save it with project_save.";
 
+const HOW_TO_ADD_AREAS: &str = "Look at its pictures, outline the parts of the miniature with the user, and add them with project_replan.";
+const HOW_TO_UNDO: &str = "To take this back, use project_undo with this revision.";
+
 fn revision_line(revision: &str) -> String {
     format!("Revision: {revision}")
 }
 
-fn progress(progress: Progress, finished: bool) -> String {
-    let mut text = format!("{} of {} steps done", progress.done, progress.total);
+fn progress(progress: Progress, finished: bool, areas: usize) -> String {
+    let mut text = match areas {
+        0 => "no areas yet".to_owned(),
+        _ => format!("{} of {} steps done", progress.done, progress.total),
+    };
     if progress.optional_done > 0 {
         text += &format!(", and {}", count(progress.optional_done, "optional step"));
     }
@@ -66,10 +73,6 @@ fn painted_with(step: &PlanStep) -> String {
     }
 }
 
-pub fn recipe_at(view: &View, at: &StepAt) -> String {
-    find(view, at).map(painted_with).unwrap_or_default()
-}
-
 pub fn not_saved(problems: &[NotPlanned]) -> String {
     let problems = problems
         .iter()
@@ -85,31 +88,31 @@ pub fn same_picture(same: &SamePicture) -> String {
     )
 }
 
-pub fn saved(view: &View, revision: &str, same: &[SamePicture]) -> String {
+pub fn saved(view: &View, revision: &str, same: &[SamePicture], replaced: bool) -> String {
     let steps = view.plan.areas.iter().map(|a| a.steps.len()).sum();
     let list = &view.plan.shopping_list;
     let paints = |paints: &[paint_core::advice::ListedPaint]| {
         let labels: Vec<_> = paints.iter().map(|l| l.paint.label()).collect();
         labels.join(", ")
     };
-    let mut lines = vec![
-        format!("Saved as {}", view.name),
-        format!(
-            "{}, {}, {}",
-            count(view.plan.areas.len(), "area"),
-            count(steps, "step"),
-            count(view.pictures.len(), "picture")
-        ),
-        match list.needed.as_slice() {
+    let mut lines = vec![format!("Saved as {}", view.name)];
+    let pictures = count(view.pictures.len(), "picture");
+    if view.plan.areas.is_empty() {
+        lines.push(format!("{pictures}, no areas yet. {HOW_TO_ADD_AREAS}"));
+    } else {
+        let areas = count(view.plan.areas.len(), "area");
+        lines.push(format!("{areas}, {}, {pictures}", count(steps, "step")));
+        lines.push(match list.needed.as_slice() {
             [] => "Nothing needs to be bought".into(),
             needed => format!("Still to buy: {}", paints(needed)),
-        },
-    ];
+        });
+    }
     if !list.optional.is_empty() {
         lines.push(format!("Optional to buy: {}", paints(&list.optional)));
     }
     lines.extend(same.iter().map(same_picture));
     lines.push(revision_line(revision));
+    lines.extend(replaced.then(|| HOW_TO_UNDO.to_owned()));
     lines.join("\n")
 }
 
@@ -124,7 +127,7 @@ pub fn list(listing: &Listing) -> String {
             format!(
                 "\n- {}: {}, {}, changed {day}",
                 project.name,
-                progress(project.progress(), project.finished),
+                progress(project.progress(), project.finished, project.areas.len()),
                 count(project.pictures.len(), "picture"),
             )
         };
@@ -181,6 +184,7 @@ fn shelf_changes(view: &View) -> Option<String> {
 /// The next step in one line, or what else can be done.
 fn what_is_next(view: &View) -> String {
     match &view.next {
+        _ if view.plan.areas.is_empty() => HOW_TO_ADD_AREAS.into(),
         Some(next) => format!("Next: {}", next.at),
         None if !view.only_optional.is_empty() => format!(
             "Only optional steps are open: {}",
@@ -204,9 +208,13 @@ fn next_step(view: &View, next: &Next) -> String {
     lines.join("\n")
 }
 
+fn state(view: &View) -> String {
+    progress(view.progress, view.finished, view.plan.areas.len())
+}
+
 fn heading(view: &View, revision: &str) -> String {
     let mut lines = vec![
-        format!("{}: {}", view.name, progress(view.progress, view.finished)),
+        format!("{}: {}", view.name, state(view)),
         revision_line(revision),
     ];
     lines.extend(view.note.iter().map(|note| format!("Note: {note}")));
@@ -215,6 +223,11 @@ fn heading(view: &View, revision: &str) -> String {
 
 pub fn project(view: &View, revision: &str) -> String {
     let mut parts = vec![heading(view, revision)];
+    if view.plan.areas.is_empty() {
+        parts.push(what_is_next(view));
+        parts.extend(pictures(view));
+        return parts.join("\n\n");
+    }
     parts.extend(shelf_changes(view));
     parts.push(match &view.next {
         Some(next) => next_step(view, next),
@@ -297,7 +310,15 @@ fn pictures(view: &View) -> Option<String> {
     (!lines.is_empty()).then(|| format!("Pictures:\n{}", lines.join("\n")))
 }
 
-pub fn replanned(changes: &[StepChange], same: &[SamePicture], preview: bool) -> String {
+/// `project` is the text about the changed project.
+pub fn replanned(new: &Replanned, project: &str, preview: bool) -> String {
+    let mut parts = vec![changes(new, preview), project.to_owned()];
+    parts.extend((!preview).then(|| HOW_TO_UNDO.to_owned()));
+    parts.join("\n\n")
+}
+
+fn changes(new: &Replanned, preview: bool) -> String {
+    let changes = &new.changes;
     let title = if preview {
         "Preview, nothing is saved yet."
     } else {
@@ -320,23 +341,60 @@ pub fn replanned(changes: &[StepChange], same: &[SamePicture], preview: bool) ->
         line
     };
     let mut lines = vec![title.to_owned()];
+    let renamed = new.renamed.iter();
+    lines.extend(renamed.map(|(name, new)| format!("{name} is called {new} now.")));
     if changes.iter().all(|c| c.kind == ChangeKind::Kept) {
         lines.push("No recipe changes.".into());
     } else {
         lines.push("Changes:".into());
     }
     lines.extend(changes.iter().map(line));
-    lines.extend(same.iter().map(same_picture));
+    lines.extend(new.pictures.same.iter().map(same_picture));
     lines.join("\n")
 }
 
-pub fn marked(marked: &[Marked], done: bool) -> String {
+/// One thing that a change did, without a full stop.
+pub fn did(did: &Did) -> String {
+    match did {
+        Did::PictureRemoved(label) => format!("Picture {label} removed"),
+        Did::PictureChanged {
+            former,
+            label,
+            kind,
+        } => format!("Picture {former} changed to {}", picture_name(label, *kind)),
+        Did::PictureAdded { label, kind } => {
+            format!("Picture {} added", picture_name(label, *kind))
+        }
+        Did::SamePicture(same) => same_picture(same),
+        Did::Recipe { at, step } => format!("Recipe saved for {at}: {}", painted_with(step)),
+        Did::Marked { steps, done } => marked(steps, *done),
+        Did::Note { area, removed } => {
+            let place = area.as_deref().unwrap_or("the project");
+            let what = if *removed {
+                "removed from"
+            } else {
+                "saved for"
+            };
+            format!("Note {what} {place}")
+        }
+        Did::Renamed(name) => format!("Renamed to {name}"),
+        Did::Finished(true) => "Finished".into(),
+        Did::Finished(false) => "Not finished".into(),
+        Did::AreaAdded(name) => format!("Area {name} added"),
+        Did::AreaRemoved(name) => format!("Area {name} removed"),
+        Did::AreaChanged(name) => format!("Area {name} changed"),
+        Did::AreaRenamed { former, name } => format!("Area {former} renamed to {name}"),
+        Did::OrderChanged => "Order of the areas changed".into(),
+    }
+}
+
+fn marked(marked: &[Marked], done: bool) -> String {
     let steps: Vec<_> = marked.iter().map(|m| m.at.clone()).collect();
     let what = if done { "Done" } else { "Not done" };
     format!("{what}: {}", step_list(&steps))
 }
 
-pub fn updated(view: &View, revision: &str, changes: &[String], not_owned: &[Marked]) -> String {
+pub fn updated(view: &View, revision: &str, changes: &[String], not_owned: &[&Marked]) -> String {
     let mut lines = vec![format!("{}: {}", view.name, changes.join(". "))];
     lines.extend(not_owned.iter().map(|m| {
         format!(
@@ -345,12 +403,9 @@ pub fn updated(view: &View, revision: &str, changes: &[String], not_owned: &[Mar
             labels(&m.not_owned)
         )
     }));
-    lines.push(format!(
-        "{}. {}",
-        progress(view.progress, view.finished),
-        what_is_next(view)
-    ));
+    lines.push(format!("{}. {}", state(view), what_is_next(view)));
     lines.push(revision_line(revision));
+    lines.push(HOW_TO_UNDO.into());
     lines.join("\n")
 }
 

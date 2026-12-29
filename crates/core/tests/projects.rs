@@ -148,7 +148,7 @@ fn an_interruption_leaves_the_old_or_the_new_state() {
     set_note(&knight, &again, "x").unwrap();
     assert_eq!(files_in(&copies).len(), 3);
     assert!(copies.join("my own.txt").exists() && !unused.exists());
-    assert_eq!(files_in(&folder), ["pictures", "project.json"]);
+    assert_eq!(files_in(&folder), ["pictures", "project.json", "undo.json"]);
 }
 
 #[cfg(unix)]
@@ -336,6 +336,8 @@ fn replacing_needs_the_revision_and_consent_to_lose_done_steps() {
     assert_eq!(new.project.areas.len(), 1);
     assert_eq!(new.project.created, stored.project.created);
     let copies = knight.projects().join(&folders[0]).join("pictures");
+    assert_eq!(files_in(&copies).len(), 2, "for taking the change back");
+    set_note(&knight, &new, "new").unwrap();
     assert_eq!(files_in(&copies).len(), 1);
 }
 
@@ -416,6 +418,8 @@ fn a_picture_in_use_stays_and_an_unused_copy_goes() {
         .projects()
         .join(&files_in(&knight.projects())[0])
         .join("pictures");
+    assert_eq!(files_in(&folder).len(), 3, "for taking the change back");
+    set_note(&knight, &removed, "new").unwrap();
     assert_eq!(files_in(&folder).len(), 2);
 }
 

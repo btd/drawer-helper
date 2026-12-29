@@ -26,6 +26,7 @@ async fn completes_the_handshake_and_lists_the_tools() {
             "project_replan",
             "project_save",
             "project_shopping",
+            "project_undo",
             "project_update",
             "recipe_find",
             "reference_plan",

@@ -25,7 +25,7 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ## Phase 1: Setup
 
-- [ ] T001 Record what today's program returns for the shelf, all recipes of the measured colours and all projects of the real data folder, reading only, in the scratch folder, for T067 (`~/paint-helper`)
+- [X] T001 Record what today's program returns for the shelf, all recipes of the measured colours and all projects of the real data folder, reading only, in the scratch folder, for T067 (`~/paint-helper`)
 - [ ] T002 [P] Move the figure renders with known edges and the simulated user from `specs/006-projects-in-the-app/prototype/outline.rs` into test helpers in `crates/core/tests/figures/mod.rs`
 
 ---
@@ -36,19 +36,19 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Projects without areas (FR-003)
 
-- [ ] T003 [P] Write tests in `crates/core/tests/projects.rs` and `crates/paint-helper/tests/projects.rs`: `project_save` without areas or with an empty list, and its error without a picture; opening and listing such a project with "no areas yet" and its pictures instead of the plan picture; adding the first area; removing all areas; shopping list and `reference_plan` as before
-- [ ] T004 Allow projects without areas in `crates/core/src/project.rs`, `crates/core/src/projects.rs`, `crates/core/src/plan.rs` and `crates/core/src/replan.rs`, following `data-model.md`, `Project.areas`, and show them in `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`. A plan that is not saved still needs an area
+- [X] T003 [P] Write tests in `crates/core/tests/projects.rs` and `crates/paint-helper/tests/projects.rs`: `project_save` without areas or with an empty list, and its error without a picture; opening and listing such a project with "no areas yet" and its pictures instead of the plan picture; adding the first area; removing all areas; shopping list and `reference_plan` as before
+- [X] T004 Allow projects without areas in `crates/core/src/project.rs`, `crates/core/src/projects.rs`, `crates/core/src/plan.rs` and `crates/core/src/replan.rs`, following `data-model.md`, `Project.areas`, and show them in `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`. A plan that is not saved still needs an area
 
 ### Changes of a project in the core
 
-- [ ] T005 Move the changes of `project_update` from `crates/paint-helper/src/mcp/projects.rs` into `ProjectEdit` in `crates/core/src/edit.rs`, following `data-model.md`, "ProjectEdit", with what was done returned as values and the agent's texts made from them. All existing tests of `project_update` pass unchanged. Add tests in `crates/core/tests/edit.rs`
-- [ ] T006 Write tests for, then add, `rename_areas` to `project_replan` in `crates/core/src/replan.rs` and `crates/paint-helper/src/mcp/projects.rs`: recipes, notes and progress stay; an unknown name, a name used twice, and two areas that swap names. Tests in `crates/paint-helper/tests/projects.rs`
+- [X] T005 Move the changes of `project_update` from `crates/paint-helper/src/mcp/projects.rs` into `ProjectEdit` in `crates/core/src/edit.rs`, following `data-model.md`, "ProjectEdit", with what was done returned as values and the agent's texts made from them. All existing tests of `project_update` pass unchanged. Add tests in `crates/core/tests/edit.rs`
+- [X] T006 Write tests for, then add, `rename_areas` to `project_replan` in `crates/core/src/replan.rs` and `crates/paint-helper/src/mcp/projects.rs`: recipes, notes and progress stay; an unknown name, a name used twice, and two areas that swap names. Tests in `crates/paint-helper/tests/projects.rs`
 
 ### Taking back the last change (FR-035)
 
-- [ ] T007 [P] Write tests in `crates/core/tests/undo.rs`: each kind of change taken back gives the same bytes as before (SC-009); twice restores the change; an old revision; `undo.json` that belongs to another revision, is damaged or missing; pictures of the former content kept until the next change; the former name used by another project; a stop between writing the two files; deleting removes everything
-- [ ] T008 Implement the last change in `crates/core/src/projects.rs`, following `data-model.md`, `undo.json`, `version`, `after` and `project`, and research.md section 5
-- [ ] T009 Write tests in `crates/paint-helper/tests/projects.rs` for, then add, the tool `project_undo` in `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`, with all errors in contracts/mcp-tools.md. The texts of `project_save` with `replace`, `project_replan` and `project_update` end with how to take the change back, and the description of `project_delete` says that it cannot be
+- [X] T007 [P] Write tests in `crates/core/tests/undo.rs`: each kind of change taken back gives the same bytes as before (SC-009); twice restores the change; an old revision; `undo.json` that belongs to another revision, is damaged or missing; pictures of the former content kept until the next change; the former name used by another project; a stop between writing the two files; deleting removes everything
+- [X] T008 Implement the last change in `crates/core/src/projects.rs`, following `data-model.md`, `undo.json`, `version`, `after` and `project`, and research.md section 5
+- [X] T009 Write tests in `crates/paint-helper/tests/projects.rs` for, then add, the tool `project_undo` in `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`, with all errors in contracts/mcp-tools.md. The texts of `project_save` with `replace`, `project_replan` and `project_update` end with how to take the change back, and the description of `project_delete` says that it cannot be
 
 ### Colour of a mix (FR-026)
 

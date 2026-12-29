@@ -331,6 +331,12 @@ impl Words {
             Problem::ProjectChanged(name) => self
                 .with("project-changed", [("project", name.as_str().into())])
                 .into(),
+            Problem::NothingToUndo(name) => self
+                .with("nothing-to-undo", [("project", name.as_str().into())])
+                .into(),
+            Problem::FormerNameUsed(name) => self
+                .with("former-name-used", [("project", name.as_str().into())])
+                .into(),
             Problem::PhotoChanged(_) => self.get("photo-changed").into(),
             Problem::Call(text) => Told {
                 text: self.get("request-refused"),

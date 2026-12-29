@@ -254,6 +254,89 @@ async fn chosen_recipes_and_a_note_are_saved_with_the_plan() {
 }
 
 #[tokio::test]
+async fn a_project_can_start_without_areas() {
+    let session = painter().await;
+    let pictures = json!([
+        { "label": "front", "file": knight(&session) }, { "label": "back", "file": back(&session) }
+    ]);
+    let input = json!({ "name": "Knight", "pictures": pictures });
+    let saved = session.call("project_save", input.clone()).await;
+    has(
+        &saved.text,
+        &[
+            "Saved as Knight",
+            "no areas yet",
+            "project_replan",
+            "2 pictures",
+        ],
+    );
+    assert!(!saved.text.contains("bought"), "{}", saved.text);
+    let empty = with(input, json!({ "name": "Orc", "areas": [] }));
+    session.call("project_save", empty).await;
+    let error = session
+        .fails("project_save", json!({ "name": "Elf" }))
+        .await;
+    has(&error, &["no picture given"]);
+
+    let list = session.call("project_list", json!({})).await;
+    has(&list.text, &["Knight: no areas yet, 2 pictures"]);
+    assert_eq!(list.data["projects"][0]["total"], 0);
+    let opened = session.open("Knight").await;
+    has(
+        &opened.text,
+        &["Knight: no areas yet", "project_replan", "front, back"],
+    );
+    for wrong in ["steps done", "Take from the shelf", "dry swatch"] {
+        assert!(!opened.text.contains(wrong), "{}", opened.text);
+    }
+    assert_eq!(opened.formats, ["image/jpeg", "image/jpeg"]);
+    let next = json!({ "project": "Knight", "next": true });
+    let next = session.call("project_open", next).await;
+    has(&next.text, &["no areas yet"]);
+    assert_eq!(next.images, 0);
+    let shopping = session.call("project_shopping", json!({})).await;
+    has(
+        &shopping.text,
+        &["Nothing needs to be bought for 2 projects"],
+    );
+    let noted = json!({ "notes": [{ "text": "gift" }] });
+    let noted = session.change("project_update", noted).await;
+    has(&noted.text, &["no areas yet"]);
+    let error = json!({ "done": [{ "area": "cloak" }] });
+    let error = session.change_fails("project_update", error).await;
+    has(&error, &["\"Knight\" has no areas yet"]);
+
+    let first = area("cloak", CLOAK, json!({ "picture": "front" }));
+    let more = json!({ "areas": [first] });
+    let added = session.change("project_replan", more).await;
+    has(&added.text, &["cloak base added", "Knight: 0 of 3 steps"]);
+    assert_eq!(added.formats, ["image/png", "image/jpeg"]);
+
+    let plan = json!({ "picture": knight(&session) });
+    has(
+        &session.fails("reference_plan", plan).await,
+        &["no areas given"],
+    );
+}
+
+#[tokio::test]
+async fn all_areas_can_be_removed() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let all = json!({ "remove_areas": ["cloak", "armour", "belt"] });
+    let preview = with(all.clone(), json!({ "preview": true }));
+    let preview = session.change("project_replan", preview).await;
+    assert_eq!(preview.formats, ["image/jpeg"]);
+    let removed = session.change("project_replan", all).await;
+    has(
+        &removed.text,
+        &["cloak base removed", "Knight: no areas yet"],
+    );
+    assert_eq!(removed.data["areas"], json!([]));
+    assert_eq!(removed.formats, ["image/jpeg"]);
+}
+
+#[tokio::test]
 async fn a_name_that_is_taken_can_be_replaced() {
     let session = painter().await;
     session.save("Knight").await;
@@ -545,11 +628,6 @@ async fn areas_with_done_steps_are_removed_only_after_a_yes() {
         .await;
     has(&removed.text, &["belt base removed"]);
     assert_eq!(removed.data["areas"][0]["name"], "armour");
-    let all = json!({ "remove_areas": ["armour", "cloak"] });
-    has(
-        &session.change_fails("project_replan", all).await,
-        &["project_delete"],
-    );
     has(
         &session.change_fails("project_replan", json!({})).await,
         &["nothing to change"],
@@ -812,12 +890,16 @@ async fn pictures_are_added_shown_changed_and_removed() {
     session
         .change("project_update", json!({ "remove_pictures": ["day 1"] }))
         .await;
-    assert_eq!(
+    let copies = || {
         fs::read_dir(session.folder().join("pictures"))
             .unwrap()
-            .count(),
-        1
-    );
+            .count()
+    };
+    assert_eq!(copies(), 2, "for taking the change back");
+    session
+        .change("project_update", json!({ "finished": true }))
+        .await;
+    assert_eq!(copies(), 1);
 }
 
 // Shopping
@@ -926,4 +1008,158 @@ async fn rough_colours_are_marked_in_plans_and_projects() {
     let codes = is_rough(&plan.data);
     assert!(codes.iter().all(|r| *r));
     assert_eq!(plan.text.contains("(rough colour)"), !codes.is_empty());
+}
+
+// Names of areas
+
+#[tokio::test]
+async fn renamed_areas_keep_recipes_notes_and_progress() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let more = json!({
+        "done": [{ "area": "cloak", "step": "shadow" }],
+        "notes": [{ "area": "cloak", "text": "thin" }],
+        "recipes": [{ "area": "cloak", "step": "base", "ingredients": [{ "paint": { "code": "72.021" }, "drops": 1 }] }],
+    });
+    session.change("project_update", more).await;
+    let before = session.open("Knight").await;
+
+    let more = json!({ "rename_areas": [{ "name": "Cloak", "new_name": " cape " }] });
+    let renamed = session.change("project_replan", more).await;
+    has(
+        &renamed.text,
+        &["cloak is called cape now", "No recipe changes"],
+    );
+    assert_eq!(
+        renamed.data["renamed"],
+        json!([{ "name": "cloak", "new_name": "cape" }])
+    );
+    let after = session.open("Knight").await;
+    let mut expected = before.data["areas"][0].clone();
+    expected["name"] = json!("cape");
+    assert_eq!(after.data["areas"][0], expected);
+
+    // Two areas can swap their names, and order uses the new ones.
+    let more = json!({
+        "rename_areas": [
+            { "name": "cape", "new_name": "armour" }, { "name": "armour", "new_name": "cape" }
+        ],
+        "order": ["belt", "armour", "cape"],
+    });
+    let swapped = session.change("project_replan", more).await;
+    let areas = &swapped.data["areas"];
+    assert_eq!(areas[1]["steps"], before.data["areas"][0]["steps"]);
+    assert_eq!(areas[2]["steps"], before.data["areas"][1]["steps"]);
+
+    // A new recipe under a new name.
+    let more = json!({
+        "rename_areas": [{ "name": "belt", "new_name": "strap" }],
+        "areas": [{ "name": "belt", "colours": { "base": "#804020" } }],
+    });
+    let changed = session.change("project_replan", more).await;
+    has(
+        &changed.text,
+        &["belt is called strap now", "- strap base\n  before:"],
+    );
+}
+
+#[tokio::test]
+async fn explains_names_it_cannot_give() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let revision = session.revision("Knight").await;
+    let one = |name: &str, new: &str| json!({ "name": name, "new_name": new });
+    let table = [
+        (json!([one("boots", "x")]), json!([]), "cloak, armour, belt"),
+        (json!([one("belt", " ")]), json!([]), "empty"),
+        (json!([one("belt", "Cloak")]), json!([]), "Cloak"),
+        (
+            json!([one("belt", "x"), one("cloak", "X")]),
+            json!([]),
+            "twice",
+        ),
+        (
+            json!([one("belt", "x"), one("Belt", "y")]),
+            json!([]),
+            "twice",
+        ),
+        (json!([one("belt", "x")]), json!(["belt"]), "remove_areas"),
+    ];
+    for (names, remove, expected) in table {
+        let more = json!({ "rename_areas": names, "remove_areas": remove });
+        let error = session.change_fails("project_replan", more).await;
+        assert!(error.contains(expected), "{names}: {error}");
+        assert_eq!(session.revision("Knight").await, revision);
+    }
+}
+
+// Taking back
+
+#[tokio::test]
+async fn the_last_change_is_taken_back_and_brought_back() {
+    let session = painter().await;
+    let saved = session.save("Knight").await;
+    assert!(!saved.text.contains("project_undo"), "{}", saved.text);
+    let before = session.open("Knight").await;
+    let error = session.change_fails("project_undo", json!({})).await;
+    has(&error, &["Only its last change", "made with this program"]);
+
+    let more = json!({ "done": [{ "area": "cloak" }], "rename": "Paladin" });
+    let updated = session.change("project_update", more).await;
+    has(&updated.text, &["To take this back, use project_undo"]);
+    let undo = |name: &str, revision: &Value| json!({ "project": name, "revision": revision });
+    let undone = session
+        .call("project_undo", undo("Paladin", &updated.data["revision"]))
+        .await;
+    has(
+        &undone.text,
+        &[
+            "Taken back.",
+            "Renamed to Knight",
+            "Not done: cloak shadow, cloak base, cloak highlight",
+            "0 of 5 steps done",
+        ],
+    );
+    assert_eq!(undone.images, 0);
+    assert_eq!(undone.data["revision"], before.data["revision"]);
+    assert_eq!(session.open("Knight").await.data, before.data);
+
+    let old = undo("Knight", &updated.data["revision"]);
+    let error = session.fails("project_undo", old).await;
+    has(&error, &["Nothing was changed", "project_open"]);
+    let again = session
+        .call("project_undo", undo("Knight", &undone.data["revision"]))
+        .await;
+    assert_eq!(again.data["revision"], updated.data["revision"]);
+    assert_eq!(again.data["progress"]["done"], 3);
+
+    // A new plan and a replaced project say it too, but a preview does not.
+    let more = json!({ "project": "Paladin", "revision": again.data["revision"], "remove_areas": ["belt"] });
+    let preview = with(more.clone(), json!({ "preview": true }));
+    let preview = session.call("project_replan", preview).await;
+    assert!(!preview.text.contains("project_undo"));
+    let changed = session.call("project_replan", more).await;
+    has(&changed.text, &["project_undo"]);
+    let replace = json!({ "replace": changed.data["revision"], "lose_done": true });
+    let replaced = with(request(&session, "Paladin"), replace);
+    let replaced = session.call("project_save", replaced).await;
+    has(&replaced.text, &["project_undo"]);
+    let undone = session
+        .call("project_undo", undo("Paladin", &replaced.data["revision"]))
+        .await;
+    has(&undone.text, &["Area belt removed"]);
+    assert_eq!(undone.data["revision"], changed.data["revision"]);
+}
+
+#[tokio::test]
+async fn a_former_name_in_use_is_named() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let renamed = session
+        .change("project_update", json!({ "rename": "Paladin" }))
+        .await;
+    session.save("Knight").await;
+    let input = json!({ "project": "Paladin", "revision": renamed.data["revision"] });
+    let error = session.fails("project_undo", input).await;
+    has(&error, &["\"Knight\"", "Nothing was changed"]);
 }

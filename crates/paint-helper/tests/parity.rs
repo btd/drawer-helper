@@ -239,7 +239,8 @@ async fn projects_are_the_same() {
             let (project, progress) = (&stored.project, stored.project.progress());
             json!({
                 "name": project.name, "finished": project.finished, "changed": project.changed,
-                "done": progress.done, "total": progress.total, "pictures": project.pictures.len(),
+                "done": progress.done, "total": progress.total, "areas": project.areas.len(),
+                "pictures": project.pictures.len(),
             })
         })
         .collect();

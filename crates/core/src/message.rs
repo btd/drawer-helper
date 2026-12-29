@@ -317,6 +317,10 @@ pub enum Problem {
     NothingToSave(String),
     /// A project was changed since it was read.
     ProjectChanged(String),
+    /// There is no change of this project that could be taken back.
+    NothingToUndo(String),
+    /// Taking a change back would give a project a name that another one has now.
+    FormerNameUsed(String),
     /// What is saved from this photo changed since it was read.
     PhotoChanged(String),
     /// Only a call by an agent can cause it.
@@ -347,6 +351,14 @@ impl Display for Problem {
             Self::ProjectChanged(name) => write!(
                 f,
                 "\"{name}\" was changed since it was read, or the revision is wrong. Nothing was changed. Open it again with project_open"
+            ),
+            Self::NothingToUndo(name) => write!(
+                f,
+                "\"{name}\" has nothing to take back. Only its last change can be taken back, and only if it was made with this program"
+            ),
+            Self::FormerNameUsed(name) => write!(
+                f,
+                "before the last change the project was called \"{name}\", and another project has this name now. Nothing was changed. Rename the other one first"
             ),
             Self::PhotoChanged(file) => write!(
                 f,

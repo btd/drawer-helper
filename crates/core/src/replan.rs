@@ -64,10 +64,19 @@ impl JsonSchema for AreaChange {
     }
 }
 
-/// What to change in a plan.
+/// A new name for an area. Its recipes, note and progress stay.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AreaRename {
+    pub name: String,
+    pub new_name: String,
+}
+
+/// What to change in a plan. Areas are named as before `rename_areas`, except in `order`.
 #[derive(Clone, Debug, Default)]
 pub struct Replan {
     pub areas: Vec<AreaChange>,
+    pub rename_areas: Vec<AreaRename>,
     /// New pictures that the changed areas are measured in.
     pub pictures: Vec<PictureInput>,
     pub remove_areas: Vec<String>,
@@ -105,6 +114,8 @@ pub struct Replanned {
     pub pictures: Pictures,
     /// The pictures as `Project::view` takes them.
     pub opened: Vec<OpenedPicture>,
+    /// Former and new names of areas.
+    pub renamed: Vec<(String, String)>,
     /// Steps of newly planned and removed areas. Steps that stay the same are left out.
     pub changes: Vec<StepChange>,
 }
@@ -163,7 +174,8 @@ impl AreaChange {
 
 impl Replan {
     fn is_empty(&self) -> bool {
-        let lists = self.areas.is_empty() && self.remove_areas.is_empty() && self.order.is_empty();
+        let named = self.areas.is_empty() && self.remove_areas.is_empty();
+        let lists = named && self.rename_areas.is_empty() && self.order.is_empty();
         lists && !self.use_shelf
     }
 }
@@ -189,7 +201,7 @@ pub fn replan<M: PigmentMixer>(
     let project = &stored.project;
     if change.is_empty() {
         return Err(
-            "nothing to change. Give areas, remove_areas, order or use_shelf. To only add a picture, use project_update"
+            "nothing to change. Give areas, rename_areas, remove_areas, order or use_shelf. To only add a picture, use project_update"
                 .into(),
         );
     }
@@ -197,6 +209,7 @@ pub fn replan<M: PigmentMixer>(
     pictures.add_all(&change.pictures)?;
     let removed = removed_areas(project, change)?;
     let mut entries = entries(project, change, &pictures, &removed)?;
+    let renamed = rename(project, &mut entries, &change.rename_areas)?;
     sort(&mut entries, &change.order)?;
     let inputs: Vec<PlanArea> = entries.iter().map(|e| e.input.clone()).collect();
     check_names(&inputs)?;
@@ -248,7 +261,11 @@ pub fn replan<M: PigmentMixer>(
                 });
                 continue;
             }
-            (Some(old), None) => old.clone(),
+            (Some(old), None) => {
+                let mut area = old.clone();
+                area.input.name.clone_from(&entry.input.name);
+                area
+            }
             (None, None) => continue,
         };
         area.share = saved_share(share.value);
@@ -285,6 +302,7 @@ pub fn replan<M: PigmentMixer>(
         opened: opened.collect(),
         project,
         pictures,
+        renamed,
         changes,
     })
 }
@@ -306,12 +324,6 @@ fn removed_areas<'a>(
         if !removed.iter().any(|r| r.name() == area.name()) {
             removed.push(area);
         }
-    }
-    if removed.len() == project.areas.len() {
-        return Err(format!(
-            "this would remove all areas of \"{}\". Delete the project with project_delete instead",
-            project.name
-        ));
     }
     let done = removed.iter().flat_map(|area| {
         let done = area.steps.iter().filter(|s| s.done);
@@ -385,6 +397,39 @@ fn entries<'a>(
     }
     entries.retain(|e| !removed.iter().any(|r| r.name() == e.input.name));
     Ok(entries)
+}
+
+/// All names change at once, so two areas can swap theirs.
+fn rename(
+    project: &Project,
+    entries: &mut [Entry<'_>],
+    wanted: &[AreaRename],
+) -> Result<Vec<(String, String)>, String> {
+    let mut renamed: Vec<(usize, String, String)> = Vec::new();
+    for AreaRename { name, new_name } in wanted {
+        let new = new_name.trim();
+        if new.is_empty() {
+            return Err(format!("the new name of \"{name}\" is empty"));
+        }
+        let old = project.areas[project.area(name)?].name();
+        let is_it = |e: &Entry| e.old.is_some_and(|o| o.name() == old);
+        let Some(index) = entries.iter().position(is_it) else {
+            return Err(format!(
+                "\"{name}\" is in both rename_areas and remove_areas"
+            ));
+        };
+        if renamed.iter().any(|(i, ..)| *i == index) {
+            return Err(format!("\"{name}\" is in rename_areas twice"));
+        }
+        renamed.push((index, old.to_owned(), new.to_owned()));
+    }
+    for (index, _, new) in &renamed {
+        entries[*index].input.name.clone_from(new);
+    }
+    Ok(renamed
+        .into_iter()
+        .map(|(_, old, new)| (old, new))
+        .collect())
 }
 
 impl Entry<'_> {
