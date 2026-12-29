@@ -1,0 +1,12 @@
+{
+  "name": "paint-helper-local",
+  "description": "Paint Helper, installed from this folder.",
+  "owner": { "name": "Paint Helper" },
+  "plugins": [
+    {
+      "name": "paint-helper",
+      "source": "./plugin",
+      "description": "Find miniature paint recipes from the paints you own, and add paints from photos."
+    }
+  ]
+}

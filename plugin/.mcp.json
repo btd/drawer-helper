@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "paint-helper": {
+      "command": "${PAINT_HELPER_BIN:-paint-helper}",
+      "args": ["mcp"]
+    }
+  }
+}
