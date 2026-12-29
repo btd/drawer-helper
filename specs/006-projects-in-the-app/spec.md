@@ -356,8 +356,8 @@ This feature replaces FR-015 of feature 005 ("The app MUST NOT change projects")
 
 - **SC-001**: The user has the recipes of the first area within 1 minute of pressing "New project".
 - **SC-002**: The user outlines and names eight areas of one picture in 6 minutes.
-- **SC-003**: On the owner's test photo and at least two pictures they would paint from, each of eight areas per picture is outlined well enough with at most 5 strokes or
-  clicks in at least 80 % of cases. Well enough means that none of its recipes looks different from that of a carefully drawn outline.
+- **SC-003**: On the three test renders, whose true edges are known, a user who corrects the largest mistake with each stroke gets, with at most 5 strokes per part, recipes
+  that are near those of the exact outline for at least 85 % of the steps, and no step is missing. Near means what it means for recipes: a delta E00 of at most 5.
 - **SC-004**: A proposed outline follows a stroke within 0.1 seconds, and recipes appear within 1 second.
 - **SC-005**: The colour of a mix follows each added drop within 0.1 seconds.
 - **SC-006**: For the same outlines, colours and mixes, app and agent give the same recipes, colours and shopping lists in all tests.
@@ -370,8 +370,10 @@ This feature replaces FR-015 of feature 005 ("The app MUST NOT change projects")
 ## Assumptions
 
 - The outlines are proposed on the user's computer, without a network connection.
-- A first test on the owner's photo supports the brush as the main way: a single click mostly caught only a part of an area, one to three strokes most of it. Parts of
+- The outlines were tested on the owner's photo and on renders made for the test. A single click mostly caught only a part of an area, a few strokes most of it. Parts of
   grey on grey are the hardest.
+- The owner paints from the renders supplied with a model, guesses some colours, and paints over what does not fit. So a recipe can be changed at any time, also for a
+  done step, and no picture has to be exact.
 - Pictures are what the user has: renders, box art and photos. Showing a 3D model file (STL) in the app and using it as a picture is a separate feature after this one. STL
   files contain a shape without colours, so FR-014 already prepares for it. Until then, a screenshot of the model can be added as a picture.
 - Trying planned colours on a photo of the user's own miniature is a later feature.

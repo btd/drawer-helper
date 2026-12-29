@@ -33,4 +33,4 @@
 
 - Tool names in "Agent interface" are required by the constitution (principle VIII). Two tools are new, and projects without areas change the data format. Both need
   the owner's confirmation in the plan, before code.
-- SC-003 needs at least two more pictures from the owner before the plan is finished.
+- SC-003 uses renders made for the test, because the owner has no further pictures.
