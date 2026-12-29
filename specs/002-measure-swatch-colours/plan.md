@@ -89,10 +89,10 @@ knowledge of pixels, so each can be tested alone.
 
 ## Delivery Steps
 
-1. **One photo (US1)**: measure, check picture, save, recipes use the colours, plugin skill.
+1. **One photo (US1)**: measure, check picture, save (again replaces), recipes use the colours, plugin skill.
 2. **More photos (US2)**: combine readings, point out odd ones.
 3. **See and undo (US3)**: list and remove.
-4. **Correct mistakes (US4)**: reference changes carry over, saving a photo again replaces it.
+4. **Correct mistakes (US4)**: reference changes carry over, the skill guides corrections.
 
 ## Risks
 

@@ -124,8 +124,8 @@ measured against it change without a photo being sent again.
   colour cannot show: shine changes with the angle, and see-through paints depend on what is under them.
   They still do not enter recipes.
 - **The same paint on two tiles of one photo**: both count as one reading for that photo.
-- **Code not in the catalogue or on the shelf**: listed as unsure, with how to add the paint.
-- **Paint that is not owned or is used up**: its colour is saved, and it stays not owned.
+- **Code in neither the catalogue nor the shelf**: listed as unsure, with how to add the paint.
+- **Known paint that is not owned or is used up**: its colour is saved, and it stays not owned.
 - **Tile position is wrong**: the check picture shows it, and the user or agent corrects it before saving.
 - **Measured colour given by hand**: it wins over photo readings until the user removes it.
 - **File missing, unreadable or in an unsupported format**: the error names the file and the accepted formats.
@@ -141,8 +141,9 @@ for the previous photo is proposed again, so it is named only for the first phot
 
 **What the user sees, in order**:
 
-1. The check picture: the photo with every tile outlined and labelled with its code. Beside it, for each
-   tile, the measured colour next to the chart colour on the same shaded sphere.
+1. The check picture: the photo with every tile outlined and labelled with its code. A second
+   picture, the colour sheet, shows for each tile the measured colour next to the chart colour on the same
+   shaded sphere.
 2. A short list: paints ready to save, unsure ones with possible matches, and tiles that could not be
    measured, with reasons. It names the reference used.
 3. Warnings about the photo, at most one line each, with what would help next time.
@@ -187,7 +188,7 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
 - **FR-002**: The tool MUST take each colour from the photo itself, at the tile positions given. It MUST NOT
   use a colour estimated by the agent.
 - **FR-003**: Each tile's colour MUST be one representative value that small flaws, such as scratches or
-  dust, do not change noticeably.
+  dust, change by less than delta E00 1 when they cover at most 5% of the tile.
 - **FR-004**: Colours MUST be corrected for brightness and colour cast using at least one neutral
   area in the same photo, whose colour is known or estimated. The tool MUST NOT choose one by itself. A call
   without one is an error that says what can serve as reference.
@@ -201,7 +202,7 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
 - **FR-008**: Paints of every product type MUST be measurable. For types whose look one colour cannot
   describe, such as metallics and washes, the result MUST say so. Which types recipes may use does not change.
 - **FR-009**: A problem with one tile MUST NOT prevent results for the others.
-- **FR-010**: The result MUST include the check picture described in UX Design.
+- **FR-010**: The result MUST include the check picture and the colour sheet described in UX Design.
 
 **Confirming and saving**
 
@@ -213,7 +214,8 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
   the reference and its colour if it is not a paint, the photo's file name and the date, so that it can be corrected again later.
 - **FR-015**: Readings MUST be stored in local, readable files. The photo MUST NOT be copied, changed or
   sent anywhere by the tool.
-- **FR-016**: The same photo MUST be recognised when sent again, and MUST NOT be counted twice.
+- **FR-016**: A photo with the same file content MUST be recognised when sent again, and MUST NOT be counted twice.
+  A copy that was compressed again has other content and counts as a new photo.
   Saving it again MUST replace everything saved from it before, and the result MUST name readings that are
   gone.
 - **FR-017**: Edits MUST NOT lose changes made elsewhere, and a failed save MUST leave earlier data intact.

@@ -22,7 +22,8 @@ Measure paint tiles in a photo of painted swatches. Saves nothing.
 
 - `area`: `[left, top, right, bottom]` as fractions of the upright photo.
 - A reference has `paint`, or `colour` with optional `label` and `estimated`. It must be neutral.
-- A tile without `paint`, or with one that fits several paints, is measured as `unsure`.
+- A tile is measured as `unsure` when it has no `paint`, one that fits several paints, or one that is in neither
+  the catalogue nor the shelf. In the last case the text says how to add the paint.
 
 **Result**
 

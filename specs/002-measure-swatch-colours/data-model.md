@@ -9,7 +9,7 @@ Builds on [feature 001](../001-find-paint-recipe/data-model.md). `Colour` and pa
 | Rule |
 | :---- |
 | Each value is from 0 to 1, left < right, top < bottom |
-| The inner part used for sampling must be at least 8 × 8 pixels |
+| The inner part used for sampling must be at least 8 × 8 pixels. Checked only when a photo is measured or saved, because it needs the photo |
 
 ## Swatches file (`<data-dir>/swatches.json`)
 
@@ -36,11 +36,17 @@ Builds on [feature 001](../001-find-paint-recipe/data-model.md). `Colour` and pa
 }
 ```
 
+### SwatchesFile
+
+| Field | Rules |
+| :---- | :---- |
+| `version` | Required. Must be 1 |
+| `photos` | Required, may be empty |
+
 ### Photo
 
 | Field | Rules |
 | :---- | :---- |
-| `version` | Required, on the file itself. Must be 1 |
 | `id` | Required, unique. SHA-256 of the file content, lower-case hex |
 | `file` | Required. File name without folder |
 | `added` | Required. Local date of saving, `YYYY-MM-DD` |

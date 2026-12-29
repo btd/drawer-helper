@@ -25,7 +25,7 @@ Use a copy of the shelf in a separate `--data-dir`, and the example card.
 | "How do I mix #2F6F73?" | The recipe says "photo colour" for measured paints |
 | The same photo again | The agent says it was saved before; no reading is added |
 | "72.024 was wrong, it is 72.025", for a tile saved under a wrong code | The photo is saved again; the wrong paint loses the reading |
-| "How well do you know 72.024?" | Its reading, photo, date and chart colour |
+| "How well do you know 72.025?" | Its reading, photo, date and chart colour |
 | "The primer is really #B4B4B6" | How many other paints changed |
 | "Remove that photo" | All paints go back to their chart colour |
 
