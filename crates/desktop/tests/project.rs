@@ -204,7 +204,7 @@ fn a_rough_colour_is_marked(cx: &mut TestAppContext) {
     grey.estimated = Some(true);
     let store = core::store_in(&data(&knight));
     let request = core::request(&photo, vec![grey], vec![core::tile(place(2), &paint.code)]);
-    store.save_photo(&request).unwrap();
+    store.save_photo(&request, None).unwrap();
     screen.wait_for(cx, "Rough colour");
 }
 

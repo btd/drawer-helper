@@ -1,17 +1,27 @@
 //! Measures the paint tiles of a photo with a neutral reference. Saves nothing.
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
+use image::RgbImage;
 use serde::Serialize;
 
 use crate::{
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
-    colour::{Colour, Lab, delta_e},
+    colour::{Colour, Direction, Lab, delta_e},
     message::{MeasureWarning, Problem, ReferenceProblem, TileProblem},
     photo::{Area, Light, Picture, reference_photo_problem, too_dark_to_measure},
     shelf::{ShelfError, ShelfStore, no_match},
-    swatches::{PaintId, Reference, Source, Swatches, Truth, reference_name},
+    swatches::{PaintId, Photo, Reference, Source, Swatches, Truth, mean, reference_name},
 };
+
+/// A hint that the reference has another colour than assumed needs at least this many paints.
+const DRIFT_MIN_PAINTS: usize = 5;
+/// How far a paint has to move to count.
+const DRIFT_MOVED: f64 = 2.0;
+/// Share of the paints that moved that far in the same direction.
+const DRIFT_SHARE: f64 = 0.7;
+/// Average shift of all paints in that direction.
+const DRIFT_MEAN: f64 = 5.0;
 
 /// Exactly one of paint and colour is needed.
 #[derive(Clone, Debug, Default)]
@@ -66,7 +76,7 @@ pub struct Tile {
     pub matches: Vec<ResolvedPaint>,
     pub message: Option<TileProblem>,
     pub warnings: Vec<TileWarning>,
-    pub(crate) area: Area,
+    pub area: Area,
     pub(crate) raw: Option<[f64; 3]>,
 }
 
@@ -84,19 +94,28 @@ impl Tile {
 #[derive(Clone, Debug)]
 pub struct MeasuredReference {
     pub name: String,
-    pub(crate) reference: Reference,
+    pub reference: Reference,
 }
 
 #[derive(Clone, Debug)]
 pub struct Measurement {
-    pub picture: Picture,
-    pub saved_before: bool,
+    pub picture: Arc<Picture>,
+    /// Revision of what is saved from this photo, if anything is.
+    pub revision: Option<String>,
     pub references: Vec<MeasuredReference>,
     pub tiles: Vec<Tile>,
     pub warnings: Vec<MeasureWarning>,
+    pub(crate) light: Light,
 }
 
 impl Measurement {
+    /// The picture as it looks in neutral light. It has to show the whole photo.
+    pub fn corrected(&self, mut picture: RgbImage) -> RgbImage {
+        self.light
+            .correct_picture(&mut picture, &Area([0.0, 0.0, 1.0, 1.0]));
+        picture
+    }
+
     pub fn with(&self, outcome: Outcome) -> impl Iterator<Item = &Tile> {
         self.tiles.iter().filter(move |t| t.outcome == outcome)
     }
@@ -120,6 +139,20 @@ impl ShelfStore {
         let paints = self.resolve(&shelf, &swatches);
         measure(&swatches, &paints, request).map_err(ShelfError::Request)
     }
+
+    /// Like `measure`, for an open picture. May have no tiles, or only tiles that cannot be
+    /// measured.
+    pub fn measure_picture(
+        &self,
+        picture: Arc<Picture>,
+        references: &[ReferenceInput],
+        tiles: &[TileInput],
+    ) -> Result<Measurement, ShelfError> {
+        let shelf = self.read()?;
+        let swatches = self.read_swatches(&shelf)?;
+        let paints = self.resolve(&shelf, &swatches);
+        measure_picture(&swatches, &paints, picture, references, tiles).map_err(ShelfError::Request)
+    }
 }
 
 pub(crate) fn measure(
@@ -133,16 +166,40 @@ pub(crate) fn measure(
     if request.tiles.is_empty() {
         return Err("no tiles given. Example: {\"paint\": {\"vendor\": \"Vallejo\", \"code\": \"72.021\"}, \"area\": [0.41, 0.49, 0.56, 0.55]}".into());
     }
-    let picture = Picture::open(&request.photo)?;
+    let picture = Arc::new(Picture::open(&request.photo)?);
+    let (references, tiles) = (&request.references, &request.tiles);
+    let measurement = measure_picture(swatches, paints, picture, references, tiles)?;
+    check_measured(&measurement)?;
+    Ok(measurement)
+}
+
+pub(crate) fn check_measured(measurement: &Measurement) -> Result<(), Problem> {
+    let mut tiles = measurement.tiles.iter();
+    if tiles.all(|t| t.outcome == Outcome::NotMeasured) {
+        return Err(Problem::NoTileMeasured(reasons(&measurement.tiles)));
+    }
+    Ok(())
+}
+
+pub(crate) fn measure_picture(
+    swatches: &Swatches,
+    paints: &[ResolvedPaint],
+    picture: Arc<Picture>,
+    references: &[ReferenceInput],
+    tiles: &[TileInput],
+) -> Result<Measurement, Problem> {
+    if references.is_empty() {
+        return Err(no_reference(swatches, paints).into());
+    }
     let truth = Truth::new(swatches, paints);
     let mut warnings = Vec::new();
     if !picture.known_profile {
         warnings.push(MeasureWarning::OtherProfile);
     }
 
-    let mut references = Vec::new();
+    let mut measured = Vec::new();
     let mut light = Vec::new();
-    for (index, input) in request.references.iter().enumerate() {
+    for (index, input) in references.iter().enumerate() {
         let number = index + 1;
         let refused = |name: Option<&String>, problem| Problem::Reference {
             number,
@@ -170,7 +227,7 @@ pub(crate) fn measure(
         };
         warnings.extend(warning.filter(|w| !warnings.contains(w)));
         light.push((reference.area, reference.raw, colour));
-        references.push(MeasuredReference { name, reference });
+        measured.push(MeasuredReference { name, reference });
     }
     let light_references = light.len();
     let light = Light::new(&light);
@@ -181,11 +238,10 @@ pub(crate) fn measure(
     }
 
     let is_reference = |paint: &ResolvedPaint| {
-        let mut used = references.iter().filter_map(|r| r.reference.paint.as_ref());
+        let mut used = measured.iter().filter_map(|r| r.reference.paint.as_ref());
         used.any(|r| paint.is_same(&r.vendor, &r.code))
     };
-    let tiles: Vec<_> = request
-        .tiles
+    let tiles: Vec<_> = tiles
         .iter()
         .enumerate()
         .map(|(index, input)| {
@@ -198,16 +254,72 @@ pub(crate) fn measure(
             read_tile(tile, &picture, &light)
         })
         .collect();
-    if tiles.iter().all(|t| t.outcome == Outcome::NotMeasured) {
-        return Err(Problem::NoTileMeasured(reasons(&tiles)));
+    if let Some((direction, moved, paints)) = drift(&shifts(&tiles)) {
+        let mut names: Vec<_> = measured.iter().map(|r| r.name.as_str()).collect();
+        names.dedup();
+        warnings.push(MeasureWarning::Drift {
+            direction,
+            moved,
+            paints,
+            reference: names.join(", "),
+        });
     }
+    let saved = swatches.photos.iter().find(|p| p.id == picture.id);
     Ok(Measurement {
-        saved_before: swatches.photos.iter().any(|p| p.id == picture.id),
+        revision: saved.map(Photo::revision),
         picture,
-        references,
+        references: measured,
         tiles,
         warnings,
+        light,
     })
+}
+
+/// Chart and measured colour of each paint. Several tiles of a paint are averaged.
+fn shifts(tiles: &[Tile]) -> Vec<(Lab, Lab)> {
+    let mut paints: BTreeMap<_, (Lab, Vec<Lab>)> = BTreeMap::new();
+    for tile in tiles {
+        if let (Some(paint), Some(colour)) = (&tile.paint, tile.colour)
+            && let Some(chart) = &paint.chart_colour
+        {
+            let own = paints.entry((&paint.vendor, &paint.code));
+            own.or_insert((chart.lab(), Vec::new())).1.push(colour);
+        }
+    }
+    let paints = paints.into_values();
+    paints.map(|(chart, own)| (chart, mean(&own))).collect()
+}
+
+/// The direction in which most colours moved from their chart, how many did, and of how many.
+/// Takes pairs of chart and measured colour.
+pub fn drift(paints: &[(Lab, Lab)]) -> Option<(Direction, usize, usize)> {
+    if paints.len() < DRIFT_MIN_PAINTS {
+        return None;
+    }
+    let count = paints.len() as f64;
+    type Shift = fn(Lab, Lab) -> f64;
+    let directions: [(Direction, Shift); 6] = [
+        (Direction::Lighter, |chart, own| own.l - chart.l),
+        (Direction::Darker, |chart, own| chart.l - own.l),
+        (Direction::Redder, |chart, own| own.a - chart.a),
+        (Direction::Greener, |chart, own| chart.a - own.a),
+        (Direction::Yellower, |chart, own| own.b - chart.b),
+        (Direction::Bluer, |chart, own| chart.b - own.b),
+    ];
+    directions
+        .into_iter()
+        .filter_map(|(direction, shift)| {
+            let shifts: Vec<_> = paints
+                .iter()
+                .map(|(chart, own)| shift(*chart, *own))
+                .collect();
+            let moved = shifts.iter().filter(|s| **s >= DRIFT_MOVED).count();
+            let mean = shifts.iter().sum::<f64>() / count;
+            let drifted = moved as f64 >= DRIFT_SHARE * count && mean >= DRIFT_MEAN;
+            drifted.then_some((mean, (direction, moved, paints.len())))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, found)| found)
 }
 
 fn no_reference(swatches: &Swatches, paints: &[ResolvedPaint]) -> String {

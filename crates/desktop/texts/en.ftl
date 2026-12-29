@@ -226,6 +226,8 @@ warn-chart-reference = The colour of { $name } is only known from its chart. Som
 warn-estimated-reference = The colour of { $name } is a guess, so the results are rough. Recipes use them only until there is a better measurement.
 warn-uneven-light = The light is uneven in this photo. Click something neutral in another corner too.
 warn-one-reference = With one neutral place, uneven light is not noticed. Click a second one if you can.
+warn-drift = { $moved } of { $paints } colours are { $direction } than their chart. Maybe the neutral place has another colour than you chose. Compare a dry swatch with the screen before you save.
+photo-changed = What is saved from this photo was changed in the meantime. Nothing was saved.
 tile-uneven = This place is uneven. Click the middle of the colour.
 tile-special = One colour does not describe this kind of paint. Compare it with the real swatch.
 

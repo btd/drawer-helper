@@ -77,7 +77,7 @@ fn measuring(texts: &mut Texts, dir: &Path) {
     texts.measured("tiles", &store, &request(&photo, grey(), tiles));
     let bad = vec![tile(cell(2, 1), "72.023")];
     texts.measured("no tile", &store, &request(&photo, grey(), bad.clone()));
-    let saved = store.save_photo(&request(&photo, grey(), vec![no_paint(None)]));
+    let saved = store.save_photo(&request(&photo, grey(), vec![no_paint(None)]), None);
     texts.add("nothing to save", saved.unwrap_err());
 
     let estimated = ReferenceInput {
@@ -129,7 +129,8 @@ fn measuring(texts: &mut Texts, dir: &Path) {
     // A photo whose only reference loses its colour.
     let on_paint = vec![paint_reference(cell(0, 0), "72.050")];
     let saved = request(&photo, on_paint, vec![good()]);
-    store.save_photo(&saved).unwrap();
+    store.save_photo(&saved, None).unwrap();
+    texts.add("saved before", store.save_photo(&saved, None).unwrap_err());
     let change = |colour| PaintChange {
         measured_colour: Some(Some(Colour::Rgb(colour))),
         ..Default::default()

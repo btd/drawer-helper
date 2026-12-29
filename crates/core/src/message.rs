@@ -5,7 +5,10 @@ use std::fmt::{Display, Formatter, Result};
 
 use serde::Serialize;
 
-use crate::photo::{Area, MIN_PIXELS, NEUTRAL_CHROMA};
+use crate::{
+    colour::Direction,
+    photo::{Area, MIN_PIXELS, NEUTRAL_CHROMA},
+};
 
 /// Why a picture cannot be used. `detail` is what the system or the decoder reports.
 #[derive(Clone, Debug, PartialEq)]
@@ -230,6 +233,15 @@ pub enum MeasureWarning {
     EstimatedReference(String),
     UnevenLight,
     OneReference,
+    /// Most colours differ from their chart in the same direction.
+    Drift {
+        direction: Direction,
+        /// Paints that moved that way.
+        moved: usize,
+        paints: usize,
+        /// Names of the references.
+        reference: String,
+    },
 }
 
 impl Display for MeasureWarning {
@@ -251,6 +263,16 @@ impl Display for MeasureWarning {
             ),
             Self::OneReference => f.write_str(
                 "With one reference area, light that changes across the card is not seen. Name one at each end next time.",
+            ),
+            Self::Drift {
+                direction,
+                moved,
+                paints,
+                reference,
+            } => write!(
+                f,
+                "{moved} of {paints} colours are {} than their chart. The reference ({reference}) may have another colour than assumed. Compare a dry swatch with the image before saving.",
+                direction.name()
             ),
         }
     }
@@ -295,6 +317,8 @@ pub enum Problem {
     NothingToSave(String),
     /// A project was changed since it was read.
     ProjectChanged(String),
+    /// What is saved from this photo changed since it was read.
+    PhotoChanged(String),
     /// Only a call by an agent can cause it.
     Call(String),
 }
@@ -323,6 +347,10 @@ impl Display for Problem {
             Self::ProjectChanged(name) => write!(
                 f,
                 "\"{name}\" was changed since it was read, or the revision is wrong. Nothing was changed. Open it again with project_open"
+            ),
+            Self::PhotoChanged(file) => write!(
+                f,
+                "what is saved from {file} was changed since it was read, or its revision is missing. Nothing was saved. Look at the saved state with swatch_list and photo first, then send its revision"
             ),
             Self::Call(text) => f.write_str(text),
         }

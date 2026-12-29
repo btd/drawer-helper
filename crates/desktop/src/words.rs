@@ -226,28 +226,31 @@ impl Words {
         if difference.0.is_empty() {
             return self.get("almost-same");
         }
-        let part = |(strength, direction): &(Strength, Direction)| {
-            let key = match direction {
-                Direction::Lighter => "lighter",
-                Direction::Darker => "darker",
-                Direction::MoreColourful => "more-colourful",
-                Direction::Duller => "duller",
-                Direction::Pinker => "pinker",
-                Direction::Redder => "redder",
-                Direction::MoreOrange => "more-orange",
-                Direction::Yellower => "yellower",
-                Direction::Greener => "greener",
-                Direction::Bluer => "bluer",
-                Direction::MorePurple => "more-purple",
-            };
-            let strength = match strength {
-                Strength::Slightly => "slightly",
-                Strength::Plain => "plain",
-                Strength::Much => "much",
-            };
-            self.with(key, [("strength", strength.into())])
-        };
+        let part =
+            |(strength, direction): &(Strength, Direction)| self.shift(*strength, *direction);
         self.list(&difference.0.iter().map(part).collect::<Vec<_>>())
+    }
+
+    fn shift(&self, strength: Strength, direction: Direction) -> String {
+        let key = match direction {
+            Direction::Lighter => "lighter",
+            Direction::Darker => "darker",
+            Direction::MoreColourful => "more-colourful",
+            Direction::Duller => "duller",
+            Direction::Pinker => "pinker",
+            Direction::Redder => "redder",
+            Direction::MoreOrange => "more-orange",
+            Direction::Yellower => "yellower",
+            Direction::Greener => "greener",
+            Direction::Bluer => "bluer",
+            Direction::MorePurple => "more-purple",
+        };
+        let strength = match strength {
+            Strength::Slightly => "slightly",
+            Strength::Plain => "plain",
+            Strength::Much => "much",
+        };
+        self.with(key, [("strength", strength.into())])
     }
 
     pub fn shelf_change(&self, change: &ShelfChange, used: bool) -> String {
@@ -328,6 +331,7 @@ impl Words {
             Problem::ProjectChanged(name) => self
                 .with("project-changed", [("project", name.as_str().into())])
                 .into(),
+            Problem::PhotoChanged(_) => self.get("photo-changed").into(),
             Problem::Call(text) => Told {
                 text: self.get("request-refused"),
                 detail: Some(text.clone()),
@@ -402,6 +406,19 @@ impl Words {
             }
             MeasureWarning::UnevenLight => self.get("warn-uneven-light"),
             MeasureWarning::OneReference => self.get("warn-one-reference"),
+            MeasureWarning::Drift {
+                direction,
+                moved,
+                paints,
+                ..
+            } => {
+                let args = [
+                    ("direction", self.shift(Strength::Plain, *direction).into()),
+                    ("moved", (*moved).into()),
+                    ("paints", (*paints).into()),
+                ];
+                self.with("warn-drift", args)
+            }
         }
     }
 

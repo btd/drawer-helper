@@ -1,18 +1,24 @@
 //! Readings of paint colours from photos: the file, the colours that follow from it, and edits.
 //! Readings are stored uncorrected, so a better reference colour corrects them all.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
 
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e},
-    measure::{MeasureRequest, Outcome, Tile},
+    measure::{
+        MeasureRequest, Measurement, Outcome, ReferenceInput, Tile, TileInput, check_measured,
+        measure, measure_picture, reasons,
+    },
     message::{Problem, ReadingProblem, ReferenceProblem},
-    photo::{Area, Light, reference_problem},
+    photo::{Area, Light, Picture, reference_problem, sha256},
     shelf::{Change, ShelfError, ShelfStore, key, no_match},
 };
 
@@ -73,13 +79,88 @@ impl Reading {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Photo {
     pub id: String,
     pub file: String,
     pub added: String,
     pub references: Vec<Reference>,
     pub readings: Vec<Reading>,
+}
+
+impl Photo {
+    /// Changes with everything that is saved from the photo.
+    pub fn revision(&self) -> String {
+        let content = serde_json::to_vec(self).expect("always valid JSON");
+        sha256(&content)[..12].to_owned()
+    }
+}
+
+/// Readings that were removed, in the form of the file with their places in it, to put them back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Removed {
+    /// Place of the photo in the list of photos.
+    pub place: usize,
+    pub id: String,
+    pub file: String,
+    pub added: String,
+    pub references: Vec<Reference>,
+    pub readings: Vec<RemovedReading>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemovedReading {
+    /// Place in the readings of the photo.
+    pub place: usize,
+    pub vendor: String,
+    pub code: String,
+    pub area: Area,
+    pub raw: [f64; 3],
+}
+
+impl Removed {
+    /// All readings of the photo that `own` says yes to.
+    fn new(place: usize, photo: &Photo, own: impl Fn(&Reading) -> bool) -> Self {
+        let readings = photo.readings.iter().enumerate().filter(|(_, r)| own(r));
+        Self {
+            place,
+            id: photo.id.clone(),
+            file: photo.file.clone(),
+            added: photo.added.clone(),
+            references: photo.references.clone(),
+            readings: readings
+                .map(|(place, r)| RemovedReading {
+                    place,
+                    vendor: r.vendor.clone(),
+                    code: r.code.clone(),
+                    area: r.area,
+                    raw: r.raw,
+                })
+                .collect(),
+        }
+    }
+
+    fn photo(&self) -> Photo {
+        let mut readings: Vec<_> = self.readings.iter().collect();
+        readings.sort_by_key(|r| r.place);
+        Photo {
+            id: self.id.clone(),
+            file: self.file.clone(),
+            added: self.added.clone(),
+            references: self.references.clone(),
+            readings: readings
+                .into_iter()
+                .map(|r| Reading {
+                    vendor: r.vendor.clone(),
+                    code: r.code.clone(),
+                    area: r.area,
+                    raw: r.raw,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -436,15 +517,20 @@ impl<'a> Truth<'a> {
         }
         let colour = |tiles: Vec<&Reading>| {
             let light = light.as_ref().map_err(Clone::clone)?;
-            let count = tiles.len() as f64;
-            let sum = tiles
-                .iter()
-                .map(|t| light.correct(&t.area, t.raw))
-                .fold([0.0; 3], |s, c| [s[0] + c.l, s[1] + c.a, s[2] + c.b]);
-            Ok(Lab::new(sum[0] / count, sum[1] / count, sum[2] / count))
+            let colours = tiles.iter().map(|t| light.correct(&t.area, t.raw));
+            Ok(mean(&colours.collect::<Vec<_>>()))
         };
         tiles.into_iter().map(|(p, t)| (p, colour(t))).collect()
     }
+}
+
+/// Of at least one colour.
+pub(crate) fn mean(colours: &[Lab]) -> Lab {
+    let count = colours.len() as f64;
+    let sum = colours
+        .iter()
+        .fold([0.0; 3], |s, c| [s[0] + c.l, s[1] + c.a, s[2] + c.b]);
+    Lab::new(sum[0] / count, sum[1] / count, sum[2] / count)
 }
 
 fn median(colours: &[Lab]) -> Lab {
@@ -573,12 +659,28 @@ pub(crate) fn apply(swatches: &Swatches, paints: &mut [ResolvedPaint]) {
 pub struct SavedPhoto {
     pub id: String,
     pub file: String,
+    pub revision: String,
     pub saved: Vec<Change>,
     /// Paints that had a reading from this photo before and have none now.
     pub removed: Vec<ResolvedPaint>,
     pub not_saved: Vec<Tile>,
     /// How many paints outside the photo changed, because one in it is their reference.
     pub also_changed: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct RemovedReadings {
+    /// Every paint that changed.
+    pub changed: Vec<Change>,
+    pub removed: Removed,
+}
+
+#[derive(Clone, Debug)]
+pub struct Restored {
+    pub changed: Vec<Change>,
+    /// Paints that were left as they are, because the photo has another reading of them by now or
+    /// uses them as reference.
+    pub not_restored: Vec<ResolvedPaint>,
 }
 
 /// Paints that are not the same in both lists. Both have the same paints in the same order.
@@ -624,11 +726,44 @@ impl ShelfStore {
         Ok((result, before, after))
     }
 
-    /// Measures the photo and saves the settled tiles. They replace everything saved from it.
-    pub fn save_photo(&self, request: &MeasureRequest) -> Result<SavedPhoto, ShelfError> {
+    /// Measures the photo and saves the settled tiles. They replace everything saved from it, so
+    /// a photo that was saved before needs its current revision.
+    pub fn save_photo(
+        &self,
+        request: &MeasureRequest,
+        revision: Option<&str>,
+    ) -> Result<SavedPhoto, ShelfError> {
+        self.save_measured(revision, |swatches, paints| {
+            measure(swatches, paints, request)
+        })
+    }
+
+    /// Like `save_photo`, for an open picture.
+    pub fn save_picture(
+        &self,
+        picture: Arc<Picture>,
+        references: &[ReferenceInput],
+        tiles: &[TileInput],
+        revision: Option<&str>,
+    ) -> Result<SavedPhoto, ShelfError> {
+        self.save_measured(revision, |swatches, paints| {
+            let measurement = measure_picture(swatches, paints, picture, references, tiles)?;
+            check_measured(&measurement)?;
+            Ok(measurement)
+        })
+    }
+
+    fn save_measured(
+        &self,
+        revision: Option<&str>,
+        measure: impl FnOnce(&Swatches, &[ResolvedPaint]) -> Result<Measurement, Problem>,
+    ) -> Result<SavedPhoto, ShelfError> {
         let ((new, old, not_saved), before, after) = self.edit_swatches(|swatches, paints| {
-            let measurement =
-                crate::measure::measure(swatches, paints, request).map_err(ShelfError::Request)?;
+            let measurement = measure(swatches, paints).map_err(ShelfError::Request)?;
+            if measurement.revision.as_deref() != revision.map(str::trim) {
+                let file = measurement.picture.file.clone();
+                return Err(ShelfError::Request(Problem::PhotoChanged(file)));
+            }
             let mut readings = Vec::new();
             let mut not_saved = Vec::new();
             for tile in measurement.tiles {
@@ -643,16 +778,16 @@ impl ShelfStore {
                 }
             }
             if readings.is_empty() {
-                return Err(ShelfError::Request(Problem::NothingToSave(
-                    crate::measure::reasons(&not_saved),
-                )));
+                return Err(ShelfError::Request(Problem::NothingToSave(reasons(
+                    &not_saved,
+                ))));
             }
-            let id = measurement.picture.id;
+            let id = measurement.picture.id.clone();
             let index = swatches.photos.iter().position(|p| p.id == id);
             let old = index.map(|i| swatches.photos.remove(i));
             let new = Photo {
                 id,
-                file: measurement.picture.file,
+                file: measurement.picture.file.clone(),
                 added: jiff::ZonedDateTime::now().date().to_string(),
                 references: measurement
                     .references
@@ -675,6 +810,7 @@ impl ShelfStore {
         let old = old.as_ref().map(keys).unwrap_or_default();
         let saved = keys(&new);
         let mut result = SavedPhoto {
+            revision: new.revision(),
             id: new.id,
             file: new.file,
             saved: Vec::new(),
@@ -695,31 +831,26 @@ impl ShelfStore {
         Ok(result)
     }
 
-    /// Removes a photo, or only its readings of one paint. Returns every paint that changed.
+    /// Removes a photo, or only its readings of one paint.
     pub fn remove_readings(
         &self,
         photo: &str,
         paint: Option<&PaintRef>,
-    ) -> Result<Vec<Change>, ShelfError> {
-        let ((), before, after) = self.edit_swatches(|swatches, paints| {
-            let id = swatches
-                .find_photo(photo)
-                .map_err(|e| ShelfError::Request(e.into()))?
-                .id
-                .clone();
+    ) -> Result<RemovedReadings, ShelfError> {
+        let (removed, before, after) = self.edit_swatches(|swatches, paints| {
+            let photo = swatches.find_photo(photo);
+            let id = &photo.map_err(|e| ShelfError::Request(e.into()))?.id;
+            let place = swatches.photos.iter().position(|p| p.id == *id);
+            let place = place.expect("found above");
             let Some(wanted) = paint else {
-                swatches.photos.retain(|p| p.id != id);
-                return Ok(());
+                let photo = swatches.photos.remove(place);
+                return Ok(Removed::new(place, &photo, |_| true));
             };
             let paint = match look_up(paints, wanted) {
                 Lookup::One(paint) => paint,
                 other => return Err(ShelfError::Request(no_match(wanted, &other).into())),
             };
-            let photo = swatches
-                .photos
-                .iter_mut()
-                .find(|p| p.id == id)
-                .expect("found above");
+            let photo = &mut swatches.photos[place];
             let own = key(&paint.vendor, &paint.code);
             if !photo.readings.iter().any(|r| r.key() == own) {
                 let mut codes: Vec<_> = photo
@@ -735,10 +866,59 @@ impl ShelfStore {
                     codes.join(", ")
                 ))));
             }
+            let removed = Removed::new(place, photo, |r| r.key() == own);
             photo.readings.retain(|r| r.key() != own);
             swatches.photos.retain(|p| !p.readings.is_empty());
-            Ok(())
+            Ok(removed)
         })?;
-        Ok(differences(&before, &after))
+        Ok(RemovedReadings {
+            changed: differences(&before, &after),
+            removed,
+        })
+    }
+
+    /// Puts back what `remove_readings` removed.
+    pub fn restore_readings(&self, removed: &Removed) -> Result<Restored, ShelfError> {
+        let (left, before, after) = self.edit_swatches(|swatches, paints| {
+            let known: HashSet<_> = paints.iter().map(|p| key(&p.vendor, &p.code)).collect();
+            let old = json!(removed.photo());
+            let old = parse_photo(&old, &known).map_err(|e| {
+                ShelfError::Request(Problem::Call(format!(
+                    "removed: {e}. A paint that is not known has to be added with shelf_add first"
+                )))
+            })?;
+            let Some(photo) = swatches.photos.iter_mut().find(|p| p.id == old.id) else {
+                let place = removed.place.min(swatches.photos.len());
+                swatches.photos.insert(place, old);
+                return Ok(Vec::new());
+            };
+            let own = |photo: &Photo, paint: &Key| -> Vec<Reading> {
+                let readings = photo.readings.iter().filter(|r| r.key() == *paint);
+                readings.cloned().collect()
+            };
+            let references = photo.references.iter().filter_map(|r| r.paint.as_ref());
+            let references: HashSet<_> = references.map(PaintId::key).collect();
+            let wanted: HashSet<_> = old.readings.iter().map(Reading::key).collect();
+            let (missing, taken): (HashSet<_>, HashSet<_>) = wanted
+                .into_iter()
+                .partition(|k| own(photo, k).is_empty() && !references.contains(k));
+            let mut places: Vec<_> = removed.readings.iter().map(|r| r.place).collect();
+            places.sort_unstable();
+            for (place, reading) in places.into_iter().zip(&old.readings) {
+                if missing.contains(&reading.key()) {
+                    let place = place.min(photo.readings.len());
+                    photo.readings.insert(place, reading.clone());
+                }
+            }
+            let left = taken.into_iter().filter(|k| own(photo, k) != own(&old, k));
+            Ok(left.collect::<Vec<_>>())
+        })?;
+        let left = after
+            .iter()
+            .filter(|p| left.contains(&key(&p.vendor, &p.code)));
+        Ok(Restored {
+            not_restored: left.cloned().collect(),
+            changed: differences(&before, &after),
+        })
     }
 }

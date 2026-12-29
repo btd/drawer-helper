@@ -217,6 +217,12 @@ fn every_value_of_the_core_has_a_text() {
         MeasureWarning::EstimatedReference("paper".into()),
         MeasureWarning::UnevenLight,
         MeasureWarning::OneReference,
+        MeasureWarning::Drift {
+            direction: Direction::Bluer,
+            moved: 13,
+            paints: 18,
+            reference: "Grey".into(),
+        },
     ];
     let source = || io::Error::other("why");
     let requests = [
@@ -230,6 +236,7 @@ fn every_value_of_the_core_has_a_text() {
         Problem::NoTileMeasured("why".into()),
         Problem::NothingToSave("why".into()),
         Problem::ProjectChanged("Knight".into()),
+        Problem::PhotoChanged("card.jpg".into()),
         Problem::Call("why".into()),
     ];
     let mut errors = vec![

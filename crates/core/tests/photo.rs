@@ -9,7 +9,7 @@ use image::{
 use paint_core::{
     colour::delta_e,
     measure::{Measurement, Outcome, TileWarning},
-    photo::Area,
+    photo::{Area, Picture},
 };
 
 const COLOURS: [Rgb; 12] = [
@@ -428,4 +428,64 @@ fn another_colour_profile_gives_a_warning() {
     assert!(warned(b"desc Display P3"));
     assert!(!warned(b"desc sRGB IEC61966-2.1"));
     assert!(!warned(b"mluc\0s\0R\0G\0B"));
+}
+
+#[test]
+fn the_area_around_a_point_is_a_square_inside_the_photo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut card = Card::new();
+    card.size = (1000, 500);
+    let picture = Picture::open(&card.save(dir.path(), "wide.png")).unwrap();
+    let close = |point, wanted: [f64; 4]| {
+        let Area(own) = picture.area_around(point);
+        let equal = own.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-9);
+        assert!(equal, "{own:?}, not {wanted:?}");
+    };
+    close([0.5, 0.5], [0.49, 0.48, 0.51, 0.52]);
+    close([0.0, 0.0], [0.0, 0.0, 0.02, 0.04]);
+    close([1.0, 0.99], [0.98, 0.96, 1.0, 1.0]);
+
+    for size in [(60, 40), (20, 300), (16, 16)] {
+        card.size = size;
+        let photo = card.save(dir.path(), "small.png");
+        let picture = Picture::open(&photo).unwrap();
+        let store = store_in(dir.path());
+        for point in [[0.5, 0.5], [0.0, 1.0]] {
+            let Area(area) = picture.area_around(point);
+            assert!(Area(area).check().is_ok(), "{area:?}");
+            let reference = vec![grey_reference(area, 192)];
+            let request = request(&photo, reference, vec![tile(area, "72.021")]);
+            store.measure(&request).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_corrected_photo_shows_the_measured_colours() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+    let card = coloured_card()
+        .patch(cell(0, 0), [192; 3])
+        .patch(cell(4, 0), [192; 3])
+        .patch(cell(0, 4), [192; 3])
+        .light(|x, y| [0.9 - 0.3 * x, 0.8 - 0.2 * y, 0.6]);
+    let photo = card.save(dir.path(), "card.png");
+    let all = [(0, 0), (4, 0), (0, 4)];
+    for count in [1, 3] {
+        let references = all[..count].iter();
+        let references = references.map(|(c, r)| grey_reference(cell(*c, *r), 192));
+        let measured = store
+            .measure(&request(&photo, references.collect(), tiles()))
+            .unwrap();
+        for longest in [500, 250] {
+            let shown = measured.corrected(measured.picture.reduced(longest));
+            for tile in &measured.tiles {
+                let Area([left, top, right, bottom]) = tile.area;
+                let at = |a: f64, b: f64| ((a + b) / 2.0 * f64::from(longest)) as u32;
+                let pixel = shown.get_pixel(at(left, right), at(top, bottom)).0;
+                let distance = delta_e(lab(pixel), tile.colour.unwrap());
+                assert!(distance < 1.5, "{}: {distance}", tile.name());
+            }
+        }
+    }
 }

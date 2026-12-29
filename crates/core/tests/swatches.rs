@@ -216,7 +216,7 @@ fn a_saved_photo_gives_paints_their_colour() {
     s.store.measure(&request).unwrap();
     assert!(!s.dir.path().join("swatches.json").exists());
 
-    let result = s.store.save_photo(&request).unwrap();
+    let result = s.store.save_photo(&request, None).unwrap();
     assert_eq!(result.saved[0].before, before);
     let after = paint(&s.store, "72.021");
     assert_eq!(result.saved[0].after, after);
@@ -241,8 +241,10 @@ fn saving_a_photo_again_replaces_everything_from_it() {
     let s = shot();
     let save = |codes: [&str; 2]| {
         let tiles = vec![tile(cell(2, 2), codes[0]), tile(cell(3, 2), codes[1])];
+        let saved = s.store.swatches().unwrap();
+        let revision = saved.photos.first().map(|p| p.revision());
         s.store
-            .save_photo(&request(&s.photo, grey_at(), tiles))
+            .save_photo(&request(&s.photo, grey_at(), tiles), revision.as_deref())
             .unwrap()
     };
     save(["72.021", "72.008"]);
@@ -265,7 +267,7 @@ fn a_tile_of_the_reference_paint_is_refused() {
     let s = shot();
     let tiles = vec![tile(cell(2, 2), PRIMER), tile(cell(3, 2), "72.008")];
     let request = request(&s.photo, vec![paint_reference(cell(0, 0), PRIMER)], tiles);
-    let result = s.store.save_photo(&request).unwrap();
+    let result = s.store.save_photo(&request, None).unwrap();
     assert_eq!(result.saved.len(), 1);
     assert_eq!(result.not_saved[0].outcome, Outcome::NotMeasured);
     assert!(
@@ -308,14 +310,14 @@ fn unsettled_tiles_are_not_saved() {
             .to_string()
             .contains("shelf_add")
     );
-    assert!(s.store.save_photo(&all).is_err());
+    assert!(s.store.save_photo(&all, None).is_err());
     assert!(!s.dir.path().join("swatches.json").exists());
 
     let mut some = tiles;
     some.push(tile(cell(2, 2), "72.021"));
     let result = s
         .store
-        .save_photo(&request(&s.photo, grey_at(), some))
+        .save_photo(&request(&s.photo, grey_at(), some), None)
         .unwrap();
     assert_eq!((result.saved.len(), result.not_saved.len()), (1, 3));
 }
@@ -360,16 +362,16 @@ fn a_failed_save_leaves_both_files_intact() {
     use std::os::unix::fs::PermissionsExt;
     let s = shot();
     set(&s.store, "72.001", Some("#FFFFFF"));
-    let save = |code| {
-        s.store
-            .save_photo(&request(&s.photo, grey_at(), vec![tile(cell(2, 2), code)]))
+    let save = |code, revision: Option<&str>| {
+        let request = request(&s.photo, grey_at(), vec![tile(cell(2, 2), code)]);
+        s.store.save_photo(&request, revision)
     };
-    save("72.021").unwrap();
+    let first = save("72.021", None).unwrap().revision;
     let files = || ["shelf.json", "swatches.json"].map(|f| fs::read(s.dir.path().join(f)).unwrap());
     let before = files();
     let allow = |mode| fs::set_permissions(s.dir.path(), fs::Permissions::from_mode(mode)).unwrap();
     allow(0o500);
-    let result = save("72.023");
+    let result = save("72.023", Some(&first));
     allow(0o700);
     let message = result.unwrap_err().to_string();
     assert!(
@@ -395,7 +397,7 @@ fn simultaneous_saves_all_survive() {
             scope.spawn(|| {
                 let tiles = vec![tile(cell(2, 2), "72.021")];
                 s.store
-                    .save_photo(&request(photo, grey_at(), tiles))
+                    .save_photo(&request(photo, grey_at(), tiles), None)
                     .unwrap();
             });
         }
@@ -499,7 +501,7 @@ fn removing_a_photo_leaves_no_trace() {
     );
     let (_a, both) = with_photos(&[first.clone(), second]);
     let (_b, only) = with_photos(&[first]);
-    let changed = both.remove_readings(&id(2), None).unwrap();
+    let changed = both.remove_readings(&id(2), None).unwrap().changed;
     let codes: Vec<_> = changed.iter().map(|c| c.after.code.as_str()).collect();
     assert_eq!(codes, ["72.021", "72.023"]);
     assert_eq!(both.paints().unwrap(), only.paints().unwrap());
@@ -706,4 +708,141 @@ fn photos_that_refer_to_each_other_end() {
     ]);
     assert!(!paint(&store, PRIMER).rough);
     assert!(!paint(&store, "70.992").rough);
+}
+
+// Taking a removal back
+
+fn file(store: &ShelfStore, dir: &tempfile::TempDir) -> String {
+    store.swatches().unwrap();
+    fs::read_to_string(dir.path().join("swatches.json")).unwrap()
+}
+
+/// Three photos in the form in which the store writes them.
+fn three_photos() -> (tempfile::TempDir, ShelfStore) {
+    let two = [("72.021", grey(100.0)), ("72.008", grey(50.0))];
+    let mixed = [
+        ("72.021", grey(100.0)),
+        ("72.008", grey(50.0)),
+        ("72.021", grey(110.0)),
+        ("72.023", grey(70.0)),
+    ];
+    let photos = [
+        saved(1, grey_card(), &two),
+        saved(2, grey_card(), &mixed),
+        saved(3, grey_card(), &two),
+        saved(4, grey_card(), &two[..1]),
+    ];
+    let (dir, store) = with_photos(&photos);
+    store.remove_readings(&id(4), None).unwrap();
+    (dir, store)
+}
+
+#[test]
+fn a_removal_can_be_taken_back_exactly() {
+    let (dir, store) = three_photos();
+    let before = file(&store, &dir);
+    let paints = store.paints().unwrap();
+    let removals: [&[Option<&str>]; 3] = [
+        &[Some("72.021")],
+        &[None],
+        &[Some("72.021"), Some("72.008"), Some("72.023")],
+    ];
+    for codes in removals {
+        let remove = |code: &Option<&str>| {
+            let paint = code.map(vallejo);
+            store.remove_readings(&id(2), paint.as_ref()).unwrap()
+        };
+        let removed: Vec<_> = codes.iter().map(remove).collect();
+        assert_ne!(file(&store, &dir), before);
+        for one in removed.iter().rev() {
+            let text = serde_json::to_string(&one.removed).unwrap();
+            let sent = serde_json::from_str(&text).unwrap();
+            let restored = store.restore_readings(&sent).unwrap();
+            assert!(restored.not_restored.is_empty());
+            assert_eq!(restored.changed.len(), one.changed.len());
+        }
+        assert_eq!(file(&store, &dir), before);
+        assert_eq!(store.paints().unwrap(), paints);
+
+        let again = store.restore_readings(&removed[0].removed).unwrap();
+        assert!(again.changed.is_empty() && again.not_restored.is_empty());
+        assert_eq!(file(&store, &dir), before);
+    }
+}
+
+#[test]
+fn a_newer_reading_is_not_replaced_by_a_removed_one() {
+    let (dir, store) = three_photos();
+    let removed = store.remove_readings(&id(2), None).unwrap().removed;
+    let newer = saved(2, grey_card(), &[("72.021", grey(140.0))]);
+    write(dir.path(), &[newer]);
+    let restored = store.restore_readings(&removed).unwrap();
+    let left: Vec<_> = restored
+        .not_restored
+        .iter()
+        .map(|p| p.code.as_str())
+        .collect();
+    assert_eq!(left, ["72.021"]);
+    let photo = &store.swatches().unwrap().photos[0];
+    let own: Vec<_> = photo
+        .readings
+        .iter()
+        .map(|r| (r.code.as_str(), r.raw[0]))
+        .collect();
+    assert_eq!(own.len(), 3);
+    assert!(own.contains(&("72.021", 140.0)) && own.contains(&("72.023", 70.0)));
+
+    let as_reference = json!([{ "paint": { "vendor": "Vallejo", "code": "72.008" },
+        "area": cell(0, 0), "raw": grey(190.0) }]);
+    write(
+        dir.path(),
+        &[saved(2, as_reference, &[("72.023", grey(70.0))])],
+    );
+    let restored = store.restore_readings(&removed).unwrap();
+    let left: Vec<_> = restored
+        .not_restored
+        .iter()
+        .map(|p| p.code.as_str())
+        .collect();
+    assert_eq!(left, ["72.008"]);
+    store.swatches().unwrap();
+}
+
+#[test]
+fn a_removal_of_an_unknown_paint_is_not_taken_back() {
+    let (dir, store) = three_photos();
+    let mut removed = store.remove_readings(&id(2), None).unwrap().removed;
+    let before = file(&store, &dir);
+    removed.readings[1].code = "99.999".into();
+    let message = store.restore_readings(&removed).unwrap_err().to_string();
+    assert!(message.contains("99.999") && message.contains("shelf_add"));
+    assert_eq!(file(&store, &dir), before);
+}
+
+// Saving only what was seen
+
+#[test]
+fn a_saved_photo_is_replaced_only_with_its_current_revision() {
+    let s = shot();
+    let save = |code: &str, revision: Option<&str>| {
+        let request = request(&s.photo, grey_at(), vec![tile(cell(2, 2), code)]);
+        s.store.save_photo(&request, revision)
+    };
+    assert!(save("72.021", Some("0123456789ab")).is_err());
+    let first = save("72.021", None).unwrap().revision;
+    let before = file(&s.store, &s.dir);
+    let request = request(&s.photo, grey_at(), vec![tile(cell(2, 2), "72.021")]);
+    let seen = s.store.measure(&request).unwrap().revision;
+    assert_eq!(seen.as_ref(), Some(&first));
+    for revision in [None, Some("0123456789ab")] {
+        let message = save("72.023", revision).unwrap_err().to_string();
+        assert!(message.contains("card.png") && message.contains("swatch_list"));
+        assert_eq!(file(&s.store, &s.dir), before);
+    }
+    let second = save("72.023", Some(&first)).unwrap().revision;
+    assert_ne!(second, first);
+    assert!(save("72.021", Some(&first)).is_err());
+    s.store.remove_readings("card.png", None).unwrap();
+    assert!(save("72.021", Some(&second)).is_err());
+    save("72.021", None).unwrap();
 }

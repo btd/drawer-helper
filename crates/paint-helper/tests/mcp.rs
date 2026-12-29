@@ -35,6 +35,7 @@ async fn completes_the_handshake_and_lists_the_tools() {
             "swatch_list",
             "swatch_measure",
             "swatch_remove",
+            "swatch_restore",
             "swatch_save"
         ]
     );
@@ -604,6 +605,12 @@ fn tiles(tiles: &[(&str, (u32, u32))]) -> Value {
         .collect()
 }
 
+/// Input to replace what is saved from a photo.
+fn again(mut input: Value, revision: &Value) -> Value {
+    input["revision"] = revision.clone();
+    input
+}
+
 fn swatches(photo: &str, references: Value, tiles: Value) -> Value {
     json!({ "photo": photo, "references": references, "tiles": tiles })
 }
@@ -667,7 +674,7 @@ async fn measures_without_saving() {
             .contains("74.601 Grey is only known from its chart")
     );
 
-    assert_eq!(answer.formats, ["image/jpeg", "image/png"]);
+    assert_eq!(answer.formats, ["image/jpeg", "image/jpeg", "image/png"]);
     let places = [
         "Reference:",
         "Ready to save",
@@ -781,23 +788,32 @@ async fn saved_colours_are_used_by_the_next_recipe() {
 async fn saving_again_replaces_and_names_what_is_gone() {
     let session = connect().await;
     let photo = usual_card(&session, "card.png");
-    let save = |code| {
-        session.call(
-            "swatch_save",
-            swatches(&photo, grey_card(), tiles(&[(code, (2, 2))])),
-        )
-    };
-    save("72.024").await;
-    let again = session
+    let input = |code| swatches(&photo, grey_card(), tiles(&[(code, (2, 2))]));
+    let first = session.call("swatch_save", input("72.024")).await;
+    let revision = &first.data["revision"];
+    let measured = session
         .call(
             "swatch_measure",
             swatches(&photo, grey_card(), tiles(&[("72.024", (2, 2))])),
         )
         .await;
-    assert_eq!(again.data["photo"]["saved_before"], true);
-    assert!(again.text.contains("saved before"));
+    assert_eq!(measured.data["photo"]["saved_before"], true);
+    assert_eq!(&measured.data["photo"]["revision"], revision);
+    assert!(measured.text.contains("saved before"));
+    let list = json!({ "photo": "card.png" });
+    let list = session.call("swatch_list", list).await;
+    assert_eq!(&list.data["revision"], revision);
 
-    let answer = save("72.025").await;
+    for old in [json!(null), json!("0123456789ab")] {
+        let message = session
+            .fails("swatch_save", again(input("72.025"), &old))
+            .await;
+        assert!(message.contains("swatch_list"), "{message}");
+    }
+    let answer = session
+        .call("swatch_save", again(input("72.025"), revision))
+        .await;
+    assert_ne!(&answer.data["revision"], revision);
     assert_eq!(answer.data["removed"][0]["code"], "72.024");
     assert_eq!(answer.data["removed"][0]["colour_used"], "chart");
     assert!(answer.text.contains("No longer in this photo") && answer.text.contains("72.024"));
@@ -1112,6 +1128,75 @@ async fn removes_a_reading_or_a_photo() {
 }
 
 #[tokio::test]
+async fn a_removal_can_be_taken_back() {
+    let session = with_two_photos().await;
+    let file = || fs::read(session.dir.path().join("swatches.json")).unwrap();
+    let before = file();
+    let one = json!({ "photo": "first.png", "paint": vallejo("72.021") });
+    let answer = session.call("swatch_remove", one).await;
+    assert!(answer.text.contains("swatch_restore"));
+    let removed = json!({ "removed": answer.data["removed"] });
+    let back = session.call("swatch_restore", removed.clone()).await;
+    assert_eq!(back.data["not_restored"], json!([]));
+    assert_eq!(back.data["changed"][0]["after"]["photos"], 2);
+    assert!(back.text.contains("72.021"));
+    assert_eq!(file(), before);
+    let twice = session.call("swatch_restore", removed.clone()).await;
+    assert_eq!(twice.data["changed"], json!([]));
+
+    let whole = json!({ "photo": "second.png" });
+    let answer = session.call("swatch_remove", whole).await;
+    let second = session.dir.path().join("second.png");
+    let newer = json!([{ "paint": vallejo("72.021"), "area": [0.43, 0.43, 0.57, 0.57] }]);
+    let newer = swatches(second.to_str().unwrap(), grey_card(), newer);
+    session.call("swatch_save", newer).await;
+    let old = json!({ "removed": answer.data["removed"] });
+    let back = session.call("swatch_restore", old).await;
+    assert_eq!(back.data["not_restored"][0]["code"], "72.021");
+    assert!(back.text.contains("another reading"));
+
+    let before = file();
+    let mut unknown = removed.clone();
+    unknown["removed"]["readings"][0]["code"] = json!("99.999");
+    let mut no_id = removed.clone();
+    no_id["removed"].as_object_mut().unwrap().remove("id");
+    let mut wrong = removed;
+    wrong["removed"]["added"] = json!("today");
+    for (input, parts) in [
+        (unknown, ["99.999", "shelf_add"]),
+        (no_id, ["removed", "id"]),
+        (wrong, ["removed", "added"]),
+    ] {
+        let message = session.fails("swatch_restore", input).await;
+        for part in parts {
+            assert!(message.contains(part), "{part}: {message}");
+        }
+    }
+    assert_eq!(file(), before);
+}
+
+#[tokio::test]
+async fn warns_when_most_colours_moved_the_same_way() {
+    let session = connect().await;
+    let grey: Rgb = [110; 3];
+    let codes = ["72.050", "72.021", "72.029", "72.030", "72.120"];
+    let places = [(0, 2), (1, 2), (2, 2), (3, 2), (4, 2)];
+    let mut patches = vec![((0, 0), GREY)];
+    patches.extend(places.map(|p| (p, grey)));
+    let photo = card(&session, "card.png", &patches);
+    let wanted: Vec<_> = codes.into_iter().zip(places).collect();
+    let white = json!([{ "colour": "#FFFFFF", "label": "paper", "area": cell(0, 0) }]);
+    let input = swatches(&photo, white, tiles(&wanted));
+    let answer = session.call("swatch_measure", input).await;
+    let warnings = answer.data["warnings"].to_string();
+    assert!(
+        warnings.contains("colours are lighter than their chart"),
+        "{warnings}"
+    );
+    assert!(warnings.contains("(paper)"));
+}
+
+#[tokio::test]
 async fn several_matching_photos_are_listed() {
     let session = with_two_photos().await;
     let other = session.dir.path().join("other");
@@ -1175,14 +1260,19 @@ async fn a_correction_starts_from_the_saved_input() {
         .await;
     let mut input = list.data["input"].clone();
     input["photo"] = json!(session.dir.path().join("first.png"));
-    let same = session.call("swatch_save", input.clone()).await;
+    let revision = &list.data["revision"];
+    let same = session
+        .call("swatch_save", again(input.clone(), revision))
+        .await;
     assert_eq!(same.data["removed"], json!([]));
     assert_eq!(
         same.data["saved"][0]["before"],
         same.data["saved"][0]["after"]
     );
     input["tiles"][1]["paint"]["code"] = json!("72.009");
-    let fixed = session.call("swatch_save", input).await;
+    let fixed = session
+        .call("swatch_save", again(input, &same.data["revision"]))
+        .await;
     assert_eq!(fixed.data["removed"][0]["code"], "72.008");
 }
 

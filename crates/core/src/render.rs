@@ -449,6 +449,23 @@ pub fn check_picture(measurement: &Measurement) -> Result<Vec<u8>, RenderError> 
     to_jpeg(&draw_over(&shown, &outlines_svg(measurement))?)
 }
 
+/// The same part of the photo as `check_picture`, in corrected colours. JPEG.
+pub fn corrected_picture(measurement: &Measurement) -> Result<Vec<u8>, RenderError> {
+    let frame = Frame::of_measurement(measurement);
+    let picture = &measurement.picture;
+    let mut shown = frame.cut(picture);
+    let (width, height) = picture.image.dimensions();
+    let share = |v: u32, size: u32| f64::from(v) / f64::from(size);
+    let part = Area([
+        share(frame.left, width),
+        share(frame.top, height),
+        share(frame.left + frame.width, width),
+        share(frame.top + frame.height, height),
+    ]);
+    measurement.light.correct_picture(&mut shown, &part);
+    to_jpeg(&shown)
+}
+
 fn draw_over(picture: &RgbImage, svg: &str) -> Result<RgbImage, RenderError> {
     let (width, height) = picture.dimensions();
     let size = tiny_skia::IntSize::from_wh(width, height)

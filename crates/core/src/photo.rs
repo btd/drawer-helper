@@ -29,6 +29,10 @@ const OVEREXPOSED_SHARE: f64 = 0.05;
 const DARK_PAINT: f64 = 3.0;
 const DARK_REFERENCE: f64 = 30.0;
 pub(crate) const NEUTRAL_CHROMA: f64 = 10.0;
+/// Side of the area measured around a point, as a share of the shorter side of the photo.
+const SPOT: f64 = 0.04;
+/// Smallest side of that area in pixels, so that its inner part has at least `MIN_PIXELS`.
+const MIN_SPOT: f64 = 16.0;
 const UNEVEN_LIMIT: f64 = 2.5;
 const UNEVEN_LIGHT: f64 = 0.15;
 
@@ -137,6 +141,20 @@ impl Picture {
             format,
             bytes,
         })
+    }
+
+    /// The area to measure for a point, given as fractions from 0 to 1. A square, moved inwards at
+    /// the edges.
+    pub fn area_around(&self, point: [f64; 2]) -> Area {
+        let (width, height) = self.image.dimensions();
+        let size = [f64::from(width), f64::from(height)];
+        let side = (size[0].min(size[1]) * SPOT).max(MIN_SPOT);
+        let [x, y] = [0, 1].map(|i| {
+            let share = (side / size[i]).min(1.0);
+            let start = (point[i] - share / 2.0).clamp(0.0, 1.0 - share);
+            [start, (start + share).min(1.0)]
+        });
+        Area([x[0], y[0], x[1], y[1]])
     }
 
     /// The upright picture, at most `longest` pixels on its longer side.
@@ -318,17 +336,43 @@ impl Light {
         channels.any(|c| c.highest / c.lowest > 1.0 + UNEVEN_LIGHT)
     }
 
-    pub fn correct(&self, area: &Area, raw: [f64; 3]) -> Lab {
-        let [x, y] = area.centre();
+    fn at(&self, [x, y]: [f64; 2]) -> [f64; 3] {
         let (x, y) = (x - self.centre[0], y - self.centre[1]);
-        let mut rgb = [0.0; 3];
-        for ((out, channel), value) in rgb.iter_mut().zip(&self.channels).zip(raw) {
+        self.channels.map(|channel| {
             let light = channel.middle + channel.slope[0] * x + channel.slope[1] * y;
             // Outside the references the light is unknown, so stay within what they show.
-            *out = linear(value) / light.clamp(channel.lowest, channel.highest);
-        }
+            light.clamp(channel.lowest, channel.highest)
+        })
+    }
+
+    pub fn correct(&self, area: &Area, raw: [f64; 3]) -> Lab {
+        let light = self.at(area.centre());
+        let rgb: [f64; 3] = std::array::from_fn(|i| linear(raw[i]) / light[i]);
         let lab = Lab::from_color_unclamped(LinSrgb::from(rgb));
         Lab::new(lab.l.clamp(0.0, 100.0), lab.a, lab.b)
+    }
+
+    /// Corrects each pixel of a picture that shows this part of the photo.
+    pub fn correct_picture(&self, picture: &mut RgbImage, part: &Area) {
+        const STEPS: usize = 4096;
+        let linear: Vec<f64> = (0..=255).map(|v| linear(f64::from(v))).collect();
+        let screen: Vec<u8> = (0..=STEPS)
+            .map(|v| {
+                let v = v as f64 / STEPS as f64;
+                Srgb::<u8>::from_linear(LinSrgb::new(v, v, v)).red
+            })
+            .collect();
+        let (width, height) = picture.dimensions();
+        let [left, top, right, bottom] = part.0;
+        for (px, py, pixel) in picture.enumerate_pixels_mut() {
+            let share = |v: u32, size: u32| (f64::from(v) + 0.5) / f64::from(size);
+            let x = left + (right - left) * share(px, width);
+            let y = top + (bottom - top) * share(py, height);
+            for (value, light) in pixel.0.iter_mut().zip(self.at([x, y])) {
+                let corrected = (linear[usize::from(*value)] / light).min(1.0);
+                *value = screen[(corrected * STEPS as f64).round() as usize];
+            }
+        }
     }
 
     pub fn is_tile_uneven(&self, sample: &Sample) -> bool {

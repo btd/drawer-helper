@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use paint_core::{
-    catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, look_up},
+    catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, by_last_digits, look_up},
     shelf::Shelf,
 };
 
@@ -106,5 +106,33 @@ fn lists_large_primer_bottles_like_the_small_ones() {
             assert_eq!(large.chart_colour, small.chart_colour);
             assert!(!large.discontinued);
         }
+    }
+}
+
+#[test]
+fn finds_a_paint_by_its_last_digits() {
+    let found = |owned: &[&str], typed: &str| -> (usize, String) {
+        let mut paints = paints();
+        for paint in &mut paints {
+            paint.owned = owned.contains(&paint.code.as_str());
+        }
+        match by_last_digits(&paints, typed) {
+            Lookup::One(paint) => (1, paint.code.clone()),
+            Lookup::Several(found) => (found.len(), String::new()),
+            Lookup::None(_) => (0, String::new()),
+        }
+    };
+    let one = |code: &str| (1, code.to_owned());
+    let own = ["72.021", "72.121", "72.008", "73.201"];
+    assert_eq!(found(&own, "008"), one("72.008"));
+    assert_eq!(found(&own, " 08 "), one("72.008"));
+    assert_eq!(found(&own, "021"), one("72.021"));
+    assert_eq!(found(&own, "21").0, 2);
+    assert_eq!(found(&own, "72 021"), one("72.021"));
+    assert_eq!(found(&own, "72.023"), one("72.023"));
+    assert_eq!(found(&[], "2.121"), one("72.121"));
+    assert!(found(&[], "021").0 > 1);
+    for unknown in ["1", "", "x", "99999", "Black"] {
+        assert_eq!(found(&own, unknown).0, 0, "{unknown}");
     }
 }

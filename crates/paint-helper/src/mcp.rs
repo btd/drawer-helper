@@ -16,7 +16,7 @@ use paint_core::{
     projects::ProjectStore,
     render,
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
-    swatches::{PaintReadings, Photo, Reference},
+    swatches::{PaintReadings, Photo, Reference, Removed},
 };
 use rmcp::{
     ErrorData, ServerHandler,
@@ -142,6 +142,29 @@ pub struct SwatchInput {
     references: Vec<SwatchReference>,
     /// The painted areas to measure.
     tiles: Vec<SwatchTile>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwatchSaveInput {
+    /// Full path of a JPEG, PNG or WebP file on the user's computer.
+    photo: PathBuf,
+    /// As in swatch_measure.
+    references: Vec<SwatchReference>,
+    /// The tiles the user confirmed.
+    tiles: Vec<SwatchTile>,
+    /// Needed if the photo was saved before: its revision from swatch_measure, swatch_list or
+    /// swatch_save.
+    #[serde(default)]
+    revision: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwatchRestoreInput {
+    /// Exactly the value that swatch_remove returned as removed.
+    #[schemars(with = "serde_json::Map<String, Value>")]
+    removed: Value,
 }
 
 /// Give exactly one of paint or colour.
@@ -422,7 +445,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Measure paint tiles in a photo of painted swatches. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, and the measured next to the chart colours. Show both images and ask the user before saving.",
+        description = "Measure paint tiles in a photo of painted swatches. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, the same part in corrected colours, and the measured next to the chart colours. Show the images and ask the user before saving.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn swatch_measure(
@@ -433,25 +456,32 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Save confirmed readings from a photo, so that recipes use them. Takes the same input as swatch_measure, with only the tiles the user confirmed. Replaces everything saved from this photo before, so always send all of its tiles.",
+        description = "Save confirmed readings from a photo, so that recipes use them. Takes the same input as swatch_measure, with only the tiles the user confirmed. Replaces everything saved from this photo before, so always send all of its tiles, and its revision.",
         annotations(
             destructive_hint = true,
-            idempotent_hint = true,
+            idempotent_hint = false,
             open_world_hint = false
         )
     )]
     async fn swatch_save(
         &self,
-        Parameters(input): Parameters<SwatchInput>,
+        Parameters(input): Parameters<SwatchSaveInput>,
     ) -> Result<CallToolResult, ErrorData> {
         self.run(move |store| {
+            let revision = input.revision;
+            let request = SwatchInput {
+                photo: input.photo,
+                references: input.references,
+                tiles: input.tiles,
+            };
             let saved = store
-                .save_photo(&input.read()?)
+                .save_photo(&request.read()?, revision.as_deref())
                 .map_err(|e| e.to_string())?;
             let readings = store.readings().map_err(|e| e.to_string())?;
             Ok(Answer::new(
                 text::photo_saved(&saved, &readings),
                 json!({
+                    "revision": saved.revision,
                     "saved": saved.saved,
                     "removed": saved.removed,
                     "not_saved": saved.not_saved.iter().map(tile_data).collect::<Vec<_>>(),
@@ -462,7 +492,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "List saved swatch readings by paint or photo, with how far they are apart. With a photo, also returns the saved input, to correct it and send it to swatch_save. Also returns the references of the last photo.",
+        description = "List saved swatch readings by paint or photo, with how far they are apart. With a photo, also returns the saved input, to correct it and send it to swatch_save with its revision. Also returns the references of the last photo.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn swatch_list(
@@ -473,7 +503,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Remove a saved photo with all its readings, or only its readings of one paint.",
+        description = "Remove a saved photo with all its readings, or only its readings of one paint. Returns what was removed, so that swatch_restore can put it back.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -485,12 +515,39 @@ impl PaintServer {
         Parameters(input): Parameters<SwatchRemoveInput>,
     ) -> Result<CallToolResult, ErrorData> {
         self.run(move |store| {
-            let changed = store
+            let result = store
                 .remove_readings(&input.photo, input.paint.as_ref())
                 .map_err(|e| e.to_string())?;
             Ok(Answer::new(
-                text::removed(&changed),
-                json!({ "changed": changed }),
+                text::removed(&result.changed),
+                json!({ "changed": result.changed, "removed": result.removed }),
+            ))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Put back readings that swatch_remove removed. A paint that has another reading in that photo by now is left as it is.",
+        annotations(
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn swatch_restore(
+        &self,
+        Parameters(input): Parameters<SwatchRestoreInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(move |store| {
+            let removed: Removed = serde_json::from_value(input.removed).map_err(|e| {
+                format!("removed: {e}. Send exactly what swatch_remove returned as removed")
+            })?;
+            let result = store
+                .restore_readings(&removed)
+                .map_err(|e| e.to_string())?;
+            Ok(Answer::new(
+                text::restored(&result),
+                json!({ "changed": result.changed, "not_restored": result.not_restored }),
             ))
         })
         .await
@@ -566,21 +623,31 @@ fn shelf_add(store: &ShelfStore, input: ShelfAddInput) -> Result<Answer, String>
 
 fn swatch_measure(store: &ShelfStore, input: SwatchInput) -> Result<Answer, String> {
     let measurement = store.measure(&input.read()?).map_err(|e| e.to_string())?;
-    let mut images = vec![(
-        render::check_picture(&measurement).map_err(|e| e.to_string())?,
-        JPEG,
-    )];
+    let mut images = vec![
+        (
+            render::check_picture(&measurement).map_err(|e| e.to_string())?,
+            JPEG,
+        ),
+        (
+            render::corrected_picture(&measurement).map_err(|e| e.to_string())?,
+            JPEG,
+        ),
+    ];
     if let Some(sheet) = render::colour_sheet_svg(&measurement) {
         images.push((render::to_png(&sheet).map_err(|e| e.to_string())?, PNG));
+    }
+    let mut photo = json!({
+        "id": measurement.picture.id,
+        "file": measurement.picture.file,
+        "saved_before": measurement.revision.is_some(),
+    });
+    if let Some(revision) = &measurement.revision {
+        photo["revision"] = json!(revision);
     }
     Ok(Answer {
         text: text::measured(&measurement),
         data: json!({
-            "photo": {
-                "id": measurement.picture.id,
-                "file": measurement.picture.file,
-                "saved_before": measurement.saved_before,
-            },
+            "photo": photo,
             "tiles": measurement.tiles.iter().map(tile_data).collect::<Vec<_>>(),
             "warnings": measurement.warnings.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
@@ -616,7 +683,7 @@ fn swatch_list(store: &ShelfStore, input: SwatchListInput) -> Result<Answer, Str
     let mut readings = store.readings().map_err(|e| e.to_string())?;
     let mut photos: Vec<&Photo> = swatches.photos.iter().collect();
     let mut asked_paint = None;
-    let mut saved_input = None;
+    let mut saved = None;
     match (&input.paint, &input.photo) {
         (Some(_), Some(_)) => return Err("give paint or photo, not both".into()),
         (Some(wanted), None) => {
@@ -640,7 +707,7 @@ fn swatch_list(store: &ShelfStore, input: SwatchListInput) -> Result<Answer, Str
                 paint.readings.retain(|r| r.photo == photo.id);
             }
             readings.retain(|r| !r.readings.is_empty());
-            saved_input = Some(photo_input(photo));
+            saved = Some((photo_input(photo), photo.revision()));
         }
         (None, None) => {}
     }
@@ -666,8 +733,9 @@ fn swatch_list(store: &ShelfStore, input: SwatchListInput) -> Result<Answer, Str
         "photos": photo_data,
         "last_references": last_references,
     });
-    if let Some(input) = saved_input {
+    if let Some((input, revision)) = saved {
         data["input"] = input;
+        data["revision"] = json!(revision);
     }
     let in_detail = input.paint.is_some() || input.photo.is_some();
     Ok(Answer::new(

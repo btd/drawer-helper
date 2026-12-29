@@ -65,6 +65,9 @@ DIR/photo.heic is not in a supported format. Use JPEG, PNG or WebP. Export a HEI
 ## picture half.png
 cannot read the picture in DIR/half.png: unexpected end of file
 
+## saved before
+what is saved from card.png was changed since it was read, or its revision is missing. Nothing was saved. Look at the saved state with swatch_list and photo first, then send its revision
+
 ## saved reading [200, 20, 20]
 the reference Vallejo 72.050 Neutral Grey is not neutral: its chroma is 81.4, and at most 10 is allowed. Use a grey, white or black area
 

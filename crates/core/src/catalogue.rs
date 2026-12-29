@@ -209,6 +209,31 @@ pub fn look_up<'a>(paints: &'a [ResolvedPaint], wanted: &PaintRef) -> Lookup<'a>
     }
 }
 
+/// Finds a paint by its code or the end of it, at least two digits. Owned paints come first: the
+/// others only count if no owned one fits.
+pub fn by_last_digits<'a>(paints: &'a [ResolvedPaint], typed: &str) -> Lookup<'a> {
+    const FEWEST: usize = 2;
+    let end = simplify(typed);
+    if end.chars().filter(char::is_ascii_digit).count() < FEWEST {
+        return Lookup::None(Vec::new());
+    }
+    let codes = || paints.iter().map(|p| (p, simplify(&p.code)));
+    let whole: Vec<_> = codes().filter(|(_, code)| *code == end).collect();
+    let found = if whole.is_empty() {
+        codes().filter(|(_, code)| code.ends_with(&end)).collect()
+    } else {
+        whole
+    };
+    let all: Vec<_> = found.into_iter().map(|(paint, _)| paint).collect();
+    let owned: Vec<_> = all.iter().copied().filter(|p| p.owned).collect();
+    let found = if owned.is_empty() { all } else { owned };
+    match found.as_slice() {
+        [] => Lookup::None(Vec::new()),
+        [one] => Lookup::One(one),
+        _ => Lookup::Several(found),
+    }
+}
+
 /// Paints whose vendor, code, name, range or type contain every word of the query. Exact codes and
 /// names come first, then current paints before discontinued ones.
 pub fn search<'a>(paints: &'a [ResolvedPaint], query: &str) -> Vec<&'a ResolvedPaint> {

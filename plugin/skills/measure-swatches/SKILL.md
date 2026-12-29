@@ -26,11 +26,13 @@ The tool measures the colours. Never estimate a colour yourself. Save nothing be
    the same paints in the same places, compare them and ask the user whether it is the same picture. If so, do not
    save it again.
 4. Call `swatch_measure`, and check the outlines in the first picture. If one is off its tile, correct its area and
-   measure again.
-5. **Show both pictures** and a short list: ready to save, unsure with possible paints, not measured with reasons,
-   and the warnings. Ask one question: save these? Include the unsure tiles in it.
-6. Call `swatch_save` with the same input, limited to the tiles the user confirmed. Say how many paints were
-   updated and which colours moved most.
+   measure again. If it warns that most colours moved the same way, the reference probably has another colour than
+   assumed: ask the user to compare a dry swatch with the corrected photo before you save.
+5. **Show the three pictures**: the outlines, the same part in corrected colours, and the measured beside the chart
+   colours. Add a short list: ready to save, unsure with possible paints, not measured with reasons, and the
+   warnings. Ask one question: save these? Include the unsure tiles in it.
+6. Call `swatch_save` with the same input, limited to the tiles the user confirmed. If the photo was saved
+   before, add the `revision` that `swatch_measure` returned. Say how many paints were updated and which colours moved most.
 
 Each photo is measured and saved on its own. With several photos, ask about all of them together.
 
@@ -39,12 +41,16 @@ Each photo is measured and saved on its own. With several photos, ask about all 
 - "How well do you know 72.024?": `swatch_list` with `paint`. Say its colours, its readings with photo and date,
   and how far they are apart.
 - "Remove that photo" or one reading of it: find it with `swatch_list`, then `swatch_remove`. Say what changed.
+- "Undo that": send `removed` from the answer of `swatch_remove` to `swatch_restore`, unchanged.
+- **Rough readings** come from an estimated reference, or from a paint that is only known roughly. Recipes use them
+  only until there is a measurement with a known grey. Say so when a colour is rough.
 
 ## Correct a mistake
 
 - **Wrong code, area or reference in a saved photo**: call `swatch_list` with `photo`. Take its `input`, change
-  what was wrong, add the path as `photo`, and send it to `swatch_save`. Always send all tiles, because saving
-  replaces everything from that photo. Ask for the photo if you no longer have the file.
+  what was wrong, add the path as `photo` and the `revision` from the same answer, and send it to `swatch_save`.
+  Always send all tiles, because saving replaces everything from that photo. If it says that the photo was changed,
+  read it again and check what is new before you save. Ask for the photo if you no longer have the file.
 - **A better colour for a reference paint**: `shelf_update` with `measured_colour`. All paints measured with it
   follow. Say how many changed.
 

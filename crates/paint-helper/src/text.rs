@@ -11,7 +11,7 @@ use paint_core::{
     measure::{Measurement, Outcome, Tile, TileWarning},
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Surface, step_names},
     shelf::{AddOutcome, Change, Updated},
-    swatches::{PaintReadings, Photo, SavedPhoto},
+    swatches::{PaintReadings, Photo, Restored, SavedPhoto},
 };
 
 const DRY_SWATCH: &str = "Check a dry swatch under your working light before painting the model.";
@@ -548,7 +548,7 @@ pub fn measured(measurement: &Measurement) -> String {
         names.join(", "),
         count(measurement.references.len(), "area")
     )];
-    if measurement.saved_before {
+    if measurement.revision.is_some() {
         parts.push(format!(
             "{} was saved before. Saving it again replaces everything saved from it.",
             measurement.picture.file
@@ -670,10 +670,28 @@ pub fn photo_saved(saved: &SavedPhoto, readings: &[PaintReadings]) -> String {
 pub fn removed(changed: &[Change]) -> String {
     let lines: Vec<_> = changed.iter().map(step).collect();
     format!(
-        "Removed. {} changed:\n{}",
+        "Removed. {} changed:\n{}\n\nTo take it back, send removed to swatch_restore.",
         count(changed.len(), "paint"),
         lines.join("\n")
     )
+}
+
+pub fn restored(result: &Restored) -> String {
+    let mut parts = vec![format!(
+        "Put back. {} changed.",
+        count(result.changed.len(), "paint")
+    )];
+    if !result.changed.is_empty() {
+        let lines: Vec<_> = result.changed.iter().map(step).collect();
+        parts.push(lines.join("\n"));
+    }
+    if !result.not_restored.is_empty() {
+        parts.push(format!(
+            "Left as they are, because the photo has another reading of them now or uses them as reference:\n{}",
+            list(&result.not_restored)
+        ));
+    }
+    parts.join("\n\n")
 }
 
 fn paint_readings(readings: &PaintReadings, in_detail: bool) -> String {
