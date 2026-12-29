@@ -22,14 +22,15 @@ Nothing is stored. `Colour`, `PaintRef`, `ResolvedPaint`, recipes and verdicts a
 | `paint` | Optional. A known paint. If mixable, it is the base; otherwise the only step |
 | `surface` | Optional. `textured` or `flat` |
 | `steps` | Optional, at least one of `shadow`, `base`, `highlight`. Wins over every default. Not with a paint that cannot be mixed |
-| `share` | Optional. Above 0, at most 1: share of the whole miniature. All given shares together at most 1 |
+| `share` | Optional. Above 0, at most 1: share of the whole miniature. All given shares together at most 1, and below 1 if another area has outlines but no share |
 
 ## Calculated values
 
 ### Share
 
 A given `share` is used as it is. The rest of 1 is divided between areas with outlines by their number of pixels. An
-area with neither gets the average of the others, is marked `estimated` and never counts as small.
+area with neither gets the average of the others, is marked `share_estimated` and never counts as small. The size is
+judged by this share. Only for drawing, all shares are divided by their sum.
 
 ### Choosing steps
 
@@ -46,7 +47,8 @@ area with neither gets the average of the others, is marked `estimated` and neve
 
 1. the given colour or mixable paint,
 2. the measured colour, unless the base was given,
-3. worked out from the base: a highlight in a textured area, any step in `steps`, or any step when the base was given.
+3. worked out from the base: a highlight in a textured area, any step in `steps`, or any chosen step when the base was
+   given.
    Not used if it is closer than delta E00 5 to the base,
 4. otherwise the step is left out, with a note if it was in `steps`.
 
@@ -59,7 +61,7 @@ area with neither gets the average of the others, is marked `estimated` and neve
 | `name`, `surface` | As given; `surface` is empty if not given |
 | `share`, `size` | `size` is `small` or `normal` |
 | `steps` | In painting order: shadow, base, highlight |
-| `paints` | Different owned paints its recommended recipes use |
+| `paints` | Different owned paints it uses, including a special paint used as it is |
 | `warnings` | `several_colours`, `steps_alike` (with the steps), `share_estimated` |
 
 ### PlanStep
@@ -69,10 +71,10 @@ area with neither gets the average of the others, is marked `estimated` and neve
 | `step` | `shadow`, `base` or `highlight` |
 | `source` | `measured`, `given` or `worked_out` |
 | `optional` | True for shadow and highlight of a flat area, unless chosen with `steps` |
-| `picture_colour` | Colour measured in the picture, if `source` is `measured` |
+| `original_colour` | The measured, given or worked-out colour before any change |
 | `aim` | Colour the recipe aims for |
-| `less_vivid` | True if `aim` is less vivid than `picture_colour` |
-| `picture_delta_e` | From the predicted colour to `picture_colour` |
+| `less_vivid` | True if `aim` is less vivid than `original_colour`. Never for `given` |
+| `original_delta_e` | From the predicted colour to `original_colour` |
 | recipe fields | As one result of `recipe_find`. `verdict` and `delta_e` refer to `aim` |
 
 ### PaintPlan
@@ -82,8 +84,8 @@ area with neither gets the average of the others, is marked `estimated` and neve
 | `areas` | AreaPlan in the order of the request |
 | `not_planned` | Areas with a problem: name and message |
 | `shopping_list` | `needed` and `optional`; `for` names area and step, such as "cloak highlight" |
-| `take_from_shelf` | All owned paints used by recommended recipes that are not optional |
-| `alike` | Pairs of areas whose planned base colours differ in lightness by less than 5 |
+| `take_from_shelf` | `needed` and `optional`: all owned paints of recommended recipes and special paints used as they are. `optional` has those used only by optional steps |
+| `alike` | Groups of area names. With areas sorted by the lightness of their planned base colours, neighbours less than 5 apart are in one group |
 
 The planned base colour is the predicted colour of the recommended recipe, otherwise the colour of the paint to use or
 buy. For a paint that cannot be mixed, it is the paint's own measured colour, otherwise the colour of the area in the

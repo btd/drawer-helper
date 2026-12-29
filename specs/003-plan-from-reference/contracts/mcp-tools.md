@@ -28,15 +28,15 @@ Measure areas of a reference picture and plan recipes for them from the user's p
     "name": "cloak", "surface": "textured", "share": 0.62, "size": "normal",
     "steps": [{
       "step": "shadow", "source": "measured", "optional": false,
-      "picture_colour": "#5C17A1", "aim": "#533A67", "less_vivid": true, "picture_delta_e": 15.1,
+      "original_colour": "#5C17A1", "aim": "#533A67", "less_vivid": true, "original_delta_e": 15.1,
       "verdict": "near", "advice": "usable_mix", "recommended": {}, "alternatives": [], "suggested": null
     }],
     "paints": [], "warnings": []
   }],
   "not_planned": [{ "name": "gem", "message": "…" }],
   "shopping_list": { "needed": [], "optional": [{ "paint": {}, "for": ["cloak shadow"] }] },
-  "take_from_shelf": [],
-  "alike": [["cloak", "boots"]]
+  "take_from_shelf": { "needed": [], "optional": [] },
+  "alike": [["cloak", "boots", "gloves"]]
 }
 ```
 
@@ -44,7 +44,7 @@ Measure areas of a reference picture and plan recipes for them from the user's p
 - **Text order**: shopping list; paints to take from the shelf; per area its size and surface, then its steps in painting
   order with recipe, error and "optional", "worked out" or "less vivid than the picture"; areas hard to tell apart; areas not
   planned; that light is part of the measured colours; the dry-swatch reminder.
-- An optional paint is described as "closer to the picture", never as needed.
+- An optional paint is described as "closer to the picture", or "for an optional step", never as needed.
 - To correct a plan, send the complete corrected request.
 - If no area can be planned, the call is a tool error with the reasons.
 
@@ -57,7 +57,7 @@ Measure areas of a reference picture and plan recipes for them from the user's p
 | Area without outlines, base colour or paint | What to add |
 | Outline invalid or too few pixels of its own | Which area, and the correct form or which areas cover it |
 | `colours` together with `paint`, or `steps` with a paint that cannot be mixed | Which one to remove |
-| Shares above 1 | The sum |
+| Shares above 1, or nothing left for an area with outlines | The sum, and which areas have no share |
 | Paint unknown or ambiguous, colour unreadable | As in feature 001 |
 
 A problem with one area puts it in `not_planned`. Problems with the picture, the names or the shares stop the call.

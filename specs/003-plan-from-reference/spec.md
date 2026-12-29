@@ -58,7 +58,8 @@ each with a recipe from owned paints or purchase advice, and one shopping list.
 ### User Story 2 - Correct the plan (Priority: P2)
 
 The user looks at the picture with the outlined areas and says what is wrong or different: "the belt is missing",
-"the cloak and the hood are separate", "make the cloak the colour of 72.024", "the armour is flat", "leave out the base".
+"the cloak and the hood are separate", "make the cloak the colour of 72.024", "the armour is flat",
+"leave out the stand". "Base" always means the base colour in this document, never the stand of the miniature.
 
 **Why this priority**: the agent can misread a picture, and the user does not always want what it shows.
 
@@ -97,7 +98,8 @@ picture shows them alike and the text names them.
 
 - **Coloured or dramatic light in the picture**: the colours are measured as they appear, and the user is told that
   light is part of them. If the user wants another colour, they say so.
-- **The shelf has nothing near the hue of an area**: the plan says so and names a paint to buy as needed.
+- **The shelf has nothing near the hue of an area**: the plan says so and names a paint to buy as needed, at least for a
+  less vivid version of the colour. If no known paint comes near that either, it says so.
 - **Two steps of an area come out almost alike in the user's paints**: the user is told.
 - **Outline drawings, black lines, small reflections, or an outline that spills over an edge**: small parts that
   differ from the rest of an area have little effect on its colours.
@@ -105,6 +107,9 @@ picture shows them alike and the text names them.
 - **A textured area looks even in the picture**: its highlight cannot be measured, so a lighter version of the base is
   used and marked as worked out, not measured.
 - **The miniature's texture differs from the picture**: the user says so, and the steps change.
+- **"Base" could mean the stand or the base colour**: the agent asks if the context does not settle it.
+- **Only part of the miniature is planned**: the agent gives the areas their approximate share of the whole miniature, so
+  that a belt planned alone still counts as small.
 - **An area too small to measure**: it is left out with the reason, and the others are still planned.
 - **Several miniatures in the picture**: the agent asks which one to plan.
 - **Several pictures of one miniature**: each area is measured in one picture. The agent makes one plan per
@@ -151,7 +156,7 @@ The user corrects the plan in words. They never enter coordinates or colour valu
 
 | User action | Agent access | Input | Result |
 | :---- | :---- | :---- | :---- |
-| Plan a miniature | Tool `reference_plan`: "Measure areas of a reference picture and find recipes for them. Saves nothing" | Picture file; for each area its name either its position, a colour or a paint, and optionally its surface, steps and share | Steps, recipes, shopping list, notes, both pictures |
+| Plan a miniature | Tool `reference_plan`: "Measure areas of a reference picture and find recipes for them. Saves nothing" | Picture file; for each area its name and either its position, a colour or a paint, and optionally its surface, steps and share | Steps, recipes, shopping list, notes, both pictures |
 | Correct the plan | The same tool | The complete corrected input | The new plan |
 | Find a metallic or other special paint | Existing tools `shelf_list` and `paint_search` | Name or code | Matching paints, owned or not |
 | Do all this from a picture | Skill `plan-miniature` in the Claude plugin | A picture | The steps above |
@@ -180,8 +185,8 @@ of a colour is not reliable. There is no desktop interface in this feature.
 **Choosing the steps**
 
 - **FR-021**: An area MAY be marked as textured or flat. This describes the user's miniature, not the picture.
-- **FR-022**: Unless the user chooses the steps, they MUST follow this table. "Small" is a named share of the miniature,
-  set in the plan.
+- **FR-022**: Unless the user chooses the steps, they MUST follow this table. "Small" is a named share, set in
+  the plan: of all planned areas together, or of the whole miniature if the agent gives the share.
 
   | Surface | Small area | Other area |
   | :---- | :---- | :---- |
@@ -207,23 +212,25 @@ of a colour is not reliable. There is no desktop interface in this feature.
 - **FR-010**: An area MUST accept given colours or a known paint instead of measured colours, with or without a
   position. A given colour or a mixable paint is the base. A paint that cannot be mixed, such as a metallic, is the
   only step of its area: it MUST be used as it is if owned, or put on the shopping list if not.
-- **FR-027**: When the shelf has no near match for a colour from the picture, the tool MUST aim for a less vivid colour
-  with the same hue and lightness that it can mix. The result MUST show the colour in the picture, the colour aimed
+- **FR-027**: When the shelf has no near match for a measured or worked-out colour, the tool MUST aim for a less vivid colour
+  with the same hue and lightness that it can mix. The result MUST show the original colour, the colour aimed
   for and the predicted colour, with the error to both.
-- **FR-028**: A paint that only brings a step closer to the picture MUST be optional in the shopping list. It MUST be
-  needed only when no less vivid colour is within reach either. Given colours and paints follow the existing rules.
+- **FR-028**: For measured and worked-out colours, a paint that only brings a step closer to the original colour MUST be
+  optional in the shopping list. A paint MUST be needed only when no less vivid colour is within reach either; it is then
+  chosen for the most vivid version that a known paint comes near. Given colours and paints follow the existing rules.
 - **FR-029**: Neighbouring steps of an area whose predicted colours are too close to tell apart MUST be named.
 - **FR-011**: Within one area, a recipe that shares paints with the area's other steps MUST be recommended when its
   error is within a named margin of the closest recipe and its verdict is the same. The margin is set in the plan. The
   closest recipe MUST stay visible as an alternative.
-- **FR-012**: The result MUST say how many different owned paints the recommended recipes use, and list them, so
-  that the user can take them off the shelf.
+- **FR-012**: The result MUST say how many different owned paints the plan uses and list them, so that the user can take
+  them off the shelf. This includes special paints used as they are. Paints only for optional steps are listed apart.
 
 **Showing the plan**
 
 - **FR-013**: The result MUST include the area picture and the plan picture described in UX Design.
-- **FR-014**: An area's share of the miniature MUST be worked out from its position, unless a share is given.
-- **FR-015**: Areas whose predicted base colours have nearly the same lightness MUST be named. The limit is a named
+- **FR-014**: An area's share of the miniature MUST be worked out from its position as a part of all planned
+  areas, unless a share is given.
+- **FR-015**: Areas whose predicted base colours have nearly the same lightness MUST be named together. The limit is a named
   value set in the plan.
 - **FR-016**: Measured colours, given colours and predicted recipe colours MUST be told apart in text and pictures.
 
@@ -261,8 +268,8 @@ of a colour is not reliable. There is no desktop interface in this feature.
   can start painting from the plan without asking what a step means.
 - **SC-008**: Every textured area that can be lighter has a highlight, and every small area without texture has only a base, in all tests
   where the user did not choose the steps.
-- **SC-009**: For test colours too vivid for the shelf, the planned colours differ from the picture in hue by at most
-  15 degrees whenever a less vivid colour is within reach.
+- **SC-009**: For test colours too vivid for the shelf, the planned colours differ from the picture in CIELAB hue angle by at
+  most 15 degrees whenever a less vivid colour is within reach.
 
 ## Assumptions
 

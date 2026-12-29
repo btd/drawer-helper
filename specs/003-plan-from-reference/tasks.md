@@ -50,21 +50,21 @@ or purchase advice, and there is one shopping list.
 
 - [ ] T006 [US1] Write a helper in `crates/core/tests/common/mod.rs` that makes test pictures: polygons with three colours in given shares, smooth shading, noise, lines, spill and a second hue
 - [ ] T007 [P] [US1] Write tests in `crates/core/tests/reference.rs`: SC-002 for all share combinations in research.md section 1, at most delta E00 2 change from 5% dirt under smooth shading, one step for an even area, two steps with the larger one as base, several colours just below and above the limit, a pixel in two areas counted for the last one, an area just below and at 64 pixels, invalid outlines, and rotation applied
-- [ ] T008 [P] [US1] Write tests in `crates/core/tests/plan.rs`: every row of the table of steps with a share just below and at 5%, shares from outlines, a textured even area getting a worked-out highlight and none on white, a flat area with optional steps that keeps the recommendation of its base, painting order, shared paints with the same verdict and the closest recipe kept as alternative, fewest paints compared with trying every combination, SC-004, SC-005, SC-009, paints needed and optional as in research.md section 4, steps that come out alike, an empty shelf, the paints to take from the shelf, and the same plan twice
-- [ ] T009 [P] [US1] Add tests to `crates/core/tests/render.rs`: outlines and names in the area picture, copy beside or below it, width limit, true proportions in the bar, spheres in painting order with the picture colour beside them, optional and worked-out steps marked, and names that need escaping
-- [ ] T010 [US1] Add tests for `reference_plan` with outlines only to `crates/paint-helper/tests/mcp.rs`: the result and text order in contracts/mcp-tools.md, both images, an area in `not_planned` beside planned ones, each error that applies to outlines, picture and names, a call in which no area can be planned, and shelf, readings and picture unchanged on disk
+- [ ] T008 [P] [US1] Write tests in `crates/core/tests/plan.rs`: every row of the table of steps with a share just below and at 5%, shares from outlines, a textured even area getting a worked-out highlight and none on white, a flat area with optional steps that keeps the recommendation of its base, painting order, shared paints with the same verdict and the closest recipe kept as alternative, fewest paints compared with trying every combination, SC-004, SC-005, SC-009, paints needed and optional as in research.md section 4, steps that come out alike, an empty shelf, the paints to take from the shelf, a metallic owned and not owned, an unreachable worked-out colour that never makes a paint needed while a less vivid one is within reach, a needed paint chosen for a less vivid version, no suggestion when no known paint comes near, paints of optional steps listed apart, and the same plan twice
+- [ ] T009 [P] [US1] Add tests to `crates/core/tests/render.rs`: outlines and names in the area picture, greyscale copies of both pictures with unchanged lightness, copy beside or below the area picture, width limit, true proportions in the bar, spheres in painting order with the picture colour beside them, optional and worked-out steps marked, and names that need escaping
+- [ ] T010 [US1] Add tests for `reference_plan` with outlines, surface and `paint` to `crates/paint-helper/tests/mcp.rs`: the result and text order in contracts/mcp-tools.md except `alike` (T028), both images, an area in `not_planned` beside planned ones, each error that applies to outlines, picture, names and an unknown or ambiguous paint, a call in which no area can be planned, and shelf, readings and picture unchanged on disk
 
 ### Implementation for User Story 1
 
 - [ ] T011 [P] [US1] Implement polygons, overlap and pixel count in `crates/core/src/reference.rs`, following research.md section 8 and `data-model.md`, `PlanRequest.picture` and `PlanArea.outlines`; reuse `Picture::open` from `crates/core/src/photo.rs`
 - [ ] T012 [US1] Implement the steps of an area and the several-colours check in `crates/core/src/reference.rs`, following research.md sections 1 and 2, with named limits
-- [ ] T013 [US1] Implement shares, size, choice of steps and worked-out colours in `crates/core/src/plan.rs`, following `data-model.md`, `PlanRequest.areas`, `PlanArea.name`, `PlanArea.surface`, `AreaPlan.share`, `AreaPlan.size`, `AreaPlan.steps`, `PlanStep.source` and `PlanStep.optional`, and research.md section 6
-- [ ] T014 [US1] Implement less vivid aims in `crates/core/src/plan.rs`, following research.md section 3 and `data-model.md`, `PlanStep.picture_colour`, `PlanStep.aim`, `PlanStep.less_vivid` and `PlanStep.picture_delta_e`
+- [ ] T013 [US1] Implement shares, size, choice of steps and worked-out colours in `crates/core/src/plan.rs`, following `data-model.md`, `PlanRequest.areas`, `PlanArea.name`, `PlanArea.surface`, `AreaPlan.share`, `AreaPlan.size`, `AreaPlan.steps`, `AreaPlan.name`, `AreaPlan.surface`, `PlanStep.step`, `PlanStep.source` and `PlanStep.optional`, and research.md section 6
+- [ ] T014 [US1] Implement less vivid aims in `crates/core/src/plan.rs`, following research.md section 3 and `data-model.md`, `PlanStep.original_colour`, `PlanStep.aim`, `PlanStep.less_vivid` and `PlanStep.original_delta_e`
 - [ ] T015 [US1] Implement sharing paints within an area in `crates/core/src/plan.rs` with the candidates from T005, following research.md section 5
-- [ ] T016 [US1] Put the whole plan together in `crates/core/src/plan.rs`: shopping list following research.md section 4, `data-model.md`, `AreaPlan.paints`, `AreaPlan.warnings`, `PaintPlan.areas`, `PaintPlan.not_planned`, `PaintPlan.shopping_list` and `PaintPlan.take_from_shelf`
-- [ ] T017 [P] [US1] Implement the area picture and the plan picture in colour in `crates/core/src/render.rs`, following research.md section 9; share the crop, outline and JPEG code with the check picture of feature 002
+- [ ] T016 [US1] Put the whole plan together in `crates/core/src/plan.rs`, including special paints used as they are: shopping list following research.md section 4, and `data-model.md`, `PlanArea.paint`, `AreaPlan.paints`, `AreaPlan.warnings`, `PaintPlan.areas`, `PaintPlan.not_planned`, `PaintPlan.shopping_list` and `PaintPlan.take_from_shelf`
+- [ ] T017 [P] [US1] Implement the area picture and the plan picture, each with its greyscale copy, in `crates/core/src/render.rs`, following research.md section 9; share the crop, outline and JPEG code with the check picture of feature 002
 - [ ] T018 [US1] Add `reference_plan` to `crates/paint-helper/src/mcp.rs` and its text to `crates/paint-helper/src/text.rs`, following contracts/mcp-tools.md
-- [ ] T019 [US1] Write the skill `plugin/skills/plan-miniature/SKILL.md`: which miniature, areas and outlines, overlapping areas in order, textured or flat with the assumption stated, one question about metal, path rules for WSL, show both pictures, and present the plan in painting order with the user's paints first and optional paints as optional. Check it with `claude plugin validate plugin`
+- [ ] T019 [US1] Write the skill `plugin/skills/plan-miniature/SKILL.md`: which miniature, areas and outlines, overlapping areas in order, textured or flat with the assumption stated, one question about metal, metallic paints from `shelf_list` and `paint_search` with owned ones first, shares when only part of a miniature is planned, asking when "base" could mean the stand, path rules for WSL, show both pictures, and present the plan in painting order with the user's paints first and optional paints as optional. State in its description that it is for pictures of a miniature to paint, not for paint pots or swatch cards, and make the descriptions of `plugin/skills/add-paints/SKILL.md` and `plugin/skills/measure-swatches/SKILL.md` as clear. Check it with `claude plugin validate plugin`
 - [ ] T020 [US1] Plan a computer-made picture with the finished tool on a separate data folder, look at both pictures, fix unreadable outlines, names or spheres in `crates/core/src/render.rs`, and show both to the user
 
 **Checkpoint**: the user can plan a miniature from a picture.
@@ -79,14 +79,14 @@ or purchase advice, and there is one shopping list.
 
 ### Tests for User Story 2
 
-- [ ] T021 [P] [US2] Add tests to `crates/core/tests/plan.rs`: SC-006, a given base with worked-out shadow and highlight, a given highlight beside measured steps, a mixable paint as base, a metallic owned and not owned, chosen steps winning over every default, a chosen step that cannot be told apart, given shares, areas without outlines, and a given colour or paint that puts a paint under needed
-- [ ] T022 [US2] Add tests to `crates/paint-helper/tests/mcp.rs`: each input field of contracts/mcp-tools.md, and the errors for missing input, `colours` with `paint`, `steps` with a special paint, shares above 1, and an unknown or ambiguous paint
+- [ ] T021 [P] [US2] Add tests to `crates/core/tests/plan.rs`: SC-006, a given base with worked-out shadow and highlight, a given highlight beside measured steps, a mixable paint as base, chosen steps winning over every default, a chosen step that cannot be told apart, given shares that keep a belt planned alone small, areas without outlines, shares that do not add up to 1 in the drawing, and a given colour or paint that puts a paint under needed
+- [ ] T022 [US2] Add tests to `crates/paint-helper/tests/mcp.rs`: each input field of contracts/mcp-tools.md, and the errors for missing input, `colours` with `paint`, `steps` with a special paint, and shares above 1 or with nothing left for an outlined area
 
 ### Implementation for User Story 2
 
-- [ ] T023 [US2] Implement given colours, paints, steps and shares in `crates/core/src/plan.rs`, following `data-model.md`, `PlanArea.colours`, `PlanArea.paint`, `PlanArea.steps` and `PlanArea.share`
+- [ ] T023 [US2] Implement given colours, mixable paints, steps and shares in `crates/core/src/plan.rs`, following `data-model.md`, `PlanArea.colours`, `PlanArea.steps` and `PlanArea.share`
 - [ ] T024 [US2] Read the new fields in `crates/paint-helper/src/mcp.rs` and tell given, measured and worked-out colours apart in `crates/paint-helper/src/text.rs`
-- [ ] T025 [US2] Extend `plugin/skills/plan-miniature/SKILL.md`: which input each kind of correction changes, always send the complete request, and find metallic paints with `shelf_list` and `paint_search`, owned ones first. Check it with `claude plugin validate plugin`
+- [ ] T025 [US2] Extend `plugin/skills/plan-miniature/SKILL.md`: which input each kind of correction changes, and always send the complete request. Check it with `claude plugin validate plugin`
 
 **Checkpoint**: the plan follows what the user wants, not only the picture.
 
@@ -101,14 +101,14 @@ text names them.
 
 ### Tests for User Story 3
 
-- [ ] T026 [P] [US3] Add tests to `crates/core/tests/plan.rs`: areas just below and at the lightness limit, and a metallic paint using its measured colour, then the colour in the picture, then none, but never its chart colour
-- [ ] T027 [P] [US3] Add tests to `crates/core/tests/render.rs`: greyscale copies of both pictures with unchanged lightness
+- [ ] T026 [P] [US3] Add tests to `crates/core/tests/plan.rs`: areas just below and at the lightness limit, three areas in one group, and a metallic paint using its measured colour, then the colour in the picture, then none, but never its chart colour
+- [ ] T027 [P] [US3] Add a test to `crates/core/tests/render.rs`: a metallic paint without a usable colour is drawn without one, in colour and in greyscale
 - [ ] T028 [US3] Add a test for `alike` in result and text to `crates/paint-helper/tests/mcp.rs`
 
 ### Implementation for User Story 3
 
 - [ ] T029 [US3] Implement `data-model.md`, `PaintPlan.alike` in `crates/core/src/plan.rs`, with a named limit
-- [ ] T030 [US3] Add the greyscale copies in `crates/core/src/render.rs`, and `alike` to `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text.rs`
+- [ ] T030 [US3] Draw areas without a usable colour in `crates/core/src/render.rs`, and add `alike` to `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text.rs`
 
 **Checkpoint**: all three stories work.
 

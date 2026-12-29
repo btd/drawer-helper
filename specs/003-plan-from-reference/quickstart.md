@@ -24,7 +24,7 @@ and small details. A computer-made picture is enough; no real render is needed.
 | "The armour is flat" | Its base stays, and its shadow and highlight become optional |
 | "The belt has a clear texture" | The belt has a base and a highlight |
 | "Make the cloak the colour of 72.024" | The cloak changes, the other areas keep their colours and offered recipes |
-| "Leave out the base" | The area is gone, and the shopping list fits |
+| "Leave out the stand" | The area is gone, and the shopping list fits |
 | "What do I have to buy?" | Paints that only come closer to the picture are called optional |
 
 Afterwards, `shelf.json` and `swatches.json` in the test folder are unchanged.

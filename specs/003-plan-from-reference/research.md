@@ -40,7 +40,7 @@ light on one material is not reported, as intended.
 The closest mix by delta E00 can have the wrong hue. On the user's shelf, a vivid violet (`#5C17A1`) gives the grey
 `#35464E`.
 
-**Decision**: if the closest mix for a measured colour is not at least a near match, try the same colour with its chroma
+**Decision**: if the closest mix for a measured or worked-out colour is not at least a near match, try the same colour with its chroma
 times 0.85, 0.7, 0.55 and 0.4, and aim for the first with a near match. If none has one, keep the original colour and
 its closest mix.
 
@@ -59,9 +59,10 @@ less vivid (changes colours that paint can reach).
 
 ## 4. Buying
 
-**Decision**: a paint suggested for a picture colour is optional. It must be a near match for the picture colour and
-closer by 1.5 than the mix. It is needed only when section 3 finds no near match. Given colours and paints keep the
-rules of feature 001. The existing search for the fewest paints runs on the needed ones; a paint bought anyway also
+**Decision**: a paint suggested for a measured or worked-out colour is optional. It must be a near match for the original
+colour and closer to it by 1.5 than the mix. A paint is needed only when section 3 finds no near match. Then the original
+colour and its less vivid versions are tried in this order, and the first one that a known paint comes near is used. If
+none is, nothing is suggested. Given colours and paints keep the rules of feature 001. The existing search for the fewest paints runs on the needed ones; a paint bought anyway also
 covers optional ones.
 
 **Rationale**: the user follows the picture loosely, so missing a render colour is no reason to buy.
@@ -88,9 +89,9 @@ A margin of 1.0 saves less (4.3 and 4.0), 2.0 hardly more (4.1 and 3.6).
 
 | Value | Setting | Reason |
 | :---- | :---- | :---- |
-| Small area | Below 5% of the planned areas | About a belt or a face. The share is shown and can be given |
+| Small area | Share below 5% | About a belt or a face. The share is part of the planned areas; the agent gives it when only part of a miniature is planned |
 | Worked-out shadow or highlight | Lightness 15 lower or higher, same hue; less vivid if the screen cannot show it | Three times the merge limit in lightness, so clearly visible |
-| Hard to tell apart | Lightness of the planned base colours differs by less than 5 | Starting value |
+| Hard to tell apart | Lightness of the planned base colours differs by less than 5 | Starting value. Named in groups, so that many areas do not give a long list of pairs |
 
 ## 7. Speed
 

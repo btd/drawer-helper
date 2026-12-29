@@ -86,9 +86,10 @@ pixels, so each can be tested alone. `recipe_find` keeps its behaviour.
 
 ## Delivery Steps
 
-1. **Plan from one picture (US1)**: measure, choose steps, less vivid aims, sharing, shopping list, both pictures, skill.
-2. **Correct the plan (US2)**: given colours, paints, surface, steps and shares; the skill resends the whole request.
-3. **Contrast (US3)**: greyscale copies and areas that are hard to tell apart.
+1. **Plan from one picture (US1)**: measure, choose steps, less vivid aims, sharing, shopping list, metallic paints, both
+   pictures with greyscale copies, skill.
+2. **Correct the plan (US2)**: given colours, steps, shares and mixable paints; the skill resends the whole request.
+3. **Contrast (US3)**: name areas that are hard to tell apart.
 
 ## Risks
 
