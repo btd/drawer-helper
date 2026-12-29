@@ -31,6 +31,8 @@ Start a new Claude session. To update the program, run the first command again.
 - **Windows**: use the same commands in PowerShell, or build the program on macOS (below) and set
   `PAINT_HELPER_BIN` to the full path of `paint-helper.exe`. The window builds for Windows, but nobody has started it
   there yet. The agent's access does not depend on it.
+- **Several programs, one data folder**: after an update, rebuild the program everywhere before you use it, on Windows and
+  in WSL too. An older program cannot read what a newer one saved.
 - **WSL**: set `PAINT_HELPER_BIN=/mnt/c/path/to/paint-helper.exe`, so that Windows and WSL use the same shelf.
   A Linux program in WSL would keep a second shelf.
 - **Building on WSL or Linux**: first install `build-essential pkg-config libfontconfig-dev libxkbcommon-dev
@@ -51,15 +53,26 @@ cargo build --release -p paint-helper --target x86_64-pc-windows-gnu
 
 `paint-helper` opens it. On Windows and macOS, a double-click does the same.
 
-- **Projects**: choose one, then an area in the list or on the picture. You see only the recipes of this area, from dark
-  to light. Plans are made and steps are marked by the agent; the window shows it within 2 seconds.
+- **New project**: a name and one or more pictures. Then brush over a part, or click it, and give it a name. Its recipes
+  appear at once, from dark to light. If the picture is a grey render, point at the colour in another picture, or choose a
+  paint.
+- **Projects**: choose one, then an area in the list or on the picture. Mark steps as done, write notes, change areas. To
+  change a recipe, press the colour of a step: take another recipe, or put drops together yourself and see the
+  result before you mix.
+- **Undo** takes back the last change of a project. Nothing needs saving. Only deleting a project cannot be taken back.
+- **When your shelf changes**, the project shows which open steps would get another recipe, before and after. You decide.
+- **Shopping list**: what is missing, for one project or all. It can be copied.
 - **Shelf**: type a name, a code or a type. Enter adds the paint that matches. A paint you do not own shows how to mix it
-  and whether buying it makes more sense.
+  and whether buying it makes more sense. "Correct" changes the name, range, type or colour of a paint.
+- **Mix a colour**: recipes for a colour from a picture, a paint or a code, without a project.
 - **Refine colours with a photo**: click something neutral, then each swatch, and save. This gives the same colours as
   the agent.
 
-Everything works with the keyboard alone: Tab, Enter, the arrow keys, Escape to go back, and Ctrl+F (Cmd+F on macOS) to
-search the shelf.
+The agent can do the same, and each side shows what the other changed within 2 seconds.
+
+Everything works with the keyboard alone, and nothing needs dragging: Tab, Enter, the arrow keys, Escape to go back, Ctrl+Z to
+undo and Ctrl+F to search the shelf (Cmd on macOS). In a picture, the arrow keys, Page Up, Page Down, Home and End move a cross,
+Space marks the place, and A, T and D choose between adding, taking away and drawing.
 
 The window is in English or Russian. The choice is at the bottom of the projects and the shelf. To add a language, copy
 `crates/desktop/texts/en.ftl` to `<code>.ftl`, translate it, and add it to `LANGUAGES` in `crates/desktop/src/words.rs`.
@@ -98,6 +111,9 @@ The colours include the light in the picture. The plan stays in the conversation
 - Saved recipes do not change by themselves. If you bought or used up a paint, you are told, and "update it" changes only
   steps that are not done.
 - "I used 2 drops of 72.015 instead" records your own recipe. Notes work the same way.
+- "What would 3 drops of 72.015 and 1 of white give?" shows the colour, and saves nothing.
+- "Use the red at this place of that picture for the cloak" takes a colour from any picture.
+- "Take that back" undoes the last change.
 - Add photos of your model or of your progress at any time. They do not change the plan.
 - "What do I need for all my projects?" gives one shopping list.
 
@@ -116,8 +132,9 @@ Checks and a walk-through are in
 the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 [swatches](specs/002-measure-swatch-colours/quickstart.md),
 [plans](specs/003-plan-from-reference/quickstart.md),
-[projects](specs/004-save-paint-projects/quickstart.md) and
-the [window](specs/005-desktop-painting-desk/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
+[projects](specs/004-save-paint-projects/quickstart.md),
+the [window](specs/005-desktop-painting-desk/quickstart.md) and
+[projects in it](specs/006-projects-in-the-app/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
 `crates/paint-helper` the program and the agent's access. After an update of `gpui-kit`, run
 `crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.

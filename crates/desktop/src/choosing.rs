@@ -184,6 +184,7 @@ impl Desk {
             mixing.is_choosing = false;
             mixing.problem = None;
             look::focus_of(&ADD_TO_MIX.into(), cx).focus(window, cx);
+            look::follow_focus();
             cx.notify();
         }
     }
@@ -218,6 +219,7 @@ impl Desk {
             self.ask_paint(window, cx);
         } else if !is_there {
             look::focus_of(&ADD_TO_MIX.into(), cx).focus(window, cx);
+            look::follow_focus();
         }
         cx.notify();
     }
@@ -254,6 +256,7 @@ impl Desk {
         };
         self.go(place, window, cx);
         look::focus_of(&MIX_OWN.into(), cx).focus(window, cx);
+        look::follow_focus();
     }
 
     /// Escape: closes a choice, or leads back.

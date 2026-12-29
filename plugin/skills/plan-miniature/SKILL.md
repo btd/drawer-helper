@@ -41,6 +41,17 @@ Other sides and angles show details that one picture hides. Give all of them in 
 - Give `share` for every area: your estimate of its part of the whole miniature. Sizes in different pictures cannot be compared.
 - Light differs between pictures, so contrast between their areas is less certain. Say so if it matters.
 
+## Colours from another place
+
+A model often comes with grey renders, and painted pictures show other sides. Outline an area where it is seen best, and give
+its colour from elsewhere:
+
+- **From a picture**: `"colours": { "base": { "picture": "found", "at": [0.42, 0.31] } }`. `picture` is a label from `pictures`,
+  `at` is the place as fractions of its width and height. Choose a place in even light, not on an edge or a reflection.
+- **From a paint**: `paint`, or the colour of a paint as a value in `colours`.
+
+For one colour without a plan, `recipe_find` takes a picture and a point too.
+
 ## Show it
 
 Show all pictures, then in this order, short:
@@ -57,6 +68,9 @@ Show all pictures, then in this order, short:
 When the user seems happy with the plan, offer once to save it as a project, so that they can go on in another conversation. Save
 only after a yes, with the paint-project skill.
 
+If the user would rather outline the areas themselves, save a project with only the pictures. They outline it in the
+app, and you can go on from there.
+
 If an area is reported with several colours, check its outline first. If the outline is right, propose to split the area.
 
 ## Correct it
@@ -72,6 +86,8 @@ was given before. Say what changed.
 | "Only a base there", "I want a highlight there" | `steps` |
 | "Make it dark green", a colour value | `colours`, usually only `base`. Agree on a value or a paint if it is only a word |
 | "Use 72.024 for the cloak" | `paint` |
+| "Use the red at this place of that picture" | `colours` with the picture and the point |
+| "What if I mix 2 drops of this and 1 of that?" | Nothing. Call `mix_try` with the mix and the colour to compare with |
 | "Just plan the belt" | Only that area, with `share` as its rough part of the whole miniature, so that it still counts as small |
 
 "Base" is the base colour. If the user could mean the stand of the miniature, ask.

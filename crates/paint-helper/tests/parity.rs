@@ -586,6 +586,44 @@ async fn correcting_a_project_is_the_same() {
     assert_eq!(undone.loaded.stored.project.areas.len(), 3);
 }
 
+/// A better outline, and then no area is left.
+#[tokio::test]
+async fn correcting_an_outline_and_removing_the_last_area_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let front = knight(&session);
+    let new = json!({
+        "name": "Knight", "pictures": [{ "file": front, "label": "knight" }],
+        "areas": [area("cloak", CLOAK, json!({}))],
+    });
+    let first = session.call("project_save", new).await;
+    let app = App::beside(&session);
+    let now = app.project(&only_folder(&session)).stored;
+
+    let mut own = opened(&app, 1, &now, "cloak");
+    let before = own.sheet().unwrap().outlines.clone();
+    let ask = own.mark(vec![[0.7, 0.2], [0.8, 0.4]], 0.02);
+    app.sketch(&mut own, ask);
+    let outlines = own.sheet().unwrap().outlines.clone();
+    assert_ne!(outlines, before);
+    let loaded = app.save_area(&mut own, &now);
+    let input = json!({
+        "project": "Knight", "revision": first.data["revision"],
+        "areas": [{ "name": "cloak", "outlines": outlines }],
+    });
+    let theirs = session.call("project_replan", input).await;
+    app.saved_the_same_as(&session);
+
+    let now = loaded.stored;
+    let change = opened(&app, 2, &now, "cloak").removal(false).unwrap();
+    let loaded = app.change(change);
+    let input = json!({
+        "project": "Knight", "revision": theirs.data["revision"], "remove_areas": ["cloak"],
+    });
+    session.call("project_replan", input).await;
+    app.saved_the_same_as(&session);
+    assert!(loaded.stored.project.areas.is_empty());
+}
+
 /// Name, end, pictures and deleting.
 #[tokio::test]
 async fn looking_after_a_project_is_the_same() {

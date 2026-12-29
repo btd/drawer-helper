@@ -1,6 +1,6 @@
 ---
 name: paint-project
-description: Save a paint plan as a project and paint from it over several sessions. Use when the user says "save this as Knight", "open the knight", "what's next on the knight?", "the cloak shadow is done", "I used 2 drops of black instead", wants to change a saved plan, add photos to it, or asks what to buy for all projects. For the first plan from a picture, use plan-miniature.
+description: Save a paint plan as a project and paint from it over several sessions. Use when the user says "save this as Knight", "open the knight", "what's next on the knight?", "the cloak shadow is done", "I used 2 drops of black instead", wants to change a saved plan, take back a change, add photos to it, or asks what to buy for all projects. For the first plan from a picture, use plan-miniature.
 ---
 
 # Paint from a saved project
@@ -26,6 +26,13 @@ name. If the user chose an alternative or another recipe while planning, give it
   progress and added pictures. Use `replace` only after a yes, and `lose_done` only if the user agreed to lose the done
   steps that the error names.
 
+**Without areas**: "start a project with this picture, areas later" is `project_save` with `pictures` and no `areas`. The
+user can outline the areas in the app, or you add them later with `project_replan`. When you open such a project, show its
+pictures and offer to outline the areas.
+
+The user may change the same project in the app at any time. Areas, recipes and notes that you did not write are theirs:
+use them as they are.
+
 ## At the painting desk
 
 | The user says | Do |
@@ -37,6 +44,8 @@ name. If the user chose an alternative or another recipe while planning, give it
 | "I used 2 drops of 72.015 and 1 of 72.021" | `recipes` with these ingredients. Say the predicted colour. Mark the step as done only if they painted it |
 | "Take the second alternative" | `recipes` with the paints and drops of that alternative |
 | "I added a drop of water to the cloak" | `notes` |
+| "What would 3 drops of 72.015 and 1 of white give?" | `mix_try` with the project, area and step to compare with. It saves nothing. `recipes` saves the mix if they want it |
+| "Take that back" | `project_undo`, see below |
 | "It's finished", "I want to go on with it" | `finished` true or false |
 
 When all steps are done, offer once to mark the project as finished.
@@ -53,6 +62,8 @@ alternative: an alternative counts as the user's own choice, and later updates k
 
 1. Call `project_replan` with `use_shelf: true` and `preview: true`. Show what would change. Nothing is saved yet.
 2. After a yes, call it again without `preview`.
+3. If they want to keep the recipes, call it with `use_shelf: true` and `keep: true`. That is saved, and the same changes are
+   not offered again. Do not raise changes that are marked as `declined`, unless the user asks.
 
 Done steps always stay as they are.
 
@@ -67,9 +78,20 @@ All other areas keep their recipes. The words of the user mean the same fields a
   goes into `pictures` of the same call.
 - **An area on top of another**: send the lower one again too, if its colour was measured with the upper one in it.
 - **Remove an area**: `remove_areas`. If it has done steps, the error names them. Ask before you use `lose_done`.
+  All areas may be removed; the project and its pictures stay.
+- **Rename an area**: `rename_areas`. Never remove and add it again: recipes, notes and progress would be lost.
 - **Rename a project**: `rename` in `project_update`.
+- **A colour from a place in a picture**: `"colours": { "base": { "picture": "found", "at": [0.42, 0.31] } }`, with the label
+  of a picture of this project. Use it when the outline is in a grey render, or when the user points at a colour in another
+  picture.
 
 Look at the outlines in the returned picture. If one is off its area, correct it before you answer.
+
+## Take a change back
+
+`project_undo` takes back the last change of a project, whether you or the user in the app made it. Say what it took back.
+Called again, it brings the change back, so it cannot reach an older one. For that, use `project_replan` or `project_update`. A
+deleted project cannot be brought back.
 
 ## Pictures
 

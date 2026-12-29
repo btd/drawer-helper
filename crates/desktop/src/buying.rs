@@ -33,6 +33,7 @@ impl Desk {
         let had_focus = [TAKE, KEEP].map(|id| look::focus_of(&id.into(), cx).is_focused(window));
         if !is_left && had_focus.contains(&true) {
             look::focus_of(&"undo".into(), cx).focus(window, cx);
+            look::follow_focus();
         }
     }
 

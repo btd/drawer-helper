@@ -10,9 +10,10 @@ use paint_core::{
     advice::{Target, Wanted, answer},
     catalogue::{ResolvedPaint, built_in},
     colour::Lab,
+    mix::try_mix,
     mixer::KubelkaMunk,
     plan::{PlanRequest, plan, plan_in},
-    project::{Project, Shelf},
+    project::{OwnIngredient, Project, Shelf},
     projects::ProjectStore,
     render::{
         area_picture, check_picture, colour_sheet_svg, comparison_svg, overview_svg, plan_svg,
@@ -31,6 +32,9 @@ fn a_hundred_mixable_paints() -> Vec<ResolvedPaint> {
     assert_eq!(codes.len(), 100);
     paints_with(&codes)
 }
+
+/// As many mixable paints as the owner has.
+const OWNED: usize = 38;
 
 fn time_for(count: usize) -> Duration {
     let paints = a_hundred_mixable_paints();
@@ -180,4 +184,45 @@ fn lists_50_projects_and_opens_one_with_large_pictures_in_time() {
     println!("Project with 3 pictures of 12 megapixels: {time:?}");
     assert_eq!(view.plan.pictures.len(), 3);
     assert!(time <= Duration::from_secs(5));
+}
+
+#[test]
+#[ignore = "needs a release build"]
+fn a_new_area_and_a_mix_are_there_at_once() {
+    let mut paints = a_hundred_mixable_paints();
+    paints.truncate(OWNED);
+    for paint in &mut paints {
+        paint.owned = true;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let tone = |l: f64| (Lab::new(l, 45.0, 25.0), 1.0 / 3.0);
+    let whole = [0.0, 0.0, 1.0, 1.0];
+    let parts = [(whole, tones(vec![tone(25.0), tone(45.0), tone(65.0)], 1.0))];
+    let file = picture(dir.path(), "cloak.png", (1500, 2000), &parts);
+    let area = json!({ "name": "cloak", "outlines": [outline([0.1, 0.1, 0.9, 0.9])] });
+    let request: PlanRequest =
+        serde_json::from_value(json!({ "picture": file, "areas": [area] })).unwrap();
+    let opened = request.open().unwrap();
+
+    let start = Instant::now();
+    let plan = plan_in(&KubelkaMunk, &paints, &request.areas, &opened).unwrap();
+    let time = start.elapsed();
+    println!("A new area: {time:?}");
+    assert_eq!(plan.areas[0].steps.len(), 3);
+    assert!(time <= Duration::from_secs(1));
+
+    let parts: Vec<OwnIngredient> = paints
+        .iter()
+        .take(3)
+        .map(|p| {
+            serde_json::from_value(json!({ "paint": { "code": p.code }, "drops": 1 })).unwrap()
+        })
+        .collect();
+    let wanted = lab([90, 60, 50]);
+    let start = Instant::now();
+    let mix = try_mix(&KubelkaMunk, &Shelf::new(&paints), &parts, Some(wanted)).unwrap();
+    let time = start.elapsed();
+    println!("A mix with one more drop of each: {time:?}");
+    assert_eq!(mix.one_more.len(), 3);
+    assert!(time <= Duration::from_millis(100));
 }

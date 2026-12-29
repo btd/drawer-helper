@@ -19,7 +19,7 @@ use gpui_kit::{
     assets::Assets,
     component::Root,
     platform, px, size,
-    test::{ElementSnapshot, TestQueryExt as _},
+    test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use image::{Rgba, RgbaImage};
 use paint_core::plan::Step;
@@ -352,6 +352,7 @@ fn main() {
             mix_any(&mut camera, language, width);
         }
     }
+    outline_on_greys(&mut camera);
     let faults = camera.faults.0;
     assert!(camera.checked > 1000, "only {} checked", camera.checked);
     assert!(
@@ -486,6 +487,57 @@ fn begin(camera: &mut Camera, language: &str, width: f32) {
     camera.save(&shot, &name("outline-larger"));
     camera.update(&shot, Desk::save_area);
     camera.save(&shot, &name("first-area"));
+}
+
+/// The line of an outline differs from white, middle grey and black by at least 3 to 1.
+fn outline_on_greys(camera: &mut Camera) {
+    const GREYS: [u8; 3] = [255, 119, 0];
+    let knight = common::knight();
+    let file = knight.file("greys.png");
+    let greys =
+        image::RgbImage::from_fn(300, 300, |x, _| image::Rgb([GREYS[(x / 100) as usize]; 3]));
+    greys.save(&file).unwrap();
+    let shot = camera.open(&common::data(&knight), "en", 1440.0);
+    camera.settle(&shot);
+    camera.update(&shot, Desk::start_project);
+    camera.update(&shot, |desk, _, cx| desk.take_picture(file, cx));
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.name_project("Greys", window, cx)
+    });
+    camera.update(&shot, Desk::create_project);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.choose_tool(Tool::Draw, cx);
+        for at in [[0.05, 0.2], [0.95, 0.2], [0.95, 0.8], [0.05, 0.8]] {
+            desk.press_canvas(at, Press::Space, window, cx);
+        }
+        desk.press_canvas([0.05, 0.8], Press::Enter, window, cx);
+    });
+    camera.save(&shot, "outline-greys");
+    let picture = camera.cx.capture_screenshot(shot.window.into()).unwrap();
+    let read = camera.cx.update_window(shot.window.into(), |_, window, _| {
+        (window.find("canvas").bounds(), window.scale_factor())
+    });
+    let (space, scale) = read.unwrap();
+    let side = space.size.width.min(space.size.height).as_f32();
+    let on = |x: f32, y: f32| {
+        let at = |middle: Pixels, part: f32| (middle.as_f32() + side * (part - 0.5)) * scale;
+        (
+            at(space.center().x, x) as u32,
+            at(space.center().y, y) as u32,
+        )
+    };
+    for (index, grey) in GREYS.into_iter().enumerate() {
+        let left = index as f32 / 3.0;
+        for line in [0.2, 0.8] {
+            let (from, to) = (on(left + 0.1, line - 0.05), on(left + 0.23, line + 0.05));
+            let part = || (from.0..to.0).flat_map(|x| (from.1..to.1).map(move |y| (x, y)));
+            let pixels = part().map(|(x, y)| *picture.get_pixel(x, y));
+            let best = best_contrast(pixels);
+            assert!(best >= 3.0, "outline on {grey}: {best}");
+        }
+    }
 }
 
 /// Changes a saved project.

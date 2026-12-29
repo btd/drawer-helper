@@ -216,12 +216,12 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ## Phase 9: Polish
 
-- [ ] T060 [P] Extend `crates/desktop/tests/words.rs` and `crates/desktop/tests/look.rs` to all new places: no text cut off or left in English in the test language, contrast, the outline visible on white, black and middle grey, and sizes from contracts/desktop.md, "Sizes"
-- [ ] T061 [P] Write a screen test in `crates/desktop/tests/keyboard.rs` that does every action of contracts/desktop.md, "Ways" and "Outlining", without the mouse, and check that no action needs dragging (SC-011)
-- [ ] T062 [P] Add to `crates/core/tests/performance.rs`: recipes of a new area within 1 second with 38 mixable paints (SC-004), and a mix within 0.1 seconds (SC-005)
-- [ ] T063 Go through both tables in the spec, "Agent interface", and the table in contracts/mcp-tools.md, "Parity", and add what no test in `crates/paint-helper/tests/parity.rs` covers (SC-008)
-- [ ] T064 [P] Update `plugin/skills/paint-project/SKILL.md` (taking back, keeping recipes, renaming areas, projects without areas) and `plugin/skills/plan-miniature/SKILL.md` (trying a mix, a colour by picture and point, areas later in the app)
-- [ ] T065 [P] Update `README.md`: starting a project in the app, taking back, the two new tools, and that the programs on Windows and in WSL are rebuilt before they use the same data folder
+- [X] T060 [P] Extend `crates/desktop/tests/words.rs` and `crates/desktop/tests/look.rs` to all new places: no text cut off or left in English in the test language, contrast, the outline visible on white, black and middle grey, and sizes from contracts/desktop.md, "Sizes"
+- [X] T061 [P] Write a screen test in `crates/desktop/tests/keyboard.rs` that does every action of contracts/desktop.md, "Ways" and "Outlining", without the mouse, and check that no action needs dragging (SC-011)
+- [X] T062 [P] Add to `crates/core/tests/performance.rs`: recipes of a new area within 1 second with 38 mixable paints (SC-004), and a mix within 0.1 seconds (SC-005)
+- [X] T063 Go through both tables in the spec, "Agent interface", and the table in contracts/mcp-tools.md, "Parity", and add what no test in `crates/paint-helper/tests/parity.rs` covers (SC-008)
+- [X] T064 [P] Update `plugin/skills/paint-project/SKILL.md` (taking back, keeping recipes, renaming areas, projects without areas) and `plugin/skills/plan-miniature/SKILL.md` (trying a mix, a colour by picture and point, areas later in the app)
+- [X] T065 [P] Update `README.md`: starting a project in the app, taking back, the two new tools, and that the programs on Windows and in WSL are rebuilt before they use the same data folder
 - [ ] T066 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
 - [ ] T067 Compare today's shelf, recipes and projects of the real data folder (`~/paint-helper`) with T001, reading only; explain each difference
 - [ ] T068 Go through `specs/006-projects-in-the-app/quickstart.md`, "By hand in the app" and "With an agent", with a copy of the data in a separate folder, in English and Russian, and correct what is found

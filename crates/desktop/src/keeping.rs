@@ -170,6 +170,7 @@ impl Desk {
         let is_removed = did.iter().any(|d| matches!(d, Did::PictureRemoved(_)));
         if is_removed && self.state.place == Place::Settings {
             look::focus_of(&"undo".into(), cx).focus(window, cx);
+            look::follow_focus();
         }
     }
 

@@ -9,6 +9,8 @@ use common::{
     *,
 };
 use gpui_kit::{TestAppContext, px, test::ElementSnapshot};
+use paint_core::projects::Stored;
+use paint_desktop::state::Place;
 use serde_json::json;
 
 const HEIGHT: f32 = 900.0;
@@ -260,4 +262,260 @@ fn the_window_starts_without_a_surprise(cx: &mut TestAppContext) {
     assert_eq!(focus(&screen, cx), None);
     screen.press(cx, "enter");
     screen.sees(cx, &["Projects"]);
+}
+
+const UNDO: &str = if cfg!(target_os = "macos") {
+    "cmd-z"
+} else {
+    "ctrl-z"
+};
+
+fn place(screen: &Screen, cx: &TestAppContext) -> Place {
+    screen.desk.read_with(cx, |desk, _| desk.state.place)
+}
+
+/// The cross in the picture.
+fn cross(screen: &Screen, cx: &TestAppContext) -> [f64; 2] {
+    screen.desk.read_with(cx, |desk, _| desk.view.cross.0)
+}
+
+/// How many outlines and open corners there are.
+fn drawn(screen: &Screen, cx: &TestAppContext) -> (usize, usize) {
+    screen.desk.read_with(cx, |desk, _| {
+        let sheet = desk.state.outlining().and_then(|o| o.sheet());
+        sheet.map_or((0, 0), |s| (s.outlines.len(), s.corners.len()))
+    })
+}
+
+fn saved(knight: &core::knight::Knight) -> Stored {
+    knight.store.find("Knight").unwrap()
+}
+
+/// Goes to a place and back again with Escape.
+#[track_caller]
+fn there_and_back(screen: &Screen, cx: &mut TestAppContext, id: &str, to: Place) {
+    let from = place(screen, cx);
+    use_it(screen, cx, id, "enter");
+    assert_eq!(place(screen, cx), to, "{id}");
+    focus(screen, cx);
+    screen.press(cx, "escape");
+    screen.settle(cx);
+    assert_eq!(place(screen, cx), from, "back from {id}");
+}
+
+#[gpui_kit::test]
+fn every_way_leads_there_and_back(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    there_and_back(&screen, cx, "new-project", Place::Create);
+    there_and_back(&screen, cx, "shopping-list", Place::Shopping);
+
+    use_it(
+        &screen,
+        cx,
+        &format!("project-{}", stored.folder()),
+        "enter",
+    );
+    screen.wait_until(cx, "the project", |s, cx| s.mentions(cx, "cloak"));
+    screen.settle(cx);
+    there_and_back(&screen, cx, "shopping-list", Place::Shopping);
+    there_and_back(&screen, cx, "add-area", Place::Outline);
+    there_and_back(&screen, cx, "edit-area", Place::Outline);
+    there_and_back(&screen, cx, "edit-project", Place::Settings);
+    there_and_back(&screen, cx, "step-base", Place::Step);
+    use_it(&screen, cx, "step-base", "space");
+    there_and_back(&screen, cx, "mix-own", Place::Mixing);
+    screen.press(cx, "escape");
+
+    use_it(&screen, cx, "shelf", "enter");
+    there_and_back(&screen, cx, "mix-colour", Place::Colour);
+    use_it(&screen, cx, "paint-Vallejo-72.021", "enter");
+    use_it(&screen, cx, "correct", "enter");
+    screen.sees(cx, &["Correct a paint"]);
+    screen.press(cx, "escape");
+    screen.sees_not(cx, &["Correct a paint"]);
+    screen.sees(cx, &["Correct"]);
+}
+
+#[gpui_kit::test]
+fn an_area_is_outlined_and_gets_a_colour(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    use_it(&screen, cx, "add-area", "enter");
+    reach(&screen, cx, "canvas");
+
+    let steps = [
+        ("left", [-0.01, 0.0]),
+        ("right", [0.01, 0.0]),
+        ("up", [0.0, -0.01]),
+        ("down", [0.0, 0.01]),
+        ("home", [-0.1, 0.0]),
+        ("end", [0.1, 0.0]),
+        ("pageup", [0.0, -0.1]),
+        ("pagedown", [0.0, 0.1]),
+    ];
+    for (key, by) in steps {
+        let before = cross(&screen, cx);
+        screen.press(cx, key);
+        let after = cross(&screen, cx);
+        for side in [0, 1] {
+            let moved = after[side] - before[side];
+            assert!((moved - by[side]).abs() < 1e-9, "{key}: {moved}");
+        }
+    }
+
+    // A shape by its corners. Enter closes it.
+    screen.press(cx, "d");
+    for key in ["home", "pageup", "end"] {
+        screen.press(cx, "space");
+        screen.press(cx, key);
+    }
+    assert_eq!(drawn(&screen, cx), (0, 3));
+    screen.press(cx, UNDO);
+    assert_eq!(drawn(&screen, cx), (0, 2));
+    screen.press(cx, "space");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    assert_eq!(drawn(&screen, cx), (1, 0));
+    screen.press(cx, UNDO);
+    screen.settle(cx);
+    assert_eq!(drawn(&screen, cx), (0, 0));
+
+    // A mark, and what does not belong to it.
+    screen.press(cx, "a");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    assert_eq!(drawn(&screen, cx).0, 1);
+    screen.press(cx, "t");
+    assert!(screen.is_current(cx, "tool-take-away"));
+    screen.press(cx, "space");
+    screen.settle(cx);
+    use_it(&screen, cx, "undo-mark", "enter");
+    assert_eq!(drawn(&screen, cx).0, 1);
+
+    // Its colour comes from a place in another picture.
+    use_it(&screen, cx, "colour-from-picture", "enter");
+    use_it(&screen, cx, "picture-back", "enter");
+    use_it(&screen, cx, "canvas", "enter");
+    screen.sees(cx, &["New area"]);
+    assert_eq!(drawn(&screen, cx).0, 1);
+    reach(&screen, cx, "area-name");
+    screen.input(cx, "strap");
+    use_it(&screen, cx, "save-area", "enter");
+    screen.wait_for(cx, "strap is added.");
+    screen.settle(cx);
+    assert_eq!(saved(&knight).project.areas.len(), 5);
+    // The shortcut takes back what was saved.
+    screen.press(cx, UNDO);
+    screen.settle(cx);
+    assert_eq!(saved(&knight).project.areas.len(), 4);
+}
+
+#[gpui_kit::test]
+fn steps_notes_and_questions(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    let is_done = || saved(&knight).project.areas[0].steps.iter().all(|s| s.done);
+    use_it(&screen, cx, "done-all", "space");
+    assert!(is_done());
+    use_it(&screen, cx, "write-note", "enter");
+    screen.input(cx, "Thin layers");
+    use_it(&screen, cx, "save-area-note", "enter");
+    assert_eq!(
+        saved(&knight).project.areas[0].note.as_deref(),
+        Some("Thin layers")
+    );
+
+    use_it(&screen, cx, "edit-area", "enter");
+    use_it(&screen, cx, "remove-area", "enter");
+    use_it(&screen, cx, "remove-anyway", "enter");
+    screen.wait_for(cx, "cloak is removed.");
+    screen.settle(cx);
+    assert_eq!(saved(&knight).project.areas.len(), 3);
+    screen.press(cx, UNDO);
+    screen.settle(cx);
+    assert!(is_done());
+
+    use_it(&screen, cx, "edit-project", "enter");
+    use_it(&screen, cx, "later-cloak", "enter");
+    assert_eq!(saved(&knight).project.areas[1].name(), "cloak");
+    use_it(&screen, cx, "finish-project", "space");
+    assert!(saved(&knight).project.finished);
+    use_it(&screen, cx, "delete-project", "enter");
+    use_it(&screen, cx, "delete-anyway", "enter");
+    assert_eq!(place(&screen, cx), Place::Projects);
+    assert!(knight.store.find("Knight").is_err());
+}
+
+#[gpui_kit::test]
+fn a_changed_shelf_and_the_shopping_list(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    take_off(&knight, "72.001");
+    take_off(&knight, "72.021");
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+    use_it(&screen, cx, "take-offers", "enter");
+    assert_ne!(saved(&knight).project.areas, stored.project.areas);
+    use_it(&screen, cx, "undo", "enter");
+    use_it(&screen, cx, "keep-offers", "enter");
+    screen.sees(cx, &["The recipes stay as they are."]);
+
+    save_areas(
+        &knight,
+        "Orc",
+        json!([{ "name": "ring", "paint": { "code": "72.056" } }]),
+    );
+    use_it(&screen, cx, "shopping-list", "enter");
+    use_it(&screen, cx, "list-all", "space");
+    use_it(&screen, cx, "copy-list", "enter");
+    let text = cx.read_from_clipboard().unwrap().text().unwrap();
+    assert!(text.contains("72.056"), "{text}");
+}
+
+#[gpui_kit::test]
+fn any_colour_and_a_correction(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = shelf(cx, &data(&knight));
+    let result = |cx: &TestAppContext| {
+        screen.desk.read_with(cx, |desk, _| {
+            let any = desk.state.any.as_ref()?;
+            any.result()?.target.lab()
+        })
+    };
+    use_it(&screen, cx, "mix-colour", "enter");
+    reach(&screen, cx, "colour-code");
+    screen.input(cx, "1c3557");
+    use_it(&screen, cx, "show-recipes", "enter");
+    let from_code = result(cx).expect("a code gives recipes");
+    reach(&screen, cx, "colour-picture");
+    screen.press(cx, "enter");
+    let file = knight.file("front.png");
+    cx.simulate_path_prompt_response(|_| Some(vec![file]));
+    screen.refresh(cx);
+    screen.settle(cx);
+    reach(&screen, cx, "canvas");
+    screen.press(cx, "home");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    assert_ne!(result(cx), Some(from_code));
+    use_it(&screen, cx, "recipe-0", "enter");
+    assert_eq!(place(&screen, cx), Place::Mixing);
+    screen.press(cx, "escape");
+    screen.press(cx, "escape");
+
+    use_it(&screen, cx, "paint-Vallejo-72.021", "enter");
+    use_it(&screen, cx, "correct", "enter");
+    reach(&screen, cx, "field-range");
+    screen.replace(cx, "Game Color New");
+    use_it(&screen, cx, "type-satin", "space");
+    use_it(&screen, cx, "save-paint", "enter");
+    let own = || paint(&store_in(&data(&knight)), "72.021").range;
+    assert_eq!(own().as_deref(), Some("Game Color New"));
+    use_it(&screen, cx, "undo", "enter");
+    assert_eq!(own().as_deref(), Some("Game Color"));
 }

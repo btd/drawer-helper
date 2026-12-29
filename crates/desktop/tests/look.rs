@@ -1,4 +1,4 @@
-use paint_desktop::look::*;
+use paint_desktop::{drawing::BRUSH, look::*};
 
 fn light(colour: u32) -> f64 {
     let channel = |shift: u32| {
@@ -62,5 +62,6 @@ fn sizes_are_those_of_the_contract() {
     const {
         assert!(SMALL_TEXT >= 16.0 && BIG_TEXT >= 26.0 && CONTROL >= 44.0);
         assert!(SAMPLE_BIG >= 120.0 && SAMPLE_SMALL >= 80.0);
+        assert!(BRUSH == 16.0);
     }
 }
