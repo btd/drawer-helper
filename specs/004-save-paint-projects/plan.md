@@ -45,7 +45,7 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | VII. MCP Is a First-Class Interface | ✅ | ✅ | MCP first; parity list in the contract |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | UX in the spec; texts and errors in the contract |
 
-**Must be confirmed by the project owner before coding**: the files in [data-model.md](./data-model.md) and the tools in
+**Confirmed by the project owner on 2026-12-29**: the files in [data-model.md](./data-model.md) and the tools in
 [contracts/mcp-tools.md](./contracts/mcp-tools.md).
 
 ## Project Structure
