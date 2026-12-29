@@ -125,9 +125,9 @@ implementation and see them fail first. Add empty functions or types where neede
 
 **Independent Test**: open a paint that is not owned, and compare the answer with the agent's for the same paint.
 
-- [ ] T041 [P] [US3] Write screen tests in `crates/desktop/tests/mix_or_buy.rs`: a good mix with drops, colour, difference in words and "buying is not needed"; no usable mix with "buying makes more sense" and the closest one named as such; a metallic and a varnish without a mix; an empty shelf; an owned paint without this part; and a new answer after the shelf changed (FR-025)
-- [ ] T042 [US3] Ask `advice::answer` for the opened paint in `crates/desktop/src/work.rs`. An answer for a paint that is no longer open is dropped
-- [ ] T043 [US3] Draw mix and advice in `crates/desktop/src/views/paint.rs`, with the recipe as in `crates/desktop/src/views/project.rs`; move the shared part to `crates/desktop/src/look.rs`
+- [X] T041 [P] [US3] Write screen tests in `crates/desktop/tests/mix_or_buy.rs`: a good mix with drops, colour, difference in words and "buying is not needed"; no usable mix with "buying makes more sense" and the closest one named as such; a metallic and a varnish without a mix; an empty shelf; an owned paint without this part; and a new answer after the shelf changed (FR-025)
+- [X] T042 [US3] Ask `advice::answer` for the opened paint in `crates/desktop/src/work.rs`. An answer for a paint that is no longer open is dropped
+- [X] T043 [US3] Draw mix and advice in `crates/desktop/src/views/paint.rs`, with the recipe as in `crates/desktop/src/views/project.rs`; move the shared part to `crates/desktop/src/look.rs`
 
 **Checkpoint**: the page of a paint answers "mix or buy" as the agent does.
 

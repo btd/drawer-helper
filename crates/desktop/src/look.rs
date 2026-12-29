@@ -14,6 +14,7 @@ use gpui_kit::{
     px, rgb,
 };
 use paint_core::{
+    advice::Recipe,
     catalogue::ResolvedPaint,
     colour::{Lab, screen_hex},
 };
@@ -39,6 +40,8 @@ pub const EDGE_LIGHT: u32 = 0xffffff;
 pub const SMALL_TEXT: f32 = 16.0;
 pub const BIG_TEXT: f32 = 26.0;
 pub const CONTROL: f32 = 44.0;
+/// Width of the number of drops, so that the names of all paints of a mix start in one line.
+const DROPS: f32 = 64.0;
 pub const SAMPLE_BIG: f32 = 120.0;
 pub const SAMPLE_SMALL: f32 = 80.0;
 /// Width of the ring that shows the keyboard focus.
@@ -306,6 +309,7 @@ pub fn sample(words: &Words, colour: Option<Lab>, side: f32) -> Stateful<Div> {
     div()
         .id(("tile", number))
         .flex_none()
+        .self_start()
         .p(px(side / 12.0))
         .rounded(px(10.0))
         .bg(grey(TILE))
@@ -354,9 +358,16 @@ pub fn paint_line(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Di
     let amount = drops.map(|n| {
         div()
             .flex_none()
-            .min_w(px(28.0))
+            .w(px(DROPS))
             .child(big(n.to_string()))
             .child(dim(words.count("drops", n.into())))
     });
     div().flex().min_w_0().gap_3().children(amount).child(about)
+}
+
+/// What a mix is made of.
+pub fn paints(words: &Words, recipe: &Recipe) -> Div {
+    let lines = recipe.ingredients.iter();
+    let lines = lines.map(|i| paint_line(words, &i.paint, Some(i.drops)));
+    div().flex().flex_col().min_w_0().gap_4().children(lines)
 }

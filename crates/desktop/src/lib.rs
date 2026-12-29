@@ -242,9 +242,10 @@ impl Desk {
                 Told::Shelf(paints) => self.state.shelf_read(paints),
                 Told::Added(outcome) => {
                     if self.state.added(outcome) && self.state.place == Place::Shelf {
-                        self.to_search(window, cx);
+                        self.focus_search(window, cx);
                     }
                 }
+                Told::Mix(paint, result) => self.state.mixed(paint, result),
                 Told::Owned(outcome) => self.state.owned(outcome),
                 Told::NotRemembered(problem) => {
                     self.state.notify(Notice::MemoryNotSaved(problem));
@@ -262,7 +263,11 @@ impl Desk {
         let is_loading = match self.state.place {
             Place::Projects => self.state.list.is_none(),
             Place::Project => !self.state.open.as_ref().is_some_and(is_open),
-            Place::Shelf => self.state.shelf.paints.is_none() || self.state.shelf.is_saving,
+            Place::Shelf => {
+                self.state.shelf.paints.is_none()
+                    || self.state.shelf.is_saving
+                    || matches!(self.state.mix(), Some(None))
+            }
         };
         is_loading || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
@@ -388,11 +393,11 @@ impl Desk {
     /// To the search, from any place.
     fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_shelf(window, cx);
-        self.to_search(window, cx);
+        self.focus_search(window, cx);
     }
 
     /// Ready for the next paint: what is typed replaces the text.
-    fn to_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |search, cx| {
             search.focus(window, cx);
             search.select_all_from_edit_menu(window, cx);
@@ -405,11 +410,16 @@ impl Desk {
         cx.notify();
     }
 
-    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = text.to_owned();
         self.search
-            .update(cx, |search, cx| search.set_value("", window, cx));
+            .update(cx, |search, cx| search.set_value(text, window, cx));
         self.search_changed(cx);
-        self.to_search(window, cx);
+    }
+
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_for("", window, cx);
+        self.focus_search(window, cx);
     }
 
     fn add_only_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -450,13 +460,18 @@ impl Desk {
     }
 
     fn open_side(&mut self, side: Option<Side>, cx: &mut Context<Self>) {
+        let paint = match &side {
+            Some(Side::Paint(paint)) => Some(paint.clone()),
+            _ => None,
+        };
+        self.work.ask(Ask::Mix(paint));
         self.state.shelf.side = side;
         self.side.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
 
     /// The form for a paint that is not in the catalogue, with what was searched for.
-    fn describe_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn describe_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let searched = self.state.shelf.query.trim().to_owned();
         let is_code = searched.chars().any(|c| c.is_ascii_digit());
         let empty = String::new();

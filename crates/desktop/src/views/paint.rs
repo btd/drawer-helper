@@ -2,9 +2,11 @@
 
 use gpui_kit::{Context, Div, Entity, Window, component::input::InputState, div, prelude::*};
 use paint_core::{
+    advice::TargetResult,
     catalogue::{ColourUsed, ProductType, ResolvedPaint},
     colour::{Colour, difference},
     message::Missing,
+    solver::Verdict,
 };
 
 use super::{column, row, shelf::capitalised};
@@ -30,6 +32,7 @@ impl Desk {
             .child(self.close_side(cx))
             .child(look::paint_line(&self.words, paint, None))
             .child(self.colour_of(paint))
+            .children(self.instead(paint))
             .child(change)
     }
 
@@ -72,6 +75,52 @@ impl Desk {
             .child(samples)
             .children(compared)
             .child(look::dim(from))
+    }
+
+    /// Whether owned paints can replace one that is not owned.
+    fn instead(&self, paint: &ResolvedPaint) -> Option<Div> {
+        let words = &self.words;
+        let part = column()
+            .gap_3()
+            .pt_3()
+            .border_t_1()
+            .border_color(look::grey(look::LINE));
+        if !paint.owned && !paint.mixable {
+            return Some(part.child(look::text(words.get("not-mixable"))));
+        }
+        let title = look::big(words.get("mix-or-buy"));
+        let content = match self.state.mix()? {
+            Some(result) => self.mix(result),
+            None => column().child(look::dim(words.get("loading"))),
+        };
+        Some(part.child(title).child(content))
+    }
+
+    fn mix(&self, result: &TargetResult) -> Div {
+        let words = &self.words;
+        let Some(recipe) = &result.recommended else {
+            return column().child(look::text(words.get("nothing-to-mix")));
+        };
+        let advice = match result.verdict {
+            Some(Verdict::Close) => "mix-close",
+            Some(Verdict::Near) => "mix-near",
+            Some(Verdict::OutOfReach) | None => "mix-far",
+        };
+        let compared = result.target.lab().map(|wanted| {
+            let own = words.difference(&difference(wanted, recipe.predicted));
+            let args = [("difference", own.into())];
+            look::text(words.with("compared-with-paint", args))
+        });
+        column()
+            .gap_3()
+            .child(look::text(words.get(advice)))
+            .child(look::sample(
+                words,
+                Some(recipe.predicted),
+                look::SAMPLE_BIG,
+            ))
+            .children(compared)
+            .child(look::paints(words, recipe))
     }
 
     pub(crate) fn new_paint(

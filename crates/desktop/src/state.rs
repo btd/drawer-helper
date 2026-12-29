@@ -3,7 +3,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use paint_core::{
-    advice::Wanted,
+    advice::{TargetResult, Wanted},
     catalogue::{ProductType, ResolvedPaint, search_with},
     message::Missing,
     plan::{PlanStep, Step},
@@ -14,7 +14,7 @@ use paint_core::{
 
 use crate::{
     memory::MemoryProblem,
-    work::{Loaded, Outcome, PaintId},
+    work::{Loaded, Outcome, PaintId, can_be_replaced},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -82,6 +82,8 @@ pub struct ShelfView {
     pub only_project: bool,
     pub side: Option<Side>,
     pub said: Option<Said>,
+    /// What owned paints can do in place of the opened one.
+    pub mix: Option<(PaintId, Box<TargetResult>)>,
     /// A change is being saved.
     pub is_saving: bool,
 }
@@ -365,6 +367,21 @@ impl State {
         if is_gone {
             self.shelf.side = None;
         }
+    }
+
+    /// An answer for a paint that is no longer open is dropped.
+    pub fn mixed(&mut self, paint: PaintId, result: Box<TargetResult>) {
+        if self.shelf.side == Some(Side::Paint(paint.clone())) {
+            self.shelf.mix = Some((paint, result));
+        }
+    }
+
+    /// The answer for the opened paint. `None` in it while it is being worked out.
+    pub fn mix(&self) -> Option<Option<&TargetResult>> {
+        let paint = self.opened_paint().filter(|p| can_be_replaced(p))?;
+        let own = self.shelf.mix.as_ref();
+        let own = own.filter(|(id, _)| paint.is_same(&id.vendor, &id.code));
+        Some(own.map(|(_, result)| &**result))
     }
 
     fn saved(&mut self) {

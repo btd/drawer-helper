@@ -136,6 +136,18 @@ fn main() {
                 desk.open_paint(PaintId { vendor, code }, cx);
             });
             camera.save(&shot, &name("shelf-paint"));
+            camera.update(&shot, |desk, window, cx| {
+                desk.search_for("72.031", window, cx);
+                let code = "72.031".into();
+                let vendor = "Vallejo".into();
+                desk.open_paint(PaintId { vendor, code }, cx);
+            });
+            camera.save(&shot, &name("shelf-mix"));
+            camera.update(&shot, |desk, window, cx| {
+                desk.search_for("Moss Dream", window, cx);
+                desk.describe_new(window, cx);
+            });
+            camera.save(&shot, &name("shelf-new"));
         }
     }
 }

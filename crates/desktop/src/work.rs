@@ -14,6 +14,7 @@ use std::{
 
 use image::RgbImage;
 use paint_core::{
+    advice::{Target, TargetResult, Wanted, answer},
     catalogue::{PaintRef, ResolvedPaint, built_in},
     message::PictureProblem,
     mixer::KubelkaMunk,
@@ -44,6 +45,9 @@ pub enum Ask {
     Add(Box<NewPaint>),
     /// Whether the user has this paint.
     Own(PaintId, bool),
+    /// What owned paints can do in place of this one. Also answers again after every change, until
+    /// another one is asked for.
+    Mix(Option<PaintId>),
     Remember(Remember),
     /// Reads everything again now, as after a change by someone else.
     Again,
@@ -103,6 +107,7 @@ pub enum Told {
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
     Added(Outcome<Box<AddOutcome>>),
     Owned(Outcome<Box<Updated>>),
+    Mix(PaintId, Box<TargetResult>),
     NotRemembered(MemoryProblem),
 }
 
@@ -232,6 +237,11 @@ fn open_pictures(waiting: &Waiting, answers: &Answers) {
     }
 }
 
+/// Whether it makes sense to look for a mix.
+pub fn can_be_replaced(paint: &ResolvedPaint) -> bool {
+    !paint.owned && paint.mixable && paint.colour().is_some()
+}
+
 struct Core {
     data_dir: PathBuf,
     shelf: ShelfStore,
@@ -241,6 +251,7 @@ struct Core {
     list_shown: bool,
     shelf_shown: bool,
     project: Option<String>,
+    mix: Option<PaintId>,
 }
 
 impl Core {
@@ -254,6 +265,7 @@ impl Core {
             list_shown: false,
             shelf_shown: false,
             project: None,
+            mix: None,
         }
     }
 
@@ -303,6 +315,10 @@ impl Core {
                 let updated = updated.map(Box::new).map_err(Arc::new);
                 self.answers.send(Told::Owned(updated));
             }
+            Ask::Mix(paint) => {
+                self.mix = paint;
+                self.mix_or_buy();
+            }
             Ask::Remember(change) => {
                 if let Err(problem) = self.memory.save(&change) {
                     self.answers.send(Told::NotRemembered(problem));
@@ -315,6 +331,7 @@ impl Core {
     fn again(&self) {
         if self.shelf_shown {
             self.read_shelf();
+            self.mix_or_buy();
         }
         self.open_project();
         if self.list_shown {
@@ -325,6 +342,20 @@ impl Core {
     fn list(&self) {
         let list = self.projects.list().map_err(Arc::new);
         self.answers.send(Told::Projects(list));
+    }
+
+    /// Says nothing if the shelf cannot be read, because that is told in its place.
+    fn mix_or_buy(&self) {
+        let Some(id) = &self.mix else { return };
+        let Ok(paints) = self.shelf.paints() else {
+            return;
+        };
+        let paint = id.find(&paints).filter(|p| can_be_replaced(p));
+        let Some(paint) = paint.cloned() else { return };
+        let target = Target::new(paint.name.clone(), Wanted::Paint(paint));
+        let mut report = answer(&KubelkaMunk, &paints, vec![target]);
+        let result = report.results.pop().expect("one for each target");
+        self.answers.send(Told::Mix(id.clone(), Box::new(result)));
     }
 
     fn read_shelf(&self) {

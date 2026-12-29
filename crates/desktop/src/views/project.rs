@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::*, px, size,
 };
 use paint_core::{
-    advice::{Advice, Recipe, Wanted},
+    advice::{Advice, Wanted},
     colour::difference,
     plan::{AreaPlan, PlanStep, RecipeFrom},
     project::{ProjectArea, ShelfChange},
@@ -378,7 +378,7 @@ impl Desk {
         };
         let is_far = result.verdict == Some(Verdict::OutOfReach);
         let Some(wanted) = step.original_colour.filter(|_| step.less_vivid || is_far) else {
-            return one(self.paints(recipe));
+            return one(look::paints(words, recipe));
         };
         let sample = |colour, key| {
             column()
@@ -400,13 +400,7 @@ impl Desk {
                     .child(sample(wanted, "wanted")),
             )
             .child(look::text(reason))
-            .child(self.paints(recipe))
-    }
-
-    fn paints(&self, recipe: &Recipe) -> Div {
-        let lines = recipe.ingredients.iter();
-        let lines = lines.map(|i| look::paint_line(&self.words, &i.paint, Some(i.drops)));
-        column().gap_4().children(lines)
+            .child(look::paints(words, recipe))
     }
 }
 
