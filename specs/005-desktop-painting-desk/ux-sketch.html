@@ -29,6 +29,14 @@ svg [data-area]{cursor:pointer}
 .card{display:flex;gap:14px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}button.card{border-color:var(--frame)}.card .tile{padding:7px;border-radius:9px}.card .tile i{width:36px;height:36px}.card svg{width:70px;height:100px;border-radius:6px}
 .find{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}input{font:inherit;color:inherit;background:var(--panel);min-height:44px;padding:8px 14px;border:1px solid var(--frame);border-radius:8px;width:300px}
 @media(max-width:900px){.desk{display:block;overflow:auto}.areas{display:flex;flex-wrap:wrap;border:0}.areas button{width:auto;gap:10px}.recipe{border:0}.view svg{height:380px;flex:none}}
+.shelf{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr)}.shelf.open{grid-template-columns:minmax(0,1fr) 370px}
+.shelf h2{font-size:18px;margin:28px 0 0}.find input{flex:1 1 280px;max-width:460px;font-size:18px}
+.card.pick{padding:0;border-color:var(--line);overflow:hidden}.card.pick>button{border:0;display:flex;gap:14px;align-items:center;flex:1;padding:12px;border-radius:0}.card.pick .add{flex:none;align-self:stretch;border-left:1px solid var(--line);font-weight:600}
+.big .tile i{height:120px}.big{margin:16px 0}.wide{display:block;width:100%;text-align:center;margin-top:12px}.main{background:var(--text);color:#161616;font-weight:650}.main:hover{background:#d5d5d5}
+.recipe h2{font-size:18px;line-height:24px;margin:24px 0 12px}.recipe label{display:block;margin-top:14px}.recipe input,.recipe select{font:inherit;color:inherit;background:var(--bg);width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--frame);border-radius:8px}
+.move{display:grid;grid-template-columns:1fr 1fr;gap:12px}.read{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.read span{flex:1}.read .tile{padding:5px;border-radius:7px}.read .tile i{width:26px;height:26px}
+.measure{grid-template-columns:minmax(0,1fr) 370px}
+@media(max-width:900px){.shelf.open{display:block;overflow:auto}}
 </style>
 <div id="app"></div>
 <script>
@@ -43,7 +51,13 @@ Backpack:{pic:'back',steps:[['Base','#7a5226',[['bb',3],['cb',1]],1]]}}},
 {name:'Orc warband',pics:['front'],areas:{
 Armour:{pic:'front',steps:[['Base','#3b2a22',[['cb',1]]]]},
 Face:{pic:'front',steps:[['Base','#7d8082',[['ng',1]]]]}}}];
-let view='desk',cur=projects[0],area='Cloak',pic='back',find='',only=false;
+const mine=new Set(Object.keys(P)),measured={hl:'#43315f',ng:'#76797b'};
+Object.assign(P,{gg:['Goblin Green','72.030','#2f7d4b'],my:['Moon Yellow','72.005','#ffc400'],br:['Bloody Red','72.010','#c1121f'],dw:['Dead White','72.001','#f7f7f7']});
+const type=k=>k==='gm'?'Metallic, not for mixing':'Matte';
+const mixes={gg:['Close, but duller',[['mb',1],['bb',1]],'#4a5a45'],my:['Your paints cannot get near this. Buy it if you need it.'],br:['Your paints cannot get near this. Buy it if you need it.'],dw:['Slightly yellower',[['ow',1]],'#efeadb']};
+const photo=[['hl','#43315f'],['sp','#bd6f9b'],['mb','#0c6299'],['',''],['bb','#80532a'],['cb','#372822'],['',''],['','']];
+let sel=null,said='',own=false,spot=null,reads={},grey=null;
+let view='desk',cur=projects[0],area='Cloak',pic='back',find='',only=false,open=true;
 const done=a=>cur.areas[a].steps.every(s=>s[3]);
 const tile=c=>`<div class="tile"><i style="background:${c}"></i></div>`;
 function miniature(which,live){const own=which==='my model',back=which!=='front',c=(a,b)=>own?b:a;
@@ -57,14 +71,39 @@ desk(){const a=cur.areas[area];return `<div class="desk"><nav class="areas">${Ob
 <div class="view">${miniature(pic,true)}<div class="sides">${cur.pics.map(n=>`<button data-pic="${n}" aria-current="${n===pic}">${n}</button>`).join('')}</div></div>
 <div class="recipe"><h1>${area}</h1>${a.steps.map(([n,c,mix,d])=>`<div class="step">${tile(c)}<div>${a.steps.length>1?`<h2>${n}${d?'<span>✓ done</span>':''}</h2>`:''}${mix.map(([k,q])=>`<div class="paint"><b>${q}</b><div><strong>${P[k][0]}</strong><span class="dim">${P[k][1]}</span></div></div>`).join('')}</div></div>`).join('')}</div></div>`},
 projects:()=>`<div class="page"><h1>Projects</h1><div class="cards">${projects.map((p,i)=>`<button class="card" data-project="${i}">${miniature('front')}<span><b style="font-size:20px">${p.name}</b><br><span class="dim">${Object.values(p.areas).filter(a=>a.steps.every(s=>s[3])).length} of ${Object.keys(p.areas).length} areas done</span></span></button>`).join('')}</div></div>`,
-shelf(){const need=new Set(Object.values(cur.areas).flatMap(a=>a.steps.flatMap(s=>s[2].map(m=>m[0]))));const hit=Object.entries(P).filter(([k,p])=>(!only||need.has(k))&&(p[0]+p[1]).toLowerCase().includes(find.toLowerCase()));
- return `<div class="page"><h1>Shelf</h1><div class="find"><input id="find" aria-label="Find by name or code" placeholder="Name or code" value="${find.replace(/["<&]/g,'')}"><button data-only aria-pressed="${only}">${only?'✓ ':''}Only for ${cur.name}</button></div>${hit.length?`<div class="cards">${hit.map(([k,p])=>`<div class="card">${tile(p[2])}<span><b>${p[0]}</b><br><span class="dim">${p[1]}</span></span></div>`).join('')}</div>`:'<p>No matches</p><button data-clear>Clear search</button>'}</div>`}};
-function draw(focus){app.innerHTML=`<div class="top">${view==='desk'?'<button data-view="projects">‹ Projects</button>':`<button data-view="desk">‹ ${cur.name}</button>`}<b>${view==='desk'?cur.name:''}</b>${view==='shelf'?'':'<button data-view="shelf">Shelf</button>'}</div>${views[view]()}`;const f=focus&&document.querySelector(focus);if(f)f.focus()}
-app.onclick=e=>{const b=e.target.closest('[data-view],[data-area],[data-pic],[data-project],[data-only],[data-clear]');if(!b)return;const d=b.dataset,k=Object.keys(d)[0];
- if(d.view)view=d.view;if(d.project){cur=projects[d.project];area=Object.keys(cur.areas)[0];pic=cur.areas[area].pic;view='desk'}
+shelf(){const q=find.trim().toLowerCase(),need=new Set(open?Object.values(cur.areas).flatMap(a=>a.steps.flatMap(s=>s[2].map(m=>m[0]))):[]);
+ const fit=k=>(P[k][0]+' '+P[k][1]).toLowerCase().includes(q),all=Object.keys(P).sort((a,b)=>P[a][1]<P[b][1]?-1:1),a=all.filter(k=>mine.has(k)&&fit(k)&&(!only||!open||need.has(k))),b=q?all.filter(k=>!mine.has(k)&&fit(k)):[];
+ const card=k=>`<div class="card pick" ${k===sel?'aria-current="true"':''}><button data-paint="${k}">${tile(colour(k))}<span><b>${P[k][0]}</b><br><span class="dim">${P[k][1]}</span></span></button>${mine.has(k)?'':`<button class="add" data-add="${k}" aria-label="Add ${P[k][0]}">Add</button>`}</div>`;
+ return `<div class="shelf ${sel||own?'open':''}"><div class="page" style="padding-top:20px"><div class="find"><input id="find" aria-label="Find a paint by name or code" placeholder="Find or add a paint: name or code" value="${find.replace(/["<&]/g,'')}">${open?`<button data-only aria-pressed="${only}">${only?'✓ ':''}Only for ${cur.name}</button>`:''}<button data-view="measure">Measure from photo</button></div><p role="status" class="dim" style="margin:12px 0 0;min-height:22px">${said}</p>
+ ${a.length?`<h2 style="margin-top:8px">On your shelf <span class="dim">${a.length}</span></h2><div class="cards">${a.map(card).join('')}</div>`:''}${b.length?`<h2>Not on your shelf</h2><div class="cards">${b.map(card).join('')}</div>`:''}${a.length||b.length?'':'<h2>No matches</h2><p><button data-clear>Clear search</button> <button data-own>Add a paint that is not in the list</button></p>'}</div>${own?ownForm():sel?detail(sel):''}</div>`},
+measure(){const cell=(n,x,y)=>{const [k,c]=photo[n],on=spot===n;return `<g data-tile="${n}" style="cursor:pointer"><rect x="${x}" y="${y}" width="56" height="40" rx="3" fill="${c||'#8d8f90'}"/>${k?`<text x="${x+2}" y="${y+54}" font-size="11" fill="#555" font-family="cursive">${P[k][1].slice(3)}</text>`:''}${on||reads[n]||grey===n?`<rect x="${x+14}" y="${y+8}" width="28" height="24" fill="none" stroke="#111" stroke-width="4"/><rect x="${x+14}" y="${y+8}" width="28" height="24" fill="none" stroke="#fff" stroke-width="2"/>`:''}</g>`};
+ const n=Object.keys(reads).length;
+ return `<div class="desk measure"><div class="view"><svg viewBox="0 0 300 180" role="img" aria-label="Photo of a swatch card"><rect width="300" height="180" fill="#6d5a45"/><rect x="12" y="12" width="276" height="156" rx="4" fill="#e9e6df"/>${photo.map((_,i)=>cell(i,24+(i%4)*66,28+(i>3?68:0))).join('')}</svg></div><div class="recipe"><h1>Measure colours</h1>
+ ${grey===null?'<p>First click an empty tile: grey primer, 74.601. The light of the photo is corrected with it.</p>':spot===null?'<p>✓ Grey primer. Now click a painted tile.</p>':`<label>Which paint is this?<input id="code" placeholder="Code, for example 021"></label><p id="bad" role="alert" style="margin:8px 0 0"></p><button class="wide" data-read>Measure</button>`}
+ ${n?`<h2>Chart and your swatch</h2>${Object.values(reads).map(([k,c])=>`<div class="read">${tile(P[k][2])}${tile(c)}<span>${P[k][0]}<br><span class="dim">${P[k][1]}</span></span></div>`).join('')}<button class="wide main" data-save>Save ${n} ${n===1?'colour':'colours'}</button>`:''}</div></div>`}};
+const colour=k=>measured[k]||P[k][2];
+const lines=mix=>mix.map(([k,q])=>`<div class="paint"><b>${q}</b><div><strong>${P[k][0]}</strong><span class="dim">${P[k][1]}</span></div></div>`).join('');
+function detail(k){const m=mixes[k],has=mine.has(k);return `<div class="recipe"><h1>${P[k][0]}</h1><span class="dim">Game Color ${P[k][1]}<br>${type(k)}</span><div class="big">${tile(colour(k))}</div>${has?`${measured[k]?'Colour measured from your swatch':'Colour from the chart'}<button class="wide" data-remove="${k}">Remove from shelf</button>`:`<button class="wide main" data-add="${k}">Add to shelf</button><h2>Or mix it from your paints</h2>${m[1]?`<div class="step" style="padding-top:0">${tile(m[2])}<div>${lines(m[1])}</div></div>${m[0]}`:m[0]}`}</div>`}
+function ownForm(){return `<div class="recipe"><h1>New paint</h1><label>Vendor<input></label><label>Name<input id="name" value="${find.replace(/["<&]/g,'')}"></label><label>Code<input></label><label>Type<select><option>Matte</option><option>Metallic</option><option>Wash</option><option>Primer</option><option>Varnish</option></select></label><p class="dim">Its colour comes from a swatch photo, or from a colour code if you know it.</p><label>Colour code, if known<input placeholder="#4a7a52"></label><button class="wide main" data-closeown>Add to shelf</button></div>`}
+function draw(focus){const y=(document.querySelector('.page')||{}).scrollTop||0,was=document.body.dataset.v;
+ const left=view==='desk'?['projects','Projects']:view==='measure'?['shelf','Shelf']:view==='shelf'&&open?['desk',cur.name]:view==='shelf'?['projects','Projects']:null;
+ app.innerHTML=`<div class="top">${left?`<button data-view="${left[0]}">‹ ${left[1]}</button>`:''}<b>${{desk:cur.name,projects:'Projects',shelf:'Shelf',measure:''}[view]}</b>${view==='shelf'||view==='measure'?'':'<button data-view="shelf">Shelf</button>'}</div>${views[view]()}`;
+ document.body.dataset.v=view;const p=document.querySelector('.page');if(p&&was===view)p.scrollTop=y;const f=focus&&document.querySelector(focus);if(f)f.focus({preventScroll:true})}
+function add(k){mine.add(k);said=`${P[k][0]} is on your shelf`;own=false;draw('#find');document.getElementById('find').select()}
+app.onclick=e=>{const b=e.target.closest('[data-view],[data-area],[data-pic],[data-project],[data-only],[data-clear],[data-paint],[data-add],[data-remove],[data-back],[data-own],[data-closeown],[data-tile],[data-read],[data-save]');if(!b)return;const d=b.dataset,k=Object.keys(d)[0];
+ if(d.add)return add(d.add);
+ if(d.view){view=d.view;said='';sel=null;own=false;if(view==='projects')open=only=false;if(view==='measure'){spot=grey=null;reads={}}}
+ if(d.project){cur=projects[d.project];open=true;area=Object.keys(cur.areas)[0];pic=cur.areas[area].pic;view='desk'}
  if(d.area){area=d.area;pic=cur.areas[area].pic}if(d.pic)pic=d.pic;if('only'in d)only=!only;if('clear'in d)find='';
- draw(`button[data-${k}="${d[k]}"]`)};
-app.oninput=e=>{find=e.target.value;draw();const f=document.getElementById('find');f.focus();f.setSelectionRange(find.length,find.length)};
+ if(d.paint){sel=sel===d.paint?null:d.paint;own=false;said=''}
+ if(d.remove){mine.delete(d.remove);sel=null;said=`${P[d.remove][0]} is no longer on your shelf <button data-add="${d.remove}" style="margin-left:8px">Undo</button>`}
+ if('own'in d){own=true;sel=null}if('closeown'in d){own=false;find='';said='In the app, the new paint would now be on your shelf'}
+ if(d.tile){const n=+d.tile;if(!photo[n][0])grey=n;else if(grey!==null)spot=n}
+ if('read'in d){const c=document.getElementById('code').value.trim(),q=Object.keys(P).find(x=>P[x][1]===c||P[x][1].slice(3)===c);if(!q){document.getElementById('bad').textContent=c?`No paint has the code ${c}`:'Type the code next to the tile';return document.getElementById('code').focus()}reads[spot]=[q,photo[spot][1]];spot=null}
+ if('save'in d){Object.values(reads).forEach(([x,c])=>measured[x]=c);said="Measured colours are saved";view='shelf'}
+ draw(d.tile&&spot!==null?'#code':`button[data-${k}="${d[k]}"]`)};
+app.oninput=e=>{if(e.target.id!=='find')return;find=e.target.value;said='';sel=null;own=false;draw();const f=document.getElementById('find');f.focus();f.setSelectionRange(find.length,find.length)};
+app.onkeydown=e=>{if(e.key!=='Enter')return;if(e.target.id==='code')return document.querySelector('[data-read]').click();const b=document.querySelectorAll('.add');if(e.target.id==='find'&&b.length===1)add(b[0].dataset.add)};
 draw();
 </script>
 </html>
