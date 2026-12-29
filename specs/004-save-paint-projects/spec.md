@@ -8,6 +8,13 @@
 
 **Input**: User description: "save paint plans as projects"
 
+## Clarifications
+
+### Session 2026-12-29
+
+- Q: Can a project hold other pictures, such as more references or the user's own photos? → A: Yes: more references, photos
+  of the user's own model, and progress photos. The plan is still measured from one main reference picture.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Save a plan and open it again (Priority: P1)
@@ -78,7 +85,34 @@ Before ordering, the user asks "what do I need for all my projects?" and gets on
    the list, and its steps can be painted with it.
 3. **Given** done steps or finished projects, **When** the list is made, **Then** they add nothing to it.
 
+---
+
+### User Story 4 - Keep all pictures of a miniature together (Priority: P4)
+
+The user adds more pictures to a project: another angle of the reference, a photo of their own primed model, or a photo
+of how far they got. In a later conversation the agent can look at them again.
+
+**Why this priority**: the user plans with several pictures and photos, but a project works with its main picture alone.
+
+**Independent Test**: add two pictures with labels, delete the originals, and look at both in a new conversation.
+
+**Acceptance Scenarios**:
+
+1. **Given** a project, **When** the user adds a picture and says what it shows, **Then** a copy is kept with its kind, a
+   short label and the date it was added.
+2. **Given** a project with added pictures, **When** it is opened, **Then** they are listed by kind and label, but not shown.
+3. **Given** an added picture, **When** the user or the agent wants to see it, **Then** it is shown.
+4. **Given** a photo of the user's own model, **When** the plan is made or changed, **Then** the agent judges from it which areas
+   are textured or flat, and says so.
+5. **Given** an added picture, **When** the user removes it, **Then** only the project's copy is deleted, after confirmation.
+
 ### Edge Cases
+
+- **The same picture file is added twice**: it is kept once, and the user is told.
+- **A picture in an unsupported format, such as HEIC**: it is not added, and the error names the accepted formats.
+- **A copied picture is missing or damaged**: it is named; the project and its other pictures still work.
+- **The user wants another picture as the main reference**: this changes the plan, because the areas have to be outlined in
+  the new picture. The rules for changing a plan apply.
 
 - **The original picture was moved or deleted**: the project still opens with both pictures.
 - **A paint of a recipe is no longer owned**: the step keeps its recipe, is marked, and the paint is on the shopping list.
@@ -115,6 +149,7 @@ to save a plan once, when the user seems happy with it, and never saves without 
   3. Progress and the next step with its recipe.
   4. All areas with their steps in painting order: done, open or optional, with recipe and notes.
   5. What is still to buy, and which paints to take from the shelf for the open steps.
+  6. Added pictures as one line per kind, such as "2 progress photos".
 - **When asking what is next**: only that step, its recipe, its colour next to the area picture, and what follows.
 - **When marking a step**: one line with what was marked and what is next.
 - **List of projects**: unfinished ones first, last changed first, with progress such as "5 of 14 steps". No pictures.
@@ -139,6 +174,8 @@ to save a plan once, when the user seems happy with it, and never saves without 
 | Mark steps, add notes, rename, finish or reopen | Tool `project_update` | Name and the changes | What changed and the next step |
 | Update to today's shelf | Tool `project_save` with the project's own request | Name; whether to only show the changes | What would change or was changed |
 | See what to buy for all projects | Tool `project_shopping` | Optionally some project names | One list, needed and optional |
+| Add, relabel or remove a picture | Tool `project_update` | Name; picture file, kind and label, or which picture to change or remove | What changed |
+| Look at an added picture | Tool `project_picture` | Name and which picture | The picture |
 | Delete a project | Tool `project_delete` | Name | What was deleted |
 
 The Claude plugin guides the agent through saving, continuing and updating. There is no desktop interface in this feature.
@@ -156,11 +193,11 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
 - **FR-003**: A project MUST keep everything needed to show it again and to change it: areas with positions, given colours
   and surfaces, steps, colours, recipes with their predicted colour and error, offered alternatives, paints to buy, notes
   and progress.
-- **FR-004**: A project MUST keep its own copy of the reference picture. The original MUST NOT be changed.
+- **FR-004**: A project MUST keep its own copy of the main reference picture. The original MUST NOT be changed.
 - **FR-005**: The user MUST be able to choose an offered alternative as the recipe of a step.
 - **FR-006**: Names MUST be unique, ignoring upper and lower case. Replacing a project MUST need an explicit choice.
-- **FR-007**: The user MUST be able to list, open, rename and delete projects. Deleting removes the project and its copy of
-  the picture, and the agent MUST ask for confirmation first.
+- **FR-007**: The user MUST be able to list, open, rename and delete projects. Deleting removes the project and its copies
+  of all pictures, and the agent MUST ask for confirmation first.
 - **FR-008**: Opening a project MUST show the saved recipes, not newly calculated ones.
 
 **Painting**
@@ -173,6 +210,17 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
   drops and number of paints. The tool MUST give its predicted colour and error. It MUST be shown as the user's own.
 - **FR-012**: Notes MUST be possible on a project and on an area.
 - **FR-013**: The user MUST be able to mark a project as finished and to reopen it.
+
+**Added pictures**
+
+- **FR-027**: The user MUST be able to add pictures to a project, each with a kind and a short label. Kinds are reference, own
+  model and progress.
+- **FR-028**: The project MUST keep an unchanged full-size copy of each added picture. The original MUST NOT be changed.
+- **FR-029**: Opening a project MUST list the added pictures without showing them. Each MUST be shown on request, upright and,
+  if needed, reduced for display.
+- **FR-030**: The user MUST be able to change the kind and label of an added picture and to remove it. The agent MUST ask for
+  confirmation before removing.
+- **FR-031**: Added pictures MUST NOT change colours, recipes or progress.
 
 **Changes to plan and shelf**
 
@@ -206,6 +254,7 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
 - **Project**: a saved paint plan with a name, a copy of its picture, notes, progress, dates and whether it is finished.
 - **Area, step and paint plan**: as in feature 003. A saved step also has its chosen recipe, whether that is the user's own,
   and whether it is done.
+- **Added picture**: a copy of a further reference, a photo of the user's own model or a progress photo, with its label and date.
 - **Shelf change**: a difference between a saved recipe and the current shelf that affects an open step.
 - **Combined shopping list**: paints to buy for open steps of several projects.
 
@@ -221,6 +270,8 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
   2 seconds, and opening a project with both pictures within 5 seconds.
 - **SC-005**: Each paint to buy appears exactly once in the combined list, in all tests.
 - **SC-006**: After a save is interrupted at any point, every project is complete in its old or new state, in all tests.
+- **SC-008**: An added picture can be seen in a new conversation after its original was deleted, and its copy is identical to the
+  original file, in all tests.
 - **SC-007**: The user paints the first real project over at least two sessions without searching an old conversation for
   a recipe.
 
@@ -229,11 +280,14 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
 - A project is one paint scheme, usually for one miniature. Groups of projects, such as an army, can come later.
 - Saved recipes stay fixed, because paint already on the model has to be matched later. This matters more than using the
   best recipe of today.
-- A copy of the picture is worth its disk space, because downloaded pictures are often moved or deleted.
+- Copies of pictures are worth their disk space, because downloaded pictures are often moved or deleted. Phone photos of a few
+  megabytes, five per project, make about 1 GB for 50 projects.
+- Full-size photos of the user's own model are kept, because trying colours on them may come later.
 - Areas are painted in the order of the plan. The user can do them in any order by marking what is done.
 - The tool does not know how much paint is left in a pot, so amounts are not part of the shopping list.
 - One user works with the projects, possibly in several conversations and from Windows and WSL.
 - This feature builds on the plan of feature 003, the recipes and shelf of feature 001 and the measured colours of feature 002.
 
-**Out of scope**: groups of projects, photos of progress, painting time, paint amounts, a printed card for the desk, ready
+**Out of scope**: groups of projects, measuring colours from added pictures or comparing
+them with the plan, painting time, paint amounts, a printed card for the desk, ready
 colour schemes, sharing projects with others, going back to older versions of a project, and a desktop interface.
