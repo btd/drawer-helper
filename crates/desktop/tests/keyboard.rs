@@ -1,0 +1,263 @@
+//! Everything the user can do, with the keyboard alone.
+
+mod common;
+
+use std::{fs, path::Path};
+
+use common::{
+    core::{Card, cell, paint, store_in},
+    *,
+};
+use gpui_kit::{TestAppContext, px, test::ElementSnapshot};
+use serde_json::json;
+
+const HEIGHT: f32 = 900.0;
+/// More controls than any place has.
+const MOST: usize = 400;
+
+fn focused(screen: &Screen, cx: &mut TestAppContext) -> Vec<ElementSnapshot> {
+    let elements = screen.elements(cx).into_iter();
+    let mut all: Vec<_> = elements
+        .filter(|e| e.try_focused() == Ok(Some(true)))
+        .collect();
+    // A text field has the focus together with a part without a name inside it.
+    if let Some(field) = all.iter().find(|e| e.label().is_some()) {
+        let field = field.bounds();
+        all.retain(|e| e.label().is_some() || !field.contains(&e.bounds().center()));
+    }
+    all
+}
+
+/// The name of the control that has the focus. It must be the only one, and in the window.
+#[track_caller]
+fn focus(screen: &Screen, cx: &mut TestAppContext) -> Option<String> {
+    let all = focused(screen, cx);
+    assert!(all.len() <= 1, "{} have the focus", all.len());
+    let bounds = all.first()?.bounds();
+    assert!(
+        bounds.top() >= px(0.0) && bounds.bottom() <= px(HEIGHT),
+        "{:?} has the focus out of sight: {bounds:?}",
+        all[0].label()
+    );
+    Some(all[0].label().unwrap_or_default().to_owned())
+}
+
+/// Moves on with Tab until this control has the focus.
+#[track_caller]
+fn reach(screen: &Screen, cx: &mut TestAppContext, id: &str) {
+    for _ in 0..MOST {
+        let has = screen.find(cx, id).try_focused() == Ok(Some(true));
+        if has {
+            focus(screen, cx);
+            return;
+        }
+        screen.press(cx, "tab");
+        focus(screen, cx).expect("Tab leads to a control");
+    }
+    panic!("{id} is not reached with Tab");
+}
+
+#[track_caller]
+fn use_it(screen: &Screen, cx: &mut TestAppContext, id: &str, key: &str) {
+    reach(screen, cx, id);
+    screen.press(cx, key);
+    screen.settle(cx);
+}
+
+#[gpui_kit::test]
+fn projects_areas_pictures_and_language(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let folder = stored.folder();
+    let screen = open(cx, &knight, &stored);
+    use_it(&screen, cx, "back", "enter");
+    use_it(&screen, cx, "language-ru", "space");
+    screen.sees(cx, &["Проекты"]);
+    use_it(&screen, cx, "language-en", "enter");
+    use_it(&screen, cx, &format!("project-{folder}"), "enter");
+    screen.wait_until(cx, "the project", |s, cx| s.mentions(cx, "cloak"));
+
+    reach(&screen, cx, "area-0");
+    screen.press(cx, "down");
+    assert!(screen.is_current(cx, "area-1"));
+    let name = stored.project.areas[1].name();
+    assert!(focus(&screen, cx).unwrap().starts_with(name));
+    use_it(&screen, cx, "area-0", "space");
+    assert!(screen.is_current(cx, "area-0"));
+
+    use_it(&screen, cx, "picture-back", "enter");
+    assert!(screen.is_current(cx, "picture-back"));
+    use_it(&screen, cx, "shelf", "enter");
+    screen.sees(cx, &["Shelf"]);
+    use_it(&screen, cx, "back", "enter");
+    assert!(screen.mentions(cx, "cloak"));
+}
+
+#[gpui_kit::test]
+fn shift_tab_goes_the_same_way_back(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = open(cx, &knight, &stored);
+    let mut way = Vec::new();
+    for _ in 0..6 {
+        screen.press(cx, "tab");
+        way.push(focus(&screen, cx).unwrap());
+    }
+    for expected in way.iter().rev().skip(1) {
+        screen.press(cx, "shift-tab");
+        assert_eq!(&focus(&screen, cx).unwrap(), expected);
+    }
+}
+
+#[gpui_kit::test]
+fn paints_are_found_added_and_removed(cx: &mut TestAppContext) {
+    let knight = knight();
+    let data = data(&knight);
+    let owned = |code: &str| paint(&store_in(&data), code).owned;
+    let screen = shelf(cx, &data);
+    screen.input(cx, "72.002");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    assert!(owned("72.002"));
+
+    screen.replace(cx, "72.003");
+    use_it(&screen, cx, "add-Vallejo-72.003", "enter");
+    assert!(owned("72.003"));
+
+    // To buy or to mix.
+    screen.press(cx, FIND);
+    screen.replace(cx, "72.031");
+    use_it(&screen, cx, "paint-Vallejo-72.031", "enter");
+    screen.wait_until(cx, "the mix", |s, cx| {
+        s.desk
+            .read_with(cx, |desk, _| desk.state.shelf.mix.is_some())
+    });
+    use_it(&screen, cx, "add", "enter");
+    assert!(owned("72.031"));
+    use_it(&screen, cx, "remove", "space");
+    assert!(!owned("72.031"));
+    use_it(&screen, cx, "undo", "enter");
+    assert!(owned("72.031"));
+    screen.press(cx, "escape");
+
+    screen.press(cx, FIND);
+    screen.replace(cx, "Moss Dream");
+    use_it(&screen, cx, "add-other", "enter");
+    for (field, text) in [("vendor", "Other"), ("code", "M-1"), ("colour", "2f6f73")] {
+        for _ in 0..MOST {
+            if screen.find(cx, &format!("field-{field}")).try_focused() == Ok(Some(true)) {
+                break;
+            }
+            screen.press(cx, "tab");
+        }
+        screen.input(cx, text);
+    }
+    use_it(&screen, cx, "type-matte", "space");
+    use_it(&screen, cx, "add-new", "enter");
+    screen.wait_for(cx, "Other M-1 Moss Dream is on your shelf.");
+}
+
+fn card(dir: &Path) -> std::path::PathBuf {
+    let card = Card::new()
+        .patch(cell(2, 2), [128; 3])
+        .patch(cell(3, 2), [40, 60, 150]);
+    card.save(dir, "card.png")
+}
+
+#[gpui_kit::test]
+fn colours_are_refined_and_removed(cx: &mut TestAppContext) {
+    let knight = knight();
+    let data = data(&knight);
+    let photo = card(&data);
+    let photos = |code: &str| paint(&store_in(&data), code).photos;
+    let screen = shelf(cx, &data);
+    use_it(&screen, cx, "refine", "enter");
+    reach(&screen, cx, "choose-photo");
+    screen.press(cx, "enter");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| Some(vec![photo]));
+    screen.refresh(cx);
+    screen.settle(cx);
+
+    use_it(&screen, cx, "neutral-grey", "enter");
+    // The cross starts in the middle, on the grey place.
+    use_it(&screen, cx, "photo", "enter");
+    screen.sees(cx, &["2. Click a paint"]);
+    reach(&screen, cx, "photo");
+    screen.press(cx, "pagedown");
+    screen.press(cx, "pageup");
+    for _ in 0..20 {
+        screen.press(cx, "right");
+    }
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    screen.sees(cx, &["Which paint is this?"]);
+    screen.input(cx, "72.021");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    use_it(&screen, cx, "change-0", "enter");
+    screen.press(cx, "escape");
+    screen.settle(cx);
+
+    // Leaving asks, and the question is answered with the keyboard.
+    screen.press(cx, "escape");
+    use_it(&screen, cx, "stay", "enter");
+    use_it(&screen, cx, "save-photo", "enter");
+    screen.wait_for(cx, "1 colour is saved.");
+    assert_eq!(photos("72.021"), 1);
+
+    use_it(&screen, cx, "paint-Vallejo-72.021", "enter");
+    screen.wait_until(cx, "the measurement", |s, cx| s.shows(cx, "card.png"));
+    use_it(&screen, cx, "remove-reading-0", "enter");
+    screen.wait_until(cx, "removing", |_, _| photos("72.021") == 0);
+    use_it(&screen, cx, "undo", "enter");
+    assert_eq!(photos("72.021"), 1);
+}
+
+#[gpui_kit::test]
+fn news_never_move_the_focus(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = open(cx, &knight, &stored);
+    reach(&screen, cx, "area-1");
+    let before = focus(&screen, cx);
+    let changed = change(&knight, &stored, |p| p.name = "Paladin".into());
+    screen.wait_for(cx, "Paladin");
+    assert_eq!(focus(&screen, cx), before);
+    own(&knight, &["72.002"]);
+    mark(&knight, &changed, "cloak");
+    screen.wait_until(cx, "the mark", |s, cx| s.mentions(cx, "Done"));
+    assert_eq!(focus(&screen, cx), before);
+
+    screen.press(cx, FIND);
+    screen.settle(cx);
+    screen.input(cx, "72.0");
+    let before = focus(&screen, cx);
+    own(&knight, &["72.003"]);
+    screen.wait_until(cx, "the paint", |s, cx| {
+        s.desk.read_with(cx, |desk, _| {
+            let Some(Ok(paints)) = &desk.state.shelf.paints else {
+                return false;
+            };
+            paints.iter().any(|p| p.code == "72.003" && p.owned)
+        })
+    });
+    assert_eq!(focus(&screen, cx), before);
+    screen.input(cx, "0");
+    let query = screen
+        .desk
+        .read_with(cx, |desk, _| desk.state.shelf.query.clone());
+    assert_eq!(query, "72.00");
+}
+
+#[gpui_kit::test]
+fn the_window_starts_without_a_surprise(cx: &mut TestAppContext) {
+    let knight = knight();
+    let memory = json!({ "version": 1 });
+    fs::write(data(&knight).join("desktop.json"), memory.to_string()).unwrap();
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    assert_eq!(focus(&screen, cx), None);
+    screen.press(cx, "enter");
+    screen.sees(cx, &["Projects"]);
+}

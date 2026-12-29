@@ -1,2 +1,6 @@
+[env]
+# Shaders for Windows, made by crates/desktop/shaders/make.sh.
+GPUI_SHADERS_DIR = { value = "crates/desktop/shaders", relative = true }
+
 [target.x86_64-unknown-linux-musl]
 linker = "rust-lld"

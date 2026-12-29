@@ -40,7 +40,7 @@ Build for Linux and Windows on macOS, after `brew install mingw-w64`:
 
 ```bash
 cargo build --release -p paint-helper --target x86_64-unknown-linux-musl --no-default-features
-cargo build --release -p paint-helper --target x86_64-pc-windows-gnu --no-default-features
+cargo build --release -p paint-helper --target x86_64-pc-windows-gnu
 ```
 
 ## Measuring swatches

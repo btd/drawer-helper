@@ -31,6 +31,7 @@ clap = { version = "4", features = ["derive"] }
 base64 = "0.22"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 sha2 = "0.11.3"
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
 jiff = "1.1.1"
 
 [profile.dev.package."*"]

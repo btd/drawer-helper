@@ -1,9 +1,11 @@
 //! Saves pictures of the screens to `target/screens/`. Has its own `main`, because drawing needs
 //! the main thread on macOS. With a data folder as argument, it shows the projects in there.
+//! Each picture is checked: contrast, size of controls, and whether anything is cut off.
 
 mod common;
 
 use std::{
+    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -11,20 +13,32 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::core::cell;
+use common::core::{cell, knight::Knight};
 use gpui_kit::{
-    Entity, HeadlessAppContext, WindowHandle, assets::Assets, component::Root, platform, px, size,
+    Entity, HeadlessAppContext, Role, WindowHandle,
+    assets::Assets,
+    component::Root,
+    platform, px, size,
+    test::{ElementSnapshot, TestQueryExt as _},
 };
+use image::{Rgba, RgbaImage};
 use paint_desktop::{
     Desk, prepare,
     state::{Choice, Neutral, Place},
     work::PaintId,
 };
+use tempfile::TempDir;
 
 struct Camera {
     cx: HeadlessAppContext,
     folder: PathBuf,
+    faults: Faults,
+    checked: usize,
 }
+
+/// What is wrong in the pictures.
+#[derive(Default)]
+struct Faults(Vec<String>);
 
 struct Shot {
     window: WindowHandle<Root>,
@@ -42,7 +56,12 @@ impl Camera {
         cx.update(prepare);
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screens");
         fs::create_dir_all(&folder).unwrap();
-        Self { cx, folder }
+        Self {
+            cx,
+            folder,
+            faults: Faults::default(),
+            checked: 0,
+        }
     }
 
     fn open(&mut self, data: &Path, language: &str, width: f32) -> Shot {
@@ -104,6 +123,134 @@ impl Camera {
         picture
             .save(self.folder.join(format!("{name}.png")))
             .unwrap();
+        let read = self.cx.update_window(shot.window.into(), |_, window, _| {
+            (window.elements(), window.scale_factor())
+        });
+        let (elements, scale) = read.unwrap();
+        self.checked += self.faults.check(name, &picture, &elements, scale);
+    }
+}
+
+fn light(Rgba([r, g, b, _]): Rgba<u8>) -> f64 {
+    let channel = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
+fn contrast(a: Rgba<u8>, b: Rgba<u8>) -> f64 {
+    let (a, b) = (light(a), light(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The most frequent colour, and its best contrast to another one.
+fn best_contrast(pixels: impl Iterator<Item = Rgba<u8>>) -> f64 {
+    let mut count = HashMap::<_, usize>::new();
+    for pixel in pixels {
+        *count.entry(pixel).or_default() += 1;
+    }
+    let ground = count.iter().max_by_key(|(_, n)| **n).map(|(p, _)| *p);
+    let ground = ground.unwrap_or(Rgba([0; 4]));
+    count
+        .keys()
+        .map(|p| contrast(*p, ground))
+        .fold(1.0, f64::max)
+}
+
+impl Faults {
+    /// Returns how many elements it could check.
+    fn check(
+        &mut self,
+        name: &str,
+        picture: &RgbaImage,
+        elements: &[ElementSnapshot],
+        scale: f32,
+    ) -> usize {
+        let (width, height) = picture.dimensions();
+        let mut checked = 0;
+        // The reminder at the bottom. What is above it can be half hidden by it.
+        let tops = elements.iter().map(|e| e.bounds().top());
+        let footer = tops.fold(px(0.0), |a, b| {
+            if b < px(height as f32 / scale) {
+                a.max(b)
+            } else {
+                a
+            }
+        });
+        for element in elements {
+            let bounds = element.bounds();
+            let label = element.label().unwrap_or_default();
+            let mut fault = |what: String| self.0.push(format!("{name}: {label:?} {what}"));
+            let [left, top, right, bottom] =
+                [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()]
+                    .map(|v| (v.as_f32() * scale).round());
+            if left < 0.0 || right > width as f32 {
+                fault(format!("is outside: {bounds:?}"));
+                continue;
+            }
+            let role = element.role();
+            let is_control = role == Some(Role::Button);
+            let small = bounds.size.width.min(bounds.size.height).as_f32();
+            if is_control && small < 44.0 {
+                fault(format!("is only {small} points"));
+            }
+            // What is scrolled away has no pixels.
+            let is_hidden = bounds.top() < footer && bounds.bottom() > footer - px(12.0);
+            if is_hidden
+                || !element.visible()
+                || bottom > height as f32
+                || top < 0.0
+                || right <= left
+                || bottom <= top
+            {
+                continue;
+            }
+            let area = |x0: f32, y0: f32, x1: f32, y1: f32| {
+                let xs = x0 as u32..x1 as u32;
+                (y0 as u32..y1 as u32)
+                    .flat_map(move |y| xs.clone().map(move |x| *picture.get_pixel(x, y)))
+            };
+            if role == Some(Role::Label) || is_control {
+                checked += 1;
+                let best = best_contrast(area(left, top, right, bottom));
+                if best < 4.5 {
+                    fault(format!("has a contrast of {best:.1}"));
+                }
+            }
+            if is_control {
+                // From the ring of the focus to the inside of the frame.
+                let middle = (top + bottom) / 2.0;
+                let line = area(left + scale, middle, left + 5.0 * scale, middle + 1.0);
+                let frame = best_contrast(line);
+                if frame > 1.3 && frame < 3.0 {
+                    fault(format!("has a frame with a contrast of {frame:.1}"));
+                }
+            }
+            // One digit fills its width.
+            if role == Some(Role::Label) && label.chars().count() > 2 {
+                let edge = best_contrast(area(right - 1.0, top, right, bottom));
+                if edge > 2.0 {
+                    fault("is cut off at the right".into());
+                }
+            }
+            // From outside to inside: middle grey, a light edge, a dark edge, the colour.
+            let is_square = (bounds.size.width - bounds.size.height).abs() < px(0.5);
+            if role == Some(Role::Image) && is_square && label.contains('#') {
+                checked += 1;
+                let middle = ((top + bottom) / 2.0) as u32;
+                let at = |points: f32| *picture.get_pixel((left + points * scale) as u32, middle);
+                let (tile, bright, dark) = (at(-2.0), at(1.0), at(3.0));
+                if contrast(tile, bright) < 3.0 || contrast(bright, dark) < 3.0 {
+                    fault("has no visible edge".into());
+                }
+            }
+        }
+        checked
     }
 }
 
@@ -129,8 +276,10 @@ fn main() {
             .light(|_, _| [0.9, 0.8, 0.6])
             .save(&data, "photo.jpeg");
     }
+    let troubles = Troubles::new();
     for language in ["en", "ru", "en-XA"] {
         for width in [480.0, 700.0, 1100.0, 1440.0] {
+            troubles.show(&mut camera, language, width);
             let shot = camera.open(&data, language, width);
             let name = |what: &str| format!("{what}-{language}-{width}");
             camera.update(&shot, |desk, _, _| desk.state.go(Place::Projects));
@@ -162,8 +311,74 @@ fn main() {
                 desk.describe_new(window, cx);
             });
             camera.save(&shot, &name("shelf-new"));
+            camera.update(&shot, |desk, _, cx| desk.add_new(cx));
+            camera.save(&shot, &name("shelf-new-missing"));
+            camera.update(&shot, |desk, window, cx| {
+                desk.search_for("no such paint", window, cx);
+            });
+            camera.save(&shot, &name("shelf-no-match"));
             refine(&mut camera, &shot, &photo, name);
         }
+    }
+    let faults = camera.faults.0;
+    assert!(camera.checked > 1000, "only {} checked", camera.checked);
+    assert!(
+        faults.is_empty(),
+        "{} faults:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+}
+
+/// Folders without data, and with files that cannot be read.
+struct Troubles {
+    empty: TempDir,
+    projects: Knight,
+    /// The project that can be opened.
+    whole: String,
+    shelf: Knight,
+}
+
+impl Troubles {
+    fn new() -> Self {
+        let (projects, shelf) = (common::knight(), common::knight());
+        let whole = projects.save().folder();
+        let broken = projects.save_simple("Dragon").folder();
+        let folder = projects.projects();
+        let file = folder.join(broken).join("project.json");
+        fs::write(file, "{ not json").unwrap();
+        // One picture is missing.
+        let pictures = folder.join(&whole).join("pictures");
+        let picture = fs::read_dir(pictures).unwrap().next().unwrap().unwrap();
+        fs::remove_file(picture.path()).unwrap();
+        fs::write(common::data(&shelf).join("shelf.json"), "{ not json").unwrap();
+        Self {
+            empty: tempfile::tempdir().unwrap(),
+            projects,
+            whole,
+            shelf,
+        }
+    }
+
+    fn show(&self, camera: &mut Camera, language: &str, width: f32) {
+        let name = |what: &str| format!("{what}-{language}-{width}");
+        let shot = camera.open(self.empty.path(), language, width);
+        camera.save(&shot, &name("empty-projects"));
+        camera.update(&shot, |desk, window, cx| desk.open_shelf(window, cx));
+        camera.save(&shot, &name("empty-shelf"));
+
+        let data = common::data(&self.projects);
+        let shot = camera.open(&data, language, width);
+        camera.update(&shot, |desk, _, _| desk.state.go(Place::Projects));
+        camera.save(&shot, &name("damaged-project"));
+        camera.update(&shot, |desk, window, cx| {
+            desk.open_project(&self.whole, window, cx)
+        });
+        camera.save(&shot, &name("missing-picture"));
+
+        let shot = camera.open(&common::data(&self.shelf), language, width);
+        camera.update(&shot, |desk, window, cx| desk.open_shelf(window, cx));
+        camera.save(&shot, &name("damaged-shelf"));
     }
 }
 

@@ -20,12 +20,18 @@ fn painter() -> core::knight::Knight {
 
 /// A card in yellow light: grey, white, and below them the paints of the shelf.
 fn card(dir: &Path) -> std::path::PathBuf {
+    card_with(dir, "card.png", [225; 3])
+}
+
+/// The corner makes its content another one.
+fn card_with(dir: &Path, name: &str, corner: [u8; 3]) -> std::path::PathBuf {
     let store = store_in(dir);
     let mut card = Card::new()
         .patch(cell(0, 0), [128; 3])
         .patch(cell(1, 0), [240; 3])
         .patch(cell(2, 0), [255; 3])
         .patch(cell(3, 0), [3; 3])
+        .patch(cell(4, 4), corner)
         .light(|_, _| [0.9, 0.8, 0.6]);
     for (index, code) in PAINTS.iter().enumerate() {
         let index = index as u32;
@@ -36,7 +42,7 @@ fn card(dir: &Path) -> std::path::PathBuf {
         let colour = [part(1), part(3), part(5)];
         card = card.patch(cell(index % 5, 1 + index / 5), colour);
     }
-    card.save(dir, "card.png")
+    card.save(dir, name)
 }
 
 fn patch(code: &str) -> [f64; 4] {
@@ -538,4 +544,33 @@ fn a_file_that_cannot_be_read_is_explained(cx: &mut TestAppContext) {
     screen.refresh(cx);
     screen.choose_photo(cx, &card(&data));
     screen.sees(cx, &["1. Correct the light"]);
+}
+
+#[gpui_kit::test]
+fn the_language_changes_nothing_in_the_saved_files(cx: &mut TestAppContext) {
+    let files = ["en", "ru"].map(|language| {
+        let knight = painter();
+        let data = data(&knight);
+        let photo = card(&data);
+        let screen = start_in(cx, &data, language, (1440.0, 900.0));
+        screen.refresh(cx);
+        screen.press(cx, FIND);
+        screen.settle(cx);
+        let other = card_with(&data, "other.png", [90; 3]);
+        for (photo, choice, place) in [
+            (&photo, "neutral-grey", cell(0, 0)),
+            (&other, "neutral-white", cell(1, 0)),
+        ] {
+            screen.click(cx, "refine");
+            screen.choose_photo(cx, photo);
+            screen.click(cx, choice);
+            screen.click_photo(cx, place);
+            screen.measure(cx, patch("72.021"), "021");
+            screen.click(cx, "save-photo");
+            screen.settle(cx);
+        }
+        ["swatches.json", "shelf.json"].map(|f| fs::read_to_string(data.join(f)).unwrap())
+    });
+    assert!(files[0][0].contains("looks grey") && files[0][0].contains("white paper"));
+    assert_eq!(files[0], files[1]);
 }

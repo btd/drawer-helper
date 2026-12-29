@@ -529,7 +529,7 @@ impl Desk {
         self.open_side(Some(Side::New(None)), cx);
     }
 
-    fn add_new(&mut self, cx: &mut Context<Self>) {
+    pub fn add_new(&mut self, cx: &mut Context<Self>) {
         match self.form.read(cx) {
             Ok(new) => self.save_paint(new, cx),
             Err(problem) => {

@@ -171,18 +171,18 @@ implementation and see them fail first. Add empty functions or types where neede
 knows whether the app opens on Windows; the agent's access works either way.
 
 - [X] T060 Find out whether the 16 shader files can be made on the Mac, and record the way in `specs/005-desktop-painting-desk/research.md` section 2
-- [ ] T061 Write the script that makes them in a container from the source of the pinned GPUI version, following research.md section 2, in `crates/desktop/shaders/make.sh`, make the files, and write the hash of their source to `crates/desktop/shaders/source.sha256`.
+- [X] T061 Write the script that makes them in a container from the source of the pinned GPUI version, following research.md section 2, in `crates/desktop/shaders/make.sh`, make the files, and write the hash of their source to `crates/desktop/shaders/source.sha256`.
 - [ ] T062 Name the folder as `GPUI_SHADERS_DIR` in `.cargo/config.toml`, build with app for `x86_64-pc-windows-gnu`, and remove `--no-default-features` from the Windows build in `README.md`. Close the console after a double-click in `crates/paint-helper/src/main.rs` (research.md section 2)
-- [ ] T063 [P] Test in `crates/desktop/tests/shaders.rs` that all 16 files exist, are not empty, and that the hash equals the shader source of the locked GPUI version
+- [X] T063 [P] Test in `crates/desktop/tests/shaders.rs` that all 16 files exist, are not empty, and that the hash equals the shader source of the locked GPUI version
 - [ ] T064 (owner) Check on Windows by `specs/005-desktop-painting-desk/quickstart.md` section 3, together with the open task T055 of feature 001. If the app does not open or draws something wrongly, make the files with `fxc.exe` there and repeat
 
 ---
 
 ## Phase 8: Polish and checks
 
-- [ ] T065 [P] Write the parity test in `crates/paint-helper/tests/parity.rs`: every row of contracts/mcp-tools.md, "Parity", through the functions of the app and through the tool, with the same recipes, colours, progress and advice (FR-039, SC-006), also with the app in Russian: saved files and the agent's texts stay the same (FR-055)
-- [ ] T066 [P] Write `crates/desktop/tests/keyboard.rs`: every action of the spec's table "Agent interface" with the keyboard alone, visible focus at each step, and focus that moves only after a user action (FR-047, SC-011)
-- [ ] T067 [P] Write `crates/desktop/tests/screens.rs`, a test program with its own `main`, because drawing needs the main thread on macOS. It is started with the first screens of US1 and saves to `target/screens/`: all screens and states of the spec's table "States" in three languages at 480, 700, 1100 and 1440 points width; contrast read from the pictures (SC-008), controls of 44 points or more (FR-048), and nothing cut off (SC-012)
+- [X] T065 [P] Write the parity test in `crates/paint-helper/tests/parity.rs`: every row of contracts/mcp-tools.md, "Parity", through the functions of the app and through the tool, with the same recipes, colours, progress and advice (FR-039, SC-006), also with the app in Russian: saved files and the agent's texts stay the same (FR-055)
+- [X] T066 [P] Write `crates/desktop/tests/keyboard.rs`: every action of the spec's table "Agent interface" with the keyboard alone, visible focus at each step, and focus that moves only after a user action (FR-047, SC-011)
+- [X] T067 [P] Write `crates/desktop/tests/screens.rs`, a test program with its own `main`, because drawing needs the main thread on macOS. It is started with the first screens of US1 and saves to `target/screens/`: all screens and states of the spec's table "States" in three languages at 480, 700, 1100 and 1440 points width; contrast read from the pictures (SC-008), controls of 44 points or more (FR-048), and nothing cut off (SC-012)
 - [ ] T075 Build the app and run its tests in a Linux container, and list the packages it needs for WSL in `README.md` (FR-001). The build without app stays the documented way until this passes
 - [ ] T068 Compare the pictures in `target/screens/` with the sketch and the spec's "UX Design". Give black-and-white copies to an agent that has not seen the app, and let it name the state of every step and the ownership and type of every paint (SC-007). Correct what is wrong in `crates/desktop/src/views/`
 - [ ] T069 Let a second reader compare `crates/desktop/texts/ru.ftl` with `crates/desktop/texts/en.ftl` for the same meaning and numbers (FR-051)

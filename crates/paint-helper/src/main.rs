@@ -52,7 +52,22 @@ async fn serve(data_dir: PathBuf) -> Result<(), Box<dyn Error>> {
 
 #[cfg(feature = "desktop")]
 fn show(data_dir: PathBuf) -> Result<(), Box<dyn Error>> {
+    #[cfg(windows)]
+    close_own_console();
     paint_desktop::run(data_dir)
+}
+
+/// A double-click opens a console only for this program. One it was started from stays.
+#[cfg(all(windows, feature = "desktop"))]
+fn close_own_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    let mut processes = [0; 2];
+    // SAFETY: the pointer and the length describe `processes`.
+    let count = unsafe { GetConsoleProcessList(processes.as_mut_ptr(), processes.len() as u32) };
+    if count == 1 {
+        // SAFETY: has no preconditions. Later writes to the console fail without harm.
+        unsafe { FreeConsole() };
+    }
 }
 
 #[cfg(not(feature = "desktop"))]

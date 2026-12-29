@@ -5321,6 +5321,7 @@ dependencies = [
  "paint-core",
  "serde",
  "serde_json",
+ "sha2",
  "sys-locale",
  "tempfile",
  "unic-langid",
@@ -5342,6 +5343,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
