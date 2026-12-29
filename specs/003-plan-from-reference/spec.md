@@ -257,7 +257,7 @@ of a colour is not reliable. There is no desktop interface in this feature.
 - **SC-004**: Every recipe in a plan follows the owned-paint and drop rules, in all tests.
 - **SC-005**: Every paint to buy appears exactly once in the shopping list, in all tests.
 - **SC-006**: Changing one area, without changing which others count as small, leaves the measured colours and offered recipes of all others unchanged, in all tests.
-- **SC-007**: In a walk-through with a real reference picture, the user recognises every area in the area picture and
+- **SC-007**: On the first miniature the user plans with an agent, the user recognises every area in the area picture and
   can start painting from the plan without asking what a step means.
 - **SC-008**: Every textured area that can be lighter has a highlight, and every small area without texture has only a base, in all tests
   where the user did not choose the steps.

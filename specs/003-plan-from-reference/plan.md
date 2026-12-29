@@ -45,7 +45,7 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | VII. MCP Is a First-Class Interface | ✅ | ✅ | MCP first; parity list in the contract |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | UX in the spec; texts and errors in the contract |
 
-**To be confirmed by the project owner before implementation**: the tool in
+**Confirmed by the project owner on 2026-12-29**: the tool in
 [contracts/mcp-tools.md](./contracts/mcp-tools.md).
 
 ## Project Structure
@@ -94,6 +94,6 @@ pixels, so each can be tested alone. `recipe_find` keeps its behaviour.
 
 | Risk | Effect | Response |
 | :---- | :---- | :---- |
-| The agent places outlines badly | Colours come from the wrong area | Area picture; small spill has little effect; the user corrects in words |
-| Real renders behave differently from test colours | Steps look wrong | Limits are named constants; the walk-through uses a real render |
+| The agent places outlines badly | Colours come from the wrong area | Expected. The user and the agent check the area picture together and correct it in words |
+| Real renders behave differently from test colours | Steps look wrong | Limits are named constants; the user and the agent adjust the plan |
 | The mixing model is off, mainly with black | Shadows differ from the prediction | Known and postponed; the dry-swatch reminder stays |

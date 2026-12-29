@@ -14,7 +14,8 @@ Expected: all pass. The fourth command covers SC-003. The last one updates the p
 
 ## 2. Walk through with an agent
 
-Use a copy of the shelf in a separate `--data-dir` and a render of a miniature with cloth, metal and small details.
+Use a copy of the shelf in a separate `--data-dir` and a picture of a miniature with cloth, metal
+and small details. A computer-made picture is enough; no real render is needed.
 
 | Say | Expect |
 | :---- | :---- |
