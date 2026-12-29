@@ -1,7 +1,6 @@
 //! A new project: its name and its pictures.
 
 use gpui_kit::{Context, Div, ObjectFit, Window, div, img, prelude::*, px};
-use paint_core::project::LONGEST_NAME;
 
 use super::{column, row, told, warning};
 use crate::{
@@ -20,7 +19,7 @@ impl Desk {
         let words = &self.words;
         warning(look::text(match problem {
             NameProblem::Missing => words.get("name-missing"),
-            NameProblem::TooLong => words.with("name-long", [("most", LONGEST_NAME.into())]),
+            NameProblem::TooLong(most) => words.with("name-long", [("most", most.into())]),
             NameProblem::Used => words.get("name-used"),
         }))
     }

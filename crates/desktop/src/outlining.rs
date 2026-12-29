@@ -115,6 +115,8 @@ impl Desk {
             step.problem = problem.map(StepProblem::File);
         } else if let Some(own) = self.state.outlining_mut() {
             own.problem = problem.map(OutlineProblem::File);
+        } else {
+            self.state.keeping.file_problem = problem;
         }
     }
 
@@ -141,7 +143,10 @@ impl Desk {
         }
         let Some(stored) = self.stored() else { return };
         let pictures = &stored.project.pictures;
-        if let Some(same) = pictures.iter().find(|p| p.id == preview.id) {
+        // A copy that is damaged or missing is replaced by it.
+        let large = self.pictures.get(&(preview.id.clone(), PictureSize::Large));
+        let is_lost = matches!(large, Some(Shown::Failed(_)));
+        if let Some(same) = pictures.iter().find(|p| p.id == preview.id && !is_lost) {
             let problem = FileProblem::Same(same.label.clone());
             self.show_picture(&preview.id, cx);
             return self.file_problem(files, Some(problem));
@@ -302,6 +307,12 @@ impl Desk {
             return;
         }
         let Some(own) = self.state.outlining_mut() else {
+            let picture = stored.project.pictures.iter().find(|p| p.id == id);
+            if let Some((open, picture)) = self.state.open.as_mut().zip(picture) {
+                open.pick_picture(&picture.label);
+            }
+            self.ask_pictures();
+            cx.notify();
             return;
         };
         self.view.reset();

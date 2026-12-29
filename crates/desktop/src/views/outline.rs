@@ -27,7 +27,8 @@ impl Desk {
             .gap_3()
             .p_4()
             .child(self.canvas(Some(own), window, cx))
-            .child(self.canvas_pictures(cx));
+            .child(self.canvas_pictures(cx))
+            .children(own.choosing.is_none().then(|| self.shades(cx)));
         let panel = match &own.choosing {
             None => self.outline_panel(own, window, cx),
             Some(choosing) => self.colour_panel(own, choosing, window, cx),
@@ -52,7 +53,7 @@ impl Desk {
             return middle(look::dim(words.get("no-picture-yet")).into_any_element());
         };
         let key = (picture.id.clone(), PictureSize::Large);
-        let image = match self.pictures.get(&key) {
+        let image = match self.shown_grey().unwrap_or(self.pictures.get(&key)) {
             Some(Shown::Ready(image)) => image.clone(),
             Some(Shown::Failed(problem)) => {
                 let problem = told(words.picture_problem(problem));

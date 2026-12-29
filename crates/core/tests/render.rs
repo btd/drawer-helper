@@ -12,7 +12,7 @@ use paint_core::{
     point::{Point, PointPicture},
     render::{
         area_outlines_svg, area_picture, check_picture, colour_sheet_svg, comparison_svg,
-        outlines_svg, overview_svg, plan_svg, point_picture, points_svg, to_png,
+        grey_copy, outlines_svg, overview_svg, plan_svg, point_picture, points_svg, to_png,
     },
 };
 
@@ -528,5 +528,40 @@ fn the_point_picture_marks_and_names_every_place() {
             let apart = x + wide <= *other_x || other_x + other_wide <= *x;
             assert!(apart || (y - other_y).abs() >= 25.0);
         }
+    }
+}
+
+#[test]
+fn a_grey_copy_keeps_the_lightness_of_the_picture() {
+    let colours = [[180, 40, 30], [20, 90, 200], [250, 240, 90], [0, 0, 0]];
+    let picture = image::RgbImage::from_fn(4, 1, |x, _| image::Rgb(colours[x as usize]));
+    let copy = grey_copy(&picture, &[]);
+    assert_eq!(copy.dimensions(), picture.dimensions());
+    for (own, grey) in picture.pixels().zip(copy.pixels()) {
+        let (own, grey) = (common::lab(own.0), common::lab(grey.0));
+        assert!((own.l - grey.l).abs() < 0.5, "{own:?} {grey:?}");
+        assert!(grey.a.abs() < 0.1 && grey.b.abs() < 0.1, "{grey:?}");
+    }
+}
+
+#[test]
+fn a_grey_copy_shows_the_lightness_of_the_planned_colours() {
+    let picture = image::RgbImage::from_pixel(100, 100, image::Rgb([180, 40, 30]));
+    let part = |x0: f64, x1: f64| {
+        let corners = [[x0, 0.0], [x1, 0.0], [x1, 1.0], [x0, 1.0]];
+        vec![corners.map(|c| c.to_vec()).to_vec()]
+    };
+    let (left, middle) = (part(0.0, 0.5), part(0.4, 0.7));
+    let areas = [
+        (Lab::new(80.0, 40.0, -20.0), left.as_slice()),
+        (Lab::new(20.0, 0.0, 30.0), middle.as_slice()),
+    ];
+    let copy = grey_copy(&picture, &areas);
+    let at = |x: u32| common::lab(copy.get_pixel(x, 50).0);
+    let own = common::lab([180, 40, 30]).l;
+    // Where they overlap, the later one lies on top. Without an area, it is the picture.
+    for (x, l) in [(20, 80.0), (45, 20.0), (60, 20.0), (90, own)] {
+        assert!((at(x).l - l).abs() < 0.5, "{x}: {:?}", at(x));
+        assert!(at(x).a.abs() < 0.1 && at(x).b.abs() < 0.1);
     }
 }

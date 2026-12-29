@@ -61,6 +61,7 @@ impl Desk {
             Text::Name => self.new_name.read(cx).value().to_string(),
             Text::Note => self.project_note.read(cx).value().to_string(),
             Text::AreaNote(_) => self.area_note.read(cx).value().to_string(),
+            Text::Picture(_) => self.picture_name.read(cx).value().to_string(),
         }
     }
 
@@ -75,6 +76,9 @@ impl Desk {
             Text::AreaNote(_) => self
                 .area_note
                 .update(cx, |input, cx| input.set_value(text, window, cx)),
+            Text::Picture(_) => self
+                .picture_name
+                .update(cx, |input, cx| input.set_value(text, window, cx)),
         }
     }
 
@@ -83,7 +87,7 @@ impl Desk {
         draft.is_touched(&self.typed(&draft.text, cx))
     }
 
-    fn start_draft(&mut self, text: Text, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn start_draft(&mut self, text: Text, window: &mut Window, cx: &mut Context<Self>) {
         let Some(stored) = self.stored() else { return };
         self.show_text(&text, text.of(&stored.project), window, cx);
         self.state.drafts.push(Draft::new(text, &stored));
@@ -109,11 +113,17 @@ impl Desk {
         cx.notify();
         let Some(stored) = self.stored() else { return };
         let typed = self.typed(text, cx);
-        let names = self.state.project_names().map(str::to_owned);
-        let mut names: Vec<_> = names.collect();
-        if let Some(own) = names.iter().position(|n| *n == stored.project.name) {
-            names.remove(own);
-        }
+        let names: Vec<_> = match text {
+            Text::Picture(id) => {
+                let others = stored.project.pictures.iter().filter(|p| p.id != *id);
+                others.map(|p| p.label.clone()).collect()
+            }
+            _ => {
+                let own = &stored.project.name;
+                let others = self.state.project_names().filter(|n| n != own);
+                others.map(str::to_owned).collect()
+            }
+        };
         let Some(draft) = self.state.draft_mut(text) else {
             return;
         };
@@ -127,12 +137,16 @@ impl Desk {
             match text {
                 Text::Name => self.new_name.focus_handle(cx).focus(window, cx),
                 Text::Note => self.project_note.focus_handle(cx).focus(window, cx),
-                Text::AreaNote(_) => {}
+                Text::AreaNote(_) | Text::Picture(_) => {}
             }
         } else if draft.name_problem.is_some() {
-            self.new_name.focus_handle(cx).focus(window, cx);
-        } else if matches!(text, Text::AreaNote(_)) && draft.saving.is_none() {
-            self.state.close_note();
+            let field = match text {
+                Text::Picture(_) => &self.picture_name,
+                _ => &self.new_name,
+            };
+            field.focus_handle(cx).focus(window, cx);
+        } else if text.is_opened() && draft.saving.is_none() {
+            self.state.close_text(text);
         }
     }
 

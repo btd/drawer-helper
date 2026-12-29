@@ -43,13 +43,6 @@ impl Desk {
         self.shown_changed(window, cx);
     }
 
-    /// Escape: back to where the list was opened.
-    pub(crate) fn leave_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(place) = self.state.back() {
-            self.go(place, window, cx);
-        }
-    }
-
     pub fn list_for(&mut self, of: ListFor, cx: &mut Context<Self>) {
         self.state.list_for(of);
         self.ask_list();

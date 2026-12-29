@@ -202,6 +202,26 @@ fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.reach_and_press(cx, "later-cloak");
         screen.settle(cx);
         check(cx);
+        screen.reach_and_press(cx, "remove-picture-front");
+        check(cx);
+        screen.reach_and_press(cx, "rename-back");
+        check(cx);
+        screen.press(cx, "escape");
+        screen.reach_and_press(cx, "finish-project");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "delete-project");
+        check(cx);
+        screen.press(cx, "escape");
+        screen.press(cx, "escape");
+        screen.reach_and_press(cx, "grey-plan");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "edit-project");
+        screen.reach_and_press(cx, "delete-project");
+        screen.reach_and_press(cx, "delete-anyway");
+        screen.settle(cx);
+        check(cx);
     }
 }
 

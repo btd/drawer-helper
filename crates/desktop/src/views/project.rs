@@ -18,7 +18,8 @@ use crate::{
     correcting::NOTE_BUTTON,
     drawing::{fitted, paint_outline},
     look::{self, grey},
-    state::{Open, Text, paints_of, waits_for_paint},
+    outlining::Files,
+    state::{Open, Shade, Text, paints_of, waits_for_paint},
     words::Told,
     work::{Loaded, PictureSize},
 };
@@ -202,7 +203,8 @@ impl Desk {
             let space = div().flex_1().min_h_0().w_full();
             space.flex().items_center().justify_center().child(content)
         };
-        let picture = match key.map(|key| self.pictures.get(&key)) {
+        let shown = key.map(|key| self.pictures.get(&key));
+        let picture = match self.shown_grey().or(shown) {
             None => middle(look::dim(self.words.get("no-picture")).into_any_element()),
             Some(Some(Shown::Ready(image))) => self.picture(open, image, cx),
             Some(Some(Shown::Failed(problem))) => {
@@ -212,14 +214,64 @@ impl Desk {
             }
             Some(_) => middle(look::dim(self.words.get("loading")).into_any_element()),
         };
-        column().items_center().gap_3().p_4().child(picture).child(
-            row()
-                .flex_none()
-                .flex_wrap()
-                .justify_center()
-                .gap_2()
-                .children(buttons),
-        )
+        let add = look::button("add-picture", self.words.get("add-picture"), cx).on_click(
+            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)),
+        );
+        let buttons = row()
+            .flex_none()
+            .flex_wrap()
+            .justify_center()
+            .gap_2()
+            .children(buttons)
+            .child(add);
+        column()
+            .items_center()
+            .gap_3()
+            .p_4()
+            .child(picture)
+            .child(buttons)
+            .children(self.picture_told())
+            .child(self.shades(cx))
+    }
+
+    /// Why no picture was added, or that one is being read.
+    pub(super) fn picture_told(&self) -> Option<Div> {
+        if !self.previewing.is_empty() {
+            return Some(column().child(look::dim(self.words.get("loading"))));
+        }
+        let problem = self.state.keeping.file_problem.as_ref()?;
+        Some(warning(told(self.file_told(problem))))
+    }
+
+    /// Black and white, for the picture and for the planned colours.
+    pub(super) fn shades(&self, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let open = self.state.open.as_ref();
+        let has_areas = open.is_some_and(|o| !o.areas().is_empty());
+        let shades = [("grey-picture", Shade::Grey), ("grey-plan", Shade::Planned)];
+        let shades = shades
+            .into_iter()
+            .filter(|(_, s)| has_areas || *s == Shade::Grey);
+        let buttons = shades.map(|(key, shade)| {
+            look::choice(key, words.get(key), self.state.shade == shade, cx)
+                .on_click(cx.listener(move |desk, _, _, cx| desk.choose_shade(shade, cx)))
+        });
+        let buttons: Vec<_> = buttons.collect();
+        let is_planned = self.state.shade == Shade::Planned;
+        let loaded = open.and_then(|o| o.loaded.as_ref()).filter(|_| is_planned);
+        let alike = loaded.into_iter().flat_map(|l| &l.view.plan.alike);
+        let alike = alike.map(|names| {
+            let names: Vec<_> = names.iter().map(String::clone).collect();
+            look::text(words.with("areas-alike", [("areas", words.list(&names).into())]))
+                .max_w_full()
+        });
+        column()
+            .flex_none()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .child(row().flex_wrap().justify_center().gap_2().children(buttons))
+            .children(alike)
     }
 
     fn picture(&self, open: &Open, image: &Arc<RenderImage>, cx: &mut Context<Self>) -> Div {

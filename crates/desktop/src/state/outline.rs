@@ -684,7 +684,7 @@ mod tests {
         assert_eq!(own.name_problem, Some(NameProblem::Used));
         own.name = "x".repeat(81);
         assert!(matches!(own.ready(&stored), Ready::No));
-        assert_eq!(own.name_problem, Some(NameProblem::TooLong));
+        assert_eq!(own.name_problem, Some(NameProblem::TooLong(80)));
         own.name = " belt ".into();
         let (touches, plan) = change(own.ready(&stored));
         assert_eq!(touches, [Touched::Area("belt".into())]);

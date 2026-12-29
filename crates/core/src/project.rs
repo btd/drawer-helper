@@ -1025,7 +1025,8 @@ impl Project {
         Ok(&self.pictures[self.picture(label)?])
     }
 
-    fn areas_in(&self, label: &str) -> Vec<String> {
+    /// Names of the areas that are outlined in this picture.
+    pub fn areas_in(&self, label: &str) -> Vec<String> {
         let is_in = |a: &&ProjectArea| {
             let own = a.input.picture.as_deref();
             !a.input.outlines.is_empty() && own.is_some_and(|p| same_name(p, label))

@@ -17,12 +17,12 @@ use paint_core::{
     advice::{Recipe, TargetResult},
     catalogue::{PaintRef, ProductType, ResolvedPaint},
     colour::{Colour, screen_hex},
-    edit::ProjectEdit,
+    edit::{PictureChange, ProjectEdit},
     measure::{Measurement, ReferenceInput, TileInput},
     mix::Compared,
     photo::Area,
     plan::{PictureInput, PictureKind, PlanStep, Step, Surface},
-    project::{StepAt, View},
+    project::{Project, StepAt, View},
     projects::{ProjectWant, Stored},
     replan::{Replan, StepChange},
     shelf::{Details, NewPaint},
@@ -586,6 +586,114 @@ async fn correcting_a_project_is_the_same() {
     assert_eq!(undone.loaded.stored.project.areas.len(), 3);
 }
 
+/// Name, end, pictures and deleting.
+#[tokio::test]
+async fn looking_after_a_project_is_the_same() {
+    let session = with_paints(&SHELF).await;
+    let front = knight(&session);
+    let side = session.dir.path().join("side.png");
+    image::RgbImage::from_pixel(64, 64, image::Rgb([200, 120, 90]))
+        .save(&side)
+        .unwrap();
+    // The planned bases have the same lightness.
+    let new = json!({
+        "name": "Knight", "pictures": [{ "file": front, "label": "knight" }],
+        "areas": [area("cloak", CLOAK, json!({})),
+            { "name": "axe", "colours": { "base": "#777777" } },
+            { "name": "belt", "colours": { "base": "#777777" } }],
+    });
+    let first = session.call("project_save", new).await;
+    let app = App::beside(&session);
+    let folder = only_folder(&session);
+    let mut now = app.project(&folder).stored;
+    let mut revision = first.data["revision"].clone();
+    let picture = |label: &str, new: Option<&str>, kind| PictureChange {
+        label: label.into(),
+        new_label: new.map(str::to_owned),
+        kind,
+    };
+    let side = PictureInput {
+        file: side,
+        label: "side".into(),
+        kind: PictureKind::Reference,
+    };
+    let edits = [
+        ProjectEdit {
+            add_pictures: vec![side.clone()],
+            ..Default::default()
+        },
+        ProjectEdit {
+            change_pictures: vec![picture("side", Some("left"), None)],
+            ..Default::default()
+        },
+        ProjectEdit {
+            change_pictures: vec![picture("left", None, Some(PictureKind::Progress))],
+            ..Default::default()
+        },
+        ProjectEdit {
+            remove_pictures: vec!["left".into()],
+            ..Default::default()
+        },
+        ProjectEdit {
+            finished: Some(true),
+            ..Default::default()
+        },
+        ProjectEdit {
+            finished: Some(false),
+            ..Default::default()
+        },
+        ProjectEdit {
+            rename: Some("Paladin".into()),
+            ..Default::default()
+        },
+    ];
+    let inputs = [
+        json!({ "add_pictures": [{ "file": side.file, "label": "side" }] }),
+        json!({ "change_pictures": [{ "label": "side", "new_label": "left" }] }),
+        json!({ "change_pictures": [{ "label": "left", "kind": "progress" }] }),
+        json!({ "remove_pictures": ["left"] }),
+        json!({ "finished": true }),
+        json!({ "finished": false }),
+        json!({ "rename": "Paladin" }),
+    ];
+    for (edit, mut input) in edits.into_iter().zip(inputs) {
+        input["project"] = json!(now.project.name);
+        input["revision"] = revision;
+        let loaded = app.change(ProjectChange {
+            seen: now,
+            touches: Vec::new(),
+            change: Change::Edit(Box::new(edit)),
+        });
+        let theirs = session.call("project_update", input).await;
+        app.saved_the_same_as(&session);
+        let opened = json!({ "project": loaded.stored.project.name });
+        let opened = session.call("project_open", opened).await;
+        same_project(&loaded.view, &opened.data);
+        let alike = &loaded.view.plan.alike;
+        assert!(!alike.is_empty());
+        assert_eq!(json!(alike), opened.data["alike"]);
+        revision = theirs.data["revision"].clone();
+        now = loaded.stored;
+    }
+
+    let deleted = app.ask(Ask::Delete(1, now), |told| match told {
+        Told::Deleted(1, deleted) => Some(deleted.unwrap()),
+        _ => None,
+    });
+    let input = json!({ "project": "Paladin", "revision": revision });
+    let theirs = session.call("project_delete", input).await;
+    assert_eq!(json!(deleted.name), theirs.data["name"]);
+    assert_eq!(json!(deleted.pictures), theirs.data["deleted_pictures"]);
+    assert_eq!(json!(deleted.left), theirs.data["left"]);
+    app.saved_the_same_as(&session);
+}
+
+fn only_folder(session: &Session) -> String {
+    let folders = fs::read_dir(session.dir.path().join("projects")).unwrap();
+    let mut folders = folders.map(|f| f.unwrap()).filter(|f| f.path().is_dir());
+    folders.next().unwrap().file_name().into_string().unwrap()
+}
+
 /// Changes of one step, and the colours of a mix before it is used.
 #[tokio::test]
 async fn recipes_and_mixes_are_the_same() {
@@ -863,6 +971,43 @@ async fn a_project_goes_on_from_one_side_to_the_other() {
         .map(|a| a.name())
         .collect();
     assert_eq!(names, ["cloak", "armour", "belt"]);
+
+    // Each side marks steps, and no step is lost or done twice.
+    let all = |project: &Project| -> Vec<_> {
+        let steps = project.areas.iter().flat_map(|a| {
+            let own = a.steps.iter();
+            own.map(|s| (a.name().to_owned(), s.step, s.done, s.recipe.clone()))
+        });
+        steps.collect()
+    };
+    let before = all(&loaded.stored.project);
+    let input = json!({ "done": [{ "area": "cloak" }] });
+    let loaded = app.change(marks(&loaded.stored, &input));
+    let input = json!({
+        "project": "Knight", "revision": loaded.stored.revision.to_string(),
+        "done": [{ "area": "armour" }],
+    });
+    session.call("project_update", input).await;
+    let now = app.project(&folder).stored;
+    let input = json!({ "done": [{ "area": "belt" }] });
+    let mut change = marks(&now, &input);
+    let Change::Edit(edit) = &mut change.change else {
+        panic!("{change:?}");
+    };
+    edit.finished = Some(true);
+    let loaded = app.change(change);
+    let after = all(&loaded.stored.project);
+    assert_eq!(before.len(), after.len());
+    for (old, new) in before.iter().zip(&after) {
+        assert!(!old.2 && new.2, "{new:?}");
+        assert_eq!((&old.0, old.1, &old.3), (&new.0, new.1, &new.3));
+    }
+    let opened = json!({ "project": "Knight" });
+    let opened = session.call("project_open", opened).await;
+    same_project(&loaded.view, &opened.data);
+    assert_eq!(opened.data["finished"], true);
+    let progress = &opened.data["progress"];
+    assert_eq!(progress["done"], progress["total"]);
 }
 
 #[tokio::test]

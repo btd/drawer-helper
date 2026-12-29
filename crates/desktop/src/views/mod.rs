@@ -184,6 +184,17 @@ impl Desk {
                 .with("project-gone", [("project", name.as_str().into())])
                 .into(),
             Notice::LastProjectGone => words.get("last-project-gone").into(),
+            Notice::ProjectDeleted(deleted) => {
+                let args = [("project", deleted.name.as_str().into())];
+                let left = &deleted.left;
+                Told {
+                    text: words.with("project-deleted", args),
+                    detail: (!left.is_empty()).then(|| {
+                        let left = [("files", words.list(left).into())];
+                        words.with("files-left", left)
+                    }),
+                }
+            }
             Notice::MemoryDamaged(problem) => Told {
                 text: words.get("memory-damaged"),
                 detail: Some(format!("{}: {}", problem.file, problem.detail)),

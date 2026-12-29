@@ -9,7 +9,7 @@ use paint_core::{
     mixer::KubelkaMunk,
     plan::Pictures,
     project::{Project, Shelf, StepAt},
-    projects::{DataError, Stored},
+    projects::{DataError, Deleted, Stored},
     replan::{Replan, replan},
 };
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ const TRIES: usize = 3;
 pub enum Touched {
     Name,
     Note,
+    Finished,
     Order,
     /// The picture with this id.
     Picture(String),
@@ -39,6 +40,7 @@ impl Touched {
         match self {
             Self::Name => json!(project.name),
             Self::Note => json!(project.note),
+            Self::Finished => json!(project.finished),
             Self::Order => project.areas.iter().map(|a| a.name()).collect(),
             Self::Picture(id) => json!(project.pictures.iter().find(|p| p.id == *id)),
             Self::Area(name) => json!(area(name).map(|a| &a.input)),
@@ -143,6 +145,13 @@ impl Core {
                 }
             }
         }
+    }
+
+    /// Deletes the project only in the state that the user saw.
+    pub(super) fn delete(&self, seen: &Stored) -> Result<Deleted, DataError> {
+        let changed = || DataError::Request(Problem::ProjectChanged(seen.project.name.clone()));
+        let now = self.projects.open(&seen.folder())?.ok_or_else(changed)?;
+        self.projects.delete(&now.project.name, &seen.revision)
     }
 
     pub(super) fn undo(&self, seen: &Stored) -> Result<Changed, DataError> {

@@ -177,16 +177,16 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 5
 
-- [ ] T047 [P] [US5] Write screen tests in `crates/desktop/tests/settings.rs`: name, finished and reopened; adding a picture, its name and kind; the same picture twice; removing refused with the areas named (FR-033); the one question before deleting, with done steps and pictures (FR-036); "Undo" after each change except deleting; the project deleted by the agent while it is open
-- [ ] T048 [P] [US5] Write tests in `crates/core/tests/render.rs` for the grey copies: L* of the picture, L* of the planned base in each area with the later one on top, and an area without a base
-- [ ] T049 [P] [US5] Write parity tests in `crates/paint-helper/tests/parity.rs` for name, finished, pictures and deleting, and for the areas named as too alike, and one project that is started in the app, continued through the tools and finished in the app, without a step lost or done twice (SC-007)
+- [X] T047 [P] [US5] Write screen tests in `crates/desktop/tests/settings.rs`: name, finished and reopened; adding a picture, its name and kind; the same picture twice; removing refused with the areas named (FR-033); the one question before deleting, with done steps and pictures (FR-036); "Undo" after each change except deleting; the project deleted by the agent while it is open
+- [X] T048 [P] [US5] Write tests in `crates/core/tests/render.rs` for the grey copies: L* of the picture, L* of the planned base in each area with the later one on top, and an area without a base
+- [X] T049 [P] [US5] Write parity tests in `crates/paint-helper/tests/parity.rs` for name, finished, pictures and deleting, and for the areas named as too alike, and one project that is started in the app, continued through the tools and finished in the app, without a step lost or done twice (SC-007)
 
 ### Implementation for User Story 5
 
-- [ ] T050 [US5] Add requests for project settings, pictures and deleting to `crates/desktop/src/work.rs`
-- [ ] T051 [US5] Implement project settings in `crates/desktop/src/views/settings.rs`, with adding pictures also beside the pictures in `crates/desktop/src/views/project.rs` (FR-032, FR-033, FR-036)
-- [ ] T052 [US5] Draw the grey copies in `crates/core/src/render.rs`, following research.md section 10
-- [ ] T053 [US5] Add "Black and white" for the picture and for the planned colours, with the sentence about areas that are too alike, to `crates/desktop/src/views/project.rs` and `crates/desktop/src/views/outline.rs` (FR-034)
+- [X] T050 [US5] Add requests for project settings, pictures and deleting to `crates/desktop/src/work.rs`
+- [X] T051 [US5] Implement project settings in `crates/desktop/src/views/settings.rs`, with adding pictures also beside the pictures in `crates/desktop/src/views/project.rs` (FR-032, FR-033, FR-036)
+- [X] T052 [US5] Draw the grey copies in `crates/core/src/render.rs`, following research.md section 10
+- [X] T053 [US5] Add "Black and white" for the picture and for the planned colours, with the sentence about areas that are too alike, to `crates/desktop/src/views/project.rs` and `crates/desktop/src/views/outline.rs` (FR-034)
 
 **Checkpoint**: nothing about a project needs the agent any more.
 

@@ -14,7 +14,7 @@ use paint_core::{
     message::{Missing, Problem},
     plan::{PlanStep, Step},
     project::{ProjectArea, ProjectPicture, StepAt},
-    projects::{DataError, Listing, Stored},
+    projects::{DataError, Deleted, Listing, Stored},
     shelf::{AddOutcome, Updated},
     swatches::{PaintReadings, Removed, Restored, SavedPhoto},
 };
@@ -71,6 +71,7 @@ pub enum Notice {
     AreaGone(String),
     ProjectGone(String),
     LastProjectGone,
+    ProjectDeleted(Deleted),
     MemoryDamaged(MemoryProblem),
     MemoryNotSaved(MemoryProblem),
     ShelfNotSaved(Failure),
@@ -178,6 +179,28 @@ pub struct Open {
     from_last_time: bool,
 }
 
+/// How the picture of a project is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shade {
+    #[default]
+    Colour,
+    /// In black and white.
+    Grey,
+    /// In black and white, with the planned colours in the areas.
+    Planned,
+}
+
+/// What is asked and refused while the user looks after a project.
+#[derive(Debug, Default)]
+pub struct Keeping {
+    /// Whether to delete the project.
+    pub asks_delete: bool,
+    /// A picture that stays, because these areas are outlined in it.
+    pub refused: Option<(String, Vec<String>)>,
+    /// Why no picture was added.
+    pub file_problem: Option<FileProblem>,
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     pub place: Place,
@@ -194,6 +217,8 @@ pub struct State {
     is_first_area: bool,
     /// The shopping list, also while the user looks at the shelf in between.
     pub shopping: Option<Shopping>,
+    pub keeping: Keeping,
+    pub shade: Shade,
     pub shelf: ShelfView,
     pub refine: Option<Refine>,
     pub notices: Vec<Notice>,
@@ -399,6 +424,7 @@ impl State {
         self.shopping = None;
         if self.open.as_ref().is_none_or(|o| o.folder != folder) {
             self.drafts.clear();
+            self.shade = Shade::default();
             self.open = Some(Open {
                 folder: folder.to_owned(),
                 ..Default::default()
@@ -460,6 +486,7 @@ impl State {
             )
         });
         self.shelf.said = None;
+        self.keeping = Keeping::default();
         if self.place == Place::Projects
             && let Some(open) = &mut self.open
         {
@@ -682,6 +709,16 @@ impl State {
         self.drafts.iter().find(is_note)
     }
 
+    /// The name of a picture that is being changed.
+    pub fn picture_draft(&self) -> Option<&Draft> {
+        let is_name = |d: &&Draft| matches!(d.text, Text::Picture(_));
+        self.drafts.iter().find(is_name)
+    }
+
+    pub fn close_text(&mut self, text: &Text) {
+        self.drafts.retain(|d| d.text != *text);
+    }
+
     pub fn close_note(&mut self) {
         self.drafts.retain(|d| !matches!(d.text, Text::AreaNote(_)));
     }
@@ -694,7 +731,7 @@ impl State {
         };
         match outcome {
             Err(error) => self.drafts[index].refused(error.clone()),
-            Ok(_) if matches!(self.drafts[index].text, Text::AreaNote(_)) => {
+            Ok(_) if self.drafts[index].text.is_opened() => {
                 self.drafts.remove(index);
             }
             Ok(changed) => {
@@ -990,6 +1027,44 @@ impl State {
         self.list = Some(list);
     }
 
+    /// There is no such project any more.
+    fn close_lost_project(&mut self, folder: &str) {
+        self.open = None;
+        let was_shown = matches!(
+            self.place,
+            Place::Project | Place::Outline | Place::Settings | Place::Step | Place::Mixing
+        );
+        self.step = None;
+        self.drafts.clear();
+        self.outlined = None;
+        self.outlinings.retain(|key, _| key.0 != folder);
+        self.leave_lost_list(folder);
+        if was_shown {
+            self.place = Place::Projects;
+            self.keeping = Keeping::default();
+        }
+    }
+
+    /// Whether the open project is deleted.
+    pub fn deleted(&mut self, number: u64, outcome: Outcome<Deleted>) -> bool {
+        self.saving.remove(&number);
+        self.notices
+            .retain(|n| !matches!(n, Notice::ProjectNotSaved(_)));
+        match outcome {
+            Ok(deleted) => {
+                if let Some(folder) = self.open.as_ref().map(|o| o.folder.clone()) {
+                    self.close_lost_project(&folder);
+                }
+                self.notify(Notice::ProjectDeleted(deleted));
+                true
+            }
+            Err(error) => {
+                self.notify(Notice::ProjectNotSaved(Failure(error)));
+                false
+            }
+        }
+    }
+
     pub fn loaded(&mut self, folder: &str, project: Outcome<Option<Loaded>>) {
         let Some(open) = self.open.as_mut().filter(|o| o.folder == folder) else {
             return;
@@ -999,19 +1074,7 @@ impl State {
             Ok(None) => {
                 let name = open.loaded.as_ref().map(|l| l.view.name.clone());
                 let last_time = open.from_last_time;
-                self.open = None;
-                let was_shown = matches!(
-                    self.place,
-                    Place::Project | Place::Outline | Place::Settings | Place::Step | Place::Mixing
-                );
-                self.step = None;
-                self.drafts.clear();
-                self.outlined = None;
-                self.outlinings.retain(|key, _| key.0 != folder);
-                self.leave_lost_list(folder);
-                if was_shown {
-                    self.place = Place::Projects;
-                }
+                self.close_lost_project(folder);
                 match name {
                     Some(name) => self.notify(Notice::ProjectGone(name)),
                     None if last_time => self.notify(Notice::LastProjectGone),

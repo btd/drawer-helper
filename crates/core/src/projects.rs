@@ -46,7 +46,7 @@ pub struct Listing {
     pub damaged: Vec<Damaged>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Deleted {
     pub name: String,
     pub pictures: usize,

@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use paint_core::{
-    edit::{NoteInput, ProjectEdit},
+    edit::{NoteInput, PictureChange, ProjectEdit},
     message::Problem,
+    plan::LONGEST_LABEL,
     project::Project,
     projects::{DataError, Stored},
 };
@@ -18,9 +19,16 @@ pub enum Text {
     Name,
     Note,
     AreaNote(String),
+    /// The name of the picture with this id.
+    Picture(String),
 }
 
 impl Text {
+    /// Whether its field is only there while it is changed.
+    pub fn is_opened(&self) -> bool {
+        matches!(self, Self::AreaNote(_) | Self::Picture(_))
+    }
+
     pub fn of(&self, project: &Project) -> String {
         match self {
             Self::Name => project.name.clone(),
@@ -28,6 +36,10 @@ impl Text {
             Self::AreaNote(name) => {
                 let area = project.areas.iter().find(|a| a.name() == name);
                 area.and_then(|a| a.note.clone()).unwrap_or_default()
+            }
+            Self::Picture(id) => {
+                let picture = project.pictures.iter().find(|p| p.id == *id);
+                picture.map(|p| p.label.clone()).unwrap_or_default()
             }
         }
     }
@@ -37,6 +49,7 @@ impl Text {
             Self::Name => Touched::Name,
             Self::Note => Touched::Note,
             Self::AreaNote(name) => Touched::AreaNote(name.clone()),
+            Self::Picture(id) => Touched::Picture(id.clone()),
         }
     }
 }
@@ -81,7 +94,7 @@ impl Draft {
         (text != typed).then_some(text)
     }
 
-    /// What has to be saved. `others` are the names of the other projects.
+    /// What has to be saved. `others` are the names that are taken.
     pub fn ready<'a>(
         &mut self,
         typed: &str,
@@ -94,6 +107,7 @@ impl Draft {
         self.problem = None;
         self.name_problem = match self.text {
             Text::Name => NameProblem::of(typed, others),
+            Text::Picture(_) => NameProblem::with_limit(LONGEST_LABEL, typed, others),
             _ => None,
         };
         if self.name_problem.is_some() || self.saving.is_some() || !self.is_touched(typed) {
@@ -110,6 +124,14 @@ impl Draft {
         let edit = match &self.text {
             Text::Name => ProjectEdit {
                 rename: Some(typed),
+                ..Default::default()
+            },
+            Text::Picture(_) => ProjectEdit {
+                change_pictures: vec![PictureChange {
+                    label: self.text.of(&self.seen.project),
+                    new_label: Some(typed),
+                    kind: None,
+                }],
                 ..Default::default()
             },
             Text::Note => note(None),

@@ -14,6 +14,7 @@ use crate::{
     photo::{Area, Picture},
     plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface},
     point::PointPicture,
+    reference::{Outline, each_pixel},
 };
 
 const CELL: usize = 260;
@@ -858,11 +859,16 @@ pub fn area_picture(measured: &PlanPicture) -> Result<Vec<u8>, RenderError> {
 
 /// The grey with the lightness of a colour.
 fn same_lightness(rgb: [u8; 3]) -> [u8; 3] {
-    static LINEAR: LazyLock<[f64; 256]> =
-        LazyLock::new(|| std::array::from_fn(|v| linear_rgb(Colour::Rgb([v as u8; 3]).lab())[0]));
     let [r, g, b] = rgb.map(|v| LINEAR[usize::from(v)]);
     // How bright each channel looks, as defined for sRGB.
-    let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    grey_of(0.2126 * r + 0.7152 * g + 0.0722 * b)
+}
+
+static LINEAR: LazyLock<[f64; 256]> =
+    LazyLock::new(|| std::array::from_fn(|v| linear_rgb(Colour::Rgb([v as u8; 3]).lab())[0]));
+
+/// The nearest grey that is this bright.
+fn grey_of(luminance: f64) -> [u8; 3] {
     let lighter = LINEAR.partition_point(|v| *v < luminance).min(255);
     let darker = lighter.saturating_sub(1);
     let nearest = if luminance - LINEAR[darker] < LINEAR[lighter] - luminance {
@@ -871,6 +877,24 @@ fn same_lightness(rgb: [u8; 3]) -> [u8; 3] {
         lighter
     };
     [nearest as u8; 3]
+}
+
+/// A picture in grey, with the lightness of its colours. Areas with a planned colour have the
+/// lightness of that one. Where they overlap, the later one lies on top.
+pub fn grey_copy(picture: &RgbImage, planned: &[(Lab, &[Outline])]) -> RgbImage {
+    let mut copy = picture.clone();
+    for pixel in copy.pixels_mut() {
+        pixel.0 = same_lightness(pixel.0);
+    }
+    let size = copy.dimensions();
+    for (colour, outlines) in planned {
+        let own = grey_of(linear_rgb(grey(*colour))[0]);
+        each_pixel(outlines, size, |pixel| {
+            let pixel = pixel as u32;
+            copy.put_pixel(pixel % size.0, pixel / size.0, image::Rgb(own));
+        });
+    }
+    copy
 }
 
 /// Turns a colour into the one that is drawn.

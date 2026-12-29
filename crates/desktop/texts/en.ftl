@@ -182,6 +182,32 @@ edit-project = Edit project
 order-how = Where areas overlap, the later one lies on top.
 earlier = Earlier
 later = Later
+pictures = Pictures
+rename = Rename
+rename-picture = Rename { $picture }
+picture-used = { $picture } stays, because these areas are outlined in it: { $areas }. Outline them in another picture first, or remove them.
+kind-reference = How it should look
+kind-own = My miniature
+kind-progress = My progress
+mark-finished = Mark as finished
+is-finished = ✓ Finished
+finished-how = A finished project is listed last, and its paints are not on the shopping list.
+delete-project = Delete project
+delete-asks = If you delete { $project }, its recipes and notes are lost, with { $done ->
+    [one] { $done } done step
+   *[other] { $done } done steps
+} and { $pictures ->
+    [one] { $pictures } picture
+   *[other] { $pictures } pictures
+}. This cannot be taken back. The files that the pictures came from stay.
+delete = Delete
+project-deleted = { $project } is deleted.
+files-left = These files are not from this app, so they are still there: { $files }
+
+# Black and white
+grey-picture = Black and white
+grey-plan = Plan in black and white
+areas-alike = Hard to tell apart in black and white: { $areas }.
 
 # What the app changed in a project
 taken-back = The last change is taken back.
@@ -356,8 +382,8 @@ picture-not-opened = { $file } cannot be opened. Check that it is still there.
 picture-linux-path = { $file } is a Linux path, but this is the Windows program. Choose the file in Windows.
 picture-unsupported = { $file } is not a picture that can be read here. Use JPEG, PNG or WebP. Export a HEIC photo as JPEG first.
 picture-unreadable = The picture { $file } is damaged and cannot be read. Use another copy of it.
-picture-changed = { $file } was changed or damaged. Give your agent the original picture again.
-picture-missing = { $file } is missing. Give your agent the original picture again.
+picture-changed = { $file } was changed or damaged. Add the original picture to the project again.
+picture-missing = { $file } is missing. Add the original picture to the project again.
 picture-skipped = This picture was not opened.
 
 # Files

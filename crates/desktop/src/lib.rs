@@ -34,6 +34,7 @@ mod buying;
 mod choosing;
 mod correcting;
 pub mod drawing;
+mod keeping;
 pub mod look;
 pub mod memory;
 mod outlining;
@@ -51,7 +52,9 @@ pub use outlining::CANVAS;
 use outlining::Files;
 use state::{FormProblem, Goal, Notice, Place, Side, State, Text};
 use words::{Language, Words, choose};
-use work::{Ask, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work};
+use work::{
+    Ask, GreyKey, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work,
+};
 
 /// Not translated, because it is a name.
 pub const NAME: &str = "Paint Helper";
@@ -79,6 +82,9 @@ pub struct Desk {
     pub words: Words,
     work: Work,
     pictures: HashMap<PictureKey, Shown>,
+    /// The picture that was shown last in black and white, and the one that was asked for last.
+    grey: Option<(GreyKey, Shown)>,
+    grey_asked: Option<GreyKey>,
     recipes: ScrollHandle,
     area_list: ScrollHandle,
     project_list: ScrollHandle,
@@ -102,6 +108,8 @@ pub struct Desk {
     new_name: Entity<InputState>,
     project_note: Entity<TextareaState>,
     area_note: Entity<TextareaState>,
+    /// Names a picture of the open project.
+    picture_name: Entity<InputState>,
     settings: ScrollHandle,
     step_page: ScrollHandle,
     mix_page: ScrollHandle,
@@ -211,6 +219,7 @@ impl Desk {
         };
         let naming = input();
         let (project_name, area_name, new_name) = (input(), input(), input());
+        let picture_name = input();
         let mut note = || cx.new(|cx| TextareaState::new(window, cx));
         let (project_note, area_note) = (note(), note());
         for note in [&project_note, &area_note] {
@@ -225,6 +234,10 @@ impl Desk {
                 desk.save_text(&Text::Name, window, cx);
             }
             cx.notify();
+        })
+        .detach();
+        cx.subscribe_in(&picture_name, window, |desk, _, event, window, cx| {
+            desk.picture_name_changed(event, window, cx);
         })
         .detach();
         search.update(cx, |search, cx| {
@@ -276,6 +289,8 @@ impl Desk {
             words,
             work,
             pictures: HashMap::new(),
+            grey: None,
+            grey_asked: None,
             recipes: ScrollHandle::new(),
             area_list: ScrollHandle::new(),
             project_list: ScrollHandle::new(),
@@ -293,6 +308,7 @@ impl Desk {
             new_name,
             project_note,
             area_note,
+            picture_name,
             settings: ScrollHandle::new(),
             step_page: ScrollHandle::new(),
             mix_page: ScrollHandle::new(),
@@ -344,6 +360,7 @@ impl Desk {
                 Told::Changed(number, outcome) => {
                     let did = outcome.as_ref().map(|c| c.did.clone()).unwrap_or_default();
                     let had_note = self.state.note_draft().is_some();
+                    let renamed = self.state.picture_draft().map(|d| d.text.clone());
                     let left = self.state.step.as_ref().and_then(|s| {
                         let choosing = s.choosing.is_some().then_some(POINT);
                         s.mixing.is_some().then_some(MIX_OWN).or(choosing)
@@ -362,8 +379,15 @@ impl Desk {
                         look::focus_of(&left.into(), cx).focus(window, cx);
                     }
                     self.offers_answered(window, cx);
+                    self.pictures_changed(renamed.as_ref(), &did, window, cx);
                     self.picture_added(number, &did, cx);
                 }
+                Told::Deleted(number, outcome) => {
+                    if self.state.deleted(number, outcome) {
+                        self.remember_project();
+                    }
+                }
+                Told::Grey(key, picture) => self.grey_drawn(key, picture, window, cx),
                 Told::Created(number, outcome) => {
                     self.project_created(number, outcome, window, cx);
                 }
@@ -457,12 +481,17 @@ impl Desk {
         is_loading
             || self.state.is_saving()
             || !self.previewing.is_empty()
+            || self.is_drawing_grey()
             || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
 
     /// Pictures that failed are tried again after a change.
     fn forget_failed(&mut self) {
         self.pictures.retain(|_, p| !matches!(p, Shown::Failed(_)));
+        if matches!(self.grey, Some((_, Shown::Failed(_)))) {
+            self.grey = None;
+            self.grey_asked = None;
+        }
     }
 
     fn shown_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -495,6 +524,7 @@ impl Desk {
     /// The pictures of the shown place that are not there yet. Of a project, one at a time and the
     /// shown one first.
     fn ask_pictures(&mut self) {
+        self.ask_grey();
         let asked =
             |p: &HashMap<PictureKey, Shown>, id: &str, size| p.contains_key(&(id.to_owned(), size));
         let mut needed = Vec::new();
@@ -767,7 +797,13 @@ impl Desk {
             Place::Outline => return self.leave_outline(window, cx),
             Place::Step | Place::Mixing => return self.leave_step(window, cx),
             Place::Create => return self.go(Place::Projects, window, cx),
-            Place::Shopping => return self.leave_list(window, cx),
+            Place::Shopping => return self.go_back(window, cx),
+            Place::Settings if self.state.picture_draft().is_some() => {
+                return self.cancel_picture_name(window, cx);
+            }
+            Place::Settings if self.state.keeping.asks_delete => {
+                return self.keep_project(window, cx);
+            }
             Place::Settings => return self.go(Place::Project, window, cx),
             Place::Project if self.state.note_draft().is_some() => {
                 return self.cancel_note(window, cx);

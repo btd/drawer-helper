@@ -24,8 +24,9 @@ use paint_core::{
     photo::Picture,
     plan::{PictureInput, Pictures},
     project::{OwnIngredient, Project, ProjectPicture, Shelf, View},
-    projects::{DataError, Listing, ProjectShopping, ProjectStore, Stored},
+    projects::{DataError, Deleted, Listing, ProjectShopping, ProjectStore, Stored},
     reference::Outline,
+    render::grey_copy,
     replan::StepChange,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto},
@@ -59,6 +60,7 @@ pub enum Ask {
     Change(u64, ProjectChange),
     /// Takes back the change that led to this state.
     Undo(u64, Arc<Stored>),
+    Delete(u64, Arc<Stored>),
     /// Saves a project without areas.
     Create(u64, NewProject),
     /// A picture for a project that is not created yet.
@@ -214,6 +216,7 @@ pub enum Told {
     /// What today's shelf would change in the project that was told with this view.
     Compared(Arc<View>, Vec<StepChange>),
     Changed(u64, Outcome<Box<Changed>>),
+    Deleted(u64, Outcome<Deleted>),
     /// With the folder of the new project.
     Created(u64, Outcome<String>),
     Previewed(Result<Preview, PictureProblem>),
@@ -223,6 +226,7 @@ pub enum Told {
     Outlined(SheetKey, u64, Vec<Outline>),
     PointRead(u64, Result<Lab, String>),
     Picture(PictureKey, Result<RgbImage, PictureProblem>),
+    Grey(GreyKey, Result<RgbImage, PictureProblem>),
     /// Every known paint, also those that the user does not have.
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
     Added(Outcome<Box<AddOutcome>>),
@@ -242,10 +246,24 @@ pub enum Told {
     NotRemembered(MemoryProblem),
 }
 
+/// A picture in black and white.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GreyKey {
+    /// Id of the picture.
+    pub picture: String,
+    /// The areas that are shown in their planned colours, the later ones on top.
+    pub planned: Vec<(Lab, Vec<Outline>)>,
+}
+
+enum Kind {
+    Colour(PictureSize),
+    Grey(GreyKey),
+}
+
 struct PictureAsk {
     stored: Arc<Stored>,
     picture: ProjectPicture,
-    size: PictureSize,
+    kind: Kind,
 }
 
 #[derive(Default)]
@@ -313,15 +331,25 @@ impl Work {
 
     /// Large pictures come first, because someone is looking at their place.
     pub fn ask_picture(&self, stored: &Arc<Stored>, picture: &ProjectPicture, size: PictureSize) {
+        self.ask_kind(stored, picture, Kind::Colour(size));
+    }
+
+    pub fn ask_grey(&self, stored: &Arc<Stored>, picture: &ProjectPicture, key: GreyKey) {
+        self.ask_kind(stored, picture, Kind::Grey(key));
+    }
+
+    fn ask_kind(&self, stored: &Arc<Stored>, picture: &ProjectPicture, kind: Kind) {
+        let is_last = matches!(kind, Kind::Colour(PictureSize::Small));
         let ask = PictureAsk {
             stored: stored.clone(),
             picture: picture.clone(),
-            size,
+            kind,
         };
         let mut asks = self.pictures.asks.lock().expect("no thread panics with it");
-        match size {
-            PictureSize::Large => asks.0.push_front(ask),
-            PictureSize::Small => asks.0.push_back(ask),
+        if is_last {
+            asks.0.push_back(ask);
+        } else {
+            asks.0.push_front(ask);
         }
         self.pictures.changed.notify_one();
     }
@@ -371,13 +399,23 @@ fn open_pictures(waiting: &Waiting, answers: &Answers) {
                 .expect("no thread panics with it");
         };
         drop(asks);
-        let longest = match ask.size {
-            PictureSize::Large => LARGE,
-            PictureSize::Small => SMALL,
-        };
         let opened = ask.stored.open_picture(&ask.picture);
-        let key = (ask.picture.id, ask.size);
-        answers.send(Told::Picture(key, opened.map(|p| p.reduced(longest))));
+        answers.send(match ask.kind {
+            Kind::Colour(size) => {
+                let longest = match size {
+                    PictureSize::Large => LARGE,
+                    PictureSize::Small => SMALL,
+                };
+                let key = (ask.picture.id, size);
+                Told::Picture(key, opened.map(|p| p.reduced(longest)))
+            }
+            Kind::Grey(key) => {
+                let planned = key.planned.iter().map(|(c, o)| (*c, o.as_slice()));
+                let planned: Vec<_> = planned.collect();
+                let copy = opened.map(|p| grey_copy(&p.reduced(LARGE), &planned));
+                Told::Grey(key, copy)
+            }
+        });
     }
 }
 
@@ -452,6 +490,18 @@ impl Core {
             Ask::Undo(number, seen) => {
                 let undone = self.undo(&seen);
                 self.changed(number, undone);
+            }
+            Ask::Delete(number, seen) => {
+                let deleted = self.delete(&seen).map_err(Arc::new);
+                if deleted.is_ok() {
+                    // That it is gone is no news.
+                    self.project.take_if(|own| *own == seen.folder());
+                    self.answers.send(Told::Deleted(number, deleted));
+                    self.again();
+                } else {
+                    self.again();
+                    self.answers.send(Told::Deleted(number, deleted));
+                }
             }
             Ask::Create(number, new) => {
                 let created = self.create(&new).map_err(Arc::new);

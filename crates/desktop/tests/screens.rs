@@ -27,7 +27,7 @@ use paint_desktop::{
     Desk,
     drawing::Press,
     prepare,
-    state::{Choice, Choosing, Neutral, Place, Tool},
+    state::{Choice, Choosing, Neutral, Place, Shade, Tool},
     work::{ListFor, PaintId},
 };
 use tempfile::TempDir;
@@ -515,8 +515,25 @@ fn correct(camera: &mut Camera, language: &str, width: f32) {
     camera.save(&shot, &name("edit-area-question"));
     camera.update(&shot, Desk::keep_area);
     camera.save(&shot, &name("edit-area-end"));
+    camera.update(&shot, |desk, window, cx| desk.go_back(window, cx));
+    for (shade, what) in [(Shade::Grey, "grey-picture"), (Shade::Planned, "grey-plan")] {
+        camera.update(&shot, |desk, _, cx| desk.choose_shade(shade, cx));
+        camera.settle(&shot);
+        camera.save(&shot, &name(what));
+    }
     camera.update(&shot, Desk::open_settings);
+    camera.settle(&shot);
     camera.save(&shot, &name("settings"));
+    camera.update(&shot, |desk, window, cx| {
+        let picture = desk.state.open.as_ref().unwrap().pictures()[0].clone();
+        desk.remove_picture(&picture, cx);
+        desk.rename_picture(&picture.id, window, cx);
+    });
+    camera.save(&shot, &name("settings-picture"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.delete_project(false, window, cx)
+    });
+    camera.save(&shot, &name("settings-delete"));
 }
 
 fn choose(camera: &mut Camera, language: &str, width: f32) {

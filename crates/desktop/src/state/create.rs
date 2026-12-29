@@ -15,19 +15,28 @@ use crate::work::NewProject;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameProblem {
     Missing,
-    TooLong,
+    /// With the number of characters that fit.
+    TooLong(usize),
     Used,
 }
 
 impl NameProblem {
     /// `others` are the names that exist already.
     pub fn of<'a>(typed: &str, others: impl IntoIterator<Item = &'a str>) -> Option<Self> {
+        Self::with_limit(LONGEST_NAME, typed, others)
+    }
+
+    pub fn with_limit<'a>(
+        most: usize,
+        typed: &str,
+        others: impl IntoIterator<Item = &'a str>,
+    ) -> Option<Self> {
         let typed = typed.trim();
         if typed.is_empty() {
             return Some(Self::Missing);
         }
-        if typed.chars().count() > LONGEST_NAME {
-            return Some(Self::TooLong);
+        if typed.chars().count() > most {
+            return Some(Self::TooLong(most));
         }
         let is_same = |other: &str| other.trim().to_lowercase() == typed.to_lowercase();
         others.into_iter().any(is_same).then_some(Self::Used)
@@ -145,7 +154,7 @@ mod tests {
     fn names_must_be_there_short_and_free() {
         let of = |name: &str| NameProblem::of(name, ["Knight"]);
         assert_eq!(of("  "), Some(NameProblem::Missing));
-        assert_eq!(of(&"ю".repeat(81)), Some(NameProblem::TooLong));
+        assert_eq!(of(&"ю".repeat(81)), Some(NameProblem::TooLong(80)));
         assert_eq!(of(&"ю".repeat(80)), None);
         assert_eq!(of(" kNIGHT "), Some(NameProblem::Used));
         assert_eq!(of("Dragon"), None);
