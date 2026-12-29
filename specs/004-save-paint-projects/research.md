@@ -19,12 +19,14 @@ originals (against FR-004).
 
 ## 2. Safe saving
 
-**Decision**: every change runs under the existing lock of the data folder and saves `project.json` with the existing
-"write a new file, then replace" code in `file.rs` **[code]**. Order:
+**Decision**: every change is saved under the existing lock of the data folder, with the existing "write a new file, then
+replace" code in `file.rs` **[code]**. Order:
 
-1. Copy new pictures.
-2. Replace `project.json`. Only now does the change exist.
-3. Delete copies that are no longer used.
+1. Read the project, measure and plan. No lock yet: planning can take 10 s, and others wait at most 5 s for the lock **[code]**.
+2. Take the lock and check the revision again, or for a new project that the name is still free.
+3. Copy new pictures.
+4. Replace `project.json`. Only now does the change exist.
+5. Delete copies that are no longer used.
 
 A new project starts to exist with its `project.json`. Deleting removes `project.json` first, then the copies it named, then
 the folder if it is empty. Files that the program did not put there stay and are named in the result.
@@ -57,7 +59,9 @@ again.
 change recipes.
 
 **A paint that was bought**: a step that waited for a paint uses it unmixed as soon as it is owned (FR-017). This is worked out on
-opening. Marking such a step as done writes that recipe into the file.
+opening. Marking such a step as done writes that recipe into the
+file: the paint unmixed with `from` = `tool`, its prediction and error, `advice` = `use_owned` and no `suggested`. The former recipe becomes an
+alternative. A recipe that the user chose always wins over a bought paint.
 
 ## 5. Changing a plan
 
@@ -71,23 +75,28 @@ Then the whole input is planned with the existing code, and the results are comb
 | Not changed | Its saved steps, recipes and size. Only its share is new |
 | Changed or added, or all with open steps when updating to the shelf | New steps |
 
+**Shares**: an area that only moves to another picture keeps its saved share. So does an area whose picture cannot be read; this stops
+the change only if that area itself has to be measured again. These shares count as given for this calculation.
+
 In a newly planned area:
 
 - **Done steps stay exactly as saved**, even if the new plan would not have them.
-- A recipe the user chose stays if the colour of its step is the same as before (delta E00 below 0.5). Otherwise the new
+- A recipe the user chose stays if the `original_colour` of its step is the same as before (delta E00 below 0.5). Otherwise the new
   recipe is used, and the change is named.
 
 So done steps can only be lost by removing their area or replacing the whole project. Both need `lose_done`.
 
 **Limit**: open steps are planned without regard to the paints of done steps in the same area. They may use one paint more than
-needed.
+needed. An area that is not changed is not measured again either: if a belt is added on top of the cloak, the cloak keeps the colours
+measured with the belt in it. The agent can send the cloak again to measure it without the belt.
 
 **Rejected**: resending the complete input, as in feature 003. With outlines it is long, and a forgotten area would be deleted.
 
 ## 6. Own recipes and alternatives
 
 **Decision**: one way for both: the user's recipe as paints with drops. If it equals an offered recipe, it is that one;
-otherwise it is the user's own. Drops are reduced to lowest terms. The former recipe becomes an alternative. Own recipes follow
+otherwise it is the user's own. Drops are reduced to lowest terms. The former recipe becomes an alternative. A step with
+a chosen recipe no longer waits for a paint to buy: its suggested paint becomes optional. Own recipes follow
 constitution II and III: owned, mixable paints, at most 3 paints and 6 drops.
 
 **Rationale**: an index such as "alternative 2" can point to another recipe after the shelf changed.
@@ -106,6 +115,9 @@ pictures.
 common points, and the agent can estimate shares well enough).
 
 **One picture**: the calculation is the same as before, and the existing tests of feature 003 stay unchanged (FR-032).
+
+**The same file under two labels**: it is kept once, under its first or already saved label. Areas that name the other label use it, and the
+result says so.
 
 **Removing a picture that areas are measured in**: refused, with the areas named. Without it they could not be planned again. The
 user first takes these areas from another picture or gives them a colour.
@@ -126,8 +138,8 @@ For every open step on opening:
 
 **Decision**: collect what is saved per open step, look at today's shelf, and list each paint once:
 
-- **needed**: the suggested paint of a step that is not optional and has the advice to buy, and missing paints of a recipe of
-  such a step
+- **needed**: for steps that are not optional, the suggested paint if the advice is to buy and the user chose no recipe, and
+  missing paints of the recipe otherwise
 - **optional**: all other suggested or missing paints
 
 **Rejected**: searching again for the fewest paints across projects. It could contradict the paints named in each project.

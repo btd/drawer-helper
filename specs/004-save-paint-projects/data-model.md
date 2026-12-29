@@ -32,13 +32,13 @@
     "note": "added a drop of water",
     "steps": [{
       "step": "shadow", "done": true, "optional": false, "source": "measured",
-      "original_colour": { "lab": [14.2, 22.1, -38.0] }, "aim": { "lab": [14.2, 12.1, -20.9] },
+      "original_colour": { "lab": [14.2031, 22.1174, -38.0466] }, "aim": { "lab": [14.2031, 12.1646, -20.9256] },
       "recipe": {
         "from": "tool",
         "ingredients": [ { "paint": { "vendor": "Vallejo", "code": "72.015", "name": "Hexed Lichen" }, "drops": 3 } ],
-        "predicted": { "lab": [15.0, 11.8, -18.2] }
+        "predicted": { "lab": [15.0127, 11.8302, -18.2214] }, "delta_e": 2.1034
       },
-      "alternatives": [], "advice": "usable_mix", "suggested": null
+      "alternatives": [], "verdict": "near", "advice": "usable_mix", "suggested": null
     }]
   }]
 }
@@ -82,15 +82,17 @@
 | :---- | :---- |
 | `step`, `source`, `optional` | As in feature 003 |
 | `done` | Required |
-| `original_colour`, `aim` | As in feature 003. Two decimals |
+| `original_colour`, `aim` | As in feature 003. Four decimals |
 | `recipe` | Missing if there is none or the paint is used as it is |
 | `recipe.from` | `tool`, `alternative` or `own` |
 | `recipe.ingredients` | 1 to 3 paints, whole drops, at most 6 in total |
+| `recipe.predicted`, `recipe.delta_e` | Required. Predicted colour and error to `aim`, as when the recipe was found. Four decimals |
 | `alternatives` | Recipes as above, without `from` |
-| `advice`, `suggested` | As in feature 001; `suggested` is a paint |
-| `paint` | Only for a paint used as it is. Then no `recipe`, `alternatives` or `aim` |
+| `verdict` | As in feature 001, for `recipe`. Missing without one |
+| `advice`, `suggested` | As in feature 001; `suggested` is a paint. A bought paint written into a done step: research.md section 4 |
+| `paint` | Only for a paint used as it is. Then no `recipe`, `alternatives`, `verdict` or `aim` |
 
-Errors to colours, whether a step is less vivid, and steps that look alike are calculated from these values. Unknown fields and invalid values are errors
+Errors to the original colour, whether a step is less vivid, and steps that look alike are calculated from these values. Unknown fields and invalid values are errors
 that name the file and the place. A paint that is no longer known is shown with its saved name and counts as not owned.
 
 **Lifecycle**: planned (not stored) → saved → changed, any number of times → finished ⇄ reopened → deleted.
@@ -102,7 +104,7 @@ that name the file and the place. A paint that is no longer known is shown with 
 | `revision` | First 12 hexadecimal digits of the SHA-256 of `project.json` |
 | Progress | Done steps and all steps that are not optional; done optional steps are counted apart |
 | Next step | First step that is neither done nor optional, in the order of areas and steps. Open optional steps before it in the same area are named |
-| Effective recipe | The suggested paint unmixed if the advice was to buy and it is owned now; otherwise `recipe` |
+| Effective recipe | `recipe` if the user chose it (`from` is not `tool`); else the suggested paint unmixed if the advice was to buy and it is owned now; else `recipe` |
 | Shelf changes | research.md section 8, open steps only |
 | Take from the shelf | Owned paints of the effective recipes of open steps; those only for optional steps apart |
 
@@ -142,15 +144,24 @@ One of the two is required.
 
 ### AreaChange
 
-A `PlanArea` in which only `name` is required, merged as research.md section 5 says. An unknown name adds an area at the end.
+| Field | Rules |
+| :---- | :---- |
+| `name` | Required. An unknown name adds an area at the end |
+| other fields of `PlanArea` | Optional, or `null` to remove. Merged as research.md section 5 says |
 
 ### StepRef
 
-`area` and `step`. Without `step`: all steps of the area.
+| Field | Rules |
+| :---- | :---- |
+| `area` | Required. Name of an area in the project |
+| `step` | Optional. A step of that area. Without it: all its steps |
 
 ### OwnRecipe
 
-`area`, `step` and `ingredients` (`paint` and `drops`). Rules in research.md section 6. Not for a paint used as it is.
+| Field | Rules |
+| :---- | :---- |
+| `area`, `step` | Required. A step of the plan, but not one with a paint used as it is |
+| `ingredients` | Required. 1 to 3 different `paint`s, owned and mixable, with whole `drops`, at most 6 in total |
 
 ## Shopping list for projects
 

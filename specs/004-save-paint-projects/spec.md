@@ -61,7 +61,8 @@ originals, open the project in a new conversation, and look at both pictures.
 
 1. **Given** a project, **When** the user adds a picture and says what it shows, **Then** a copy is kept with its kind, a
    short label and the date it was added.
-2. **Given** a project with added pictures, **When** it is opened, **Then** they are listed by kind and label, but not shown.
+2. **Given** a project with added pictures, **When** it is opened, **Then** they are listed by kind and label. Only those
+   that areas are measured in are shown.
 3. **Given** an added picture, **When** the user or the agent wants to see it, **Then** it is shown.
 4. **Given** a photo of the user's own model, **When** the plan is made or changed, **Then** the agent judges from it which areas
    are textured or flat, and says so.
@@ -120,7 +121,7 @@ Before ordering, the user asks "what do I need for all my projects?" and gets on
 
 ### Edge Cases
 
-- **The same picture file is added twice**: it is kept once, and the user is told.
+- **The same picture file is added twice**: it is kept once, areas use it under its first label, and the user is told.
 - **A picture in an unsupported format, such as HEIC**: it is not added, and the error names the accepted formats.
 - **A copied picture is missing or damaged**: it is named; the project and its other pictures still work.
 - **An area is measured in another picture than before**: this changes the plan. The rules for changing a plan apply.
@@ -236,7 +237,7 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
 - **FR-027**: The user MUST be able to add pictures to a project, each with a kind and a short label. Kinds are reference, own
   model and progress.
 - **FR-028**: The project MUST keep an unchanged full-size copy of each added picture. The original MUST NOT be changed.
-- **FR-029**: Opening a project MUST list the added pictures without showing them. Each MUST be shown on request, upright and,
+- **FR-029**: Opening a project MUST list the added pictures and show only those that areas are measured in. Each MUST be shown on request, upright and,
   if needed, reduced for display.
 - **FR-030**: The user MUST be able to change the kind and label of an added picture and to remove it, unless areas are
   measured in it. The agent MUST ask for confirmation before removing.
@@ -251,12 +252,14 @@ The Claude plugin guides the agent through saving, continuing and updating. Ther
 **Changes to plan and shelf**
 
 - **FR-014**: Changing the plan of a project MUST leave done steps and unaffected areas as they are. If a change would
-  remove a done step or its recipe, nothing MUST be saved until the user confirms it.
+  remove a done step, nothing MUST be saved until the user confirms it. Recording another recipe for a done step that the user names
+  counts as confirmed.
 - **FR-015**: On opening, the tool MUST compare the project with the current shelf and name the open steps for which a
   paint is no longer owned, a paint to buy is now owned, or the predicted colour moved visibly. "Visibly" is a named value
   set in the plan.
 - **FR-016**: Recipes MUST change only when the user asks for it. The user MUST be able to see the changes before they are saved.
-- **FR-017**: A step that was waiting for a paint to buy MUST be shown as paintable with it as soon as it is owned.
+- **FR-017**: A step that was waiting for a paint to buy MUST be shown as paintable with it as soon as it is owned, unless the user
+  chose another recipe for it. A chosen recipe MUST make the suggested paint optional.
 
 **Shopping list**
 

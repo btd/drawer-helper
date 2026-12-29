@@ -38,7 +38,8 @@ Plan and save a new project.
 | `replace` | Optional. Revision of the project with this name to replace completely, with notes, progress and pictures |
 | `lose_done` | Needed with `replace` if that project has done steps |
 
-**Result**: as `project_open`, but without pictures. If an area cannot be planned, nothing is saved.
+**Result**: the data of `project_open`, but no images. The text is short: name, number of areas and steps, paints to buy, and pictures kept once
+under another label. If an area cannot be planned, nothing is saved.
 
 ## `project_list`
 
@@ -109,7 +110,8 @@ Mark steps, choose recipes, and change notes, name, pictures or status. All chan
 | `change_pictures` | Optional. `label` with `new_label` or `kind` |
 | `remove_pictures` | Optional. Labels |
 
-**Result**: what changed, progress, next step and `revision`. No images. A picture that is already there is named and not added again.
+**Result**: what changed, progress, next step and `revision`. No images. A step can be marked as done even if its paints are not
+owned; the result names them. A picture that is already there is named and not added again.
 
 ## `project_picture`
 
@@ -137,6 +139,7 @@ tells the agent to ask the user first.
 | Picture in use cannot be removed | The areas measured in it, and how to change them |
 | Label used twice, or another picture with the same label | To choose another label |
 | Project file damaged | The file and the problem; nothing was changed |
+| All areas would be removed | To delete the project instead |
 | Saving failed | That the previous state is intact |
 | Problems with areas or pictures | As for `reference_plan` |
 
