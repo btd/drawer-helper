@@ -20,10 +20,9 @@ fn time_for(count: usize) -> Duration {
     assert_eq!(codes.len(), 100);
     let paints = paints_with(&codes);
     let colours = test_colours().into_iter().rev().take(count);
-    let targets = colours.enumerate().map(|(n, rgb)| Target {
-        name: format!("colour {n}"),
-        wanted: Wanted::Colour(lab(rgb)),
-    });
+    let targets = colours
+        .enumerate()
+        .map(|(n, rgb)| Target::new(format!("colour {n}"), Wanted::Colour(lab(rgb))));
 
     let start = Instant::now();
     let report = answer(&KubelkaMunk, &paints, targets.collect());

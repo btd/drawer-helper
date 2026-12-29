@@ -1,7 +1,10 @@
 use paint_core::{
     colour::{Colour, Lab, delta_e},
     mixer::KubelkaMunk,
-    solver::{Closest, MAX_DROPS, Recipe, THIRD_PAINT_MARGIN, choose, closest_recipes},
+    solver::{
+        Closest, MAX_DROPS, Recipe, THIRD_PAINT_MARGIN, Verdict, candidates, choose,
+        closest_recipes,
+    },
 };
 
 fn lab(hex: &str) -> Lab {
@@ -96,4 +99,67 @@ fn few_or_no_paints_still_work() {
     let choice = choose(one).unwrap();
     assert_eq!(choice.recommended.ingredients, [(0, 1)]);
     assert!((choice.recommended.delta_e - delta_e(target, lab("#FFFFFF"))).abs() < 1e-12);
+}
+
+#[test]
+fn candidates_are_the_best_recipes_near_the_closest_one() {
+    let paints: Vec<_> = [
+        "#FFFFFF", "#101010", "#C8102E", "#F5D400", "#0A3C9B", "#6B4A2B", "#4F7A3A", "#E07A20",
+    ]
+    .map(lab)
+    .into();
+    let targets: Vec<_> = [
+        "#777777", "#D06010", "#305030", "#E8B0B0", "#2F6F73", "#8A6A4A", "#5C17A1",
+    ]
+    .map(lab)
+    .into();
+    let choices: Vec<_> = closest_recipes(&KubelkaMunk, &paints, &targets)
+        .into_iter()
+        .map(|c| choose(c).unwrap())
+        .collect();
+    let asked: Vec<_> = targets.iter().copied().zip(&choices).collect();
+    let found = candidates(&KubelkaMunk, &paints, &asked);
+    let sets: Vec<Vec<usize>> = (1_usize..1 << paints.len())
+        .filter(|bits| bits.count_ones() <= 3)
+        .map(|bits| (0..paints.len()).filter(|p| bits >> p & 1 == 1).collect())
+        .collect();
+    let mut three_paints_left_out = 0;
+    for ((target, choice), found) in asked.iter().zip(&found) {
+        let offered = || choice.alternatives.iter().chain([&choice.recommended]);
+        let closest = |most: usize| {
+            offered()
+                .filter(|r| r.ingredients.len() <= most)
+                .map(|r| r.delta_e)
+                .fold(f64::INFINITY, f64::min)
+        };
+        // Every set of paints alone, solved by the normal search.
+        let mut expected = Vec::new();
+        for set in &sets {
+            let own: Vec<_> = set.iter().map(|p| paints[*p]).collect();
+            let [best] = closest_recipes(&KubelkaMunk, &own, &[*target])
+                .try_into()
+                .unwrap();
+            let best = best[set.len() - 1].clone().unwrap();
+            let near = best.delta_e <= closest(3) + 1.5
+                && Verdict::of(best.delta_e) == Verdict::of(closest(3));
+            let earned = set.len() < 3 || closest(2) - best.delta_e >= THIRD_PAINT_MARGIN;
+            three_paints_left_out += usize::from(near && !earned);
+            if near && earned {
+                expected.push((set.clone(), best.delta_e));
+            }
+        }
+        expected.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        let found: Vec<_> = found
+            .iter()
+            .map(|r| {
+                assert!(r.drops() <= MAX_DROPS);
+                let set: Vec<_> = r.ingredients.iter().map(|(p, _)| *p).collect();
+                (set, r.delta_e)
+            })
+            .collect();
+        assert_eq!(found, expected);
+        assert!(found.iter().any(|(_, error)| *error == closest(3)));
+    }
+    assert!(three_paints_left_out > 0);
+    assert!(found.iter().any(|f| f.len() > 1));
 }

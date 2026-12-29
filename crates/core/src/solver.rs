@@ -52,6 +52,10 @@ impl Recipe {
     pub fn drops(&self) -> u8 {
         self.ingredients.iter().map(|(_, drops)| drops).sum()
     }
+
+    pub fn paints(&self) -> impl Iterator<Item = usize> {
+        self.ingredients.iter().map(|(paint, _)| *paint)
+    }
 }
 
 /// The closest recipe for 1, 2 and 3 paints.
@@ -64,28 +68,44 @@ pub fn closest_recipes<M: PigmentMixer>(
     paints: &[Lab],
     targets: &[Lab],
 ) -> Vec<Closest> {
-    let pigments: Vec<_> = paints.iter().map(|c| mixer.pigment(*c)).collect();
     let mut search = Search {
         targets,
         found: vec![Closest::default(); targets.len()],
     };
+    each_recipe(mixer, paints, |mix, ingredients| {
+        search.offer(mix, ingredients);
+    });
+    search.found
+}
+
+fn each_recipe<M: PigmentMixer>(
+    mixer: &M,
+    paints: &[Lab],
+    mut offer: impl FnMut(Lab, &[(usize, u8)]),
+) {
+    let pigments: Vec<_> = paints.iter().map(|c| mixer.pigment(*c)).collect();
     let ratios = [ratios(1), ratios(2), ratios(3)];
     for (a, first) in pigments.iter().enumerate() {
-        search.offer(mixer.mix(&[(first, 1)]), &[(a, 1)]);
+        offer(mixer.mix(&[(first, 1)]), &[(a, 1)]);
         for (b, second) in pigments.iter().enumerate().skip(a + 1) {
             for r in &ratios[1] {
                 let mix = mixer.mix(&[(first, r[0]), (second, r[1])]);
-                search.offer(mix, &[(a, r[0]), (b, r[1])]);
+                offer(mix, &[(a, r[0]), (b, r[1])]);
             }
             for (c, third) in pigments.iter().enumerate().skip(b + 1) {
                 for r in &ratios[2] {
                     let mix = mixer.mix(&[(first, r[0]), (second, r[1]), (third, r[2])]);
-                    search.offer(mix, &[(a, r[0]), (b, r[1]), (c, r[2])]);
+                    offer(mix, &[(a, r[0]), (b, r[1]), (c, r[2])]);
                 }
             }
         }
     }
-    search.found
+}
+
+/// CIEDE2000 divides the lightness difference by at most 1.75, so mixes further away in lightness
+/// cannot be within the limit.
+fn too_far(target: Lab, mix: Lab, limit: f64) -> bool {
+    (mix.l - target.l).abs() / 1.75 > limit + EQUAL
 }
 
 struct Search<'a> {
@@ -97,11 +117,11 @@ impl Search<'_> {
     fn offer(&mut self, predicted: Lab, ingredients: &[(usize, u8)]) {
         for (target, found) in self.targets.iter().zip(&mut self.found) {
             let best = &mut found[ingredients.len() - 1];
-            if let Some(best) = best {
-                // CIEDE2000 divides the lightness difference by at most 1.75, so this mix cannot win.
-                if (predicted.l - target.l).abs() / 1.75 > best.delta_e + EQUAL {
-                    continue;
-                }
+            if best
+                .as_ref()
+                .is_some_and(|b| too_far(*target, predicted, b.delta_e))
+            {
+                continue;
             }
             let delta_e = delta_e(*target, predicted);
             let drops: u8 = ingredients.iter().map(|(_, d)| d).sum();
@@ -183,4 +203,80 @@ pub fn choose(closest: Closest) -> Option<Choice> {
         recommended,
         alternatives,
     })
+}
+
+/// How much further away than the closest recipe a recipe may be when it saves paints.
+pub const SHARING_MARGIN: f64 = 1.5;
+
+/// The recipes that can replace the recommended one so that several targets share paints: the best
+/// one for each set of paints, with the verdict of the closest offered recipe. Closest first.
+pub fn candidates<M: PigmentMixer>(
+    mixer: &M,
+    paints: &[Lab],
+    targets: &[(Lab, &Choice)],
+) -> Vec<Vec<Recipe>> {
+    struct Wish {
+        target: Lab,
+        verdict: Verdict,
+        limit: f64,
+        simpler: f64,
+        found: Vec<Recipe>,
+    }
+    let mut wishes: Vec<Wish> = targets
+        .iter()
+        .map(|(target, choice)| {
+            let closest = |most: usize| {
+                let offered = choice.alternatives.iter().chain([&choice.recommended]);
+                offered
+                    .filter(|r| r.ingredients.len() <= most)
+                    .map(|r| r.delta_e)
+                    .fold(f64::INFINITY, f64::min)
+            };
+            Wish {
+                target: *target,
+                verdict: Verdict::of(closest(MAX_PAINTS)),
+                limit: closest(MAX_PAINTS) + SHARING_MARGIN,
+                simpler: closest(2),
+                found: Vec::new(),
+            }
+        })
+        .collect();
+    each_recipe(mixer, paints, |predicted, ingredients| {
+        for wish in &mut wishes {
+            if too_far(wish.target, predicted, wish.limit) {
+                continue;
+            }
+            let delta_e = delta_e(wish.target, predicted);
+            if delta_e > wish.limit
+                || Verdict::of(delta_e) != wish.verdict
+                || (ingredients.len() > 2 && wish.simpler - delta_e < THIRD_PAINT_MARGIN)
+            {
+                continue;
+            }
+            let recipe = || Recipe {
+                ingredients: ingredients.to_vec(),
+                predicted,
+                delta_e,
+            };
+            // All ratios of a set follow each other, those with fewer drops first.
+            match wish.found.last_mut() {
+                Some(last) if last.paints().eq(ingredients.iter().map(|(p, _)| *p)) => {
+                    if delta_e < last.delta_e - EQUAL {
+                        *last = recipe();
+                    }
+                }
+                _ => wish.found.push(recipe()),
+            }
+        }
+    });
+    wishes
+        .into_iter()
+        .map(|mut wish| {
+            wish.found.sort_by(|a, b| {
+                let by_paints = || a.paints().cmp(b.paints());
+                a.delta_e.total_cmp(&b.delta_e).then_with(by_paints)
+            });
+            wish.found
+        })
+        .collect()
 }

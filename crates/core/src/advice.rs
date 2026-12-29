@@ -40,9 +40,22 @@ pub enum Wanted {
 pub struct Target {
     pub name: String,
     pub wanted: Wanted,
+    /// A paint that only optional targets need is optional to buy.
+    pub optional: bool,
+    /// A paint to buy is compared with this colour, if it differs from the wanted one.
+    pub buy_for: Option<Lab>,
 }
 
 impl Target {
+    pub fn new(name: impl Into<String>, wanted: Wanted) -> Self {
+        Self {
+            name: name.into(),
+            wanted,
+            optional: false,
+            buy_for: None,
+        }
+    }
+
     pub fn lab(&self) -> Option<Lab> {
         match &self.wanted {
             Wanted::Colour(lab) => Some(*lab),
@@ -135,40 +148,25 @@ pub fn answer<M: PigmentMixer>(
     targets: Vec<Target>,
 ) -> Report {
     let owned = || paints.iter().filter(|p| p.owned);
-    let usable: Vec<(&ResolvedPaint, Lab)> = owned()
-        .filter(|p| p.mixable)
-        .filter_map(|p| Some((p, p.lab()?)))
-        .collect();
-    let for_sale: Vec<Candidate<'_>> = paints
-        .iter()
-        .filter(|p| !p.owned && p.mixable && !p.discontinued)
-        .filter_map(|p| {
-            Some(Candidate {
-                paint: p,
-                lab: p.lab()?,
-            })
-        })
-        .collect();
-
-    let labs: Vec<Lab> = usable.iter().map(|(_, lab)| *lab).collect();
+    let stock = Stock::new(paints);
     let to_mix: Vec<Lab> = targets
         .iter()
         .filter(|t| t.unmixable().is_none())
         .filter_map(Target::lab)
         .collect();
-    let mut closest = solver::closest_recipes(mixer, &labs, &to_mix).into_iter();
+    let mut closest = solver::closest_recipes(mixer, &stock.colours(), &to_mix).into_iter();
 
     let mut results: Vec<TargetResult> = targets
         .into_iter()
         .map(|target| match (target.unmixable().cloned(), target.lab()) {
             (None, Some(lab)) => {
                 let choice = closest.next().and_then(solver::choose);
-                mixed_result(target, lab, choice, &usable, &for_sale)
+                mixed_result(target, lab, choice, &stock)
             }
             (paint, _) => unmixable_result(target, paint),
         })
         .collect();
-    let shopping_list = shopping_list(&mut results, &for_sale);
+    let shopping_list = shopping_list(&mut results, &stock);
     for result in &mut results {
         result.confidence = confidence(result);
     }
@@ -180,7 +178,44 @@ pub fn answer<M: PigmentMixer>(
             .cloned()
             .collect(),
         not_mixable: owned().filter(|p| !p.mixable).cloned().collect(),
-        mixable_count: usable.len(),
+        mixable_count: stock.usable.len(),
+    }
+}
+
+/// The paints that recipes can use and those that can be bought.
+pub(crate) struct Stock<'a> {
+    pub usable: Vec<(&'a ResolvedPaint, Lab)>,
+    for_sale: Vec<Candidate<'a>>,
+}
+
+impl<'a> Stock<'a> {
+    pub fn new(paints: &'a [ResolvedPaint]) -> Self {
+        let mixable = paints.iter().filter(|p| p.mixable);
+        let with_colour = mixable.filter_map(|p| Some((p, p.lab()?)));
+        let (usable, others): (Vec<_>, Vec<_>) = with_colour.partition(|(p, _)| p.owned);
+        let for_sale = others.into_iter().filter(|(p, _)| !p.discontinued);
+        Self {
+            usable,
+            for_sale: for_sale
+                .map(|(paint, lab)| Candidate { paint, lab })
+                .collect(),
+        }
+    }
+
+    pub fn colours(&self) -> Vec<Lab> {
+        self.usable.iter().map(|(_, lab)| *lab).collect()
+    }
+
+    pub fn recipe(&self, recipe: solver::Recipe) -> Recipe {
+        let ingredient = |(index, drops): &(usize, u8)| Ingredient {
+            paint: self.usable[*index].0.clone(),
+            drops: *drops,
+        };
+        Recipe {
+            ingredients: recipe.ingredients.iter().map(ingredient).collect(),
+            predicted: recipe.predicted,
+            delta_e: recipe.delta_e,
+        }
     }
 }
 
@@ -199,7 +234,7 @@ impl Candidate<'_> {
     }
 }
 
-fn unmixable_result(target: Target, paint: Option<ResolvedPaint>) -> TargetResult {
+pub(crate) fn unmixable_result(target: Target, paint: Option<ResolvedPaint>) -> TargetResult {
     let advice = match &paint {
         Some(p) if p.owned => Advice::UseOwned,
         Some(p) if p.discontinued => Advice::Discontinued,
@@ -223,43 +258,35 @@ fn unmixable_result(target: Target, paint: Option<ResolvedPaint>) -> TargetResul
     }
 }
 
-fn mixed_result(
+pub(crate) fn mixed_result(
     target: Target,
     lab: Lab,
     choice: Option<solver::Choice>,
-    usable: &[(&ResolvedPaint, Lab)],
-    for_sale: &[Candidate<'_>],
+    stock: &Stock<'_>,
 ) -> TargetResult {
-    let with_paints = |recipe: solver::Recipe| Recipe {
-        ingredients: recipe
-            .ingredients
-            .iter()
-            .map(|(index, drops)| Ingredient {
-                paint: usable[*index].0.clone(),
-                drops: *drops,
-            })
-            .collect(),
-        predicted: recipe.predicted,
-        delta_e: recipe.delta_e,
-    };
     let (recommended, alternatives) = match choice {
         Some(c) => (
-            Some(with_paints(c.recommended)),
-            c.alternatives.into_iter().map(with_paints).collect(),
+            Some(stock.recipe(c.recommended)),
+            c.alternatives
+                .into_iter()
+                .map(|r| stock.recipe(r))
+                .collect(),
         ),
         None => (None, Vec::new()),
     };
     let mix_error = recommended.as_ref().map_or(f64::INFINITY, |r| r.delta_e);
     let verdict = Verdict::of(mix_error);
-    let better = for_sale
+    let (buy_for, distance) = bought_for(&target, recommended.as_ref()).unwrap_or((lab, mix_error));
+    let better = stock
+        .for_sale
         .iter()
-        .map(|c| c.suggest(lab))
+        .map(|c| c.suggest(buy_for))
         .min_by(|a, b| a.delta_e.total_cmp(&b.delta_e))
-        .filter(|s| mix_error - s.delta_e >= THIRD_PAINT_MARGIN);
+        .filter(|s| distance - s.delta_e >= THIRD_PAINT_MARGIN && s.delta_e <= NEAR_LIMIT);
     let (advice, suggested) = match verdict {
-        Verdict::Close => (Advice::Mix, None),
+        Verdict::Close => (Advice::Mix, better.filter(|_| target.buy_for.is_some())),
         Verdict::Near => (Advice::UsableMix, better),
-        Verdict::OutOfReach => match better.filter(|s| s.delta_e <= NEAR_LIMIT) {
+        Verdict::OutOfReach => match better {
             Some(paint) => (Advice::Buy, Some(paint)),
             None => (Advice::NotReachable, None),
         },
@@ -280,7 +307,17 @@ fn mixed_result(
     }
 }
 
-fn confidence(result: &TargetResult) -> Option<Confidence> {
+/// The colour that a paint is bought for, and how far the recipe is from it.
+fn bought_for(target: &Target, recipe: Option<&Recipe>) -> Option<(Lab, f64)> {
+    let lab = target.buy_for.or(target.lab())?;
+    let distance = recipe.map_or(f64::INFINITY, |r| match target.buy_for {
+        Some(_) => delta_e(lab, r.predicted),
+        None => r.delta_e,
+    });
+    Some((lab, distance))
+}
+
+pub(crate) fn confidence(result: &TargetResult) -> Option<Confidence> {
     result.verdict?;
     let recipes = result.recommended.iter().chain(&result.alternatives);
     let mut paints: Vec<&ResolvedPaint> = recipes
@@ -311,18 +348,16 @@ struct Gap {
 }
 
 /// Collects the paints to buy, and points each result at the paint that is on the list.
-fn shopping_list(results: &mut [TargetResult], for_sale: &[Candidate<'_>]) -> ShoppingList {
+pub(crate) fn shopping_list(results: &mut [TargetResult], stock: &Stock<'_>) -> ShoppingList {
+    let for_sale = &stock.for_sale;
+    let must_buy = |r: &TargetResult| r.advice == Advice::Buy && !r.target.optional;
     let gaps: Vec<Gap> = results
         .iter()
         .enumerate()
         .filter_map(|(index, result)| {
-            let lab = result.target.lab()?;
+            let (lab, mix_error) = bought_for(&result.target, result.recommended.as_ref())?;
             result.verdict?;
             let closest = result.suggested.as_ref()?.delta_e;
-            let mix_error = result
-                .recommended
-                .as_ref()
-                .map_or(f64::INFINITY, |r| r.delta_e);
             let limit = NEAR_LIMIT
                 .min(closest + THIRD_PAINT_MARGIN)
                 .min(mix_error - THIRD_PAINT_MARGIN);
@@ -336,9 +371,8 @@ fn shopping_list(results: &mut [TargetResult], for_sale: &[Candidate<'_>]) -> Sh
             })
         })
         .collect();
-    let (needed, optional): (Vec<_>, Vec<_>) = gaps
-        .into_iter()
-        .partition(|g| results[g.result].advice == Advice::Buy);
+    let (needed, optional): (Vec<_>, Vec<_>) =
+        gaps.into_iter().partition(|g| must_buy(&results[g.result]));
 
     let bought = fewest_paints(&needed.iter().map(|g| g.errors.clone()).collect::<Vec<_>>());
     let mut list = ShoppingList::default();
@@ -355,7 +389,7 @@ fn shopping_list(results: &mut [TargetResult], for_sale: &[Candidate<'_>]) -> Sh
         let Some(suggested) = &result.suggested else {
             continue;
         };
-        let is_needed = result.advice == Advice::Buy
+        let is_needed = must_buy(result)
             || bought
                 .iter()
                 .any(|c| same(for_sale[*c].paint, &suggested.paint));

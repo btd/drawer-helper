@@ -707,10 +707,7 @@ fn recipe_find(store: &ShelfStore, input: RecipeFindInput) -> Result<Answer, Str
     for (index, target) in input.targets.into_iter().enumerate() {
         let name = target.name.clone().filter(|n| !n.trim().is_empty());
         match read_target(target, &paints) {
-            Ok((wanted, label)) => targets.push(Target {
-                name: name.unwrap_or(label),
-                wanted,
-            }),
+            Ok((wanted, label)) => targets.push(Target::new(name.unwrap_or(label), wanted)),
             Err(message) => {
                 errors.push((
                     name.unwrap_or_else(|| format!("target {}", index + 1)),

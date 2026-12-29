@@ -30,10 +30,10 @@ and not on a compile error.
 
 **Purpose**: changes to shared code. `recipe_find` must behave exactly as before.
 
-- [ ] T002 [P] Write tests in `crates/core/tests/shopping.rs` for optional targets: an optional target alone puts its paint under optional, a needed target with the same paint makes it needed once with both names, and a report without optional targets is unchanged
-- [ ] T003 Add an optional mark to `Target` in `crates/core/src/advice.rs` and use it in the shopping list; existing tests in `crates/core/tests/advice.rs` and `crates/core/tests/shopping.rs` pass unchanged
-- [ ] T004 [P] Write tests in `crates/core/tests/solver.rs` for candidates of a target: same verdict as the closest recipe, just inside and outside the margin of 1.5, best ratio per paint set, no 3-paint set that does not beat the simpler recipe by the margin of the constitution, and drop rules
-- [ ] T005 Implement collecting candidates in `crates/core/src/solver.rs`, following research.md section 5
+- [X] T002 [P] Write tests in `crates/core/tests/shopping.rs` for optional targets: an optional target alone puts its paint under optional, a needed target with the same paint makes it needed once with both names, and a report without optional targets is unchanged
+- [X] T003 Add an optional mark to `Target` in `crates/core/src/advice.rs` and use it in the shopping list; existing tests in `crates/core/tests/advice.rs` and `crates/core/tests/shopping.rs` pass unchanged
+- [X] T004 [P] Write tests in `crates/core/tests/solver.rs` for candidates of a target: same verdict as the closest recipe, just inside and outside the margin of 1.5, best ratio per paint set, no 3-paint set that does not beat the simpler recipe by the margin of the constitution, and drop rules
+- [X] T005 Implement collecting candidates in `crates/core/src/solver.rs`, following research.md section 5
 
 **Checkpoint**: nothing has changed for the user.
 

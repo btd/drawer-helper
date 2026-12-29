@@ -51,10 +51,7 @@ impl PigmentMixer for NoMixing {
 }
 
 fn ask(paints: &[ResolvedPaint], wanted: Wanted) -> TargetResult {
-    let target = Target {
-        name: "cloak".into(),
-        wanted,
-    };
+    let target = Target::new("cloak", wanted);
     let Report { mut results, .. } = answer(&NoMixing, paints, vec![target]);
     results.remove(0)
 }
@@ -177,10 +174,7 @@ fn asking_for_an_owned_colour_recommends_one_paint() {
     // 72.001 and 70.951 are both pure white.
     let paints = paints_with(&[&SHELF[..], &["70.951"]].concat());
     for own in paints.iter().filter(|p| p.owned && p.mixable) {
-        let target = Target {
-            name: "x".into(),
-            wanted: Wanted::Paint(own.clone()),
-        };
+        let target = Target::new("x", Wanted::Paint(own.clone()));
         let report = answer(&paint_core::mixer::KubelkaMunk, &paints, vec![target]);
         let recipe = report.results[0].recommended.as_ref().unwrap();
         assert_eq!(recipe.ingredients.len(), 1);
@@ -195,10 +189,7 @@ fn every_answer_follows_the_rules() {
     let targets = test_colours()
         .into_iter()
         .enumerate()
-        .map(|(n, rgb)| Target {
-            name: n.to_string(),
-            wanted: Wanted::Colour(lab(rgb)),
-        });
+        .map(|(n, rgb)| Target::new(n.to_string(), Wanted::Colour(lab(rgb))));
     // One at a time, so no paint stands in for another.
     for target in targets {
         let report = answer(&paint_core::mixer::KubelkaMunk, &paints, vec![target]);

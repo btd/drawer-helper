@@ -11,10 +11,9 @@ use paint_core::{
 };
 
 fn ask(paints: &[ResolvedPaint], targets: &[(&str, Lab)]) -> Vec<TargetResult> {
-    let targets = targets.iter().map(|(name, lab)| Target {
-        name: (*name).into(),
-        wanted: Wanted::Colour(*lab),
-    });
+    let targets = targets
+        .iter()
+        .map(|(name, lab)| Target::new(*name, Wanted::Colour(*lab)));
     answer(&KubelkaMunk, paints, targets.collect()).results
 }
 
@@ -121,10 +120,7 @@ fn a_target_without_a_colour_has_no_image() {
     let paints = paints_with(&[]);
     let varnish = paints.iter().find(|p| p.code == "70.510").unwrap().clone();
     assert!(varnish.colour().is_none());
-    let target = Target {
-        name: "varnish".into(),
-        wanted: Wanted::Paint(varnish),
-    };
+    let target = Target::new("varnish", Wanted::Paint(varnish));
     let results = answer(&KubelkaMunk, &paints, vec![target]).results;
     assert!(comparison_svg(&results[0]).is_none());
     assert!(overview_svg(&results).is_none());

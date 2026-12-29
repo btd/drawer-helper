@@ -38,9 +38,11 @@ fn ask(shop: &[(&str, f64)], targets: &[f64]) -> Report {
         shop.iter()
             .map(|(code, l)| paint(code, [*l, 0.0, 0.0], false)),
     );
-    let targets = targets.iter().map(|l| Target {
-        name: format!("t{l}"),
-        wanted: Wanted::Colour(Colour::Lab([*l, 0.0, 0.0]).lab()),
+    let targets = targets.iter().map(|l| {
+        Target::new(
+            format!("t{l}"),
+            Wanted::Colour(Colour::Lab([*l, 0.0, 0.0]).lab()),
+        )
     });
     answer(&KubelkaMunk, &paints, targets.collect())
 }
@@ -121,10 +123,9 @@ fn unmixable_targets_are_needed_unless_owned_or_discontinued() {
         metallic("steel", true, false),
         metallic("old", false, true),
     ];
-    let targets = paints.iter().map(|p| Target {
-        name: p.code.clone(),
-        wanted: Wanted::Paint(p.clone()),
-    });
+    let targets = paints
+        .iter()
+        .map(|p| Target::new(p.code.clone(), Wanted::Paint(p.clone())));
     let report = answer(&KubelkaMunk, &paints, targets.collect());
     assert_eq!(
         listed(&report.shopping_list.needed),
@@ -145,10 +146,7 @@ fn a_needed_paint_replaces_an_optional_one() {
         paint("near", red(40.0), false),
         paint("both", red(39.0), false),
     ];
-    let target = |name: &str, l: f64| Target {
-        name: name.into(),
-        wanted: Wanted::Colour(Colour::Lab(red(l)).lab()),
-    };
+    let target = |name: &str, l: f64| Target::new(name, Wanted::Colour(Colour::Lab(red(l)).lab()));
     let optional_only = answer(&KubelkaMunk, &paints, vec![target("usable", 40.0)]);
     assert_eq!(optional_only.results[0].advice, Advice::UsableMix);
     assert_eq!(
@@ -198,4 +196,56 @@ fn many_targets_are_answered_quickly() {
         .map(|l| l.targets.len())
         .sum();
     assert_eq!(total, targets.len());
+}
+
+#[test]
+fn paints_for_optional_targets_are_optional_until_another_target_needs_them() {
+    let paints = [
+        paint("black", [0.0, 0.0, 0.0], true),
+        paint("a", [60.0, 0.0, 0.0], false),
+        paint("b", [90.0, 0.0, 0.0], false),
+    ];
+    let target = |name: &str, l: f64, optional: bool| Target {
+        optional,
+        ..Target::new(name, Wanted::Colour(Colour::Lab([l, 0.0, 0.0]).lab()))
+    };
+    let list = |targets| answer(&KubelkaMunk, &paints, targets).shopping_list;
+
+    let alone = list(vec![target("shadow", 60.0, true)]);
+    assert!(alone.needed.is_empty());
+    assert_eq!(listed(&alone.optional), [("a".into(), names(&["shadow"]))]);
+
+    let both = list(vec![
+        target("shadow", 60.0, true),
+        target("base", 60.5, false),
+        target("highlight", 90.0, true),
+    ]);
+    assert_eq!(
+        listed(&both.needed),
+        [("a".into(), names(&["shadow", "base"]))]
+    );
+    assert_eq!(
+        listed(&both.optional),
+        [("b".into(), names(&["highlight"]))]
+    );
+}
+
+#[test]
+fn a_paint_is_compared_with_the_colour_it_is_bought_for() {
+    let paints = [
+        paint("own", [50.0, 20.0, 0.0], true),
+        paint("vivid", [50.0, 60.0, 0.0], false),
+    ];
+    let lab = |a: f64| Colour::Lab([50.0, a, 0.0]).lab();
+    let target = Target {
+        buy_for: Some(lab(60.0)),
+        ..Target::new("glow", Wanted::Colour(lab(20.0)))
+    };
+    let report = answer(&KubelkaMunk, &paints, vec![target]);
+    assert_eq!(report.results[0].advice, Advice::Mix);
+    assert!(report.shopping_list.needed.is_empty());
+    assert_eq!(
+        listed(&report.shopping_list.optional),
+        [("vivid".into(), names(&["glow"]))]
+    );
 }
