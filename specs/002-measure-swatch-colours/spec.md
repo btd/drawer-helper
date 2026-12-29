@@ -9,6 +9,15 @@
 **Input**: User description: "measure paint colours from swatch photos. Precise colours are not needed now,
 the software is; the user will add more and more photos over time, so measured colours improve gradually."
 
+## Clarifications
+
+### Session 2026-12-29
+
+- Q: When several swatch photos are sent together, are they confirmed all at once or one at a time? → A: Not
+  fixed by the tool; the user and the agent decide.
+- Q: What happens when a photo has nothing of known neutral colour in it? → A: Nothing special. The user and
+  the agent decide, and mistakes are expected, so everything saved can be corrected later.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Get measured colours from one photo (Priority: P1)
@@ -80,10 +89,12 @@ it had from the other photo alone.
 
 ---
 
-### User Story 4 - Correct a reference later (Priority: P4)
+### User Story 4 - Correct mistakes later (Priority: P4)
 
 The colour of a reference may only be known roughly at first, for example from a chart. When the user learns a
 better value, they set it once and all saved readings that used it are corrected, without new photos.
+
+A misread code or wrong tile is corrected by saving the photo again.
 
 **Why this priority**: it lets the user start now with an uncertain reference and lose nothing.
 
@@ -94,11 +105,15 @@ measured against it change without a photo being sent again.
 
 1. **Given** saved readings that used a primer as reference, **When** the user sets a lighter colour for it,
    **Then** the measured colours based on it become lighter.
+2. **Given** a saved photo in which one code was misread, **When** it is saved again with the right code,
+   **Then** the wrong paint loses that reading and the right paint gets it.
 
 ### Edge Cases
 
-- **No reference in the photo**: nothing is measured. The user is told what can serve as one: any neutral
-  area of known colour, such as a primed tile, a grey card or a painted grey tile.
+- **Nothing of known neutral colour in the photo**: the user and the agent decide. They can pick something that
+  looks neutral, such as the bare card or paper, and estimate its colour, or skip the photo.
+- **Something wrong was saved**, such as a misread code, position or reference: saving the photo again with the
+  correction replaces everything saved from it, so nothing stays with the wrong paint.
 - **It is unclear what the reference is**: the agent asks once, together with its other questions.
 - **Reference area or paint tile is overexposed or almost black in the photo**: that tile is not measured, and
   the reason is given.
@@ -155,7 +170,7 @@ The user recognises a wrong tile or code in the picture. They never enter coordi
 | See how well a paint is known | Tool `swatch_list`: "List readings by paint or photo" | Optional paint or photo | Readings, spread, measured and chart colour |
 | Remove a reading or a photo | Tool `swatch_remove`: "Remove saved readings" | Photo, optionally one paint | Per paint, the colour before and after |
 | Correct a reference paint | Existing tool `shelf_update` | The paint and its colour | The paint before and after, and how many others changed |
-| Do all this from a photo | Skill `measure-swatches` in the Claude plugin | Photo, then one confirmation | The steps above |
+| Do all this from a photo | Skill `measure-swatches` in the Claude plugin | One or more photos, then confirmation | The steps above |
 
 The agent finds the tiles and reads the handwriting. The tool measures the colours, because an agent's
 own estimate of a colour is not reliable. There is no desktop interface in this feature.
@@ -166,20 +181,23 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
 
 **Measuring**
 
-- **FR-001**: The user MUST be able to measure several paints from one photo file through an agent.
+- **FR-001**: The user MUST be able to measure several paints from one photo file through an agent. Each
+  photo is measured and saved on its own, so several photos can be confirmed together or one by one, as the
+  user and the agent prefer.
 - **FR-002**: The tool MUST take each colour from the photo itself, at the tile positions given. It MUST NOT
   use a colour estimated by the agent.
 - **FR-003**: Each tile's colour MUST be one representative value that small flaws, such as scratches or
   dust, do not change noticeably.
-- **FR-004**: Colours MUST be corrected for brightness and colour cast using at least one area of known
-  neutral colour in the same photo. Without one, nothing is measured.
-- **FR-005**: The reference MUST be chosen per photo: any known paint, or any other object given with its
-  colour value. No paint, vendor or card layout MUST be built in as the reference. For a paint, its
+- **FR-004**: Colours MUST be corrected for brightness and colour cast using at least one neutral
+  area in the same photo, whose colour is known or estimated. The tool MUST NOT choose one by itself. A call
+  without one is an error that says what can serve as reference.
+- **FR-005**: The reference MUST be chosen per photo: any known paint, or anything else neutral given
+  with its colour value, which may be marked as an estimate. No paint, vendor or card layout MUST be built in as the reference. For a paint, its
   measured colour is used if set, otherwise its chart colour. The reference of the last saved photo MUST be
   available, so that the agent can propose it. A clearly coloured reference MUST be refused with the reason.
 - **FR-006**: With several reference areas, the correction MUST account for light changing across the card.
 - **FR-007**: Overexposed or too dark tiles MUST be left out with a reason. Uneven tiles, uneven light and
-  a reference known only by its chart colour MUST each give a warning.
+  a reference whose colour is estimated or comes only from a chart MUST each give a warning.
 - **FR-008**: Paints of every product type MUST be measurable. For types whose look one colour cannot
   describe, such as metallics and washes, the result MUST say so. Which types recipes may use does not change.
 - **FR-009**: A problem with one tile MUST NOT prevent results for the others.
@@ -192,11 +210,12 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
   ambiguous codes MUST be shown as unsure and MUST NOT be saved until settled.
 - **FR-013**: Saving MUST NOT change chart colours or whether a paint is owned.
 - **FR-014**: Each saved reading MUST keep the uncorrected tile colour, the uncorrected reference colours,
-  the reference paint, the photo's file name and the date, so that it can be corrected again later.
+  the reference and its colour if it is not a paint, the photo's file name and the date, so that it can be corrected again later.
 - **FR-015**: Readings MUST be stored in local, readable files. The photo MUST NOT be copied, changed or
   sent anywhere by the tool.
-- **FR-016**: The same photo MUST be recognised when sent again, and MUST NOT add a second reading for a
-  paint. Saving it again replaces its earlier reading.
+- **FR-016**: The same photo MUST be recognised when sent again, and MUST NOT be counted twice.
+  Saving it again MUST replace everything saved from it before, and the result MUST name readings that are
+  gone.
 - **FR-017**: Edits MUST NOT lose changes made elsewhere, and a failed save MUST leave earlier data intact.
 
 **Combining readings**
@@ -222,7 +241,8 @@ own estimate of a colour is not reliable. There is no desktop interface in this 
 
 - **Swatch photo**: a picture of one or more cards, recognised by its content, with file name and date.
 - **Tile**: a painted area in the photo, with its position and paint.
-- **Reference**: a neutral area of known colour in the photo: a paint, or another object with a colour value.
+- **Reference**: a neutral area in the photo whose colour is known or estimated: a paint, or anything else with
+  a colour value.
 - **Reading**: what one photo says about one paint, before correction, with the reference it depends on.
 - **Measured colour**: the colour of a paint given by hand, or worked out from its readings. Kept apart from
   the chart colour.
