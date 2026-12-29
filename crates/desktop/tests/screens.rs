@@ -231,8 +231,11 @@ impl Faults {
                     fault(format!("has a frame with a contrast of {frame:.1}"));
                 }
             }
-            // One digit fills its width.
-            if role == Some(Role::Label) && label.chars().count() > 2 {
+            // One digit fills its width, and a wrapped path with a random name sometimes does.
+            let is_random = label.contains(&*std::env::temp_dir().to_string_lossy());
+            // In some fonts, an f leans over its width.
+            let may_touch = is_random || label.ends_with('f') || label.chars().count() <= 2;
+            if role == Some(Role::Label) && !may_touch {
                 let edge = best_contrast(area(right - 1.0, top, right, bottom));
                 if edge > 2.0 {
                     fault("is cut off at the right".into());
@@ -261,9 +264,15 @@ fn main() {
         .map(PathBuf::from)
         .find(|p| p.is_dir());
     let knight = common::knight();
+    let mut marked = None;
     let data = given.unwrap_or_else(|| {
         let stored = knight.save();
-        common::mark(&knight, &stored, "cloak");
+        let stored = common::mark(&knight, &stored, "cloak");
+        common::change(&knight, &stored, |project| {
+            let steps = &mut project.areas[1].steps;
+            steps[0].optional = true;
+        });
+        marked = Some(stored.folder());
         knight.save_simple("Dragon");
         common::data(&knight)
     });
@@ -291,6 +300,18 @@ fn main() {
             camera.save(&shot, &name("project"));
             camera.update(&shot, |desk, window, cx| desk.choose_area(1, window, cx));
             camera.save(&shot, &name("project-other-area"));
+            if let Some(marked) = &marked {
+                for (area, what) in [(0, "steps-done"), (1, "steps-optional")] {
+                    camera.update(&shot, |desk, window, cx| {
+                        desk.open_project(marked, window, cx);
+                        desk.choose_area(area, window, cx);
+                    });
+                    camera.save(&shot, &name(what));
+                }
+                camera.update(&shot, |desk, window, cx| {
+                    desk.open_project(&folder, window, cx)
+                });
+            }
             camera.update(&shot, |desk, window, cx| desk.open_shelf(window, cx));
             camera.save(&shot, &name("shelf"));
             camera.update(&shot, |desk, _, cx| {

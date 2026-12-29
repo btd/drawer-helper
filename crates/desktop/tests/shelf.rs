@@ -219,3 +219,33 @@ fn the_keyboard_brings_hidden_paints_into_view(cx: &mut TestAppContext) {
     assert!(bounds.bottom() <= gpui_kit::px(600.0), "{bounds:?}");
     assert!(screen.find(cx, "paint-Vallejo-72.001").bounds().top() < start.top());
 }
+
+#[gpui_kit::test]
+fn an_opened_paint_stays_in_view(cx: &mut TestAppContext) {
+    let knight = knight();
+    let codes: Vec<String> = (1..=24).map(|n| format!("72.{n:03}")).collect();
+    own(
+        &knight,
+        &codes.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let height = gpui_kit::px(600.0);
+    let screen = start_in(cx, &data(&knight), "en", (1440.0, 600.0));
+    screen.refresh(cx);
+    screen.press(cx, FIND);
+    screen.wait_for(cx, "Magic Blue");
+    let places = codes.iter().map(|code| format!("paint-Vallejo-{code}"));
+    let lowest = places
+        .filter(|id| screen.find(cx, id).bounds().bottom() <= height)
+        .last()
+        .expect("a card is in view");
+    let before = screen.find(cx, &lowest).bounds();
+    screen.click(cx, &lowest);
+    screen.settle(cx);
+    screen.refresh(cx);
+    let after = screen.find(cx, &lowest).bounds();
+    assert!(
+        after.size.width != before.size.width,
+        "the list is as wide as before"
+    );
+    assert!(after.bottom() <= height, "{after:?}");
+}

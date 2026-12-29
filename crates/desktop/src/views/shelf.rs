@@ -255,7 +255,11 @@ impl Desk {
             })
             .child(look::sample(&self.words, paint.lab(), look::SAMPLE_SMALL))
             .child(look::paint_line(&self.words, paint, None).flex_1())
-            .on_click(cx.listener(move |desk, _, _, cx| desk.open_paint(id.clone(), cx)));
+            .on_click(cx.listener(move |desk, _, _, cx| {
+                // The page beside the list makes it narrower, which moves the cards.
+                look::follow_focus();
+                desk.open_paint(id.clone(), cx);
+            }));
         row()
             .flex_1()
             .min_w(px(CARD))

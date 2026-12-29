@@ -1,7 +1,8 @@
 # Paint Helper
 
 Finds out how to mix a colour from the miniature paints you own, and says when buying a paint makes more
-sense. You talk to an agent such as Claude; the agent uses this program.
+sense. You talk to an agent such as Claude, which uses this program, or you use its window. Both work on the same
+data at the same time.
 
 - "How do I mix #2F6F73?" gives a recipe in whole drops, with a picture.
 - "Plan these: cloak #2F6F73, trim #C9A227" gives a shopping list and a recipe per colour.
@@ -27,12 +28,15 @@ claude plugin install paint-helper@paint-helper-local
 
 Start a new Claude session. To update the program, run the first command again.
 
-- **Windows and WSL**: add `--no-default-features` to the first command. The window is not ready there yet, the
-  agent works.
 - **Windows**: use the same commands in PowerShell, or build the program on macOS (below) and set
-  `PAINT_HELPER_BIN` to the full path of `paint-helper.exe`.
+  `PAINT_HELPER_BIN` to the full path of `paint-helper.exe`. The window builds for Windows, but nobody has started it
+  there yet. The agent's access does not depend on it.
 - **WSL**: set `PAINT_HELPER_BIN=/mnt/c/path/to/paint-helper.exe`, so that Windows and WSL use the same shelf.
   A Linux program in WSL would keep a second shelf.
+- **Building on WSL or Linux**: first install `build-essential pkg-config libfontconfig-dev libxkbcommon-dev
+  libxkbcommon-x11-dev`. The window also needs `mesa-vulkan-drivers`, and an XDG desktop portal such as
+  `xdg-desktop-portal-gtk` to choose photos. Without a window, add `--no-default-features` to the first command; none
+  of these packages is needed then.
 - **Another agent**: start `paint-helper mcp` as an MCP server over stdio. The photo skill is part of the
   Claude plugin.
 
@@ -42,6 +46,24 @@ Build for Linux and Windows on macOS, after `brew install mingw-w64`:
 cargo build --release -p paint-helper --target x86_64-unknown-linux-musl --no-default-features
 cargo build --release -p paint-helper --target x86_64-pc-windows-gnu
 ```
+
+## The window
+
+`paint-helper` opens it. On Windows and macOS, a double-click does the same.
+
+- **Projects**: choose one, then an area in the list or on the picture. You see only the recipes of this area, from dark
+  to light. Plans are made and steps are marked by the agent; the window shows it within 2 seconds.
+- **Shelf**: type a name, a code or a type. Enter adds the paint that matches. A paint you do not own shows how to mix it
+  and whether buying it makes more sense.
+- **Refine colours with a photo**: click something neutral, then each swatch, and save. This gives the same colours as
+  the agent.
+
+Everything works with the keyboard alone: Tab, Enter, the arrow keys, Escape to go back, and Ctrl+F (Cmd+F on macOS) to
+search the shelf.
+
+The window is in English or Russian. The choice is at the bottom of the projects and the shelf. To add a language, copy
+`crates/desktop/texts/en.ftl` to `<code>.ftl`, translate it, and add it to `LANGUAGES` in `crates/desktop/src/words.rs`.
+`cargo test -p paint-desktop` then finds missing texts and texts that do not fit.
 
 ## Measuring swatches
 
@@ -84,7 +106,8 @@ The colours include the light in the picture. The plan stays in the conversation
 Your paints are in `paint-helper/shelf.json` in your home folder, and readings from photos in
 `swatches.json` next to it. Swatch photos are not copied. Each project has a folder in `paint-helper/projects`, with
 `project.json` and copies of its pictures. Copy the whole `paint-helper` folder to back everything up. You can edit the
-JSON files by hand; the next request uses the change. `--data-dir <folder>` uses another folder. Nothing is sent
+JSON files by hand; the next request uses the change. `desktop.json` only remembers the language, the last project and
+the place of the window. `--data-dir <folder>` uses another folder. Nothing is sent
 anywhere by the program itself.
 
 ## Development
@@ -92,7 +115,9 @@ anywhere by the program itself.
 Checks and a walk-through are in
 the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 [swatches](specs/002-measure-swatch-colours/quickstart.md),
-[plans](specs/003-plan-from-reference/quickstart.md) and
-[projects](specs/004-save-paint-projects/quickstart.md). `crates/core` has the rules, `crates/paint-helper`
-the program. How to rebuild `data/catalogue/vallejo.json` is at the top of
+[plans](specs/003-plan-from-reference/quickstart.md),
+[projects](specs/004-save-paint-projects/quickstart.md) and
+the [window](specs/005-desktop-painting-desk/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
+`crates/paint-helper` the program and the agent's access. After an update of `gpui-kit`, run
+`crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.

@@ -283,8 +283,8 @@ change what is on screen.
 - **FR-018**: The shelf MUST show all owned paints in groups by type, ordered by code, each group with its number.
 - **FR-019**: The search MUST find paints whose name, code, manufacturer, range or type contain all typed words. It MUST show owned paints first, then those of
   the catalogue that are not owned. If not all are shown, it MUST say how many there are.
-- **FR-020**: The user MUST be able to add a paint of the catalogue with one press or with Enter if it is the only one that is not owned. The search MUST
-  then be ready for the next paint.
+- **FR-020**: The user MUST be able to add a paint of the catalogue with one press or with Enter if it is the only one that is not owned. If
+  the only match is owned already, Enter MUST say so. The search MUST then be ready for the next paint.
 - **FR-021**: The user MUST be able to add a paint that is not in the catalogue. The app MUST ask for what is missing by the same rules as for the
   agent.
 - **FR-022**: The user MUST be able to remove an owned paint and to undo that with one press. Its details and measured colours MUST be kept.

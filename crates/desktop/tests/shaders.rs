@@ -33,7 +33,7 @@ fn all_shaders_are_there() {
 #[test]
 fn shaders_are_made_from_the_locked_gpui() {
     let output = Command::new(env!("CARGO"))
-        .args(["metadata", "--format-version", "1", "--locked", "--offline"])
+        .args(["metadata", "--format-version", "1", "--locked"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap();

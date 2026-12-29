@@ -209,6 +209,9 @@ fn projects(texts: &mut Texts) {
     }
     for name in ["elf", "n"] {
         let found = knight.store.find(name).unwrap_err();
+        // The newest project comes first, and both may be saved within one second.
+        let found = found.to_string();
+        let found = found.replace(r#""dragon", "Knight""#, r#""Knight", "dragon""#);
         texts.add(&format!("find {name}"), found);
     }
 }

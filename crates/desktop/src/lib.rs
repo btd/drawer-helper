@@ -462,10 +462,18 @@ impl Desk {
 
     fn add_only_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let found = self.state.found(|kind| self.words.product_type(kind));
-        if let Some([paint]) = found.as_ref().map(|f| f.not_owned.as_slice()) {
-            let paint = PaintId::of(paint);
-            self.add(&paint, window, cx);
+        let Some(found) = found else { return };
+        if self.state.shelf.query.trim().is_empty() {
+            return;
         }
+        let owned: Vec<_> = found.groups.iter().flat_map(|(_, paints)| paints).collect();
+        let only = match (owned.as_slice(), found.not_owned.as_slice()) {
+            (_, [paint]) => PaintId::of(paint),
+            // It is only said to be owned already, and the search is ready for the next.
+            ([paint], []) => PaintId::of(paint),
+            _ => return,
+        };
+        self.add(&only, window, cx);
     }
 
     pub fn add(&mut self, paint: &PaintId, _: &mut Window, cx: &mut Context<Self>) {

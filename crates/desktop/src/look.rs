@@ -8,7 +8,10 @@ use std::{
 use gpui_kit::{
     App, Bounds, Div, Entity, FocusHandle, Focusable as _, FontWeight, PathBuilder, Pixels, Rgba,
     Role, ScrollHandle, SharedString, Stateful, TestSupportExt as _, Window, canvas,
-    component::input::{Input, InputState},
+    component::{
+        input::{Input, InputState},
+        scroll::{Scrollbar, ScrollbarMode},
+    },
     div, point,
     prelude::*,
     px, rgb,
@@ -81,7 +84,7 @@ fn followed(focus: FocusHandle) -> impl IntoElement + use<> {
     canvas(report, |_, (), _, _| ()).absolute().inset_0()
 }
 
-/// Scrolls vertically, and follows the focus.
+/// Scrolls vertically, follows the focus, and has a bar whenever there is more than fits.
 pub fn scroller(id: &'static str, handle: &ScrollHandle, content: impl IntoElement) -> Div {
     const SPACE: Pixels = px(8.0);
     let own = handle.clone();
@@ -117,6 +120,18 @@ pub fn scroller(id: &'static str, handle: &ScrollHandle, content: impl IntoEleme
                 .child(content),
         )
         .child(canvas(follow, |_, (), _, _| ()).absolute().size_0())
+        .child(
+            div().absolute().inset_0().child(
+                Scrollbar::vertical(handle)
+                    .id(SharedString::from(format!("{id}-bar")))
+                    .mode(ScrollbarMode::Always)
+                    .styles(|bar| {
+                        bar.thumb(|s| s.bg(grey(FRAME)).radius(px(3.0)))
+                            .thumb_hover(|s| s.bg(grey(DIM)).radius(px(3.0)))
+                            .thumb_active(|s| s.bg(grey(TEXT)).radius(px(3.0)))
+                    }),
+            ),
+        )
 }
 
 /// Numbers the texts of a picture of the window anew. Call it before drawing.

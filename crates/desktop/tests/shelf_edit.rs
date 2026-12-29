@@ -35,6 +35,24 @@ fn paints_are_added_one_after_the_other_with_enter(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn enter_on_an_owned_paint_says_so_and_waits_for_the_next(cx: &mut TestAppContext) {
+    let knight = knight();
+    let data = data(&knight);
+    let before = fs::read(data.join("shelf.json")).unwrap();
+    let screen = shelf(cx, &data);
+    screen.input(cx, "72.040");
+    screen.press(cx, "enter");
+    screen.wait_until(cx, "saying so", |s, cx| {
+        s.mentions(cx, "was already on your shelf.")
+    });
+    assert_eq!(fs::read(data.join("shelf.json")).unwrap(), before);
+    screen.input(cx, "72.002");
+    screen.press(cx, "enter");
+    screen.wait_until(cx, "the next", |s, cx| s.mentions(cx, "is on your shelf."));
+    assert!(paint(&data, "72.002").owned);
+}
+
+#[gpui_kit::test]
 fn a_paint_is_added_with_its_button(cx: &mut TestAppContext) {
     let knight = knight();
     let data = data(&knight);

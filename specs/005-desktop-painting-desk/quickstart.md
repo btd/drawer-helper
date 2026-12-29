@@ -8,11 +8,11 @@ cargo clippy --all-targets -- -D warnings
 cargo clippy -p paint-helper --no-default-features -- -D warnings
 cargo test
 cargo test -p paint-helper --no-default-features
-cargo test --release -p paint-core -p paint-desktop --test performance -- --ignored
+cargo test --release -p paint-core -p paint-desktop --test performance -- --include-ignored
 cargo build --release
-cargo build --release --target x86_64-pc-windows-gnu            # with app: needs crates/desktop/shaders
-cargo build --release --target x86_64-pc-windows-gnu --no-default-features
-cargo build --release --target x86_64-unknown-linux-musl --no-default-features
+cargo build --release -p paint-helper --target x86_64-pc-windows-gnu            # with app: needs crates/desktop/shaders
+cargo build --release -p paint-helper --target x86_64-pc-windows-gnu --no-default-features
+cargo build --release -p paint-helper --target x86_64-unknown-linux-musl --no-default-features
 ```
 
 Expected: all pass. The performance tests cover SC-001 and SC-004. The tests save a picture of every screen in both languages and the test language to
