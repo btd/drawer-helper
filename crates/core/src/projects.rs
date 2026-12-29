@@ -1,0 +1,599 @@
+//! Folders of saved projects: one readable JSON file and copies of the pictures in each. Knows
+//! nothing about recipes.
+
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    file::DataFile,
+    photo::{Picture, sha256},
+    plan::{Labelled, Pictures, same_name},
+    project::{Project, ProjectPicture, Shelf, StepAt, check_name, group, today},
+};
+
+pub use crate::file::DataError;
+
+const LONGEST_SLUG: usize = 40;
+
+/// A project as it was read.
+#[derive(Clone, Debug)]
+pub struct Stored {
+    pub project: Project,
+    /// Changes with every change of the file, also one by hand.
+    pub revision: String,
+    folder: PathBuf,
+}
+
+#[derive(Clone, Debug)]
+pub struct Damaged {
+    pub file: String,
+    pub problem: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Listing {
+    /// Unfinished projects first, then the last changed first.
+    pub projects: Vec<Stored>,
+    pub damaged: Vec<Damaged>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Deleted {
+    pub name: String,
+    pub pictures: usize,
+    /// Files that the program did not put there.
+    pub left: Vec<String>,
+}
+
+/// What a project with the same name must allow before it is replaced.
+#[derive(Clone, Debug)]
+pub struct Replace {
+    pub revision: String,
+    pub lose_done: bool,
+}
+
+/// A paint to buy with the steps it is for.
+#[derive(Clone, Debug)]
+pub struct ProjectWant {
+    pub paint: crate::catalogue::ResolvedPaint,
+    /// Name of the project and the step.
+    pub needed_for: Vec<(String, StepAt)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ProjectShopping {
+    pub needed: Vec<ProjectWant>,
+    pub optional: Vec<ProjectWant>,
+    /// How many projects were read.
+    pub projects: usize,
+    pub not_read: Vec<Damaged>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProjectStore {
+    data_folder: PathBuf,
+    folder: PathBuf,
+}
+
+fn request(message: String) -> DataError {
+    DataError::Request(message)
+}
+
+impl Stored {
+    fn at(folder: PathBuf, bytes: &[u8], project: Project) -> Self {
+        Self {
+            project,
+            revision: sha256(bytes)[..12].to_owned(),
+            folder,
+        }
+    }
+
+    pub fn check_revision(&self, revision: &str) -> Result<(), DataError> {
+        if self.revision == revision.trim() {
+            return Ok(());
+        }
+        Err(changed(&self.project.name))
+    }
+
+    fn picture_file(&self, picture: &ProjectPicture) -> PathBuf {
+        self.folder.join("pictures").join(&picture.file)
+    }
+
+    /// Opens the copy of a picture. The error names the file and what is wrong.
+    pub fn open_picture(&self, picture: &ProjectPicture) -> Result<Picture, String> {
+        let opened = Picture::open(&self.picture_file(picture));
+        match opened {
+            Ok(opened) if opened.id == picture.id => Ok(opened),
+            Err(problem) => Err(self.check_copy(picture).err().unwrap_or(problem)),
+            Ok(_) => Err(self.damaged(picture)),
+        }
+    }
+
+    fn damaged(&self, picture: &ProjectPicture) -> String {
+        format!(
+            "{} was changed or damaged. Adding the original file again repairs it",
+            self.picture_file(picture).display()
+        )
+    }
+
+    /// Checks a copy without decoding it.
+    pub(crate) fn check_copy(&self, picture: &ProjectPicture) -> Result<(), String> {
+        let file = self.picture_file(picture);
+        match fs::read(&file) {
+            Ok(bytes) if sha256(&bytes) == picture.id => Ok(()),
+            Ok(_) => Err(self.damaged(picture)),
+            Err(e) => Err(format!(
+                "cannot open {}: {e}. Adding the original file again repairs it",
+                file.display()
+            )),
+        }
+    }
+
+    /// The pictures that areas are measured in, and whether the other copies are intact.
+    pub fn open_pictures(&self) -> Vec<(String, Result<Option<Picture>, String>)> {
+        let open = |picture: &ProjectPicture| {
+            if self.project.is_used(picture) {
+                return self.open_picture(picture).map(Some);
+            }
+            self.check_copy(picture).map(|()| None)
+        };
+        let pictures = self.project.pictures.iter();
+        pictures.map(|p| (p.label.clone(), open(p))).collect()
+    }
+
+    /// The saved pictures in the form that planning takes. Only used ones are opened.
+    pub fn pictures(&self, needed: impl Fn(&ProjectPicture) -> bool) -> Pictures {
+        let labelled = |picture: &ProjectPicture| Labelled {
+            label: picture.label.clone(),
+            kind: picture.kind,
+            id: picture.id.clone(),
+            picture: if needed(picture) {
+                self.open_picture(picture)
+            } else {
+                Err("it was not opened".into())
+            },
+        };
+        Pictures {
+            list: self.project.pictures.iter().map(labelled).collect(),
+            same: Vec::new(),
+        }
+    }
+}
+
+fn changed(name: &str) -> DataError {
+    request(format!(
+        "\"{name}\" was changed since it was read, or the revision is wrong. Nothing was changed. Open it again with project_open"
+    ))
+}
+
+impl ProjectStore {
+    pub fn new(data_folder: impl Into<PathBuf>) -> Self {
+        let data_folder = data_folder.into();
+        Self {
+            folder: data_folder.join("projects"),
+            data_folder,
+        }
+    }
+
+    fn file(&self, folder: &Path) -> DataFile {
+        DataFile::new(folder.join("project.json"), "state is").locked_in(&self.data_folder)
+    }
+
+    fn read(&self, folder: PathBuf) -> Result<Option<Stored>, DataError> {
+        let file = self.file(&folder);
+        let Some(bytes) = file.read()? else {
+            return Ok(None);
+        };
+        let project = Project::parse(&bytes).map_err(|problem| file.invalid(problem))?;
+        Ok(Some(Stored::at(folder, &bytes, project)))
+    }
+
+    pub fn list(&self) -> Result<Listing, DataError> {
+        let failed = |source| DataError::Read {
+            file: self.folder.display().to_string(),
+            source,
+        };
+        let entries = match fs::read_dir(&self.folder) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Listing::default()),
+            Err(e) => return Err(failed(e)),
+        };
+        let mut folders = Vec::new();
+        for entry in entries {
+            let path = entry.map_err(failed)?.path();
+            if path.is_dir() {
+                folders.push(path);
+            }
+        }
+        folders.sort();
+        let mut listing = Listing::default();
+        for folder in folders {
+            match self.read(folder.clone()) {
+                Ok(Some(project)) => listing.projects.push(project),
+                Ok(None) => {}
+                Err(e) => listing.damaged.push(Damaged {
+                    file: folder.join("project.json").display().to_string(),
+                    problem: match e {
+                        DataError::Invalid { problem, .. } => problem,
+                        DataError::Read { source, .. } => source.to_string(),
+                        other => other.to_string(),
+                    },
+                }),
+            }
+        }
+        listing.projects.sort_by(|a, b| {
+            let (a, b) = (&a.project, &b.project);
+            let finished = a.finished.cmp(&b.finished);
+            finished
+                .then_with(|| b.changed.cmp(&a.changed))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        Ok(listing)
+    }
+
+    /// Finds a project by its name, or by a part that only one name has.
+    pub fn find(&self, name: &str) -> Result<Stored, DataError> {
+        let mut listing = self.list()?;
+        let index = listing.position(name).map_err(request)?;
+        Ok(listing.projects.swap_remove(index))
+    }
+
+    /// Finds a project to change it.
+    pub fn find_revision(&self, name: &str, revision: &str) -> Result<Stored, DataError> {
+        let stored = self.find(name)?;
+        stored.check_revision(revision)?;
+        Ok(stored)
+    }
+
+    fn check_free(
+        &self,
+        listing: &Listing,
+        name: &str,
+        own: Option<&Path>,
+    ) -> Result<(), DataError> {
+        let mut others = listing.projects.iter();
+        let Some(taken) =
+            others.find(|p| same_name(&p.project.name, name) && Some(p.folder.as_path()) != own)
+        else {
+            return Ok(());
+        };
+        let progress = taken.project.progress();
+        Err(request(format!(
+            "there is already a project \"{}\" with {} of {} steps done. Nothing was saved. Choose another name. To replace a project with a new plan, use project_save with replace and its revision {}",
+            taken.project.name, progress.done, progress.total, taken.revision
+        )))
+    }
+
+    /// Fails early, before a plan is worked out, if the project could not be saved.
+    pub fn check_new(&self, name: &str, replace: Option<&Replace>) -> Result<(), DataError> {
+        self.place_for(name, replace).map(|_| ())
+    }
+
+    /// The project to replace, if there is one.
+    fn place_for(
+        &self,
+        name: &str,
+        replace: Option<&Replace>,
+    ) -> Result<Option<Stored>, DataError> {
+        check_name(name).map_err(request)?;
+        let mut listing = self.list()?;
+        let Some(replace) = replace else {
+            self.check_free(&listing, name, None)?;
+            return Ok(None);
+        };
+        let same = |p: &Stored| same_name(&p.project.name, name);
+        let Some(index) = listing.projects.iter().position(same) else {
+            return Err(request(format!(
+                "there is no project \"{}\" to replace. Leave out replace to save a new one",
+                name.trim()
+            )));
+        };
+        let old = listing.projects.swap_remove(index);
+        old.check_revision(&replace.revision)?;
+        let done = old.project.done_steps();
+        if !done.is_empty() && !replace.lose_done {
+            return Err(request(lost(&done)));
+        }
+        Ok(Some(old))
+    }
+
+    /// Saves a new project, or replaces one completely.
+    pub fn save_new(
+        &self,
+        mut project: Project,
+        pictures: &Pictures,
+        replace: Option<&Replace>,
+    ) -> Result<Stored, DataError> {
+        let _lock = self.file(&self.folder).lock()?;
+        let old = self.place_for(&project.name, replace)?;
+        let folder = match &old {
+            Some(old) => {
+                project.created.clone_from(&old.project.created);
+                old.folder.clone()
+            }
+            None => self.new_folder(&project.name)?,
+        };
+        self.write(folder, project, pictures)
+    }
+
+    /// Saves a changed project, unless someone else changed it since `old` was read.
+    pub fn save_change(
+        &self,
+        old: &Stored,
+        mut project: Project,
+        pictures: &Pictures,
+    ) -> Result<Stored, DataError> {
+        let _lock = self.file(&old.folder).lock()?;
+        let now = self.read(old.folder.clone())?;
+        now.ok_or_else(|| changed(&old.project.name))?
+            .check_revision(&old.revision)?;
+        if !same_name(&project.name, &old.project.name) {
+            check_name(&project.name).map_err(request)?;
+            self.check_free(&self.list()?, &project.name, Some(&old.folder))?;
+        }
+        project.touch();
+        self.write(old.folder.clone(), project, pictures)
+    }
+
+    fn new_folder(&self, name: &str) -> Result<PathBuf, DataError> {
+        let base = format!("{}-{}", slug(name), today());
+        fs::create_dir_all(&self.folder).map_err(|e| self.file(&self.folder).failed(e))?;
+        for number in 1.. {
+            let end = if number == 1 {
+                String::new()
+            } else {
+                format!("-{number}")
+            };
+            let folder = self.folder.join(format!("{base}{end}"));
+            match fs::create_dir(&folder) {
+                Ok(()) => return Ok(folder),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(self.file(&folder).failed(e)),
+            }
+        }
+        unreachable!("the loop only ends with a result")
+    }
+
+    /// The caller holds the lock. The project changes when its file is replaced, so anything that
+    /// goes wrong before leaves only copies that nothing uses.
+    fn write(
+        &self,
+        folder: PathBuf,
+        project: Project,
+        pictures: &Pictures,
+    ) -> Result<Stored, DataError> {
+        let file = self.file(&folder);
+        let is_new = !file.path().exists();
+        let saved = self.write_files(&file, &folder, &project, pictures);
+        if saved.is_err() && is_new {
+            let _ = fs::remove_dir(folder.join("pictures"));
+            let _ = fs::remove_dir(&folder);
+        }
+        let json = saved?;
+        let stored = Stored::at(folder, json.as_bytes(), project);
+        remove_unused(&stored);
+        Ok(stored)
+    }
+
+    fn write_files(
+        &self,
+        file: &DataFile,
+        folder: &Path,
+        project: &Project,
+        pictures: &Pictures,
+    ) -> Result<String, DataError> {
+        let copies = folder.join("pictures");
+        for own in &project.pictures {
+            let opened = pictures.list.iter().find(|p| p.id == own.id);
+            if let Some(Ok(picture)) = opened.map(|p| &p.picture) {
+                copy(&copies, &own.file, picture).map_err(|e| file.failed(e))?;
+            }
+        }
+        let json = project.to_json();
+        let original = file.read()?;
+        file.save(original.as_deref(), &json)?;
+        Ok(json)
+    }
+
+    pub fn delete(&self, name: &str, revision: &str) -> Result<Deleted, DataError> {
+        let _lock = self.file(&self.folder).lock()?;
+        let stored = self.find_revision(name, revision)?;
+        let file = self.file(&stored.folder);
+        fs::remove_file(file.path()).map_err(|e| file.failed(e))?;
+        let copies = stored.folder.join("pictures");
+        let count = stored.project.pictures.len();
+        for name in files_in(&copies).into_iter().filter(|n| is_own(n)) {
+            let _ = fs::remove_file(copies.join(name));
+        }
+        let _ = fs::remove_dir(&copies);
+        let _ = fs::remove_dir(&stored.folder);
+        let mut left = Vec::new();
+        for folder in [&stored.folder, &copies] {
+            let files = files_in(folder).into_iter().filter(|n| n != "pictures");
+            left.extend(files.map(|n| folder.join(n).display().to_string()));
+        }
+        Ok(Deleted {
+            name: stored.project.name,
+            pictures: count,
+            left,
+        })
+    }
+
+    /// What to buy for the named projects, or for all unfinished ones.
+    pub fn shopping(
+        &self,
+        names: &[String],
+        paints: &[crate::catalogue::ResolvedPaint],
+    ) -> Result<ProjectShopping, DataError> {
+        let listing = self.list()?;
+        let mut chosen: Vec<usize> = Vec::new();
+        for name in names {
+            let index = listing.position(name).map_err(request)?;
+            if !chosen.contains(&index) {
+                chosen.push(index);
+            }
+        }
+        if names.is_empty() {
+            let all = 0..listing.projects.len();
+            chosen = all
+                .filter(|i| !listing.projects[*i].project.finished)
+                .collect();
+        }
+        let shelf = Shelf::new(paints);
+        let wants = chosen.iter().flat_map(|index| {
+            let project = &listing.projects[*index].project;
+            let wants = project.to_buy(&shelf).into_iter();
+            wants.map(|w| (w.paint, w.needed, (project.name.clone(), w.at)))
+        });
+        let [needed, optional] = group(wants).map(|paints| {
+            let mut paints: Vec<_> = paints
+                .into_iter()
+                .map(|(paint, needed_for)| ProjectWant { paint, needed_for })
+                .collect();
+            paints.sort_by(|a, b| {
+                (&a.paint.vendor, &a.paint.code).cmp(&(&b.paint.vendor, &b.paint.code))
+            });
+            paints
+        });
+        Ok(ProjectShopping {
+            needed,
+            optional,
+            projects: chosen.len(),
+            not_read: listing.damaged,
+        })
+    }
+}
+
+pub(crate) fn lost(done: &[StepAt]) -> String {
+    let steps: Vec<_> = done.iter().map(ToString::to_string).collect();
+    format!(
+        "these done steps would be lost: {}. Nothing was changed. Ask the user, and give lose_done true if they agree",
+        steps.join(", ")
+    )
+}
+
+impl Listing {
+    fn position(&self, wanted: &str) -> Result<usize, String> {
+        let names = || self.projects.iter().map(|p| p.project.name.as_str());
+        if let Some(index) = names().position(|name| same_name(name, wanted)) {
+            return Ok(index);
+        }
+        let part = wanted.trim().to_lowercase();
+        let found: Vec<usize> = names()
+            .enumerate()
+            .filter(|(_, name)| !part.is_empty() && name.to_lowercase().contains(&part))
+            .map(|(index, _)| index)
+            .collect();
+        let quoted = |names: Vec<&str>| {
+            let quoted: Vec<_> = names.iter().map(|n| format!("\"{n}\"")).collect();
+            quoted.join(", ")
+        };
+        let mut message = match found.as_slice() {
+            [one] => return Ok(*one),
+            [] if self.projects.is_empty() => {
+                format!(
+                    "there is no project \"{wanted}\", because none is saved yet. Save one with project_save"
+                )
+            }
+            [] => format!(
+                "there is no project \"{wanted}\". The projects are: {}",
+                quoted(names().collect())
+            ),
+            several => format!(
+                "\"{wanted}\" matches several projects: {}. Give the full name",
+                quoted(
+                    several
+                        .iter()
+                        .map(|i| self.projects[*i].project.name.as_str())
+                        .collect()
+                )
+            ),
+        };
+        for damaged in &self.damaged {
+            message += &format!(". {} cannot be read: {}", damaged.file, damaged.problem);
+        }
+        Err(message)
+    }
+}
+
+/// Letters and digits of any alphabet, with "-" for everything else.
+fn slug(name: &str) -> String {
+    let words: Vec<String> = name
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let slug: String = words.join("-").chars().take(LONGEST_SLUG).collect();
+    match slug.trim_matches('-') {
+        "" => "project".into(),
+        slug => slug.to_owned(),
+    }
+}
+
+fn files_in(folder: &Path) -> Vec<String> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut names: Vec<_> = entries
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Whether the program gave a file this name: a copy, or an unfinished one.
+fn is_own(name: &str) -> bool {
+    let copy = name.split_once('.').is_some_and(|(id, end)| {
+        id.len() == 16
+            && id.bytes().all(|b| b.is_ascii_hexdigit())
+            && ["jpg", "png", "webp"].contains(&end)
+    });
+    copy || name.starts_with(".tmp")
+}
+
+fn copy(folder: &Path, name: &str, picture: &Picture) -> io::Result<()> {
+    let path = folder.join(name);
+    if fs::read(&path).is_ok_and(|bytes| bytes == picture.bytes) {
+        return Ok(());
+    }
+    fs::create_dir_all(folder)?;
+    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    file.write_all(&picture.bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(&path)?;
+    Ok(())
+}
+
+/// The project is saved already, so a copy that cannot be removed now is removed next time.
+fn remove_unused(stored: &Stored) {
+    let folder = stored.folder.join("pictures");
+    let used = |name: &str| stored.project.pictures.iter().any(|p| p.file == name);
+    let copies = files_in(&folder).into_iter();
+    for name in copies.filter(|n| is_own(n) && !used(n)) {
+        let _ = fs::remove_file(folder.join(name));
+    }
+    for name in files_in(&stored.folder) {
+        if name.starts_with(".tmp") {
+            let _ = fs::remove_file(stored.folder.join(name));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slug;
+
+    #[test]
+    fn folder_names_work_on_every_system() {
+        assert_eq!(
+            slug("Space Knight: 2nd/3rd <squad>"),
+            "space-knight-2nd-3rd-squad"
+        );
+        assert_eq!(slug("Рыцарь"), "рыцарь");
+        assert_eq!(slug("!!!"), "project");
+        assert_eq!(slug("CON"), "con");
+        assert_eq!(slug(&"ab ".repeat(26)).chars().count(), 40);
+    }
+}

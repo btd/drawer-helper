@@ -72,6 +72,9 @@ pub struct Picture {
     pub id: String,
     pub file: String,
     pub(crate) known_profile: bool,
+    pub(crate) format: ImageFormat,
+    /// The unchanged content of the file.
+    pub(crate) bytes: Vec<u8>,
 }
 
 impl std::fmt::Debug for Picture {
@@ -96,14 +99,17 @@ impl Picture {
         let reader = ImageReader::new(Cursor::new(&bytes))
             .with_guessed_format()
             .map_err(|e| format!("cannot open {name}: {e}"))?;
-        if !matches!(
-            reader.format(),
-            Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
-        ) {
-            return Err(format!(
+        let format = reader.format().filter(|format| {
+            matches!(
+                format,
+                ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP
+            )
+        });
+        let format = format.ok_or_else(|| {
+            format!(
                 "{name} is not in a supported format. Use JPEG, PNG or WebP. Export a HEIC photo as JPEG first"
-            ));
-        }
+            )
+        })?;
         let damaged = |e: image::ImageError| format!("cannot read the picture in {name}: {e}");
         let mut decoder = reader.into_decoder().map_err(damaged)?;
         let known_profile = decoder
@@ -114,18 +120,14 @@ impl Picture {
         let mut image = DynamicImage::from_decoder(decoder).map_err(damaged)?;
         image.apply_orientation(orientation);
 
-        let id = Sha256::digest(&bytes)
-            .iter()
-            .fold(String::new(), |mut id, byte| {
-                write!(id, "{byte:02x}").expect("writing to a string");
-                id
-            });
         let file = path.file_name().unwrap_or(path.as_os_str());
         Ok(Self {
             image: image.into_rgb8(),
-            id,
+            id: sha256(&bytes),
             file: file.to_string_lossy().into_owned(),
             known_profile,
+            format,
+            bytes,
         })
     }
 
@@ -196,6 +198,16 @@ impl Picture {
             (sum / f64::from(to - from) * 10.0).round() / 10.0
         })
     }
+}
+
+/// In hexadecimal digits.
+pub(crate) fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut text, byte| {
+            write!(text, "{byte:02x}").expect("writing to a string");
+            text
+        })
 }
 
 /// A Windows program started from WSL gets paths it cannot open.

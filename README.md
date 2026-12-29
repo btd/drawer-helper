@@ -9,6 +9,7 @@ sense. You talk to an agent such as Claude; the agent uses this program.
 - "Measure these", with a photo of painted swatches, saves the real colours of your paints after you confirm.
 - "I want to paint this", with a picture of a miniature, gives shadow, base and highlight recipes for each area,
   one shopping list and a black-and-white contrast check.
+- "Save this as Knight", and days later "what's next on the knight?", keeps the plan and your progress.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
 The built-in catalogue has 1,414 Vallejo paints. Only matte and satin paints are mixed. Results are
@@ -55,7 +56,8 @@ go away with more photos. If a code or a reference was wrong, say so, and the sa
 
 ## Planning a miniature
 
-- Send one picture of the look you want, as a file. A render, a photo or box art works.
+- Send a picture of the look you want, as a file. A render, a photo or box art works.
+- Send more pictures if one does not show every side or detail. Each area is measured in the picture that shows it best.
 - Check the outlined areas, then correct the plan in words: "the armour is flat", "the belt has a clear texture",
   "make the cloak the colour of 72.024", "leave out the stand".
 - Textured areas always get a highlight. Small areas get one colour otherwise. On flat areas, shadow and highlight
@@ -63,20 +65,32 @@ go away with more photos. If a code or a reference was wrong, say so, and the sa
 - Colours that your paints cannot reach become less vivid. Paints that only come closer to the picture are listed as
   optional.
 
-The colours include the light in the picture. The plan is not saved; it stays in the conversation.
+The colours include the light in the picture. The plan stays in the conversation until you save it.
+
+## Painting from a project
+
+- "Save this as Knight" keeps the plan, its recipes and copies of its pictures.
+- "What's next on the knight?" shows one step. "The cloak shadow is done" marks it.
+- Saved recipes do not change by themselves. If you bought or used up a paint, you are told, and "update it" changes only
+  steps that are not done.
+- "I used 2 drops of 72.015 instead" records your own recipe. Notes work the same way.
+- Add photos of your model or of your progress at any time. They do not change the plan.
+- "What do I need for all my projects?" gives one shopping list.
 
 ## Your data
 
 Your paints are in `paint-helper/shelf.json` in your home folder, and readings from photos in
-`swatches.json` next to it. Photos themselves are not copied. Copy both files to back them up. You can edit them
-by hand; the next request uses the change. `--data-dir <folder>` uses another folder. Nothing is sent
+`swatches.json` next to it. Swatch photos are not copied. Each project has a folder in `paint-helper/projects`, with
+`project.json` and copies of its pictures. Copy the whole `paint-helper` folder to back everything up. You can edit the
+JSON files by hand; the next request uses the change. `--data-dir <folder>` uses another folder. Nothing is sent
 anywhere by the program itself.
 
 ## Development
 
 Checks and a walk-through are in
 the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
-[swatches](specs/002-measure-swatch-colours/quickstart.md) and
-[plans](specs/003-plan-from-reference/quickstart.md). `crates/core` has the rules, `crates/paint-helper`
+[swatches](specs/002-measure-swatch-colours/quickstart.md),
+[plans](specs/003-plan-from-reference/quickstart.md) and
+[projects](specs/004-save-paint-projects/quickstart.md). `crates/core` has the rules, `crates/paint-helper`
 the program. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.

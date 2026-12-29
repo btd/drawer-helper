@@ -11,7 +11,9 @@ use paint_core::{
     catalogue::{ResolvedPaint, built_in},
     colour::Lab,
     mixer::KubelkaMunk,
-    plan::plan,
+    plan::{PlanRequest, plan, plan_in},
+    project::{Project, Shelf},
+    projects::ProjectStore,
     render::{
         area_picture, check_picture, colour_sheet_svg, comparison_svg, overview_svg, plan_svg,
         to_png,
@@ -116,11 +118,66 @@ fn plans_a_miniature_in_time_with_100_mixable_paints() {
 
     let start = Instant::now();
     let plan = plan(&KubelkaMunk, &paints, &request).unwrap();
-    area_picture(&plan).unwrap();
+    area_picture(&plan.pictures[0]).unwrap();
     to_png(&plan_svg(&plan)).unwrap();
     let time = start.elapsed();
     println!("6 areas in 3 megapixels: {time:?}");
     assert!(plan.areas.iter().all(|a| a.steps.len() == 3));
     assert_eq!(plan.areas.len(), 6);
     assert!(time <= Duration::from_secs(10));
+}
+
+#[test]
+#[ignore = "needs a release build"]
+fn lists_50_projects_and_opens_one_with_large_pictures_in_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let places = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 1.0, 1.0]];
+    let mut pictures = Vec::new();
+    let mut areas = Vec::new();
+    for (n, side) in ["front", "back", "left"].into_iter().enumerate() {
+        let tone = |l: f64, a: f64| (Lab::new(l, a, 15.0 * n as f64 - 15.0), 1.0 / 3.0);
+        let fill = |a: f64| tones(vec![tone(30.0, a), tone(45.0, a), tone(60.0, a)], 1.0);
+        let parts = [(places[0], fill(-15.0)), (places[1], fill(15.0))];
+        let small = image::open(picture(dir.path(), "small.png", (400, 300), &parts)).unwrap();
+        let large = small.resize_exact(4000, 3000, image::imageops::FilterType::Nearest);
+        let file = dir.path().join(format!("{side}.jpg"));
+        large.save(&file).unwrap();
+        pictures.push(json!({ "label": side, "file": file }));
+        areas.extend(places.iter().enumerate().map(|(at, place)| {
+            json!({ "name": format!("{side} {at}"), "picture": side, "outlines": [outline(*place)] })
+        }));
+    }
+    let request: PlanRequest =
+        serde_json::from_value(json!({ "pictures": pictures, "areas": areas })).unwrap();
+    let paints = a_hundred_mixable_paints();
+    let opened = request.open().unwrap();
+    let plan = plan_in(&KubelkaMunk, &paints, &request.areas, &opened).unwrap();
+    let store = ProjectStore::new(dir.path().join("data"));
+    for n in 0..50 {
+        let name = format!("Knight {n:02}");
+        let project = Project::new(&name, None, &request.areas, &opened, &plan).unwrap();
+        store.save_new(project, &opened, None).unwrap();
+    }
+
+    let start = Instant::now();
+    let listing = store.list().unwrap();
+    let time = start.elapsed();
+    println!("50 projects: {time:?}");
+    assert_eq!(listing.projects.len(), 50);
+    assert!(time <= Duration::from_secs(2));
+
+    let start = Instant::now();
+    let stored = store.find("Knight 25").unwrap();
+    let copies = stored.open_pictures();
+    let view = stored
+        .project
+        .view(&KubelkaMunk, &Shelf::new(&paints), &copies);
+    to_png(&plan_svg(&view.plan)).unwrap();
+    for picture in &view.plan.pictures {
+        area_picture(picture).unwrap();
+    }
+    let time = start.elapsed();
+    println!("Project with 3 pictures of 12 megapixels: {time:?}");
+    assert_eq!(view.plan.pictures.len(), 3);
+    assert!(time <= Duration::from_secs(5));
 }

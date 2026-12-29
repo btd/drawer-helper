@@ -1,0 +1,1371 @@
+//! The saved form of a paint plan, and what the user does with it: marks, own recipes and notes.
+//! Knows nothing about files.
+
+use std::collections::{HashMap, HashSet};
+
+use jiff::{Timestamp, civil::Date};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{
+    advice::{
+        Advice, Ingredient, ListedPaint, Recipe, ShoppingList, Suggestion, Target, TargetResult,
+        Wanted, confidence, predict, unmixable_result,
+    },
+    catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
+    colour::{Colour, Lab, delta_e, describe_difference},
+    mixer::PigmentMixer,
+    photo::Picture,
+    plan::{
+        AreaPlan, Outlined, PaintPlan, PictureKind, Pictures, PlanArea, PlanPicture, PlanStep,
+        PlanWarning, RecipeFrom, Size, Source, Step, check_label, same_name, steps_alike,
+        used_paints,
+    },
+    shelf::{key, no_match_message},
+    solver::{MAX_DROPS, MAX_PAINTS, Verdict},
+};
+
+const VERSION: u64 = 1;
+const LONGEST_NAME: usize = 80;
+/// A recipe whose predicted colour moved at least this far looks different. Provisional.
+pub const MOVED_LIMIT: f64 = 2.0;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    pub version: u64,
+    pub name: String,
+    pub created: String,
+    pub changed: String,
+    pub finished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub pictures: Vec<ProjectPicture>,
+    pub areas: Vec<ProjectArea>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectPicture {
+    pub label: String,
+    pub kind: PictureKind,
+    pub file: String,
+    pub id: String,
+    pub added: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectArea {
+    pub input: PlanArea,
+    pub share: f64,
+    pub share_estimated: bool,
+    pub size: Size,
+    pub several_colours: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub steps: Vec<ProjectStep>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectStep {
+    pub step: Step,
+    pub done: bool,
+    pub optional: bool,
+    pub source: Source,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_colour: Option<Colour>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim: Option<Colour>,
+    /// Used as it is, because it cannot be mixed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<SavedPaint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<SavedRecipe>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<SavedRecipe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
+    pub advice: Advice,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<SavedPaint>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedPaint {
+    pub vendor: String,
+    pub code: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedRecipe {
+    /// Missing for alternatives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<RecipeFrom>,
+    pub ingredients: Vec<SavedIngredient>,
+    pub predicted: Colour,
+    pub delta_e: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedIngredient {
+    pub paint: SavedPaint,
+    pub drops: u8,
+}
+
+/// A step, or all steps of an area.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StepRef {
+    pub area: String,
+    /// Leave it out for all steps of the area.
+    #[serde(default)]
+    pub step: Option<Step>,
+}
+
+/// The recipe the user wants for a step: an offered alternative or their own.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OwnRecipe {
+    pub area: String,
+    pub step: Step,
+    /// 1 to 3 owned paints that can be mixed.
+    pub ingredients: Vec<OwnIngredient>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OwnIngredient {
+    pub paint: PaintRef,
+    /// Whole drops, at most 6 in the whole recipe.
+    #[schemars(with = "u8")]
+    pub drops: f64,
+}
+
+/// The current shelf, for finding saved paints quickly.
+pub struct Shelf<'a> {
+    pub paints: &'a [ResolvedPaint],
+    index: HashMap<(String, String), &'a ResolvedPaint>,
+}
+
+impl<'a> Shelf<'a> {
+    pub fn new(paints: &'a [ResolvedPaint]) -> Self {
+        let index = paints.iter().map(|p| (key(&p.vendor, &p.code), p));
+        Self {
+            paints,
+            index: index.collect(),
+        }
+    }
+
+    /// A paint that is no longer known counts as not owned.
+    fn find(&self, saved: &SavedPaint) -> ResolvedPaint {
+        let known = self.index.get(&key(&saved.vendor, &saved.code));
+        known.map_or_else(|| saved.unknown(), |p| (*p).clone())
+    }
+}
+
+impl SavedPaint {
+    fn of(paint: &ResolvedPaint) -> Self {
+        Self {
+            vendor: paint.vendor.clone(),
+            code: paint.code.clone(),
+            name: paint.name.clone(),
+        }
+    }
+
+    fn unknown(&self) -> ResolvedPaint {
+        ResolvedPaint {
+            vendor: self.vendor.clone(),
+            code: self.code.clone(),
+            name: self.name.clone(),
+            range: None,
+            product_type: ProductType::Other,
+            owned: false,
+            mixable: false,
+            chart_colour: None,
+            measured_colour: None,
+            colour_used: None,
+            photos: 0,
+            discontinued: false,
+        }
+    }
+}
+
+fn rounded(value: f64) -> f64 {
+    (value * 10_000.0).round() / 10_000.0
+}
+
+/// Short enough to be read back exactly, and never 0.
+pub(crate) fn saved_share(share: f64) -> f64 {
+    ((share * 1e8).round() / 1e8).max(1e-8)
+}
+
+fn saved_colour(lab: Lab) -> Colour {
+    Colour::Lab([
+        rounded(lab.l.clamp(0.0, 100.0)),
+        rounded(lab.a),
+        rounded(lab.b),
+    ])
+}
+
+impl SavedRecipe {
+    fn of(recipe: &Recipe, from: Option<RecipeFrom>) -> Self {
+        let ingredient = |i: &Ingredient| SavedIngredient {
+            paint: SavedPaint::of(&i.paint),
+            drops: i.drops,
+        };
+        Self {
+            from,
+            ingredients: recipe.ingredients.iter().map(ingredient).collect(),
+            predicted: saved_colour(recipe.predicted),
+            delta_e: rounded(recipe.delta_e),
+        }
+    }
+
+    pub(crate) fn on(&self, shelf: &Shelf<'_>) -> Recipe {
+        let ingredient = |i: &SavedIngredient| Ingredient {
+            paint: shelf.find(&i.paint),
+            drops: i.drops,
+        };
+        Recipe {
+            ingredients: self.ingredients.iter().map(ingredient).collect(),
+            predicted: self.predicted.lab(),
+            delta_e: self.delta_e,
+        }
+    }
+
+    /// The same drops of the same paints, in any order.
+    fn is_same(&self, other: &Self) -> bool {
+        let parts = |recipe: &Self| {
+            let part = |i: &SavedIngredient| (key(&i.paint.vendor, &i.paint.code), i.drops);
+            recipe.ingredients.iter().map(part).collect::<HashSet<_>>()
+        };
+        parts(self) == parts(other)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let drops: u32 = self.ingredients.iter().map(|i| u32::from(i.drops)).sum();
+        if !(1..=MAX_PAINTS).contains(&self.ingredients.len()) {
+            return Err(format!("a recipe has 1 to {MAX_PAINTS} paints"));
+        }
+        if drops > u32::from(MAX_DROPS) || self.ingredients.iter().any(|i| i.drops == 0) {
+            return Err(format!(
+                "a recipe has at least 1 drop of each paint and at most {MAX_DROPS} in total"
+            ));
+        }
+        let keys = self.ingredients.iter();
+        let keys: HashSet<_> = keys.map(|i| key(&i.paint.vendor, &i.paint.code)).collect();
+        if keys.len() < self.ingredients.len() {
+            return Err("a recipe has the same paint twice".into());
+        }
+        if self.delta_e.is_nan() || self.delta_e < 0.0 {
+            return Err("delta_e must be 0 or more".into());
+        }
+        Ok(())
+    }
+}
+
+impl ProjectStep {
+    fn of(step: &PlanStep) -> Self {
+        let result = &step.result;
+        let special = match &result.target.wanted {
+            Wanted::Paint(paint) if !paint.mixable => Some(SavedPaint::of(paint)),
+            _ => None,
+        };
+        let mixed = special.is_none();
+        let recipe = result.recommended.as_ref();
+        let suggested = result.suggested.as_ref().filter(|_| mixed);
+        Self {
+            step: step.step,
+            done: false,
+            optional: step.optional,
+            source: step.source,
+            original_colour: step.original_colour.map(saved_colour),
+            aim: result.target.lab().filter(|_| mixed).map(saved_colour),
+            paint: special,
+            recipe: recipe.map(|r| SavedRecipe::of(r, Some(RecipeFrom::Tool))),
+            alternatives: result
+                .alternatives
+                .iter()
+                .map(|r| SavedRecipe::of(r, None))
+                .collect(),
+            verdict: result.verdict.filter(|_| recipe.is_some()),
+            advice: result.advice,
+            suggested: suggested.map(|s| SavedPaint::of(&s.paint)),
+        }
+    }
+
+    pub fn is_chosen(&self) -> bool {
+        let from = self.recipe.as_ref().and_then(|r| r.from);
+        from.is_some_and(|from| from != RecipeFrom::Tool)
+    }
+
+    fn aim(&self) -> Lab {
+        self.aim.as_ref().map(Colour::lab).unwrap_or_default()
+    }
+
+    /// The suggested paint, if the step waited for it and it is owned now.
+    fn bought(&self, shelf: &Shelf<'_>) -> Option<ResolvedPaint> {
+        let waiting = self.advice == Advice::Buy && !self.is_chosen();
+        let paint = shelf.find(self.suggested.as_ref().filter(|_| waiting)?);
+        (paint.owned && paint.lab().is_some()).then_some(paint)
+    }
+
+    /// Paints with the bought paint, if the step waited for one.
+    pub(crate) fn use_bought(&mut self, shelf: &Shelf<'_>) {
+        let Some(paint) = self.bought(shelf) else {
+            return;
+        };
+        let predicted = paint.lab().unwrap_or_default();
+        let unmixed = Recipe {
+            delta_e: delta_e(self.aim(), predicted),
+            predicted,
+            ingredients: vec![Ingredient { paint, drops: 1 }],
+        };
+        self.verdict = Some(Verdict::of(unmixed.delta_e));
+        self.advice = Advice::UseOwned;
+        self.suggested = None;
+        self.replace_recipe(SavedRecipe::of(&unmixed, Some(RecipeFrom::Tool)));
+    }
+
+    fn replace_recipe(&mut self, new: SavedRecipe) {
+        self.alternatives.retain(|a| !a.is_same(&new));
+        if let Some(mut former) = self.recipe.replace(new) {
+            let is_new = self.recipe.as_ref().is_some_and(|r| r.is_same(&former));
+            if !is_new {
+                former.from = None;
+                self.alternatives.insert(0, former);
+            }
+        }
+    }
+
+    /// Makes a recipe that the user picked the recipe of the step.
+    pub(crate) fn choose(&mut self, recipe: &Recipe, from: RecipeFrom, shelf: &Shelf<'_>) {
+        self.choose_saved(SavedRecipe::of(recipe, None), from, shelf);
+    }
+
+    fn choose_saved(&mut self, mut recipe: SavedRecipe, from: RecipeFrom, shelf: &Shelf<'_>) {
+        recipe.from = Some(from);
+        let verdict = Verdict::of(recipe.delta_e);
+        self.verdict = Some(verdict);
+        self.advice = match verdict {
+            Verdict::Close => Advice::Mix,
+            _ => Advice::UsableMix,
+        };
+        let predicted = recipe.predicted.lab();
+        self.replace_recipe(recipe);
+        let better = self.suggested.take().filter(|suggested| {
+            let paint = shelf.find(suggested);
+            let wanted = self.bought_for();
+            let closer = |lab| delta_e(wanted, lab) < delta_e(wanted, predicted);
+            !paint.owned && paint.lab().is_some_and(closer)
+        });
+        self.suggested = better;
+    }
+
+    /// Whether both are painted with the same paints for the same colour.
+    pub(crate) fn looks_like(&self, other: &Self) -> bool {
+        let recipe = match (&self.recipe, &other.recipe) {
+            (Some(a), Some(b)) => a.is_same(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        let colour = match (&self.aim, &other.aim) {
+            (Some(a), Some(b)) => delta_e(a.lab(), b.lab()) < 0.5,
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        let saved = |step: &Self| (step.paint.clone(), step.suggested.clone(), step.optional);
+        recipe && colour && saved(self) == saved(other)
+    }
+
+    fn is_less_vivid(&self) -> bool {
+        self.aim.is_some() && self.aim != self.original_colour
+    }
+
+    /// The colour that a suggested paint is compared with. As in a new plan, it is the original
+    /// one if a less vivid version can be mixed.
+    fn bought_for(&self) -> Lab {
+        let mixable = self.verdict.is_some_and(|v| v != Verdict::OutOfReach);
+        let original = self.original_colour.as_ref().filter(|_| mixable);
+        original.map_or(self.aim(), Colour::lab)
+    }
+
+    /// The step as it is painted today: with a bought paint, and with what is owned now.
+    pub(crate) fn on(&self, area: &str, shelf: &Shelf<'_>) -> PlanStep {
+        let mut step = self.clone();
+        if !step.done {
+            step.use_bought(shelf);
+        }
+        let name = format!("{area} {}", step.step.name());
+        let original = step.original_colour.as_ref().map(Colour::lab);
+        let target = |wanted| Target {
+            optional: step.optional,
+            ..Target::new(name, wanted)
+        };
+        if let Some(paint) = &step.paint {
+            let mut paint = shelf.find(paint);
+            paint.mixable = false;
+            let measured = paint.measured_colour.as_ref().map(Colour::lab);
+            return PlanStep {
+                step: step.step,
+                source: step.source,
+                optional: step.optional,
+                original_colour: original,
+                less_vivid: false,
+                original_delta_e: None,
+                planned_colour: measured.or(original),
+                result: unmixable_result(target(Wanted::Paint(paint.clone())), Some(paint)),
+                done: step.done,
+                recipe_from: RecipeFrom::Tool,
+            };
+        }
+        let aim = step.aim();
+        let recommended = step.recipe.as_ref().map(|r| r.on(shelf));
+        let verdict = step.verdict.unwrap_or(Verdict::OutOfReach);
+        let suggested = step.suggested.as_ref().map(|s| shelf.find(s));
+        let suggested = suggested.filter(|p| !p.owned).map(|paint| Suggestion {
+            delta_e: paint
+                .lab()
+                .map_or(f64::INFINITY, |lab| delta_e(step.bought_for(), lab)),
+            paint,
+        });
+        let predicted = recommended.as_ref().map(|r| r.predicted);
+        let mut result = TargetResult {
+            target: target(Wanted::Colour(aim)),
+            verdict: Some(verdict),
+            advice: step.advice,
+            confidence: None,
+            difference: predicted
+                .filter(|_| verdict != Verdict::Close)
+                .map(|p| describe_difference(aim, p)),
+            alternatives: step.alternatives.iter().map(|r| r.on(shelf)).collect(),
+            suggested,
+            recommended,
+            closest: None,
+        };
+        result.confidence = confidence(&result);
+        let bought = || result.suggested.as_ref()?.paint.lab();
+        PlanStep {
+            step: step.step,
+            source: step.source,
+            optional: step.optional,
+            original_colour: original,
+            less_vivid: step.is_less_vivid(),
+            original_delta_e: original.zip(predicted).map(|(a, b)| delta_e(a, b)),
+            planned_colour: predicted.or_else(bought),
+            done: step.done,
+            recipe_from: step.recipe.and_then(|r| r.from).unwrap_or_default(),
+            result,
+        }
+    }
+
+    /// Paints of the step that are not owned, and whether it needs them.
+    fn to_buy(&self, shelf: &Shelf<'_>) -> Vec<(ResolvedPaint, bool)> {
+        if self.done {
+            return Vec::new();
+        }
+        let mut wants = Vec::new();
+        let mut want = |paint: ResolvedPaint, needed: bool| {
+            if !paint.owned && !paint.discontinued {
+                wants.push((paint, needed && !self.optional));
+            }
+        };
+        if let Some(paint) = &self.paint {
+            want(shelf.find(paint), true);
+            return wants;
+        }
+        let waiting = self.advice == Advice::Buy && !self.is_chosen();
+        if let Some(suggested) = &self.suggested {
+            want(shelf.find(suggested), waiting);
+        }
+        if !waiting {
+            for ingredient in self.recipe.iter().flat_map(|r| &r.ingredients) {
+                want(shelf.find(&ingredient.paint), true);
+            }
+        }
+        wants
+    }
+
+    fn shelf_changes<M: PigmentMixer>(&self, mixer: &M, shelf: &Shelf<'_>) -> Vec<ShelfChange> {
+        if self.done {
+            return Vec::new();
+        }
+        if let Some(saved) = &self.paint {
+            let paint = shelf.find(saved);
+            return match (self.advice == Advice::UseOwned, paint.owned) {
+                (true, false) => vec![ShelfChange::PaintMissing(vec![paint])],
+                (false, true) => vec![ShelfChange::PaintBought(paint)],
+                _ => Vec::new(),
+            };
+        }
+        let mut changes = Vec::new();
+        if let Some(paint) = self.suggested.as_ref().map(|s| shelf.find(s))
+            && paint.owned
+        {
+            changes.push(ShelfChange::PaintBought(paint));
+            if self.bought(shelf).is_some() {
+                return changes;
+            }
+        }
+        let Some(recipe) = self.recipe.as_ref().map(|r| r.on(shelf)) else {
+            return changes;
+        };
+        let paints = recipe.ingredients.iter().map(|i| &i.paint);
+        let missing: Vec<_> = paints.filter(|p| !p.owned).cloned().collect();
+        if !missing.is_empty() {
+            changes.push(ShelfChange::PaintMissing(missing));
+        }
+        if let Some(today) = predict(mixer, &recipe.ingredients) {
+            let moved = delta_e(recipe.predicted, today);
+            if moved >= MOVED_LIMIT {
+                changes.push(ShelfChange::ColourMoved(moved));
+            }
+        }
+        changes
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.paint.is_some() {
+            let mixed = self.recipe.is_some() || self.aim.is_some() || self.verdict.is_some();
+            if mixed || !self.alternatives.is_empty() {
+                return Err(
+                    "a paint that is used as it is has no recipe, alternatives, verdict or aim"
+                        .into(),
+                );
+            }
+        } else if self.aim.is_none() || self.original_colour.is_none() {
+            return Err("aim and original_colour are missing".into());
+        }
+        if self.recipe.is_some() != self.verdict.is_some() {
+            return Err("recipe and verdict belong together, but one is missing".into());
+        }
+        if let Some(recipe) = &self.recipe {
+            recipe.check()?;
+            if recipe.from.is_none() {
+                return Err("from is missing in the recipe".into());
+            }
+        }
+        for recipe in &self.alternatives {
+            recipe.check()?;
+            if recipe.from.is_some() {
+                return Err("an alternative has no from".into());
+            }
+        }
+        let own = self.recipe.iter().chain(&self.alternatives);
+        let paints = own.flat_map(|r| r.ingredients.iter().map(|i| &i.paint));
+        let mut paints = paints.chain(&self.paint).chain(&self.suggested);
+        if paints.any(|p| p.vendor.trim().is_empty() || key("", &p.code).1.is_empty()) {
+            return Err("vendor and code of a paint must not be empty".into());
+        }
+        Ok(())
+    }
+}
+
+/// How a step is affected by a change of the shelf.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ShelfChange {
+    PaintMissing(Vec<ResolvedPaint>),
+    PaintBought(ResolvedPaint),
+    /// How far the predicted colour moved.
+    ColourMoved(f64),
+}
+
+impl ProjectArea {
+    pub fn of(input: &PlanArea, plan: &AreaPlan) -> Self {
+        let mut input = input.clone();
+        input.name = plan.name.clone();
+        input.picture = plan.picture.clone();
+        Self {
+            input,
+            share: saved_share(plan.share),
+            share_estimated: plan.warnings.contains(&PlanWarning::ShareEstimated),
+            size: plan.size,
+            several_colours: plan.warnings.contains(&PlanWarning::SeveralColours),
+            note: None,
+            steps: plan.steps.iter().map(ProjectStep::of).collect(),
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.input.name
+    }
+
+    fn on(&self, shelf: &Shelf<'_>) -> AreaPlan {
+        let steps: Vec<_> = self
+            .steps
+            .iter()
+            .map(|s| s.on(self.name(), shelf))
+            .collect();
+        let mut warnings = Vec::new();
+        if self.several_colours {
+            warnings.push(PlanWarning::SeveralColours);
+        }
+        let has = |step: &Step| self.steps.iter().any(|s| s.step == *step);
+        let mut left_out = self.input.steps.clone().unwrap_or_default();
+        left_out.sort_unstable();
+        left_out.dedup();
+        left_out.retain(|step| !has(step));
+        if !left_out.is_empty() {
+            warnings.push(PlanWarning::StepsLeftOut(left_out));
+        }
+        if self.share_estimated {
+            warnings.push(PlanWarning::ShareEstimated);
+        }
+        warnings.extend(steps_alike(&steps));
+        AreaPlan {
+            name: self.input.name.clone(),
+            picture: self.input.picture.clone(),
+            note: self.note.clone(),
+            surface: self.input.surface,
+            share: self.share,
+            size: self.size,
+            paints: used_paints(steps.iter(), shelf.paints),
+            steps,
+            warnings,
+        }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if !(self.share > 0.0 && self.share <= 1.0) {
+            return Err("share must be above 0 and at most 1".into());
+        }
+        check_note(self.note.as_deref())?;
+        if self.steps.is_empty() {
+            return Err("it has no steps".into());
+        }
+        if !self.steps.is_sorted_by(|a, b| a.step < b.step) {
+            return Err("each step may be there once, in the order shadow, base, highlight".into());
+        }
+        for step in &self.steps {
+            step.check()
+                .map_err(|e| format!("step {}: {e}", step.step.name()))?;
+        }
+        Ok(())
+    }
+}
+
+fn check_note(note: Option<&str>) -> Result<(), String> {
+    match note {
+        Some(note) if note.trim().is_empty() => Err("note is empty".into()),
+        _ => Ok(()),
+    }
+}
+
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
+    let length = name.trim().chars().count();
+    if length == 0 {
+        return Err("the project has no name. Give one, for example \"Knight\"".into());
+    }
+    if length > LONGEST_NAME {
+        return Err(format!(
+            "the name is too long. Use at most {LONGEST_NAME} characters"
+        ));
+    }
+    Ok(())
+}
+
+/// A place in a plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StepAt {
+    pub area: String,
+    pub step: Step,
+}
+
+impl std::fmt::Display for StepAt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}", self.area, self.step.name())
+    }
+}
+
+/// The first step that is neither done nor optional.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Next {
+    #[serde(flatten)]
+    pub at: StepAt,
+    /// Open optional steps before it in the same area.
+    pub optional_before: Vec<Step>,
+    pub then: Option<StepAt>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Progress {
+    pub done: usize,
+    /// Without optional steps.
+    pub total: usize,
+    pub optional_done: usize,
+}
+
+/// A step that was marked, and its paints that are not owned.
+#[derive(Clone, Debug)]
+pub struct Marked {
+    pub at: StepAt,
+    pub not_owned: Vec<ResolvedPaint>,
+}
+
+/// A paint to buy for one step.
+#[derive(Clone, Debug)]
+pub struct Want {
+    pub paint: ResolvedPaint,
+    pub needed: bool,
+    pub at: StepAt,
+}
+
+/// A saved picture and what is wrong with its copy.
+#[derive(Clone, Debug, Serialize)]
+pub struct PictureState {
+    pub label: String,
+    pub kind: PictureKind,
+    pub added: String,
+    /// Areas that are measured in it.
+    pub areas: Vec<String>,
+    pub problem: Option<String>,
+}
+
+/// A project with everything that depends on the current shelf.
+#[derive(Clone, Debug)]
+pub struct View {
+    pub name: String,
+    pub finished: bool,
+    pub note: Option<String>,
+    pub plan: PaintPlan,
+    pub progress: Progress,
+    pub next: Option<Next>,
+    /// Open optional steps, if nothing else is open.
+    pub only_optional: Vec<StepAt>,
+    pub shelf_changes: Vec<(StepAt, ShelfChange)>,
+    pub pictures: Vec<PictureState>,
+}
+
+pub(crate) fn today() -> String {
+    jiff::ZonedDateTime::now().date().to_string()
+}
+
+fn now() -> String {
+    let now = Timestamp::now().as_second();
+    Timestamp::from_second(now).map_or_else(|_| String::new(), |t| t.to_string())
+}
+
+impl ProjectPicture {
+    pub(crate) fn of(label: &str, kind: PictureKind, picture: &Picture) -> Self {
+        let end = picture
+            .format
+            .extensions_str()
+            .first()
+            .copied()
+            .unwrap_or("img");
+        Self {
+            label: label.to_owned(),
+            kind,
+            file: format!("{}.{end}", &picture.id[..16]),
+            id: picture.id.clone(),
+            added: today(),
+        }
+    }
+}
+
+impl Project {
+    /// All areas of the plan's request must be planned.
+    pub fn new(
+        name: &str,
+        note: Option<&str>,
+        inputs: &[PlanArea],
+        pictures: &Pictures,
+        plan: &PaintPlan,
+    ) -> Result<Self, String> {
+        check_name(name)?;
+        let mut project = Self {
+            version: VERSION,
+            name: name.trim().to_owned(),
+            created: today(),
+            changed: now(),
+            finished: false,
+            note: None,
+            pictures: Vec::new(),
+            areas: inputs
+                .iter()
+                .zip(&plan.areas)
+                .map(|(input, area)| ProjectArea::of(input, area))
+                .collect(),
+        };
+        project.add_pictures(pictures);
+        project.set_note(None, note.unwrap_or_default())?;
+        Ok(project)
+    }
+
+    /// Adds the pictures that are not there yet.
+    pub fn add_pictures(&mut self, pictures: &Pictures) {
+        for new in &pictures.list {
+            if let Ok(picture) = &new.picture
+                && !self.pictures.iter().any(|p| p.id == new.id)
+            {
+                self.pictures
+                    .push(ProjectPicture::of(&new.label, new.kind, picture));
+            }
+        }
+    }
+
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let file: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        match file.get("version") {
+            Some(v) if v.as_u64() == Some(VERSION) => {}
+            Some(v) => return Err(format!("version is {v}, but only {VERSION} is supported")),
+            None => return Err(format!("\"version\": {VERSION} is missing")),
+        }
+        find_problem(&file)?;
+        let project = Self::deserialize(&file).map_err(|e| e.to_string())?;
+        project.check()?;
+        Ok(project)
+    }
+
+    pub fn to_json(&self) -> String {
+        let text = serde_json::to_string_pretty(self).expect("a project is always valid JSON");
+        compact(&text)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        check_name(&self.name)?;
+        check_note(self.note.as_deref())?;
+        let is_date = |text: &str| text.len() == 10 && text.parse::<Date>().is_ok();
+        if !is_date(&self.created) {
+            return Err("created must be a date such as 2026-12-29".into());
+        }
+        if self.changed.parse::<Timestamp>().is_err() {
+            return Err("changed must be a time such as 2026-12-30T19:12:04Z".into());
+        }
+        let mut labels = HashSet::new();
+        let mut ids = HashSet::new();
+        for (index, picture) in self.pictures.iter().enumerate() {
+            let place = |e: String| format!("picture {} ({}): {e}", index + 1, picture.label);
+            check_label(&picture.label).map_err(place)?;
+            if !labels.insert(picture.label.trim().to_lowercase()) || !ids.insert(&picture.id) {
+                return Err(place("the label or id is used twice".into()));
+            }
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '.';
+            if !picture.file.chars().all(plain) || picture.file.starts_with('.') {
+                return Err(place("file must be a file name without folder".into()));
+            }
+            if !is_date(&picture.added) {
+                return Err(place("added must be a date such as 2026-12-29".into()));
+            }
+        }
+        if self.areas.is_empty() {
+            return Err("areas is empty".into());
+        }
+        let mut names = HashSet::new();
+        for (index, area) in self.areas.iter().enumerate() {
+            let place = |e: String| format!("area {} ({}): {e}", index + 1, area.name());
+            if area.name().trim().is_empty() || !names.insert(area.name().trim().to_lowercase()) {
+                return Err(place("the name is empty or used twice".into()));
+            }
+            let picture = area.input.picture.as_deref();
+            let known = picture.is_some_and(|p| labels.contains(&p.trim().to_lowercase()));
+            if !area.input.outlines.is_empty() && !known {
+                return Err(place("it does not name one of the pictures".into()));
+            }
+            area.check().map_err(place)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn touch(&mut self) {
+        self.changed = now();
+    }
+
+    pub fn area(&self, name: &str) -> Result<usize, String> {
+        let found = self.areas.iter().position(|a| same_name(a.name(), name));
+        found.ok_or_else(|| {
+            let names: Vec<_> = self.areas.iter().map(ProjectArea::name).collect();
+            format!(
+                "\"{}\" has no area \"{name}\". Its areas: {}",
+                self.name,
+                names.join(", ")
+            )
+        })
+    }
+
+    fn step(&mut self, area: &str, step: Step) -> Result<(StepAt, &mut ProjectStep), String> {
+        let index = self.area(area)?;
+        let area = &mut self.areas[index];
+        let at = StepAt {
+            area: area.name().to_owned(),
+            step,
+        };
+        let names: Vec<_> = area.steps.iter().map(|s| s.step.name()).collect();
+        let missing = format!(
+            "{} has no step {}. Its steps: {}",
+            at.area,
+            step.name(),
+            names.join(", ")
+        );
+        let step = area.steps.iter_mut().find(|s| s.step == step);
+        Ok((at, step.ok_or(missing)?))
+    }
+
+    fn picture(&self, label: &str) -> Result<usize, String> {
+        let found = self
+            .pictures
+            .iter()
+            .position(|p| same_name(&p.label, label));
+        found.ok_or_else(|| {
+            let labels: Vec<_> = self.pictures.iter().map(|p| p.label.as_str()).collect();
+            match labels.as_slice() {
+                [] => format!("\"{}\" has no pictures", self.name),
+                labels => format!(
+                    "\"{}\" has no picture \"{label}\". Its pictures: {}",
+                    self.name,
+                    labels.join(", ")
+                ),
+            }
+        })
+    }
+
+    pub fn find_picture(&self, label: &str) -> Result<&ProjectPicture, String> {
+        Ok(&self.pictures[self.picture(label)?])
+    }
+
+    fn areas_in(&self, label: &str) -> Vec<String> {
+        let is_in = |a: &&ProjectArea| {
+            let own = a.input.picture.as_deref();
+            !a.input.outlines.is_empty() && own.is_some_and(|p| same_name(p, label))
+        };
+        let areas = self.areas.iter().filter(is_in);
+        areas.map(|a| a.name().to_owned()).collect()
+    }
+
+    /// Pictures that areas are measured in.
+    pub fn is_used(&self, picture: &ProjectPicture) -> bool {
+        !self.areas_in(&picture.label).is_empty()
+    }
+
+    pub fn relabel_picture(
+        &mut self,
+        label: &str,
+        new_label: Option<&str>,
+        kind: Option<PictureKind>,
+    ) -> Result<(), String> {
+        let index = self.picture(label)?;
+        if new_label.is_none() && kind.is_none() {
+            return Err(format!(
+                "nothing to change for the picture \"{label}\". Give new_label or kind"
+            ));
+        }
+        if let Some(new) = new_label {
+            check_label(new)?;
+            let new = new.trim();
+            let mut others = self.pictures.iter().enumerate();
+            if others.any(|(i, p)| i != index && same_name(&p.label, new)) {
+                return Err(format!(
+                    "another picture already has the label \"{new}\". Choose another label"
+                ));
+            }
+            for area in &mut self.areas {
+                if area
+                    .input
+                    .picture
+                    .as_deref()
+                    .is_some_and(|p| same_name(p, label))
+                {
+                    area.input.picture = Some(new.to_owned());
+                }
+            }
+            self.pictures[index].label = new.to_owned();
+        }
+        self.pictures[index].kind = kind.unwrap_or(self.pictures[index].kind);
+        Ok(())
+    }
+
+    pub fn remove_picture(&mut self, label: &str) -> Result<(), String> {
+        let index = self.picture(label)?;
+        let areas = self.areas_in(label);
+        if !areas.is_empty() {
+            return Err(format!(
+                "the picture \"{label}\" cannot be removed, because these areas are measured in it: {}. First take them from another picture or give them a colour with project_replan",
+                areas.join(", ")
+            ));
+        }
+        self.pictures.remove(index);
+        Ok(())
+    }
+
+    /// Replaces the note of the project or an area. Empty text removes it.
+    pub fn set_note(&mut self, area: Option<&str>, text: &str) -> Result<(), String> {
+        let note = Some(text.trim().to_owned()).filter(|t| !t.is_empty());
+        match area {
+            Some(area) => {
+                let index = self.area(area)?;
+                self.areas[index].note = note;
+            }
+            None => self.note = note,
+        }
+        Ok(())
+    }
+
+    pub fn mark(
+        &mut self,
+        wanted: &StepRef,
+        done: bool,
+        shelf: &Shelf<'_>,
+    ) -> Result<Vec<Marked>, String> {
+        let steps = match wanted.step {
+            Some(step) => vec![step],
+            None => {
+                let index = self.area(&wanted.area)?;
+                self.areas[index].steps.iter().map(|s| s.step).collect()
+            }
+        };
+        let mut marked = Vec::new();
+        for step in steps {
+            let (at, step) = self.step(&wanted.area, step)?;
+            if done && !step.done {
+                step.use_bought(shelf);
+            }
+            step.done = done;
+            let recipe = step.recipe.iter().flat_map(|r| &r.ingredients);
+            let paints = recipe.map(|i| &i.paint).chain(&step.paint);
+            let not_owned = paints.map(|p| shelf.find(p)).filter(|p| done && !p.owned);
+            marked.push(Marked {
+                not_owned: not_owned.collect(),
+                at,
+            });
+        }
+        Ok(marked)
+    }
+
+    /// Makes an offered recipe or the user's own the recipe of a step.
+    pub fn choose_recipe<M: PigmentMixer>(
+        &mut self,
+        mixer: &M,
+        shelf: &Shelf<'_>,
+        own: &OwnRecipe,
+    ) -> Result<StepAt, String> {
+        let (at, step) = self.step(&own.area, own.step)?;
+        let problem = |e: String| format!("the recipe for {at} cannot be used: {e}");
+        if let Some(paint) = &step.paint {
+            return Err(problem(format!(
+                "the step uses {} {} as it is. Change the area with project_replan instead",
+                paint.code, paint.name
+            )));
+        }
+        let ingredients = own.read(shelf).map_err(problem)?;
+        let predicted = predict(mixer, &ingredients)
+            .ok_or_else(|| problem("a paint has no colour value".into()))?;
+        let recipe = Recipe {
+            delta_e: delta_e(step.aim(), predicted),
+            predicted,
+            ingredients,
+        };
+        let recipe = SavedRecipe::of(&recipe, None);
+        let current = step.recipe.iter().filter(|r| r.is_same(&recipe));
+        if let Some(from) = current.filter_map(|r| r.from).next()
+            && (from != RecipeFrom::Tool || step.advice != Advice::Buy)
+        {
+            return Ok(at);
+        }
+        let mut offered = step.recipe.iter().chain(&step.alternatives);
+        let offered = offered.find(|r| r.is_same(&recipe)).cloned();
+        match offered {
+            Some(offered) => step.choose_saved(offered, RecipeFrom::Alternative, shelf),
+            None => step.choose_saved(recipe, RecipeFrom::Own, shelf),
+        }
+        Ok(at)
+    }
+
+    pub fn progress(&self) -> Progress {
+        let steps = || self.areas.iter().flat_map(|a| &a.steps);
+        Progress {
+            done: steps().filter(|s| s.done && !s.optional).count(),
+            total: steps().filter(|s| !s.optional).count(),
+            optional_done: steps().filter(|s| s.done && s.optional).count(),
+        }
+    }
+
+    fn open_steps(&self, optional: bool) -> impl Iterator<Item = StepAt> {
+        self.areas.iter().flat_map(move |area| {
+            let open = move |s: &&ProjectStep| !s.done && s.optional == optional;
+            area.steps.iter().filter(open).map(|s| StepAt {
+                area: area.name().to_owned(),
+                step: s.step,
+            })
+        })
+    }
+
+    pub fn next(&self) -> Option<Next> {
+        let mut open = self.open_steps(false);
+        let at = open.next()?;
+        let before = |o: &StepAt| o.area == at.area && o.step < at.step;
+        let optional = self.open_steps(true).filter(before);
+        Some(Next {
+            optional_before: optional.map(|o| o.step).collect(),
+            then: open.next(),
+            at,
+        })
+    }
+
+    pub fn done_steps(&self) -> Vec<StepAt> {
+        let done = |area: &ProjectArea| {
+            let steps = area.steps.iter().filter(|s| s.done);
+            let at = steps.map(|s| StepAt {
+                area: area.name().to_owned(),
+                step: s.step,
+            });
+            at.collect::<Vec<_>>()
+        };
+        self.areas.iter().flat_map(done).collect()
+    }
+
+    /// Paints for open steps that are not owned, in the order of the plan.
+    pub fn to_buy(&self, shelf: &Shelf<'_>) -> Vec<Want> {
+        let mut wants = Vec::new();
+        for area in &self.areas {
+            for step in &area.steps {
+                let at = StepAt {
+                    area: area.name().to_owned(),
+                    step: step.step,
+                };
+                let own = step.to_buy(shelf).into_iter();
+                wants.extend(own.map(|(paint, needed)| Want {
+                    paint,
+                    needed,
+                    at: at.clone(),
+                }));
+            }
+        }
+        wants
+    }
+
+    /// The project with today's shelf. `pictures` has the opened copies.
+    pub fn view<M: PigmentMixer>(
+        &self,
+        mixer: &M,
+        shelf: &Shelf<'_>,
+        pictures: &[(String, Result<Option<Picture>, String>)],
+    ) -> View {
+        let areas: Vec<_> = self.areas.iter().map(|a| a.on(shelf)).collect();
+        let mut shown = Vec::new();
+        let mut states = Vec::new();
+        for picture in &self.pictures {
+            let copy = pictures.iter().find(|(label, _)| *label == picture.label);
+            let used = self.areas_in(&picture.label);
+            if let Some((_, Ok(Some(copy)))) = copy
+                && !used.is_empty()
+            {
+                let outlined = self.areas.iter().filter(|a| used.contains(&a.input.name));
+                shown.push(PlanPicture {
+                    label: picture.label.clone(),
+                    picture: copy.clone(),
+                    outlined: outlined
+                        .map(|a| Outlined {
+                            name: a.input.name.clone(),
+                            outlines: a.input.outlines.clone(),
+                            planned: true,
+                        })
+                        .collect(),
+                });
+            }
+            states.push(PictureState {
+                label: picture.label.clone(),
+                kind: picture.kind,
+                added: picture.added.clone(),
+                areas: used,
+                problem: copy.and_then(|(_, copy)| copy.as_ref().err().cloned()),
+            });
+        }
+        let wants = self.to_buy(shelf).into_iter();
+        let list = group(wants.map(|w| (w.paint, w.needed, w.at.to_string())));
+        let listed = |group: Vec<(ResolvedPaint, Vec<String>)>| {
+            let paints = group.into_iter();
+            paints
+                .map(|(paint, targets)| ListedPaint { paint, targets })
+                .collect()
+        };
+        let [needed, optional] = list.map(listed);
+        let mut shelf_changes = Vec::new();
+        for area in &self.areas {
+            for step in &area.steps {
+                let at = StepAt {
+                    area: area.name().to_owned(),
+                    step: step.step,
+                };
+                let own = step.shelf_changes(mixer, shelf).into_iter();
+                shelf_changes.extend(own.map(|change| (at.clone(), change)));
+            }
+        }
+        let next = self.next();
+        View {
+            name: self.name.clone(),
+            finished: self.finished,
+            note: self.note.clone(),
+            plan: PaintPlan::new(
+                shown,
+                areas,
+                ShoppingList { needed, optional },
+                shelf.paints,
+            ),
+            progress: self.progress(),
+            only_optional: match next {
+                Some(_) => Vec::new(),
+                None => self.open_steps(true).collect(),
+            },
+            next,
+            shelf_changes,
+            pictures: states,
+        }
+    }
+}
+
+/// Lists each paint once: first those that anything needs, then the others.
+pub(crate) fn group<T>(
+    wants: impl Iterator<Item = (ResolvedPaint, bool, T)>,
+) -> [Vec<(ResolvedPaint, Vec<T>)>; 2] {
+    let mut all: Vec<(ResolvedPaint, bool, Vec<T>)> = Vec::new();
+    for (paint, needed, reason) in wants {
+        match all
+            .iter_mut()
+            .find(|(p, ..)| p.is_same(&paint.vendor, &paint.code))
+        {
+            Some((_, is_needed, reasons)) => {
+                *is_needed |= needed;
+                reasons.push(reason);
+            }
+            None => all.push((paint, needed, vec![reason])),
+        }
+    }
+    let (needed, optional): (Vec<_>, Vec<_>) = all.into_iter().partition(|(_, needed, _)| *needed);
+    [needed, optional].map(|g| g.into_iter().map(|(paint, _, r)| (paint, r)).collect())
+}
+
+impl OwnRecipe {
+    fn read(&self, shelf: &Shelf<'_>) -> Result<Vec<Ingredient>, String> {
+        if !(1..=MAX_PAINTS).contains(&self.ingredients.len()) {
+            return Err(format!(
+                "it needs 1 to {MAX_PAINTS} paints. Save anything else as a note"
+            ));
+        }
+        let mut read: Vec<(ResolvedPaint, u64)> = Vec::new();
+        for ingredient in &self.ingredients {
+            let paint = match look_up(shelf.paints, &ingredient.paint) {
+                Lookup::One(paint) => paint,
+                other => return Err(no_match_message(&ingredient.paint, &other)),
+            };
+            let label = paint.label();
+            if !paint.owned {
+                return Err(format!(
+                    "{label} is not owned. If the user has it, add it with shelf_add first"
+                ));
+            }
+            if !paint.mixable {
+                return Err(format!(
+                    "{label} is {} and cannot be mixed. Save it as a note",
+                    paint.product_type.name()
+                ));
+            }
+            if paint.lab().is_none() {
+                return Err(format!(
+                    "{label} has no colour value. Set its measured_colour with shelf_update"
+                ));
+            }
+            if read
+                .iter()
+                .any(|(p, _)| p.is_same(&paint.vendor, &paint.code))
+            {
+                return Err(format!("{label} is there twice. Add its drops together"));
+            }
+            let drops = ingredient.drops;
+            if !(1.0..=1000.0).contains(&drops) || drops.fract() != 0.0 {
+                return Err(format!(
+                    "{drops} drops of {label}. Drops are whole numbers from 1. Save anything else as a note"
+                ));
+            }
+            read.push((paint.clone(), drops as u64));
+        }
+        let divisor = read
+            .iter()
+            .fold(0, |all, (_, drops)| common_divisor(all, *drops));
+        let total: u64 = read.iter().map(|(_, drops)| drops / divisor).sum();
+        if total > u64::from(MAX_DROPS) {
+            return Err(format!(
+                "it has {total} drops, and at most {MAX_DROPS} are allowed. Save it as a note instead"
+            ));
+        }
+        let ingredient = |(paint, drops): (ResolvedPaint, u64)| Ingredient {
+            paint,
+            drops: (drops / divisor) as u8,
+        };
+        Ok(read.into_iter().map(ingredient).collect())
+    }
+}
+
+fn common_divisor(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { common_divisor(b, a % b) }
+}
+
+/// Finds the first area, step or picture that cannot be read, to name its place.
+fn find_problem(file: &Value) -> Result<(), String> {
+    let list = |value: &Value, name: &str| -> Vec<Value> {
+        let list = value.get(name).and_then(Value::as_array);
+        list.cloned().unwrap_or_default()
+    };
+    let text = |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or("?").to_owned();
+    for (index, picture) in list(file, "pictures").iter().enumerate() {
+        ProjectPicture::deserialize(picture).map_err(|e| {
+            format!(
+                "picture {} ({}): {e}",
+                index + 1,
+                text(picture.get("label"))
+            )
+        })?;
+    }
+    for (index, area) in list(file, "areas").iter().enumerate() {
+        let name = text(area.get("input").and_then(|i| i.get("name")));
+        let place = format!("area {} ({name})", index + 1);
+        for (index, step) in list(area, "steps").iter().enumerate() {
+            let name = text(step.get("step"));
+            ProjectStep::deserialize(step)
+                .map_err(|e| format!("{place}: step {} ({name}): {e}", index + 1))?;
+        }
+        ProjectArea::deserialize(area).map_err(|e| format!("{place}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Puts short lists and objects on one line, so that colours and outlines stay readable.
+fn compact(pretty: &str) -> String {
+    const WIDTH: usize = 110;
+    let lines: Vec<&str> = pretty.lines().collect();
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let mut out = String::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
+        let mut joined = line.to_owned();
+        let mut end = at;
+        if line.ends_with(['[', '{']) {
+            while joined.len() <= WIDTH {
+                end += 1;
+                let Some(next) = lines.get(end) else { break };
+                let closes = indent(next) == indent(line);
+                if !joined.ends_with('[') && !next.trim_start().starts_with(']') {
+                    joined.push(' ');
+                }
+                joined.push_str(next.trim_start());
+                if closes {
+                    break;
+                }
+            }
+        }
+        if joined.len() <= WIDTH {
+            out.push_str(&joined);
+            at = end + 1;
+        } else {
+            out.push_str(line);
+            at += 1;
+        }
+        out.push('\n');
+    }
+    out
+}

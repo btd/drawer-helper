@@ -1,0 +1,671 @@
+mod common;
+
+use common::knight::{CLOAK, Knight, on, step};
+use paint_core::{
+    advice::Advice,
+    catalogue::{ProductType, ResolvedPaint},
+    colour::{Colour, Lab},
+    mixer::KubelkaMunk,
+    plan::{PaintPlan, RecipeFrom, Step, plan_in},
+    project::{MOVED_LIMIT, Project, Shelf, ShelfChange, StepAt, StepRef, View},
+    render::{plan_svg, to_png},
+    solver::Verdict,
+};
+use serde_json::{Value, json};
+
+fn paint(code: &str, lab: [f64; 3], owned: bool) -> ResolvedPaint {
+    ResolvedPaint {
+        vendor: "Test".into(),
+        code: code.into(),
+        name: format!("Paint {code}"),
+        range: None,
+        product_type: ProductType::Matte,
+        owned,
+        mixable: true,
+        chart_colour: Some(Colour::Lab(lab)),
+        measured_colour: None,
+        colour_used: None,
+        photos: 0,
+        discontinued: false,
+    }
+}
+
+const DARK: [f64; 3] = [20.0, 0.0, 0.0];
+const MIDDLE: [f64; 3] = [50.0, 0.0, 0.0];
+const LIGHT: [f64; 3] = [80.0, 0.0, 0.0];
+
+/// Greys to own, a red to buy and a metallic.
+fn shelf() -> Vec<ResolvedPaint> {
+    vec![
+        paint("dark", DARK, true),
+        paint("middle", MIDDLE, true),
+        paint("light", LIGHT, true),
+        paint("red", [45.0, 60.0, 40.0], false),
+        ResolvedPaint {
+            product_type: ProductType::Metallic,
+            mixable: false,
+            ..paint("silver", [85.0, 0.0, 0.0], true)
+        },
+    ]
+}
+
+fn saved(code: &str) -> Value {
+    json!({ "vendor": "Test", "code": code, "name": format!("Paint {code}") })
+}
+
+fn recipe(from: Option<&str>, code: &str, lab: [f64; 3], delta_e: f64) -> Value {
+    let mut recipe = json!({
+        "ingredients": [{ "paint": saved(code), "drops": 1 }],
+        "predicted": { "lab": lab }, "delta_e": delta_e,
+    });
+    if let Some(from) = from {
+        recipe["from"] = json!(from);
+    }
+    recipe
+}
+
+fn mixed(step: &str, optional: bool, code: &str, lab: [f64; 3]) -> Value {
+    json!({
+        "step": step, "done": false, "optional": optional, "source": "measured",
+        "original_colour": { "lab": lab }, "aim": { "lab": lab },
+        "recipe": recipe(Some("tool"), code, lab, 0.0), "verdict": "close", "advice": "mix",
+    })
+}
+
+/// Waits for the red.
+fn waiting() -> Value {
+    let red = json!({ "lab": [45, 58, 38] });
+    json!({
+        "step": "base", "done": false, "optional": false, "source": "given",
+        "original_colour": red, "aim": red,
+        "recipe": recipe(Some("tool"), "middle", MIDDLE, 40.0), "verdict": "out_of_reach",
+        "advice": "buy", "suggested": saved("red"),
+    })
+}
+
+fn area(name: &str, steps: Value) -> Value {
+    json!({
+        "input": { "name": name, "colours": { "base": "#808080" } },
+        "share": 0.5, "share_estimated": false, "size": "normal", "several_colours": false,
+        "steps": steps,
+    })
+}
+
+/// A flat cloak with optional steps, a flag that waits for a paint, and a metallic blade.
+fn file() -> Value {
+    let blade = json!([{
+        "step": "base", "done": false, "optional": false, "source": "given",
+        "paint": saved("silver"), "advice": "use_owned",
+    }]);
+    json!({
+        "version": 1, "name": "Knight", "created": "2026-12-29", "changed": "2026-12-29T10:00:00Z",
+        "finished": false,
+        "pictures": [{
+            "label": "front", "kind": "reference", "file": "9f2c1a77b0e4d3c5.png",
+            "id": "9f2c", "added": "2026-12-29",
+        }],
+        "areas": [
+            area("cloak", json!([
+                mixed("shadow", true, "dark", DARK),
+                mixed("base", false, "middle", MIDDLE),
+                mixed("highlight", true, "light", LIGHT),
+            ])),
+            area("flag", json!([waiting()])),
+            area("blade", blade),
+        ],
+    })
+}
+
+fn parse(file: &Value) -> Result<Project, String> {
+    Project::parse(file.to_string().as_bytes())
+}
+
+fn project() -> Project {
+    parse(&file()).unwrap()
+}
+
+fn view(project: &Project, paints: &[ResolvedPaint]) -> View {
+    project.view(&KubelkaMunk, &Shelf::new(paints), &[])
+}
+
+fn whole(area: &str) -> StepRef {
+    StepRef {
+        area: area.into(),
+        step: None,
+    }
+}
+
+fn one(area: &str, step: Step) -> StepRef {
+    StepRef {
+        area: area.into(),
+        step: Some(step),
+    }
+}
+
+fn at(area: &str, step: Step) -> StepAt {
+    StepAt {
+        area: area.into(),
+        step,
+    }
+}
+
+fn mark(project: &mut Project, wanted: &StepRef, done: bool) {
+    let paints = shelf();
+    project.mark(wanted, done, &Shelf::new(&paints)).unwrap();
+}
+
+fn choose(project: &mut Project, area: &str, drops: &[(&str, f64)]) -> Result<StepAt, String> {
+    choose_on(project, &shelf(), area, drops)
+}
+
+fn choose_on(
+    project: &mut Project,
+    paints: &[ResolvedPaint],
+    area: &str,
+    drops: &[(&str, f64)],
+) -> Result<StepAt, String> {
+    let ingredients: Vec<_> = drops
+        .iter()
+        .map(|(code, drops)| json!({ "paint": { "code": code }, "drops": drops }))
+        .collect();
+    let own = json!({ "area": area, "step": "base", "ingredients": ingredients });
+    let own = serde_json::from_value(own).unwrap();
+    project.choose_recipe(&KubelkaMunk, &Shelf::new(paints), &own)
+}
+
+fn codes(list: &[paint_core::advice::ListedPaint]) -> Vec<&str> {
+    list.iter().map(|l| l.paint.code.as_str()).collect()
+}
+
+// The saved form
+
+/// Everything about the recipes that must not change.
+fn recipes(plan: &PaintPlan) -> Vec<String> {
+    let steps = plan.areas.iter().flat_map(|a| &a.steps);
+    steps
+        .map(|s| {
+            let r = &s.result;
+            let all = r.recommended.iter().chain(&r.alternatives);
+            let all: Vec<_> = all
+                .map(|r| {
+                    let drops = r.ingredients.iter().map(|i| (&i.paint.code, i.drops));
+                    (drops.collect::<Vec<_>>(), format!("{:.2}", r.delta_e))
+                })
+                .collect();
+            let bought = r.suggested.as_ref().map(|s| &s.paint.code);
+            format!(
+                "{:?} {all:?} {bought:?} {:?} {:?} {}",
+                s.step, r.verdict, r.advice, s.less_vivid
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_saved_plan_is_the_same_after_reading_it_back() {
+    let mut knight = Knight::new();
+    let request = knight.request(
+        knight.front_and_back(),
+        json!([
+            on("front", "cloak", CLOAK),
+            { "name": "flag", "colours": { "base": "#ff00ff", "highlight": "#ff80ff" } },
+            { "name": "blade", "paint": { "code": "72.054" }, "share": 0.1 },
+        ]),
+    );
+    let pictures = request.open().unwrap();
+    let plan = plan_in(&KubelkaMunk, &knight.paints, &request.areas, &pictures).unwrap();
+    let stored = knight.save_as("Knight", &request).unwrap();
+
+    let json = stored.project.to_json();
+    let read = Project::parse(json.as_bytes()).unwrap();
+    assert_eq!(read, stored.project);
+    assert_eq!(read.to_json(), json);
+    assert!(json.lines().all(|l| l.len() < 160), "{json}");
+
+    let opened = stored.open_pictures();
+    let shown = read.view(&KubelkaMunk, &Shelf::new(&knight.paints), &opened);
+    assert_eq!(recipes(&shown.plan), recipes(&plan));
+    let [before, after] = [&plan, &shown.plan].map(|p| to_png(&plan_svg(p)).unwrap());
+    assert!(before == after, "the plan picture changed");
+    assert_eq!(
+        codes(&shown.plan.shopping_list.needed),
+        codes(&plan.shopping_list.needed)
+    );
+    assert_eq!(shown.plan.alike, plan.alike);
+    assert!(shown.shelf_changes.is_empty());
+
+    knight
+        .paints
+        .iter_mut()
+        .for_each(|p| p.owned = p.code == "72.001");
+    let later = read.view(&KubelkaMunk, &Shelf::new(&knight.paints), &[]);
+    assert_eq!(recipes(&later.plan)[..3], recipes(&plan)[..3]);
+    assert!(!later.shelf_changes.is_empty());
+}
+
+#[test]
+fn a_verdict_at_its_limit_stays() {
+    let mut file = file();
+    let step = &mut file["areas"][0]["steps"][1];
+    step["recipe"]["delta_e"] = json!(5.0001);
+    step["verdict"] = json!("near");
+    let shown = view(&parse(&file).unwrap(), &shelf());
+    assert_eq!(
+        shown.plan.areas[0].steps[1].result.verdict,
+        Some(Verdict::Near)
+    );
+}
+
+#[test]
+fn a_metallic_is_used_as_it_is() {
+    let shown = view(&project(), &shelf());
+    let blade = &shown.plan.areas[2].steps[0];
+    assert_eq!(blade.result.advice, Advice::UseOwned);
+    assert!(blade.result.recommended.is_none());
+    assert_eq!(shown.plan.areas[2].paints[0].code, "silver");
+
+    let mut paints = shelf();
+    paints[4].owned = false;
+    let shown = view(&project(), &paints);
+    assert!(codes(&shown.plan.shopping_list.needed).contains(&"silver"));
+}
+
+#[test]
+fn a_paint_that_is_no_longer_known_has_its_saved_name_and_is_not_owned() {
+    let paints = &shelf()[1..];
+    let shown = view(&project(), paints);
+    let recipe = shown.plan.areas[0].steps[0]
+        .result
+        .recommended
+        .as_ref()
+        .unwrap();
+    let paint = &recipe.ingredients[0].paint;
+    assert_eq!((paint.name.as_str(), paint.owned), ("Paint dark", false));
+}
+
+#[test]
+fn what_to_take_and_buy_follows_the_shelf_of_today() {
+    let shown = view(&project(), &shelf());
+    let taken = |list: &[ResolvedPaint]| list.iter().map(|p| p.code.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        taken(&shown.plan.take_from_shelf.needed),
+        ["middle", "silver"]
+    );
+    assert_eq!(
+        taken(&shown.plan.take_from_shelf.optional),
+        ["dark", "light"]
+    );
+    assert_eq!(codes(&shown.plan.shopping_list.needed), ["red"]);
+
+    let mut paints = shelf();
+    paints[0].owned = false;
+    paints[1].owned = false;
+    let shown = view(&project(), &paints);
+    assert_eq!(codes(&shown.plan.shopping_list.needed), ["middle", "red"]);
+    assert_eq!(codes(&shown.plan.shopping_list.optional), ["dark"]);
+}
+
+#[test]
+fn each_broken_rule_names_its_place() {
+    let table: Vec<(&str, Value, &str)> = vec![
+        ("/version", json!(2), "version is 2"),
+        ("/version", Value::Null, "version"),
+        ("/name", json!(" "), "no name"),
+        ("/name", json!("x".repeat(81)), "80"),
+        ("/created", json!("yesterday"), "created"),
+        ("/changed", json!("2026-12-29"), "changed"),
+        ("/note", json!(""), "note"),
+        ("/finished", json!("no"), "boolean"),
+        ("/areas", json!([]), "areas is empty"),
+        ("/pictures/0/label", json!(""), "picture 1"),
+        ("/pictures/0/label", json!("x".repeat(61)), "60"),
+        ("/pictures/0/kind", json!("photo"), "picture 1 (front)"),
+        ("/pictures/0/file", json!("../a.png"), "picture 1 (front)"),
+        ("/pictures/0/added", json!("x"), "picture 1 (front)"),
+        ("/areas/1/input/name", json!("CLOAK "), "area 2"),
+        ("/areas/0/input/size", json!(1), "area 1 (cloak)"),
+        ("/areas/0/share", json!(0), "area 1 (cloak): share"),
+        ("/areas/0/share", json!(1.1), "area 1 (cloak): share"),
+        ("/areas/0/size", json!("huge"), "area 1 (cloak)"),
+        ("/areas/0/note", json!(" "), "area 1 (cloak): note"),
+        (
+            "/areas/0/steps",
+            json!([]),
+            "area 1 (cloak): it has no steps",
+        ),
+        (
+            "/areas/0/steps/0/step",
+            json!("base"),
+            "area 1 (cloak): each step",
+        ),
+        ("/areas/0/steps/0/extra", json!(1), "step 1 (shadow)"),
+        ("/areas/0/steps/0/done", Value::Null, "step 1 (shadow)"),
+        ("/areas/0/steps/0/aim", Value::Null, "step shadow: aim"),
+        (
+            "/areas/0/steps/0/original_colour",
+            Value::Null,
+            "step shadow",
+        ),
+        (
+            "/areas/0/steps/0/verdict",
+            Value::Null,
+            "step shadow: recipe and verdict",
+        ),
+        (
+            "/areas/0/steps/0/recipe/from",
+            Value::Null,
+            "step shadow: from",
+        ),
+        (
+            "/areas/0/steps/0/recipe/delta_e",
+            json!(-1),
+            "step shadow: delta_e",
+        ),
+        ("/areas/0/steps/0/recipe/ingredients", json!([]), "1 to 3"),
+        (
+            "/areas/0/steps/0/recipe/ingredients/0/drops",
+            json!(0),
+            "drop",
+        ),
+        ("/areas/0/steps/0/recipe/ingredients/0/drops", json!(7), "6"),
+        (
+            "/areas/0/steps/0/recipe/ingredients/0/paint/code",
+            json!(""),
+            "code",
+        ),
+        ("/areas/2/steps/0/aim", json!("#808080"), "used as it is"),
+    ];
+    for (place, value, expected) in table {
+        let mut file = file();
+        match file.pointer_mut(place) {
+            Some(field) => *field = value,
+            None => {
+                let (parent, field) = place.rsplit_once('/').unwrap();
+                file.pointer_mut(parent).unwrap()[field] = value;
+            }
+        }
+        let error = parse(&file).expect_err(place);
+        assert!(error.contains(expected), "{place}: {error}");
+    }
+
+    let mut twice = file();
+    let picture = twice["pictures"][0].clone();
+    twice["pictures"].as_array_mut().unwrap().push(picture);
+    assert!(parse(&twice).unwrap_err().contains("picture 2 (front)"));
+
+    let mut lost = file();
+    lost["areas"][0]["input"] = json!({
+        "name": "cloak", "picture": "side", "outlines": [[[0, 0], [1, 0], [1, 1]]]
+    });
+    assert!(parse(&lost).unwrap_err().contains("area 1 (cloak)"));
+    assert!(Project::parse(b"{").is_err());
+    assert!(
+        parse(&json!({ "name": "x" }))
+            .unwrap_err()
+            .contains("version")
+    );
+}
+
+// Recipes the user picks
+
+#[test]
+fn an_offered_recipe_changes_places_with_the_recommended_one() {
+    let mut file = file();
+    let light = recipe(None, "light", LIGHT, 27.5);
+    file["areas"][0]["steps"][1]["alternatives"] = json!([light]);
+    let mut project = parse(&file).unwrap();
+    // The same recipe in other words: 2 drops of one paint are 1 drop.
+    choose(&mut project, "cloak", &[("light", 2.0)]).unwrap();
+    let base = step(&project, "cloak", Step::Base).clone();
+    let recipe = base.recipe.as_ref().unwrap();
+    assert_eq!(recipe.from, Some(RecipeFrom::Alternative));
+    assert_eq!((recipe.delta_e, recipe.ingredients[0].drops), (27.5, 1));
+    assert_eq!(base.verdict, Some(Verdict::OutOfReach));
+    assert_eq!(base.alternatives.len(), 1);
+    assert_eq!(base.alternatives[0].ingredients[0].paint.code, "middle");
+    parse(&serde_json::from_str(&project.to_json()).unwrap()).unwrap();
+
+    choose(&mut project, "cloak", &[("middle", 1.0)]).unwrap();
+    let base = step(&project, "cloak", Step::Base);
+    assert_eq!(
+        base.recipe.as_ref().unwrap().ingredients[0].paint.code,
+        "middle"
+    );
+    assert_eq!(base.alternatives.len(), 1);
+}
+
+#[test]
+fn an_own_recipe_is_predicted_and_reduced() {
+    let mut project = project();
+    choose(&mut project, "cloak", &[("dark", 4.0), ("light", 8.0)]).unwrap();
+    let base = step(&project, "cloak", Step::Base);
+    let recipe = base.recipe.as_ref().unwrap();
+    assert_eq!(recipe.from, Some(RecipeFrom::Own));
+    let drops: Vec<_> = recipe.ingredients.iter().map(|i| i.drops).collect();
+    assert_eq!(drops, [1, 2]);
+    let predicted = recipe.predicted.lab();
+    assert!((DARK[0]..LIGHT[0]).contains(&predicted.l));
+    assert_eq!(base.verdict, Some(Verdict::of(recipe.delta_e)));
+}
+
+#[test]
+fn a_chosen_recipe_makes_the_paint_to_buy_optional() {
+    let mut project = project();
+    // The recipe on offer is the one that the step has while it waits.
+    choose(&mut project, "flag", &[("middle", 1.0)]).unwrap();
+    let base = step(&project, "flag", Step::Base);
+    assert_eq!(
+        base.recipe.as_ref().unwrap().from,
+        Some(RecipeFrom::Alternative)
+    );
+    assert_eq!(base.advice, Advice::UsableMix);
+    let shown = view(&project, &shelf());
+    assert!(shown.plan.shopping_list.needed.is_empty());
+    assert_eq!(codes(&shown.plan.shopping_list.optional), ["red"]);
+}
+
+#[test]
+fn own_recipes_follow_the_rules() {
+    let mut paints = shelf();
+    paints.push(paint("fourth", LIGHT, true));
+    paints.push(ResolvedPaint {
+        chart_colour: None,
+        ..paint("plain", LIGHT, true)
+    });
+    let table: [(&[(&str, f64)], &str); 10] = [
+        (&[], "1 to 3"),
+        (
+            &[
+                ("dark", 1.0),
+                ("middle", 1.0),
+                ("light", 1.0),
+                ("fourth", 1.0),
+            ],
+            "1 to 3",
+        ),
+        (&[("red", 1.0)], "shelf_add"),
+        (&[("silver", 1.0)], "cannot be mixed"),
+        (&[("plain", 1.0)], "no colour value"),
+        (&[("dark", 1.0), ("dark", 2.0)], "twice"),
+        (&[("dark", 1.5)], "whole"),
+        (&[("dark", 0.0)], "whole"),
+        (&[("dark", 1.0), ("light", 6.0)], "note"),
+        (&[("unknown", 1.0)], "unknown"),
+    ];
+    for (drops, expected) in table {
+        let mut changed = project();
+        let error = choose_on(&mut changed, &paints, "cloak", drops).unwrap_err();
+        assert!(error.contains(expected), "{drops:?}: {error}");
+        assert_eq!(changed, project());
+    }
+    let error = choose(&mut project(), "blade", &[("dark", 1.0)]).unwrap_err();
+    assert!(error.contains("as it is"), "{error}");
+    let error = choose(&mut project(), "boots", &[("dark", 1.0)]).unwrap_err();
+    assert!(error.contains("cloak, flag, blade"), "{error}");
+}
+
+#[test]
+fn a_done_step_records_what_was_used() {
+    let mut project = project();
+    mark(&mut project, &one("cloak", Step::Base), true);
+    choose(&mut project, "cloak", &[("dark", 1.0), ("light", 2.0)]).unwrap();
+    let base = step(&project, "cloak", Step::Base);
+    assert!(base.done && base.is_chosen());
+}
+
+// Painting
+
+#[test]
+fn steps_are_marked_alone_or_by_area_and_taken_back() {
+    let mut project = project();
+    mark(&mut project, &one("Cloak", Step::Base), true);
+    assert_eq!(project.done_steps(), [at("cloak", Step::Base)]);
+    mark(&mut project, &whole("cloak"), true);
+    let progress = project.progress();
+    assert_eq!(
+        (progress.done, progress.total, progress.optional_done),
+        (1, 3, 2)
+    );
+    mark(&mut project, &one("cloak", Step::Highlight), false);
+    let done = [at("cloak", Step::Shadow), at("cloak", Step::Base)];
+    assert_eq!(project.done_steps(), done);
+
+    let paints = shelf();
+    let shelf = Shelf::new(&paints);
+    let missing = project.mark(&one("flag", Step::Shadow), true, &shelf);
+    assert!(missing.unwrap_err().contains("Its steps: base"));
+    assert!(project.mark(&whole("boots"), true, &shelf).is_err());
+}
+
+#[test]
+fn a_step_can_be_done_without_owning_its_paint() {
+    let mut paints = shelf();
+    paints[1].owned = false;
+    let mut project = project();
+    let step = one("cloak", Step::Base);
+    let marked = project.mark(&step, true, &Shelf::new(&paints)).unwrap();
+    assert_eq!(marked[0].not_owned[0].code, "middle");
+    assert_eq!(project.progress().done, 1);
+}
+
+#[test]
+fn the_next_step_skips_optional_ones_and_names_them() {
+    let mut project = project();
+    let next = project.next().unwrap();
+    assert_eq!(next.at, at("cloak", Step::Base));
+    assert_eq!(next.optional_before, [Step::Shadow]);
+    assert_eq!(next.then, Some(at("flag", Step::Base)));
+
+    mark(&mut project, &one("cloak", Step::Base), true);
+    let next = project.next().unwrap();
+    assert_eq!(next.at, at("flag", Step::Base));
+    assert!(next.optional_before.is_empty());
+
+    mark(&mut project, &whole("flag"), true);
+    mark(&mut project, &whole("blade"), true);
+    let shown = view(&project, &shelf());
+    assert!(shown.next.is_none());
+    let open = [at("cloak", Step::Shadow), at("cloak", Step::Highlight)];
+    assert_eq!(shown.only_optional, open);
+
+    mark(&mut project, &whole("cloak"), true);
+    let shown = view(&project, &shelf());
+    assert!(shown.next.is_none() && shown.only_optional.is_empty());
+}
+
+#[test]
+fn a_bought_paint_is_used_unmixed_and_written_when_the_step_is_done() {
+    let mut paints = shelf();
+    paints[3].owned = true;
+    let mut project = project();
+    let shown = view(&project, &paints);
+    let flag = &shown.plan.areas[1].steps[0];
+    let used = flag.result.recommended.as_ref().unwrap();
+    assert_eq!(used.ingredients[0].paint.code, "red");
+    assert_eq!(flag.result.advice, Advice::UseOwned);
+    assert!(shown.plan.shopping_list.needed.is_empty());
+    let changes: Vec<_> = shown
+        .shelf_changes
+        .iter()
+        .map(|(at, _)| at.clone())
+        .collect();
+    assert_eq!(changes, [at("flag", Step::Base)]);
+    assert_eq!(step(&project, "flag", Step::Base).advice, Advice::Buy);
+
+    project
+        .mark(&whole("flag"), true, &Shelf::new(&paints))
+        .unwrap();
+    let base = step(&project, "flag", Step::Base);
+    let recipe = base.recipe.as_ref().unwrap();
+    assert_eq!(recipe.ingredients[0].paint.code, "red");
+    assert_eq!(recipe.from, Some(RecipeFrom::Tool));
+    assert_eq!((base.advice, &base.suggested), (Advice::UseOwned, &None));
+    assert_eq!(base.alternatives[0].ingredients[0].paint.code, "middle");
+}
+
+#[test]
+fn a_chosen_recipe_wins_over_a_bought_paint() {
+    let mut project = project();
+    choose(&mut project, "flag", &[("dark", 1.0), ("light", 1.0)]).unwrap();
+    let mut paints = shelf();
+    paints[3].owned = true;
+    let shown = view(&project, &paints);
+    let used = shown.plan.areas[1].steps[0]
+        .result
+        .recommended
+        .as_ref()
+        .unwrap();
+    assert_eq!(used.ingredients.len(), 2);
+    project
+        .mark(&whole("flag"), true, &Shelf::new(&paints))
+        .unwrap();
+    assert!(step(&project, "flag", Step::Base).is_chosen());
+}
+
+#[test]
+fn shelf_changes_are_named_for_open_steps_only() {
+    let changes = |project: &Project, paints: &[ResolvedPaint]| view(project, paints).shelf_changes;
+    let mut project = project();
+    assert!(changes(&project, &shelf()).is_empty());
+
+    let mut paints = shelf();
+    paints[1].owned = false;
+    let found = changes(&project, &paints);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found[0].0, at("cloak", Step::Base));
+    assert!(matches!(&found[0].1, ShelfChange::PaintMissing(p) if p[0].code == "middle"));
+
+    let moved = |l: f64| {
+        let mut paints = shelf();
+        paints[0].measured_colour = Some(Colour::Lab([l, 0.0, 0.0]));
+        paints
+    };
+    let distance =
+        |l: f64| paint_core::colour::delta_e(Lab::new(DARK[0], 0.0, 0.0), Lab::new(l, 0.0, 0.0));
+    let limit = (0..1000)
+        .map(|n| DARK[0] + f64::from(n) / 100.0)
+        .find(|l| distance(*l) >= MOVED_LIMIT)
+        .unwrap();
+    assert!(changes(&project, &moved(limit - 0.02)).is_empty());
+    let found = changes(&project, &moved(limit + 0.02));
+    assert!(matches!(found[..], [(_, ShelfChange::ColourMoved(by))] if by >= MOVED_LIMIT));
+
+    mark(&mut project, &whole("cloak"), true);
+    assert!(changes(&project, &moved(60.0)).is_empty());
+}
+
+#[test]
+fn notes_are_set_replaced_and_removed() {
+    let mut project = project();
+    project.set_note(None, "three models").unwrap();
+    project.set_note(Some("Cloak"), " thin it ").unwrap();
+    let shown = view(&project, &shelf());
+    assert_eq!(shown.note.as_deref(), Some("three models"));
+    assert_eq!(shown.plan.areas[0].note.as_deref(), Some("thin it"));
+    project.set_note(Some("cloak"), "thinner").unwrap();
+    assert_eq!(project.areas[0].note.as_deref(), Some("thinner"));
+    project.set_note(Some("cloak"), "").unwrap();
+    project.set_note(None, "  ").unwrap();
+    assert_eq!(project, self::project());
+    assert!(project.set_note(Some("boots"), "x").is_err());
+}

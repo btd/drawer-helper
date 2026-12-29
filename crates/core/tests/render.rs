@@ -261,7 +261,7 @@ fn numbers(svg: &str, element: &str, attributes: [&str; 3]) -> Vec<[f64; 3]> {
 #[test]
 fn the_area_picture_outlines_and_names_every_area() {
     let plan = planned((600, 900));
-    let svg = area_outlines_svg(&plan);
+    let svg = area_outlines_svg(&plan.pictures[0]);
     let text = labels(&svg);
     for name in ["cloak &lt;blue&gt; &amp; more", "plate", "belt"] {
         assert!(text.contains(name), "{name} missing in {text}");
@@ -278,7 +278,7 @@ fn the_area_picture_has_a_greyscale_copy_of_equal_lightness() {
         ((120, 180), true),
     ] {
         let plan = planned(picture);
-        let jpeg = area_picture(&plan).unwrap();
+        let jpeg = area_picture(&plan.pictures[0]).unwrap();
         let image = image::load_from_memory(&jpeg).unwrap().into_rgb8();
         let (width, height) = image.dimensions();
         assert!((300..=1200).contains(&width), "{width}");
@@ -412,11 +412,56 @@ fn ten_areas_have_outlines_in_different_colours() {
     let request =
         serde_json::from_value(serde_json::json!({ "picture": file, "areas": areas })).unwrap();
     let plan = plan(&KubelkaMunk, &common::paints_with(&common::SHELF), &request).unwrap();
-    let svg = area_outlines_svg(&plan);
+    let svg = area_outlines_svg(&plan.pictures[0]);
     let colours: std::collections::HashSet<_> = svg
         .lines()
         .filter(|line| line.contains(r#"class="area""#))
         .map(|line| line.split("stroke=\"").nth(1).unwrap().split('"').next())
         .collect();
     assert_eq!(colours.len(), 10);
+}
+
+#[test]
+fn done_steps_are_marked_in_both_halves() {
+    let mut plan = planned((600, 900));
+    assert!(!plan_svg(&plan).contains("(done)"));
+    plan.areas[0].steps[0].done = true;
+    let svg = plan_svg(&plan);
+    assert_eq!(svg.matches("class=\"done\"").count(), 2);
+    assert!(labels(&svg).contains("Shadow (done)"));
+    to_png(&svg).unwrap();
+}
+
+#[test]
+fn a_paint_that_is_not_owned_is_named_in_the_plan() {
+    let mut plan = planned((600, 900));
+    let recipe = plan.areas[0].steps[0].result.recommended.as_mut().unwrap();
+    recipe.ingredients[0].paint.owned = false;
+    assert_eq!(labels(&plan_svg(&plan)).matches("(not owned)").count(), 1);
+}
+
+#[test]
+fn one_area_alone_has_both_pictures() {
+    let plan = planned((600, 900)).only("belt");
+    assert_eq!((plan.areas.len(), plan.pictures.len()), (1, 1));
+    let outlines = area_outlines_svg(&plan.pictures[0]);
+    assert_eq!(outlines.matches("class=\"area\"").count(), 1);
+    area_picture(&plan.pictures[0]).unwrap();
+    let svg = plan_svg(&plan);
+    assert!(labels(&svg).contains("belt") && !labels(&svg).contains("plate"));
+    // A paint without outlines has no picture of its own.
+    assert!(planned((600, 900)).only("sword").pictures.is_empty());
+}
+
+#[test]
+fn a_viewed_picture_is_reduced_but_never_enlarged() {
+    let dir = tempfile::tempdir().unwrap();
+    for (given, shown) in [((3200, 1000), (1600, 500)), ((300, 400), (300, 400))] {
+        let file = dir.path().join("a.png");
+        image::RgbImage::new(given.0, given.1).save(&file).unwrap();
+        let picture = paint_core::photo::Picture::open(&file).unwrap();
+        let jpeg = paint_core::render::view_picture(&picture).unwrap();
+        let image = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((image.width(), image.height()), shown);
+    }
 }

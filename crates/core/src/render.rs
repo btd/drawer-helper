@@ -10,7 +10,7 @@ use crate::{
     colour::{Colour, Lab, fits_screen, linear_rgb, screen_hex},
     measure::{Measurement, Outcome, Tile},
     photo::{Area, Picture},
-    plan::{AreaPlan, PaintPlan, PlanStep, Size, Source, Surface},
+    plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface},
 };
 
 const CELL: usize = 260;
@@ -58,6 +58,9 @@ fn recipe_lines(recipe: &Recipe) -> Vec<String> {
             "{} {unit} {} {}",
             i.drops, i.paint.code, i.paint.name
         )));
+        if !i.paint.owned {
+            lines.push("(not owned)".into());
+        }
     }
     lines
 }
@@ -288,6 +291,26 @@ fn tree(svg: &str) -> Result<usvg::Tree, RenderError> {
     };
     usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers)
         .map_err(|e| RenderError(e.to_string()))
+}
+
+/// Longest side of a picture that is only shown.
+const VIEW_SIDE: u32 = 1600;
+
+/// A picture as it is, upright and not larger than needed to look at it. JPEG.
+pub fn view_picture(picture: &Picture) -> Result<Vec<u8>, RenderError> {
+    let (width, height) = picture.image.dimensions();
+    if width.max(height) <= VIEW_SIDE {
+        return to_jpeg(&picture.image);
+    }
+    let scale = f64::from(VIEW_SIDE) / f64::from(width.max(height));
+    let scaled = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
+    let filter = imageops::FilterType::Triangle;
+    to_jpeg(&imageops::resize(
+        &picture.image,
+        scaled(width),
+        scaled(height),
+        filter,
+    ))
 }
 
 // Pictures of a measured photo
@@ -526,8 +549,8 @@ const OUTLINE_COLOURS: [&str; 10] = [
 ];
 
 /// A picture that is higher than wide has its greyscale copy beside it, others below.
-fn area_frame(plan: &PaintPlan) -> (Frame, bool) {
-    let corners = plan.outlined.iter().flat_map(|a| &a.outlines);
+fn area_frame(shown: &PlanPicture) -> (Frame, bool) {
+    let corners = shown.outlined.iter().flat_map(|a| &a.outlines);
     let boxes = corners.map(|outline| {
         outline
             .iter()
@@ -536,7 +559,7 @@ fn area_frame(plan: &PaintPlan) -> (Frame, bool) {
                 [all[0].min(x), all[1].min(y), all[2].max(x), all[3].max(y)]
             })
     });
-    let frame = Frame::new(&plan.picture, boxes);
+    let frame = Frame::new(&shown.picture, boxes);
     let beside = frame.height >= frame.width;
     let width = if beside {
         (PICTURE_WIDTH - GAP) / 2
@@ -546,11 +569,11 @@ fn area_frame(plan: &PaintPlan) -> (Frame, bool) {
     (frame.scaled(width, ENLARGE), beside)
 }
 
-/// Outlines and names of the planned areas, to be drawn over the reference picture.
-pub fn area_outlines_svg(plan: &PaintPlan) -> String {
-    let (frame, _) = area_frame(plan);
+/// Outlines and names of the areas in a picture, to be drawn over it.
+pub fn area_outlines_svg(shown: &PlanPicture) -> String {
+    let (frame, _) = area_frame(shown);
     let (width, height) = frame.size();
-    let (across, down) = plan.picture.image.dimensions();
+    let (across, down) = shown.picture.image.dimensions();
     let place = |corner: &[f64]| {
         [
             (corner[0] * f64::from(across) - f64::from(frame.left)) * frame.scale,
@@ -560,7 +583,7 @@ pub fn area_outlines_svg(plan: &PaintPlan) -> String {
     let mut svg = Svg::default();
     let mut names = Vec::new();
     let mut lines = String::new();
-    for (area, colour) in plan.outlined.iter().zip(OUTLINE_COLOURS.iter().cycle()) {
+    for (area, colour) in shown.outlined.iter().zip(OUTLINE_COLOURS.iter().cycle()) {
         let shapes: Vec<Vec<[f64; 2]>> = area
             .outlines
             .iter()
@@ -658,10 +681,10 @@ fn widest_place(shapes: &[Vec<[f64; 2]>]) -> [f64; 2] {
     widest.1
 }
 
-/// The reference picture with every area outlined, and a greyscale copy. JPEG.
-pub fn area_picture(plan: &PaintPlan) -> Result<Vec<u8>, RenderError> {
-    let (frame, beside) = area_frame(plan);
-    let shown = frame.cut(&plan.picture);
+/// The picture with every area outlined, and a greyscale copy. JPEG.
+pub fn area_picture(measured: &PlanPicture) -> Result<Vec<u8>, RenderError> {
+    let (frame, beside) = area_frame(measured);
+    let shown = frame.cut(&measured.picture);
     let (width, height) = shown.dimensions();
     let mut copy = shown.clone();
     for pixel in copy.pixels_mut() {
@@ -673,7 +696,7 @@ pub fn area_picture(plan: &PaintPlan) -> Result<Vec<u8>, RenderError> {
         (0, height + GAP)
     };
     let mut both = RgbImage::from_pixel(width + x, height + y, image::Rgb([212; 3]));
-    let outlined = draw_over(&shown, &area_outlines_svg(plan))?;
+    let outlined = draw_over(&shown, &area_outlines_svg(measured))?;
     imageops::replace(&mut both, &outlined, 0, 0);
     imageops::replace(&mut both, &copy, i64::from(x), i64::from(y));
     to_jpeg(&both)
@@ -751,6 +774,9 @@ pub fn plan_svg(plan: &PaintPlan) -> String {
                     let beside = cx + (radius * 3 / 4 + SMALL_BALL + 6).min(CELL / 2 - SMALL_BALL);
                     svg.ball(beside, y + SMALL_BALL, SMALL_BALL, shade(original));
                 }
+                if step.done {
+                    svg.tick(left + x + CELL / 2 - radius, y + 14);
+                }
             }
             let (title, text) = step_text(step);
             svg.lines(MARGIN + x, y + ball_height, &title, &text);
@@ -779,6 +805,9 @@ fn step_text(step: &PlanStep) -> (String, Vec<String>) {
     title[..1].make_ascii_uppercase();
     if step.optional {
         title += " (optional)";
+    }
+    if step.done {
+        title += " (done)";
     }
     let mut lines = Vec::new();
     if let Wanted::Paint(paint) = &step.result.target.wanted
@@ -826,6 +855,18 @@ impl Svg {
         writeln!(
             self.body,
             r#"<text x="{x}" y="{y}" font-size="{size}" text-anchor="start" fill="{fill}">{text}</text>"#
+        )
+        .expect("writing to a string");
+    }
+
+    /// Drawn, because the font has no tick. `x` and `y` are its middle.
+    fn tick(&mut self, x: usize, y: usize) {
+        writeln!(
+            self.body,
+            r##"<g class="done"><circle cx="{x}" cy="{y}" r="14" fill="#FFFFFF" stroke="#1B5E20" stroke-width="2"/>
+<path d="M{} {} l5 5 l9 -11" fill="none" stroke="#1B5E20" stroke-width="3.5"/></g>"##,
+            x - 7,
+            y + 1
         )
         .expect("writing to a string");
     }

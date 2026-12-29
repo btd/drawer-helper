@@ -2,7 +2,7 @@ mod common;
 
 use common::{SHELF, lab, paints_with, test_colours};
 use paint_core::{
-    advice::{Advice, Confidence, Report, Target, TargetResult, Wanted, answer},
+    advice::{Advice, Confidence, Report, Target, TargetResult, Wanted, answer, predict},
     catalogue::{ProductType, ResolvedPaint},
     colour::{Colour, Lab},
     mixer::PigmentMixer,
@@ -221,4 +221,21 @@ fn every_answer_follows_the_rules() {
         }
         assert_eq!(Verdict::of(best), result.verdict.unwrap());
     }
+}
+
+#[test]
+fn a_recipe_can_be_predicted_again() {
+    let paints = paints_with(&SHELF);
+    let target = Target::new("x", Wanted::Colour(lab([90, 110, 130])));
+    let mixer = paint_core::mixer::KubelkaMunk;
+    let report = answer(&mixer, &paints, vec![target]);
+    let recipe = report.results[0].recommended.as_ref().unwrap();
+    assert!(recipe.ingredients.len() > 1);
+    let again = predict(&mixer, &recipe.ingredients).unwrap();
+    assert!(paint_core::colour::delta_e(again, recipe.predicted) < 1e-9);
+
+    let mut unknown = recipe.ingredients.clone();
+    unknown[0].paint.chart_colour = None;
+    assert!(predict(&mixer, &unknown).is_none());
+    assert!(predict(&mixer, &[]).is_none());
 }

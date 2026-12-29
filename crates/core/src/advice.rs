@@ -2,7 +2,7 @@
 
 use std::{cmp::Ordering, collections::HashMap};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
@@ -12,7 +12,7 @@ use crate::{
     solver::{self, NEAR_LIMIT, THIRD_PAINT_MARGIN, Verdict},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Advice {
     Mix,
@@ -83,6 +83,14 @@ pub struct Recipe {
     pub ingredients: Vec<Ingredient>,
     pub predicted: Lab,
     pub delta_e: f64,
+}
+
+/// The colour of these drops with the colours the paints have now. `None` if one has no colour.
+pub fn predict<M: PigmentMixer>(mixer: &M, ingredients: &[Ingredient]) -> Option<Lab> {
+    let pigment = |i: &Ingredient| Some((mixer.pigment(i.paint.lab()?), i.drops));
+    let pigments: Vec<_> = ingredients.iter().map(pigment).collect::<Option<_>>()?;
+    let parts: Vec<_> = pigments.iter().map(|(p, drops)| (p, *drops)).collect();
+    (!parts.is_empty()).then(|| mixer.mix(&parts))
 }
 
 /// The one paint that is meant. The error says what to do.

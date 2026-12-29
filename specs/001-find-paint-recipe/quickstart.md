@@ -99,7 +99,10 @@ Both were built on macOS and have not been started on Windows or Linux yet. Neve
 7. **Plan.** Do the first two rows of section 2 in the
    [plan quickstart](../003-plan-from-reference/quickstart.md) with `reference_plan`, with the picture path converted
    as in step 6. Expected: both pictures and a plan.
-8. **Remove the test entry** with `claude mcp remove paint-test` on each system. Then install the plugin as in
+8. **Project.** Save the plan from step 7 with `project_save`, in WSL with the Windows program and a picture from the Linux
+   file system. Then open it with `project_open` from Windows, mark a step, and open it again from WSL. Expected: the same
+   recipes and pictures on both sides, and the step is done.
+9. **Remove the test entry** with `claude mcp remove paint-test` on each system. Then install the plugin as in
    Setup, with `PAINT_HELPER_BIN` set to the full path of the Windows executable, and ask "What paints do
    I own?". Expected: an answer from the tool `shelf_list`.
 

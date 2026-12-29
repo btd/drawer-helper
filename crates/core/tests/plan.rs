@@ -943,3 +943,195 @@ fn a_metallic_uses_its_measured_or_picture_colour_but_never_the_chart() {
     let (colour, alike) = armour(None, json!({}));
     assert!(colour.is_none() && alike.is_empty());
 }
+
+// Several pictures
+
+const SIDE: [f64; 4] = [0.2, 0.2, 0.6, 0.8];
+
+impl Scene {
+    fn file(&self, name: &str, parts: &[([f64; 4], Fill)]) -> PathBuf {
+        picture(self.dir.path(), name, (100, 100), parts)
+    }
+
+    /// The same places in three pictures, each with other colours.
+    fn three(&self) -> [(&'static str, PathBuf); 3] {
+        let two = |a: [f64; 3], b: [f64; 3]| [(CLOAK, shaded(a)), (ARMOUR, shaded(b))];
+        [
+            ("front", self.file("front.png", &two(BLUE, GREY))),
+            ("back", self.file("back.png", &two(BROWN, BLUE))),
+            ("side", self.file("side.png", &[(SIDE, shaded(GREY))])),
+        ]
+    }
+
+    fn ask(&self, request: Value) -> Result<PaintPlan, String> {
+        plan(
+            &KubelkaMunk,
+            &self.paints,
+            &serde_json::from_value(request).unwrap(),
+        )
+    }
+
+    fn three_sides(&self, areas: Value) -> Result<PaintPlan, String> {
+        let pictures = self.three();
+        let pictures: Vec<_> = pictures
+            .iter()
+            .map(|(label, file)| json!({ "label": label, "file": file }))
+            .collect();
+        self.ask(json!({ "pictures": pictures, "areas": areas }))
+    }
+}
+
+fn in_picture(label: &str, name: &str, place: [f64; 4]) -> Value {
+    with(area(name, place), json!({ "picture": label }))
+}
+
+#[test]
+fn areas_from_several_pictures_have_the_colours_of_their_own_picture() {
+    let scene = scene();
+    let share = json!({ "share": 0.3 });
+    let areas = [
+        ("front", with(area("cloak", CLOAK), share.clone())),
+        ("back", with(area("strap", CLOAK), share.clone())),
+        ("side", with(area("pack", SIDE), share)),
+    ];
+    let named = areas
+        .iter()
+        .map(|(p, a)| with(a.clone(), json!({ "picture": p })));
+    let together = scene.three_sides(named.collect()).unwrap();
+    assert_eq!(together.pictures.len(), 3);
+    for ((label, area), (_, file)) in areas.iter().zip(scene.three()) {
+        let alone = scene
+            .ask(json!({ "picture": file, "areas": [area] }))
+            .unwrap();
+        let own = find(&together, area["name"].as_str().unwrap());
+        assert_eq!(own.picture.as_deref(), Some(*label));
+        let colours = |a: &AreaPlan| {
+            a.steps
+                .iter()
+                .map(|s| s.original_colour)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(colours(own), colours(&alone.areas[0]));
+        assert_eq!(own.steps.len(), alone.areas[0].steps.len());
+    }
+}
+
+#[test]
+fn outlines_overlap_only_within_one_picture() {
+    let everywhere = [0.0, 0.0, 1.0, 1.0];
+    let given = |a: Value| with(a, json!({ "share": 0.3 }));
+    let base = |second: &str| {
+        let areas = json!([
+            given(in_picture("front", "cloak", CLOAK)),
+            given(in_picture(second, "rest", everywhere)),
+        ]);
+        let plan = scene().three_sides(areas).unwrap();
+        (plan.areas.len(), plan.not_planned)
+    };
+    assert_eq!(base("back").0, 2);
+    let (planned, problems) = base("front");
+    assert_eq!((planned, problems[0].name.as_str()), (1, "cloak"));
+}
+
+#[test]
+fn shares_come_from_the_picture_with_most_areas_of_unknown_share() {
+    let shares = |areas: Value| {
+        let plan = scene().three_sides(areas).unwrap();
+        let share = |a: &AreaPlan| {
+            let estimated = a.warnings.contains(&PlanWarning::ShareEstimated);
+            ((a.share * 1000.0).round(), estimated)
+        };
+        plan.areas.iter().map(share).collect::<Vec<_>>()
+    };
+    let most = shares(json!([
+        in_picture("side", "pack", SIDE),
+        in_picture("back", "strap", CLOAK),
+        in_picture("back", "hood", ARMOUR),
+    ]));
+    assert_eq!(most, [(500.0, true), (526.0, false), (474.0, false)]);
+    let equal = shares(json!([
+        in_picture("back", "strap", CLOAK),
+        in_picture("front", "cloak", CLOAK),
+    ]));
+    assert_eq!(equal, [(1000.0, true), (1000.0, false)]);
+    let given = shares(json!([
+        with(in_picture("front", "cloak", CLOAK), json!({ "share": 0.4 })),
+        with(
+            in_picture("front", "armour", ARMOUR),
+            json!({ "share": 0.2 })
+        ),
+        in_picture("back", "strap", CLOAK),
+    ]));
+    assert_eq!(given, [(400.0, false), (200.0, false), (400.0, false)]);
+}
+
+#[test]
+fn an_area_without_a_known_picture_does_not_stop_the_others() {
+    let plan = scene()
+        .three_sides(json!([
+            in_picture("Front ", "cloak", CLOAK),
+            area("armour", ARMOUR),
+            in_picture("top", "hat", CLOAK),
+        ]))
+        .unwrap();
+    assert_eq!(plan.areas.len(), 1);
+    assert_eq!(plan.areas[0].picture.as_deref(), Some("front"));
+    for problem in &plan.not_planned {
+        assert!(problem.message.contains("front, back, side"), "{problem:?}");
+    }
+    assert_eq!(plan.not_planned.len(), 2);
+}
+
+#[test]
+fn pictures_are_given_in_one_way_with_different_labels() {
+    let scene = scene();
+    let [(_, front), (_, back), _] = scene.three();
+    let areas = json!([in_picture("a", "cloak", CLOAK)]);
+    let ask = |mut request: Value| {
+        request["areas"] = areas.clone();
+        scene.ask(request)
+    };
+    let labelled = |label: &str, file: &PathBuf| json!({ "label": label, "file": file });
+    let table = [
+        (
+            json!({ "picture": front, "pictures": [labelled("a", &back)] }),
+            "not both",
+        ),
+        (json!({}), "no picture"),
+        (
+            json!({ "pictures": [labelled("a", &front), labelled("A ", &back)] }),
+            "two pictures",
+        ),
+        (json!({ "pictures": [labelled("", &front)] }), "no label"),
+        (
+            json!({ "pictures": [labelled(&"x".repeat(61), &front)] }),
+            "60",
+        ),
+    ];
+    for (request, expected) in table {
+        let error = ask(request).unwrap_err();
+        assert!(error.contains(expected), "{expected}: {error}");
+    }
+    let same = ask(json!({ "pictures": [labelled("front", &front), labelled("a", &front)] }));
+    let same = same.unwrap();
+    assert_eq!(same.areas[0].picture.as_deref(), Some("front"));
+    assert_eq!(same.same_pictures[0].kept_as, "front");
+}
+
+#[test]
+fn one_picture_in_the_list_gives_the_same_plan_as_picture() {
+    let scene = scene();
+    let [(_, front), ..] = scene.three();
+    let areas = json!([area("cloak", CLOAK), area("armour", ARMOUR)]);
+    let mut one = scene
+        .ask(json!({ "picture": front, "areas": areas }))
+        .unwrap();
+    let list = json!([{ "label": "reference", "file": front }]);
+    let mut list = scene
+        .ask(json!({ "pictures": list, "areas": areas }))
+        .unwrap();
+    for plan in [&mut one, &mut list] {
+        plan.pictures.clear();
+    }
+    assert_eq!(format!("{one:?}"), format!("{list:?}"));
+}

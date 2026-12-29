@@ -92,7 +92,8 @@
 | `advice`, `suggested` | As in feature 001; `suggested` is a paint. A bought paint written into a done step: research.md section 4 |
 | `paint` | Only for a paint used as it is. Then no `recipe`, `alternatives`, `verdict` or `aim` |
 
-Errors to the original colour, whether a step is less vivid, and steps that look alike are calculated from these values. Unknown fields and invalid values are errors
+Errors to the original colour, whether a step is less vivid, and steps that look alike are calculated from these values. Empty and missing
+values, such as `alternatives` without any, are left out of the file. Unknown fields and invalid values are errors
 that name the file and the place. A paint that is no longer known is shown with its saved name and counts as not owned.
 
 **Lifecycle**: planned (not stored) → saved → changed, any number of times → finished ⇄ reopened → deleted.

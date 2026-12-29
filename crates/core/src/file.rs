@@ -34,11 +34,23 @@ pub enum DataError {
 pub(crate) struct DataFile {
     path: PathBuf,
     content: &'static str,
+    lock_folder: PathBuf,
 }
 
 impl DataFile {
     pub fn new(path: PathBuf, content: &'static str) -> Self {
-        Self { path, content }
+        let lock_folder = path.parent().unwrap_or(Path::new(".")).to_owned();
+        Self {
+            path,
+            content,
+            lock_folder,
+        }
+    }
+
+    /// A file in a subfolder of the data folder uses the lock of the data folder.
+    pub fn locked_in(mut self, folder: &Path) -> Self {
+        self.lock_folder = folder.to_owned();
+        self
     }
 
     pub fn path(&self) -> &Path {
@@ -68,7 +80,7 @@ impl DataFile {
         }
     }
 
-    fn failed(&self, source: io::Error) -> DataError {
+    pub fn failed(&self, source: io::Error) -> DataError {
         DataError::Save {
             file: self.name(),
             content: self.content,
@@ -82,8 +94,8 @@ impl DataFile {
 
     /// Stops other clients from saving until the returned file is dropped.
     pub fn lock(&self) -> Result<File, DataError> {
-        fs::create_dir_all(self.folder()).map_err(|e| self.failed(e))?;
-        lock(&self.folder().join("shelf.lock")).map_err(|e| self.failed(e))
+        fs::create_dir_all(&self.lock_folder).map_err(|e| self.failed(e))?;
+        lock(&self.lock_folder.join("shelf.lock")).map_err(|e| self.failed(e))
     }
 
     /// Replaces the file completely, or leaves it as it was. The caller holds the lock.
@@ -111,7 +123,7 @@ fn lock(path: &Path) -> io::Result<File> {
             Err(TryLockError::WouldBlock) if start.elapsed() > LOCK_WAIT => {
                 return Err(io::Error::new(
                     io::ErrorKind::WouldBlock,
-                    "another program is saving the shelf",
+                    "another program is saving to the data folder",
                 ));
             }
             Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(20)),

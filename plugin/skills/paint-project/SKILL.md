@@ -1,0 +1,102 @@
+---
+name: paint-project
+description: Save a paint plan as a project and paint from it over several sessions. Use when the user says "save this as Knight", "open the knight", "what's next on the knight?", "the cloak shadow is done", "I used 2 drops of black instead", wants to change a saved plan, add photos to it, or asks what to buy for all projects. For the first plan from a picture, use plan-miniature.
+---
+
+# Paint from a saved project
+
+The program keeps the plan, the recipes, the pictures and what is done. Do not rely on memory for them: open the
+project. Never estimate a colour yourself.
+
+**Find the project** by what the user calls it: "the knight" is `project: "knight"`. If several fit, the error lists
+them; ask which. If you do not know the names, call `project_list`.
+
+**Revision**: every change needs the `revision` of the last result for this project. If you have none in this
+conversation, open the project first. If the project changed in between, open it again, check that the change still
+makes sense, and repeat it.
+
+## Save a plan
+
+Save only when the user asks for it or agrees. Send the same complete request as for the last `reference_plan`, with a
+name. If the user chose an alternative or another recipe while planning, give it in `recipes`.
+
+- Compare the saved recipes in the result with the ones you showed. Name every difference; the shelf may have changed.
+- Then a few lines: the name, areas and steps, and what is still to buy.
+- If the name is taken, say how far that project is and ask: another name, or replace it. Replacing loses its notes,
+  progress and added pictures. Use `replace` only after a yes, and `lose_done` only if the user agreed to lose the done
+  steps that the error names.
+
+## At the painting desk
+
+| The user says | Do |
+| :---- | :---- |
+| "What's next on the knight?" | `project_open` with `next: true`. Show both pictures, the recipe and what follows. Nothing else |
+| "Open the knight" | `project_open`. Show the pictures and the order below |
+| "The cloak shadow is done" | `project_update` with `done`. Without `step`, the whole area. Answer in one line: what was marked, what is next |
+| "No, not yet" | `not_done` |
+| "I used 2 drops of 72.015 and 1 of 72.021" | `recipes` with these ingredients. Say the predicted colour. Mark the step as done only if they painted it |
+| "Take the second alternative" | `recipes` with the paints and drops of that alternative |
+| "I added a drop of water to the cloak" | `notes` |
+| "It's finished", "I want to go on with it" | `finished` true or false |
+
+When all steps are done, offer once to mark the project as finished.
+
+**Order when opening**: the pictures; what changed on the shelf, if anything; progress and the next step with its
+recipe; the areas with done, open and optional steps; what to buy and what to take from the shelf; other pictures in one
+line. Keep it short, and never urge the user to buy optional paints.
+
+## When the shelf changed
+
+Saved recipes never change by themselves. If the result names steps whose paints are missing, bought or measured
+differently, tell the user and offer to update.
+
+1. Call `project_replan` with `use_shelf: true` and `preview: true`. Show what would change. Nothing is saved yet.
+2. After a yes, call it again without `preview`.
+
+Done steps always stay as they are.
+
+## Change the plan
+
+Use `project_replan` with only the areas that change, and in them only the fields that change. `null` removes a field.
+All other areas keep their recipes. The words of the user mean the same fields as in the plan-miniature skill, for example
+"the armour is flat" is `areas: [{ "name": "armour", "surface": "flat" }]`. Show the changed steps, before and after.
+
+- **A new area**: a new name with its outlines, and `picture` if the project has several pictures.
+- **Take an area from another picture**: `picture` with new `outlines`; outlines belong to one picture. A new picture
+  goes into `pictures` of the same call.
+- **An area on top of another**: send the lower one again too, if its colour was measured with the upper one in it.
+- **Remove an area**: `remove_areas`. If it has done steps, the error names them. Ask before you use `lose_done`.
+- **Rename a project**: `rename` in `project_update`.
+
+Look at the outlines in the returned picture. If one is off its area, correct it before you answer.
+
+## Pictures
+
+| Kind | What it is |
+| :---- | :---- |
+| `reference` | A look to aim for: render, box art, another view |
+| `own_model` | The user's own model, to see its surface and details |
+| `progress` | The state of the painting |
+
+Add them with `add_pictures` in `project_update`. They change no recipe. Give each a short label, such as "back" or "day 2".
+If the kind is unclear, assume it and say so. Look at one with `project_picture`; do that before you answer a question about
+it. Measure areas in references, unless the user names another picture.
+
+Ask before you remove a picture. One that areas are measured in cannot be removed; take those areas from another picture
+first.
+
+## What to buy
+
+"What do I need for my projects?" is `project_shopping`: one list for all unfinished projects, with project, area and
+step for each paint. Name only `needed` as needed. For some projects only, give their names in `projects`.
+
+## Delete
+
+Deleting removes the plan, the progress and the copies of all pictures, and cannot be undone. Say that, and ask first. The
+original pictures stay where they are.
+
+## Files
+
+Give full paths of pictures. JPEG, PNG and WebP work. If a picture is only in the chat, ask for the file. If the program
+runs on Windows and you are in WSL, convert the path with `wslpath -w` first. The project has its own copies, so the
+originals can be moved or deleted after saving.

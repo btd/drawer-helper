@@ -1,5 +1,9 @@
 //! Readable answers. The text alone is enough to mix a recipe.
 
+pub mod projects;
+
+use std::collections::HashSet;
+
 use paint_core::{
     advice::{Advice, Confidence, ListedPaint, Recipe, Report, TargetResult, Wanted},
     catalogue::{ColourUsed, PaintRef, ResolvedPaint},
@@ -282,8 +286,9 @@ fn recipe(recipe: &Recipe) -> String {
         .iter()
         .map(|i| {
             let unit = if i.drops == 1 { "drop" } else { "drops" };
+            let owned = if i.paint.owned { "" } else { ", not owned" };
             format!(
-                "{} {unit} {} ({})",
+                "{} {unit} {} ({}{owned})",
                 i.drops,
                 i.paint.label(),
                 used(&i.paint)
@@ -312,8 +317,17 @@ pub fn plan(plan: &PaintPlan) -> String {
         &plan.shopping_list.optional,
     ));
     parts.push(take_from_shelf(plan));
-    parts.extend(plan.areas.iter().map(area));
+    parts.extend(areas(plan));
+    let same = plan.same_pictures.iter().map(projects::same_picture);
+    let notes: Vec<_> = plan_notes(plan).into_iter().chain(same).collect();
+    if !notes.is_empty() {
+        parts.push(format!("Notes:\n- {}", notes.join("\n- ")));
+    }
+    parts.push(DRY_SWATCH.into());
+    parts.join("\n\n")
+}
 
+fn plan_notes(plan: &PaintPlan) -> Vec<String> {
     let mut notes: Vec<String> = plan
         .alike
         .iter()
@@ -332,12 +346,13 @@ pub fn plan(plan: &PaintPlan) -> String {
             "The light in the picture is part of the measured colours. They are a starting point, not a target to match exactly".into(),
         );
     }
-    notes.extend(left_out(&plan.without_colour));
-    if !notes.is_empty() {
-        parts.push(format!("Notes:\n- {}", notes.join("\n- ")));
+    if measured_in(plan).len() > 1 {
+        notes.push(
+            "The pictures can have different light, so contrast between areas from different pictures is less certain".into(),
+        );
     }
-    parts.push(DRY_SWATCH.into());
-    parts.join("\n\n")
+    notes.extend(left_out(&plan.without_colour));
+    notes
 }
 
 fn take_from_shelf(plan: &PaintPlan) -> String {
@@ -364,7 +379,18 @@ fn take_from_shelf(plan: &PaintPlan) -> String {
     text
 }
 
-fn area(area: &AreaPlan) -> String {
+/// Names the picture of each area only if there are several.
+fn areas(plan: &PaintPlan) -> impl Iterator<Item = String> {
+    let several = measured_in(plan).len() > 1;
+    plan.areas.iter().map(move |a| area(a, several))
+}
+
+fn measured_in(plan: &PaintPlan) -> HashSet<&str> {
+    let pictures = plan.areas.iter().filter_map(|a| a.picture.as_deref());
+    pictures.collect()
+}
+
+fn area(area: &AreaPlan, name_picture: bool) -> String {
     let mut planned_as = vec![format!("{:.0}% of the miniature", area.share * 100.0)];
     if area.size == Size::Small {
         planned_as.push("small".into());
@@ -374,6 +400,8 @@ fn area(area: &AreaPlan) -> String {
         Some(Surface::Flat) => planned_as.push("flat".into()),
         None => {}
     }
+    let picture = area.picture.iter().filter(|_| name_picture);
+    planned_as.extend(picture.map(|p| format!("picture: {p}")));
     let mut lines = vec![format!("{} ({})", area.name, planned_as.join(", "))];
     lines.extend(area.steps.iter().map(plan_step));
     lines.extend(area.warnings.iter().map(|warning| {
@@ -395,6 +423,7 @@ fn area(area: &AreaPlan) -> String {
         }
     }
     }));
+    lines.extend(area.note.iter().map(|note| format!("Your note: {note}")));
     lines.join("\n")
 }
 
@@ -404,6 +433,9 @@ fn plan_step(step: &PlanStep) -> String {
     title[..1].make_ascii_uppercase();
     if step.optional {
         title += " (optional)";
+    }
+    if step.done {
+        title += " (done)";
     }
     if let Wanted::Paint(paint) = &result.target.wanted
         && !paint.mixable
@@ -430,10 +462,13 @@ fn plan_step(step: &PlanStep) -> String {
         ));
     }
     if let Some(r) = &result.recommended {
-        lines.push(format!("{}: {}", result.recommended_label(), recipe(r)));
+        lines.push(format!("{}: {}", projects::recipe_label(step), recipe(r)));
         if let Some(error) = step.original_delta_e.filter(|_| step.less_vivid) {
             lines.push(format!("Delta E to {original} is {error:.1}"));
         }
+    }
+    if step.done {
+        return lines.join("\n  ");
     }
     let suggested = result
         .suggested

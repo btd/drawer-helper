@@ -48,7 +48,7 @@ when a name matches loosely.
 
 ## 4. What is saved
 
-**Decision**: the input of each area and its result. Colours are saved as CIELAB with two decimals, paints as vendor, code and
+**Decision**: the input of each area and its result. Colours are saved as CIELAB with four decimals, paints as vendor, code and
 name. On opening, the program looks paints up on the current shelf and rebuilds the plan in the form that the existing text and
 picture code takes **[code]**: `PaintPlan` with `TargetResult` per step.
 
@@ -76,7 +76,10 @@ Then the whole input is planned with the existing code, and the results are comb
 | Changed or added, or all with open steps when updating to the shelf | New steps |
 
 **Shares**: an area that only moves to another picture keeps its saved share. So does an area whose picture cannot be read; this stops
-the change only if that area itself has to be measured again. These shares count as given for this calculation.
+the change only if that area itself has to be measured again. Areas outside the picture that section 7 compares keep theirs too. These
+shares count as given for this calculation. An area whose picture cannot be read still counts when that picture is chosen.
+
+**Another picture**: outlines belong to one picture, so an area that moves to another picture needs new ones.
 
 In a newly planned area:
 

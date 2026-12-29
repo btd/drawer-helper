@@ -20,7 +20,9 @@ pub const NEAR_LIMIT: f64 = 5.0;
 /// Differences this small are rounding, so such recipes count as equally close.
 const EQUAL: f64 = 1e-9;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Close,

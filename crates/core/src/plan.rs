@@ -1,6 +1,9 @@
 //! Plans the paints of a miniature: the steps of each area, a recipe for each, and what to buy.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -35,8 +38,13 @@ const EXAMPLE: &str = r#"{"name": "cloak", "outlines": [[[0.2, 0.3], [0.4, 0.3],
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlanRequest {
-    /// Full path of a JPEG, PNG or WebP file on the user's computer.
-    pub picture: PathBuf,
+    /// Full path of a JPEG, PNG or WebP file on the user's computer. For one picture. Not together
+    /// with pictures.
+    #[serde(default)]
+    pub picture: Option<PathBuf>,
+    /// Several pictures of the same miniature. Each area names the one it is measured in.
+    #[serde(default)]
+    pub pictures: Vec<PictureInput>,
     /// The parts of the miniature to plan. Where outlines overlap, a pixel belongs to the last
     /// area, so list a belt after the cloak it lies on.
     #[serde(default)]
@@ -44,47 +52,76 @@ pub struct PlanRequest {
     pub areas: Vec<PlanArea>,
 }
 
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PictureInput {
+    /// A short name of your choice, for example "back".
+    #[serde(default)]
+    pub label: String,
+    /// Full path of a JPEG, PNG or WebP file on the user's computer.
+    pub file: PathBuf,
+    #[serde(default)]
+    pub kind: PictureKind,
+}
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum PictureKind {
+    /// How the miniature should look: a render, box art or a painted model.
+    #[default]
+    Reference,
+    /// A photo of the user's own model.
+    OwnModel,
+    /// How far the user got.
+    Progress,
+}
+
 /// Needs outlines, a base colour or a paint.
-#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlanArea {
     /// A different name for each area, for example "cloak".
     #[serde(default)]
     pub name: String,
+    /// Label of the picture that the outlines belong to. Needed when there are several pictures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     /// One or more shapes. Each has at least 3 corners [x, y] as fractions from 0 to 1 of the
     /// upright picture. They need not follow the edges exactly, but stay inside rather than spill
     /// over.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outlines: Vec<Outline>,
     /// Colours the user wants instead of those in the picture. Never your own estimate.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "StepColours::is_empty")]
     pub colours: StepColours,
     /// A known paint to use. A mixable one is the base colour. One that cannot be mixed, such as a
     /// metallic, is used as it is. Not together with colours.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<PaintRef>,
     /// The user's miniature here: textured (fur, folds, scales) or flat (smooth plates).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<Surface>,
     /// Only if the user chose the steps. Wins over every default.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<Vec<Step>>,
     /// Share of the whole miniature, above 0 and at most 1. Give it when only part of the miniature
-    /// is planned.
-    #[serde(default)]
+    /// is planned, and for every area when they are in several pictures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub share: Option<f64>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StepColours {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Colour>")]
     pub shadow: Option<Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Colour>")]
     pub base: Option<Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Colour>")]
     pub highlight: Option<Value>,
 }
@@ -119,19 +156,31 @@ pub enum Surface {
     Flat,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Size {
     Small,
     Normal,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
     Measured,
     Given,
     WorkedOut,
+}
+
+/// Who picked the recipe of a step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipeFrom {
+    #[default]
+    Tool,
+    /// The user, from the offered recipes.
+    Alternative,
+    /// The user's own.
+    Own,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -161,11 +210,18 @@ pub struct PlanStep {
     pub planned_colour: Option<Lab>,
     /// Its target is the colour that the recipe aims for.
     pub result: TargetResult,
+    /// Only steps of a project can be done or have a recipe the user picked.
+    pub done: bool,
+    pub recipe_from: RecipeFrom,
 }
 
 #[derive(Clone, Debug)]
 pub struct AreaPlan {
     pub name: String,
+    /// Label of the picture it is measured in.
+    pub picture: Option<String>,
+    /// Only areas of a project have notes.
+    pub note: Option<String>,
     pub surface: Option<Surface>,
     pub share: f64,
     pub size: Size,
@@ -204,10 +260,19 @@ pub struct Outlined {
     pub planned: bool,
 }
 
+/// A picture with the areas that are measured in it.
 #[derive(Clone, Debug)]
-pub struct PaintPlan {
+pub struct PlanPicture {
+    pub label: String,
     pub picture: Picture,
     pub outlined: Vec<Outlined>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PaintPlan {
+    pub pictures: Vec<PlanPicture>,
+    /// Pictures that were given twice.
+    pub same_pictures: Vec<SamePicture>,
     pub areas: Vec<AreaPlan>,
     pub not_planned: Vec<NotPlanned>,
     pub shopping_list: ShoppingList,
@@ -220,6 +285,149 @@ pub struct PaintPlan {
     pub without_colour: Vec<ResolvedPaint>,
 }
 
+/// A picture whose file is already there under a label that is used instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SamePicture {
+    pub label: String,
+    pub kept_as: String,
+}
+
+/// An opened picture. One that was saved before may have become unreadable.
+#[derive(Clone, Debug)]
+pub struct Labelled {
+    pub label: String,
+    pub kind: PictureKind,
+    pub id: String,
+    pub picture: Result<Picture, String>,
+}
+
+/// The pictures that areas can be measured in, each file once.
+#[derive(Clone, Debug, Default)]
+pub struct Pictures {
+    pub list: Vec<Labelled>,
+    pub same: Vec<SamePicture>,
+}
+
+/// Label of a picture that was given without one.
+const ONLY_PICTURE: &str = "reference";
+const LONGEST_LABEL: usize = 60;
+
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+pub(crate) fn check_label(label: &str) -> Result<(), String> {
+    let length = label.trim().chars().count();
+    if length == 0 {
+        return Err("a picture has no label. Give each a short one, for example \"back\"".into());
+    }
+    if length > LONGEST_LABEL {
+        return Err(format!(
+            "the label \"{label}\" is too long. Use at most {LONGEST_LABEL} characters"
+        ));
+    }
+    Ok(())
+}
+
+impl Pictures {
+    fn one(file: &Path) -> Result<Self, String> {
+        let mut pictures = Self::default();
+        pictures.add(ONLY_PICTURE, file, PictureKind::Reference)?;
+        Ok(pictures)
+    }
+
+    pub fn add_all(&mut self, inputs: &[PictureInput]) -> Result<(), String> {
+        for (index, input) in inputs.iter().enumerate() {
+            let mut others = inputs[..index].iter();
+            if others.any(|other| same_name(&other.label, &input.label)) {
+                return Err(format!(
+                    "the label \"{}\" is used for two pictures. Choose another label",
+                    input.label.trim()
+                ));
+            }
+            self.add(&input.label, &input.file, input.kind)?;
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, label: &str, file: &Path, kind: PictureKind) -> Result<(), String> {
+        check_label(label)?;
+        let label = label.trim();
+        let picture = Picture::open(file)?;
+        if let Some(known) = self.list.iter_mut().find(|p| p.id == picture.id) {
+            self.same.push(SamePicture {
+                label: label.to_owned(),
+                kept_as: known.label.clone(),
+            });
+            known.picture = Ok(picture);
+            return Ok(());
+        }
+        if self.list.iter().any(|p| same_name(&p.label, label)) {
+            return Err(format!(
+                "another picture already has the label \"{label}\". Choose another label"
+            ));
+        }
+        self.list.push(Labelled {
+            label: label.to_owned(),
+            kind,
+            id: picture.id.clone(),
+            picture: Ok(picture),
+        });
+        Ok(())
+    }
+
+    pub(crate) fn find(&self, label: &str) -> Option<usize> {
+        let by = |wanted: &str| self.list.iter().position(|p| same_name(&p.label, wanted));
+        by(label).or_else(|| {
+            let known = self.same.iter().find(|s| same_name(&s.label, label))?;
+            by(&known.kept_as)
+        })
+    }
+
+    fn labels(&self) -> String {
+        let labels: Vec<_> = self.list.iter().map(|p| p.label.as_str()).collect();
+        labels.join(", ")
+    }
+
+    /// The picture that an area is measured in. `None` if it has no outlines.
+    fn place(&self, area: &PlanArea) -> Result<Option<usize>, String> {
+        if area.outlines.is_empty() {
+            return Ok(None);
+        }
+        match (&area.picture, self.list.len()) {
+            (Some(label), _) => self.find(label).map(Some).ok_or_else(|| {
+                format!(
+                    "there is no picture \"{label}\". Use one of: {}",
+                    self.labels()
+                )
+            }),
+            (None, 1) => Ok(Some(0)),
+            (None, 0) => Err("it has outlines, but there is no picture".into()),
+            (None, _) => Err(format!(
+                "it does not say which picture its outlines belong to. Set picture to one of: {}",
+                self.labels()
+            )),
+        }
+    }
+}
+
+impl PlanRequest {
+    pub fn open(&self) -> Result<Pictures, String> {
+        match (&self.picture, self.pictures.as_slice()) {
+            (Some(_), [_, ..]) => Err("give picture or pictures, not both".into()),
+            (Some(file), []) => Pictures::one(file),
+            (None, []) => Err(
+                "no picture given. Give picture, or pictures with a label and a file each".into(),
+            ),
+            (None, several) => {
+                let mut pictures = Pictures::default();
+                pictures.add_all(several)?;
+                Ok(pictures)
+            }
+        }
+    }
+}
+
 /// The same request and shelf always give the same plan.
 pub fn plan<M: PigmentMixer>(
     mixer: &M,
@@ -227,71 +435,207 @@ pub fn plan<M: PigmentMixer>(
     request: &PlanRequest,
 ) -> Result<PaintPlan, String> {
     check_names(&request.areas)?;
-    let picture = Picture::open(&request.picture)?;
-    let outlines: Vec<(&str, &[Outline])> = request
-        .areas
-        .iter()
-        .map(|a| (a.name.trim(), a.outlines.as_slice()))
-        .collect();
-    let readings: Vec<Option<Result<Reading, String>>> = read_areas(&picture, &outlines)
-        .into_iter()
-        .zip(&request.areas)
-        .map(|(reading, area)| (!area.outlines.is_empty()).then_some(reading))
-        .collect();
-    let shares = shares(&request.areas, &readings)?;
-
-    let mut drafts = Vec::new();
-    let mut not_planned = Vec::new();
-    let mut outlined = Vec::new();
-    for ((area, reading), share) in request.areas.iter().zip(readings).zip(shares) {
-        let name = area.name.trim().to_owned();
-        let visible = matches!(reading, Some(Ok(_)));
-        let draft = Draft::new(area, reading, share, paints);
-        if visible {
-            outlined.push(Outlined {
-                name: name.clone(),
-                outlines: area.outlines.clone(),
-                planned: draft.is_ok(),
-            });
-        }
-        match draft {
-            Ok(draft) => drafts.push(draft),
-            Err(message) => not_planned.push(NotPlanned { name, message }),
-        }
-    }
-    if drafts.is_empty() {
-        let reasons: Vec<_> = not_planned
-            .iter()
-            .map(|n| format!("{}: {}", n.name, n.message))
-            .collect();
-        return Err(reasons.join("\n"));
-    }
-
-    let stock = Stock::new(paints);
-    let mut results = solve(mixer, &stock, &drafts);
-    let shopping_list = advice::shopping_list(&mut results, &stock);
-    let mut results = results.into_iter();
-    let areas: Vec<AreaPlan> = drafts
-        .into_iter()
-        .map(|draft| {
-            let results = results.by_ref().take(draft.steps.len());
-            draft.finish(results.collect(), paints)
-        })
-        .collect();
-    Ok(PaintPlan {
-        picture,
-        outlined,
-        alike: alike(&areas),
-        take_from_shelf: take_from_shelf(&areas, paints),
-        areas,
-        not_planned,
-        shopping_list,
-        mixable_count: stock.usable.len(),
-        without_colour: advice::without_colour(paints),
-    })
+    let pictures = request.open()?;
+    plan_in(mixer, paints, &request.areas, &pictures)
 }
 
-fn check_names(areas: &[PlanArea]) -> Result<(), String> {
+/// Plans with pictures that are already open.
+pub fn plan_in<M: PigmentMixer>(
+    mixer: &M,
+    paints: &[ResolvedPaint],
+    areas: &[PlanArea],
+    pictures: &Pictures,
+) -> Result<PaintPlan, String> {
+    check_names(areas)?;
+    let measured = measure(areas, pictures, &[])?;
+    let (results, shopping_list) = solve_areas(mixer, paints, areas, pictures, &measured);
+    let mut shown: Vec<PlanPicture> = Vec::new();
+    for (index, labelled) in pictures.list.iter().enumerate() {
+        let outlined: Vec<_> = areas
+            .iter()
+            .zip(&results)
+            .zip(&measured.readings)
+            .filter(|(_, reading)| {
+                matches!(reading, Some(Placed { picture, reading: Ok(_) }) if *picture == Some(index))
+            })
+            .map(|((area, result), _)| Outlined {
+                name: area.name.trim().to_owned(),
+                outlines: area.outlines.clone(),
+                planned: result.is_ok(),
+            })
+            .collect();
+        let only = pictures.list.len() == 1;
+        if let Ok(picture) = &labelled.picture
+            && (only || !outlined.is_empty())
+        {
+            shown.push(PlanPicture {
+                label: labelled.label.clone(),
+                picture: picture.clone(),
+                outlined,
+            });
+        }
+    }
+    let mut planned = Vec::new();
+    let mut not_planned = Vec::new();
+    for (area, result) in areas.iter().zip(results) {
+        match result {
+            Ok(area) => planned.push(area),
+            Err(message) => not_planned.push(NotPlanned {
+                name: area.name.trim().to_owned(),
+                message,
+            }),
+        }
+    }
+    if planned.is_empty() {
+        return Err(problems(&not_planned));
+    }
+    let mut plan = PaintPlan::new(shown, planned, shopping_list, paints);
+    plan.same_pictures = pictures.same.clone();
+    plan.not_planned = not_planned;
+    Ok(plan)
+}
+
+pub(crate) fn problems(not_planned: &[NotPlanned]) -> String {
+    let reasons: Vec<_> = not_planned
+        .iter()
+        .map(|n| format!("{}: {}", n.name, n.message))
+        .collect();
+    reasons.join("\n")
+}
+
+impl PaintPlan {
+    /// Works out everything that follows from the areas and the shelf.
+    pub(crate) fn new(
+        pictures: Vec<PlanPicture>,
+        areas: Vec<AreaPlan>,
+        shopping_list: ShoppingList,
+        paints: &[ResolvedPaint],
+    ) -> Self {
+        Self {
+            pictures,
+            same_pictures: Vec::new(),
+            alike: alike(&areas),
+            take_from_shelf: take_from_shelf(&areas, paints),
+            areas,
+            not_planned: Vec::new(),
+            shopping_list,
+            mixable_count: Stock::new(paints).usable.len(),
+            without_colour: advice::without_colour(paints),
+        }
+    }
+
+    /// Leaves only one area and its picture.
+    pub fn only(&self, name: &str) -> Self {
+        let mut plan = self.clone();
+        plan.areas.retain(|a| a.name == name);
+        for picture in &mut plan.pictures {
+            picture.outlined.retain(|o| o.name == name);
+        }
+        plan.pictures.retain(|p| !p.outlined.is_empty());
+        plan
+    }
+}
+
+/// An area with outlines: where it is and what the picture shows there.
+#[derive(Clone, Debug)]
+pub(crate) struct Placed {
+    /// Missing if the area does not name a known picture.
+    pub picture: Option<usize>,
+    pub reading: Result<Reading, String>,
+}
+
+/// What is known about the areas before any recipe is searched.
+pub(crate) struct Measured {
+    pub readings: Vec<Option<Placed>>,
+    pub shares: Vec<Share>,
+}
+
+/// `saved` holds the shares that areas of a project already have, or is empty.
+pub(crate) fn measure(
+    areas: &[PlanArea],
+    pictures: &Pictures,
+    saved: &[Option<SavedShare>],
+) -> Result<Measured, String> {
+    let mut readings: Vec<Option<Placed>> = areas
+        .iter()
+        .map(|area| match pictures.place(area) {
+            Ok(None) => None,
+            Ok(picture) => Some(Placed {
+                picture,
+                reading: Err(String::new()),
+            }),
+            Err(problem) => Some(Placed {
+                picture: None,
+                reading: Err(problem),
+            }),
+        })
+        .collect();
+    for (index, labelled) in pictures.list.iter().enumerate() {
+        let (mut own, outlines): (Vec<_>, Vec<_>) = readings
+            .iter_mut()
+            .zip(areas)
+            .filter_map(|(placed, area)| Some((placed.as_mut()?, area)))
+            .filter(|(placed, _)| placed.picture == Some(index))
+            .map(|(placed, area)| (placed, (area.name.trim(), area.outlines.as_slice())))
+            .unzip();
+        match &labelled.picture {
+            Ok(_) if own.is_empty() => {}
+            Ok(picture) => {
+                for (placed, reading) in own.iter_mut().zip(read_areas(picture, &outlines)) {
+                    placed.reading = reading;
+                }
+            }
+            Err(problem) => {
+                for placed in &mut own {
+                    placed.reading = Err(problem.clone());
+                }
+            }
+        }
+    }
+    let shares = match saved {
+        [] => shares(areas, &readings, &vec![None; areas.len()])?,
+        // Saved shares may leave nothing for a new area. Then all are measured again.
+        saved => shares(areas, &readings, saved)
+            .or_else(|_| shares(areas, &readings, &vec![None; areas.len()]))?,
+    };
+    Ok(Measured { readings, shares })
+}
+
+/// One plan or problem for each area.
+pub(crate) fn solve_areas<M: PigmentMixer>(
+    mixer: &M,
+    paints: &[ResolvedPaint],
+    areas: &[PlanArea],
+    pictures: &Pictures,
+    measured: &Measured,
+) -> (Vec<Result<AreaPlan, String>>, ShoppingList) {
+    let all = areas.iter().zip(&measured.readings).zip(&measured.shares);
+    let drafts: Vec<Result<Draft, String>> = all
+        .map(|((area, placed), share)| {
+            let reading = placed.as_ref().map(|p| p.reading.clone());
+            let mut draft = Draft::new(area, reading, *share, paints)?;
+            let index = placed.as_ref().and_then(|p| p.picture);
+            draft.picture = index.map(|i| pictures.list[i].label.clone());
+            Ok(draft)
+        })
+        .collect();
+    let stock = Stock::new(paints);
+    let planned: Vec<&Draft> = drafts.iter().flatten().collect();
+    let mut results = solve(mixer, &stock, &planned);
+    let shopping_list = advice::shopping_list(&mut results, &stock);
+    let mut results = results.into_iter();
+    let areas = drafts
+        .into_iter()
+        .map(|draft| {
+            let draft = draft?;
+            let own: Vec<_> = results.by_ref().take(draft.steps.len()).collect();
+            Ok(draft.finish(own, paints))
+        })
+        .collect();
+    (areas, shopping_list)
+}
+
+pub(crate) fn check_names(areas: &[PlanArea]) -> Result<(), String> {
     let example = format!("Example of an area: {EXAMPLE}");
     if areas.is_empty() {
         return Err(format!("no areas given. {example}"));
@@ -311,17 +655,37 @@ fn check_names(areas: &[PlanArea]) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Share {
+    pub value: f64,
+    pub estimated: bool,
+}
+
+/// The share of an area in a project.
 #[derive(Clone, Copy, Debug)]
-struct Share {
-    value: f64,
-    estimated: bool,
+pub(crate) struct SavedShare {
+    pub value: f64,
+    /// Use it even if the picture shows how large the area is.
+    pub keep: bool,
+}
+
+/// The picture with most areas of unknown share. Pixels can be compared in one picture only.
+fn main_picture(unknown: impl Iterator<Item = usize>) -> Option<usize> {
+    let mut counts: Vec<usize> = Vec::new();
+    for picture in unknown {
+        counts.resize(counts.len().max(picture + 1), 0);
+        counts[picture] += 1;
+    }
+    let most = *counts.iter().max()?;
+    counts.iter().position(|count| *count == most)
 }
 
 /// The part of the miniature that each area covers. An area that is not planned may have no
 /// meaningful share.
 fn shares(
     areas: &[PlanArea],
-    readings: &[Option<Result<Reading, String>>],
+    readings: &[Option<Placed>],
+    saved: &[Option<SavedShare>],
 ) -> Result<Vec<Share>, String> {
     for area in areas {
         if let Some(share) = area.share
@@ -333,20 +697,40 @@ fn shares(
             ));
         }
     }
-    let given: f64 = areas.iter().filter_map(|a| a.share).sum();
+    // The picture and size of areas whose share is not known. An area with a saved share counts
+    // even if its picture cannot be read any more, so that the main picture stays the same.
+    let unknown: Vec<Option<(usize, Option<usize>)>> = areas
+        .iter()
+        .zip(readings)
+        .zip(saved)
+        .map(|((area, placed), saved)| {
+            let placed = placed.as_ref()?;
+            let pixels = placed.reading.as_ref().ok().map(|r| r.pixels);
+            let known = area.share.is_some() || saved.is_some_and(|s| s.keep);
+            let counts = !known && (pixels.is_some() || saved.is_some());
+            counts.then_some((placed.picture?, pixels))
+        })
+        .collect();
+    let main = main_picture(unknown.iter().flatten().map(|(picture, _)| *picture));
+    let pixels: Vec<Option<usize>> = unknown
+        .into_iter()
+        .map(|u| u.filter(|(picture, _)| Some(*picture) == main)?.1)
+        .collect();
+    let fixed: Vec<Option<f64>> = areas
+        .iter()
+        .zip(&pixels)
+        .zip(saved)
+        .map(|((area, pixels), saved)| {
+            let saved = saved.filter(|_| pixels.is_none()).map(|s| s.value);
+            area.share.or(saved)
+        })
+        .collect();
+    let given: f64 = fixed.iter().flatten().sum();
     if given > 1.0 + ROUNDING {
         return Err(format!(
             "the given shares add up to {given:.2}, but all areas together are at most 1. Lower them"
         ));
     }
-    let pixels: Vec<Option<usize>> = areas
-        .iter()
-        .zip(readings)
-        .map(|(area, reading)| match (area.share, reading) {
-            (None, Some(Ok(reading))) => Some(reading.pixels),
-            _ => None,
-        })
-        .collect();
     let without: Vec<_> = areas
         .iter()
         .zip(&pixels)
@@ -360,12 +744,12 @@ fn shares(
         ));
     }
     let all: usize = pixels.iter().flatten().sum();
-    let known: Vec<Option<f64>> = areas
+    let known: Vec<Option<f64>> = fixed
         .iter()
         .zip(&pixels)
-        .map(|(area, pixels)| {
+        .map(|(fixed, pixels)| {
             let measured = || Some((1.0 - given) * (*pixels)? as f64 / all as f64);
-            area.share.or_else(measured)
+            fixed.or_else(measured)
         })
         .collect();
     let count = known.iter().flatten().count();
@@ -392,6 +776,7 @@ struct Wish {
 /// An area whose steps are chosen.
 struct Draft {
     name: String,
+    picture: Option<String>,
     surface: Option<Surface>,
     share: f64,
     size: Size,
@@ -431,6 +816,7 @@ impl Draft {
         let small = share.value < SMALL_SHARE - ROUNDING && !share.estimated;
         let mut draft = Self {
             name: area.name.trim().to_owned(),
+            picture: None,
             surface: area.surface,
             share: share.value,
             size: if small { Size::Small } else { Size::Normal },
@@ -571,6 +957,8 @@ impl Draft {
                     original_delta_e: wish.original.zip(predicted).map(|(a, b)| delta_e(a, b)),
                     planned_colour,
                     result,
+                    done: false,
+                    recipe_from: RecipeFrom::Tool,
                 }
             })
             .collect();
@@ -578,6 +966,8 @@ impl Draft {
         warnings.extend(steps_alike(&steps));
         AreaPlan {
             name: self.name,
+            picture: self.picture,
+            note: None,
             surface: self.surface,
             share: self.share,
             size: self.size,
@@ -589,6 +979,10 @@ impl Draft {
 }
 
 impl StepColours {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
     fn read(&self) -> Result<[Option<Lab>; 3], String> {
         let mut read = [None; 3];
         for (read, value) in read
@@ -634,7 +1028,7 @@ fn worked_out(base: Lab, step: Step) -> Option<Lab> {
 }
 
 /// One result for each step of each area, in order.
-fn solve<M: PigmentMixer>(mixer: &M, stock: &Stock<'_>, drafts: &[Draft]) -> Vec<TargetResult> {
+fn solve<M: PigmentMixer>(mixer: &M, stock: &Stock<'_>, drafts: &[&Draft]) -> Vec<TargetResult> {
     let mut goals: Vec<Vec<Goal>> = drafts
         .iter()
         .map(|draft| {
@@ -829,7 +1223,7 @@ fn fewest_paints(steps: &[&[solver::Recipe]], anchor: usize) -> Vec<usize> {
 }
 
 /// Groups of neighbouring steps that look the same when painted.
-fn steps_alike(steps: &[PlanStep]) -> Vec<PlanWarning> {
+pub(crate) fn steps_alike(steps: &[PlanStep]) -> Vec<PlanWarning> {
     let alike = |a: &PlanStep, b: &PlanStep| {
         let colours = a.planned_colour.zip(b.planned_colour);
         colours.is_some_and(|(a, b)| delta_e(a, b) < STEP_LIMIT)
@@ -846,7 +1240,7 @@ fn same(a: &ResolvedPaint, b: &ResolvedPaint) -> bool {
 }
 
 /// Owned paints of recommended recipes and special paints used as they are, in catalogue order.
-fn used_paints<'a>(
+pub(crate) fn used_paints<'a>(
     steps: impl Iterator<Item = &'a PlanStep>,
     paints: &[ResolvedPaint],
 ) -> Vec<ResolvedPaint> {
@@ -867,7 +1261,7 @@ fn used_paints<'a>(
 fn take_from_shelf(areas: &[AreaPlan], paints: &[ResolvedPaint]) -> TakeFromShelf {
     let used = |optional: bool| {
         let steps = areas.iter().flat_map(|a| &a.steps);
-        used_paints(steps.filter(|s| s.optional == optional), paints)
+        used_paints(steps.filter(|s| !s.done && s.optional == optional), paints)
     };
     let needed = used(false);
     let mut optional = used(true);

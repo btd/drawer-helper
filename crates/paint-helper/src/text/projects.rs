@@ -1,0 +1,418 @@
+//! Texts about saved projects.
+
+use paint_core::{
+    advice::{Advice, Wanted},
+    catalogue::ResolvedPaint,
+    plan::{NotPlanned, PictureKind, PlanStep, RecipeFrom, SamePicture, step_names},
+    project::{Marked, Next, Progress, ShelfChange, StepAt, View},
+    projects::{Deleted, Listing, ProjectShopping, ProjectWant},
+    replan::{ChangeKind, StepChange},
+};
+
+use super::{DRY_SWATCH, areas, count, plan_notes, plan_step, recipe, take_from_shelf};
+
+const HOW_TO_START: &str = "No projects yet. Plan a miniature from a picture with reference_plan. If the user likes the plan, save it with project_save.";
+
+fn revision_line(revision: &str) -> String {
+    format!("Revision: {revision}")
+}
+
+fn progress(progress: Progress, finished: bool) -> String {
+    let mut text = format!("{} of {} steps done", progress.done, progress.total);
+    if progress.optional_done > 0 {
+        text += &format!(", and {}", count(progress.optional_done, "optional step"));
+    }
+    if finished {
+        text += ", finished";
+    }
+    text
+}
+
+fn labels(paints: &[ResolvedPaint]) -> String {
+    let labels: Vec<_> = paints.iter().map(ResolvedPaint::label).collect();
+    labels.join(", ")
+}
+
+fn step_list(steps: &[StepAt]) -> String {
+    let steps: Vec<_> = steps.iter().map(ToString::to_string).collect();
+    steps.join(", ")
+}
+
+fn find<'a>(view: &'a View, at: &StepAt) -> Option<&'a PlanStep> {
+    let area = view.plan.areas.iter().find(|a| a.name == at.area)?;
+    area.steps.iter().find(|s| s.step == at.step)
+}
+
+/// The paint of a step that is used as it is.
+pub fn special_paint(step: &PlanStep) -> Option<&ResolvedPaint> {
+    match &step.result.target.wanted {
+        Wanted::Paint(paint) if !paint.mixable => Some(paint),
+        _ => None,
+    }
+}
+
+/// What the step is painted with, in one line.
+fn painted_with(step: &PlanStep) -> String {
+    if let Some(paint) = special_paint(step) {
+        return format!("{} as it is", paint.label());
+    }
+    let bought = step.result.suggested.as_ref();
+    match (&step.result.recommended, bought) {
+        (_, Some(s)) if step.result.advice == Advice::Buy => {
+            format!("{} (to buy)", s.paint.label())
+        }
+        (Some(r), _) => recipe(r),
+        (None, _) => "nothing that comes near".into(),
+    }
+}
+
+pub fn recipe_at(view: &View, at: &StepAt) -> String {
+    find(view, at).map(painted_with).unwrap_or_default()
+}
+
+pub fn not_saved(problems: &[NotPlanned]) -> String {
+    let problems = problems
+        .iter()
+        .map(|n| format!("{}: {}", n.name, n.message));
+    let problems: Vec<_> = problems.collect();
+    format!("{}\nNothing was saved", problems.join("\n"))
+}
+
+pub fn same_picture(same: &SamePicture) -> String {
+    format!(
+        "Picture {} is the same file as {}, so it is kept once under that label",
+        same.label, same.kept_as
+    )
+}
+
+pub fn saved(view: &View, revision: &str, same: &[SamePicture]) -> String {
+    let steps = view.plan.areas.iter().map(|a| a.steps.len()).sum();
+    let list = &view.plan.shopping_list;
+    let paints = |paints: &[paint_core::advice::ListedPaint]| {
+        let labels: Vec<_> = paints.iter().map(|l| l.paint.label()).collect();
+        labels.join(", ")
+    };
+    let mut lines = vec![
+        format!("Saved as {}", view.name),
+        format!(
+            "{}, {}, {}",
+            count(view.plan.areas.len(), "area"),
+            count(steps, "step"),
+            count(view.pictures.len(), "picture")
+        ),
+        match list.needed.as_slice() {
+            [] => "Nothing needs to be bought".into(),
+            needed => format!("Still to buy: {}", paints(needed)),
+        },
+    ];
+    if !list.optional.is_empty() {
+        lines.push(format!("Optional to buy: {}", paints(&list.optional)));
+    }
+    lines.extend(same.iter().map(same_picture));
+    lines.push(revision_line(revision));
+    lines.join("\n")
+}
+
+pub fn list(listing: &Listing) -> String {
+    let mut parts = Vec::new();
+    if listing.projects.is_empty() {
+        parts.push(HOW_TO_START.to_owned());
+    } else {
+        let line = |p: &paint_core::projects::Stored| {
+            let project = &p.project;
+            let day = project.changed.split('T').next().unwrap_or_default();
+            format!(
+                "\n- {}: {}, {}, changed {day}",
+                project.name,
+                progress(project.progress(), project.finished),
+                count(project.pictures.len(), "picture"),
+            )
+        };
+        let lines: String = listing.projects.iter().map(line).collect();
+        parts.push(format!(
+            "{}:{lines}",
+            count(listing.projects.len(), "project")
+        ));
+    }
+    parts.extend(damaged(&listing.damaged));
+    parts.join("\n\n")
+}
+
+fn damaged(damaged: &[paint_core::projects::Damaged]) -> Option<String> {
+    let line = |d: &paint_core::projects::Damaged| format!("\n- {}: {}", d.file, d.problem);
+    let lines: String = damaged.iter().map(line).collect();
+    (!damaged.is_empty()).then(|| format!("Cannot be read, and left as they are:{lines}"))
+}
+
+fn shelf_change(view: &View, at: &StepAt, change: &ShelfChange) -> String {
+    match change {
+        ShelfChange::PaintMissing(paints) => {
+            format!("{at}: not owned any more: {}", labels(paints))
+        }
+        ShelfChange::PaintBought(paint) => {
+            let step = find(view, at);
+            let used = step.is_some_and(|s| s.result.advice == Advice::UseOwned);
+            let what = if used {
+                "so it is used"
+            } else {
+                "but the saved recipe stays"
+            };
+            format!("{at}: you own {} now, {what}", paint.label())
+        }
+        ShelfChange::ColourMoved(by) => {
+            format!(
+                "{at}: with the current paint colours, its recipe comes out delta E {by:.1} away from the saved colour"
+            )
+        }
+    }
+}
+
+fn shelf_changes(view: &View) -> Option<String> {
+    let changes = view.shelf_changes.iter();
+    let lines: Vec<_> = changes.map(|(at, c)| shelf_change(view, at, c)).collect();
+    (!lines.is_empty()).then(|| {
+        format!(
+            "Changed on the shelf since saving:\n- {}\nThe saved recipes are the same. project_replan with use_shelf and preview shows an update.",
+            lines.join("\n- ")
+        )
+    })
+}
+
+/// The next step in one line, or what else can be done.
+fn what_is_next(view: &View) -> String {
+    match &view.next {
+        Some(next) => format!("Next: {}", next.at),
+        None if !view.only_optional.is_empty() => format!(
+            "Only optional steps are open: {}",
+            step_list(&view.only_optional)
+        ),
+        None if view.finished => "All steps are done.".into(),
+        None => "All steps are done. If the miniature is finished, mark the project with project_update and finished true.".into(),
+    }
+}
+
+fn next_step(view: &View, next: &Next) -> String {
+    let mut lines = vec![what_is_next(view)];
+    if !next.optional_before.is_empty() {
+        lines.push(format!(
+            "Optional before it: {}",
+            step_names(&next.optional_before)
+        ));
+    }
+    lines.extend(find(view, &next.at).map(plan_step));
+    lines.extend(next.then.as_ref().map(|then| format!("Then: {then}")));
+    lines.join("\n")
+}
+
+fn heading(view: &View, revision: &str) -> String {
+    let mut lines = vec![
+        format!("{}: {}", view.name, progress(view.progress, view.finished)),
+        revision_line(revision),
+    ];
+    lines.extend(view.note.iter().map(|note| format!("Note: {note}")));
+    lines.join("\n")
+}
+
+pub fn project(view: &View, revision: &str) -> String {
+    let mut parts = vec![heading(view, revision)];
+    parts.extend(shelf_changes(view));
+    parts.push(match &view.next {
+        Some(next) => next_step(view, next),
+        None => what_is_next(view),
+    });
+    parts.extend(areas(&view.plan));
+    let list = &view.plan.shopping_list;
+    parts.push(super::shopping(&list.needed, &list.optional));
+    parts.push(take_from_shelf(&view.plan));
+    parts.extend(pictures(view));
+    let notes = plan_notes(&view.plan);
+    if !notes.is_empty() {
+        parts.push(format!("Notes:\n- {}", notes.join("\n- ")));
+    }
+    parts.push(DRY_SWATCH.into());
+    parts.join("\n\n")
+}
+
+pub fn next(view: &View, revision: &str) -> String {
+    let mut parts = vec![heading(view, revision)];
+    let Some(next) = &view.next else {
+        parts.push(what_is_next(view));
+        return parts.join("\n\n");
+    };
+    let own = view.shelf_changes.iter().filter(|(at, _)| *at == next.at);
+    let own: Vec<_> = own.map(|(at, c)| shelf_change(view, at, c)).collect();
+    if !own.is_empty() {
+        parts.push(format!("Changed on the shelf: {}", own.join("; ")));
+    }
+    parts.push(next_step(view, next));
+    let area = view.plan.areas.iter().find(|a| a.name == next.at.area);
+    if let Some(note) = area.and_then(|a| a.note.as_ref()) {
+        parts.push(format!("Note for {}: {note}", next.at.area));
+    }
+    let picture = area.and_then(|a| a.picture.as_ref());
+    let problem = view
+        .pictures
+        .iter()
+        .find(|p| Some(&p.label) == picture)
+        .and_then(|p| p.problem.as_ref());
+    parts.extend(problem.map(|p| format!("Its picture cannot be shown: {p}")));
+    parts.join("\n\n")
+}
+
+fn kind_name(kind: PictureKind) -> &'static str {
+    match kind {
+        PictureKind::Reference => "reference picture",
+        PictureKind::OwnModel => "photo of the user's model",
+        PictureKind::Progress => "progress photo",
+    }
+}
+
+/// For example `day 1 (progress photo)`.
+pub fn picture_name(label: &str, kind: PictureKind) -> String {
+    format!("{} ({})", label.trim(), kind_name(kind))
+}
+
+fn pictures(view: &View) -> Option<String> {
+    let kinds = [
+        PictureKind::Reference,
+        PictureKind::OwnModel,
+        PictureKind::Progress,
+    ];
+    let line = |kind: PictureKind| {
+        let own = view.pictures.iter().filter(|p| p.kind == kind);
+        let labels: Vec<_> = own.map(|p| p.label.as_str()).collect();
+        let number = match (kind, labels.len()) {
+            (_, 0) => return None,
+            (PictureKind::OwnModel, n) if n > 1 => format!("{n} photos of the user's model"),
+            (kind, n) => count(n, kind_name(kind)),
+        };
+        Some(format!("- {number}: {}", labels.join(", ")))
+    };
+    let mut lines: Vec<_> = kinds.into_iter().filter_map(line).collect();
+    let problems = view.pictures.iter();
+    lines.extend(problems.filter_map(|p| {
+        let problem = p.problem.as_ref()?;
+        Some(format!("- {} cannot be shown: {problem}", p.label))
+    }));
+    (!lines.is_empty()).then(|| format!("Pictures:\n{}", lines.join("\n")))
+}
+
+pub fn replanned(changes: &[StepChange], same: &[SamePicture], preview: bool) -> String {
+    let title = if preview {
+        "Preview, nothing is saved yet."
+    } else {
+        "Saved."
+    };
+    let line = |change: &StepChange| {
+        let at = &change.at;
+        let side = |step: &Option<PlanStep>| step.as_ref().map(painted_with).unwrap_or_default();
+        let (before, after) = (side(&change.before), side(&change.after));
+        let mut line = match change.kind {
+            ChangeKind::Added => format!("- {at} added: {after}"),
+            ChangeKind::Removed => format!("- {at} removed. It was: {before}"),
+            ChangeKind::Kept => format!("- {at} stays, because it is done"),
+            ChangeKind::Changed => format!("- {at}\n  before: {before}\n  now: {after}"),
+        };
+        if change.choice_dropped {
+            line +=
+                "\n  The recipe the user chose is dropped, because the colour is a different one";
+        }
+        line
+    };
+    let mut lines = vec![title.to_owned()];
+    if changes.iter().all(|c| c.kind == ChangeKind::Kept) {
+        lines.push("No recipe changes.".into());
+    } else {
+        lines.push("Changes:".into());
+    }
+    lines.extend(changes.iter().map(line));
+    lines.extend(same.iter().map(same_picture));
+    lines.join("\n")
+}
+
+pub fn marked(marked: &[Marked], done: bool) -> String {
+    let steps: Vec<_> = marked.iter().map(|m| m.at.clone()).collect();
+    let what = if done { "Done" } else { "Not done" };
+    format!("{what}: {}", step_list(&steps))
+}
+
+pub fn updated(view: &View, revision: &str, changes: &[String], not_owned: &[Marked]) -> String {
+    let mut lines = vec![format!("{}: {}", view.name, changes.join(". "))];
+    lines.extend(not_owned.iter().map(|m| {
+        format!(
+            "{} uses paints that are not on the shelf: {}. If the user has them, add them with shelf_add",
+            m.at,
+            labels(&m.not_owned)
+        )
+    }));
+    lines.push(format!(
+        "{}. {}",
+        progress(view.progress, view.finished),
+        what_is_next(view)
+    ));
+    lines.push(revision_line(revision));
+    lines.join("\n")
+}
+
+pub fn shopping(list: &ProjectShopping) -> String {
+    let mut parts = Vec::new();
+    let line = |want: &ProjectWant| {
+        let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
+        for (project, at) in &want.needed_for {
+            match projects.iter_mut().find(|(name, _)| name == project) {
+                Some((_, steps)) => steps.push(at.to_string()),
+                None => projects.push((project, vec![at.to_string()])),
+            }
+        }
+        let reasons = projects.iter();
+        let reasons: Vec<_> = reasons
+            .map(|(name, steps)| format!("{name} ({})", steps.join(", ")))
+            .collect();
+        format!("\n- {} for {}", want.paint.label(), reasons.join(", "))
+    };
+    let lines = |wants: &[ProjectWant]| match wants {
+        [] => "\n- none".to_owned(),
+        wants => wants.iter().map(line).collect(),
+    };
+    parts.push(if list.projects == 0 && list.not_read.is_empty() {
+        "No unfinished projects, so nothing to buy. project_list shows all projects.".into()
+    } else if list.needed.is_empty() && list.optional.is_empty() {
+        format!(
+            "Nothing needs to be bought for {}.",
+            count(list.projects, "project")
+        )
+    } else {
+        format!(
+            "Shopping list for {} (not owned)\nNeeded:{}\nOptional:{}",
+            count(list.projects, "project"),
+            lines(&list.needed),
+            lines(&list.optional)
+        )
+    });
+    parts.extend(damaged(&list.not_read));
+    parts.join("\n\n")
+}
+
+pub fn deleted(deleted: &Deleted) -> String {
+    let mut text = format!(
+        "Deleted {} with {}.",
+        deleted.name,
+        count(deleted.pictures, "picture")
+    );
+    if !deleted.left.is_empty() {
+        text += &format!(
+            " These files were not put there by the program, so they are still there:\n- {}",
+            deleted.left.join("\n- ")
+        );
+    }
+    text
+}
+
+/// What to call the recipe of a step.
+pub(super) fn recipe_label(step: &PlanStep) -> &'static str {
+    match step.recipe_from {
+        RecipeFrom::Tool => step.result.recommended_label(),
+        RecipeFrom::Alternative => "Chosen",
+        RecipeFrom::Own => "Your recipe",
+    }
+}

@@ -1,0 +1,500 @@
+mod common;
+
+use std::fs;
+
+use common::{
+    knight::{ARMOUR, BELT, CLOAK, Knight, PACK, area, files_in, on, step},
+    outline,
+};
+use paint_core::{
+    colour::delta_e,
+    mixer::KubelkaMunk,
+    plan::{Pictures, PlanStep, RecipeFrom, Size, Step},
+    project::{Project, ProjectArea, Shelf, StepRef},
+    projects::Stored,
+    replan::{ChangeKind, Replanned},
+};
+use serde_json::{Value, json};
+
+/// Steps, recipes and size: what must not change in an area that is not named.
+fn kept(area: &ProjectArea) -> impl PartialEq + std::fmt::Debug {
+    (
+        area.input.clone(),
+        area.steps.clone(),
+        area.size,
+        area.note.clone(),
+    )
+}
+
+fn others_are_kept(stored: &Stored, new: &Project, changed: &[&str]) {
+    for old in &stored.project.areas {
+        if !changed.contains(&old.name()) {
+            assert_eq!(kept(old), kept(area(new, old.name())), "{}", old.name());
+        }
+    }
+}
+
+fn save(knight: &Knight, stored: &Stored, new: Replanned) -> Stored {
+    let saved = knight
+        .store
+        .save_change(stored, new.project, &new.pictures)
+        .unwrap();
+    let again = knight.store.find(&saved.project.name).unwrap();
+    assert_eq!(again.project, saved.project);
+    saved
+}
+
+fn mark(knight: &Knight, stored: &Stored, name: &str, step: Option<Step>) -> Stored {
+    let mut project = stored.project.clone();
+    let wanted = StepRef {
+        area: name.into(),
+        step,
+    };
+    project
+        .mark(&wanted, true, &Shelf::new(&knight.paints))
+        .unwrap();
+    knight
+        .store
+        .save_change(stored, project, &Pictures::default())
+        .unwrap()
+}
+
+fn names(project: &Project) -> Vec<&str> {
+    project.areas.iter().map(ProjectArea::name).collect()
+}
+
+fn kinds(new: &Replanned) -> Vec<(String, ChangeKind)> {
+    new.changes
+        .iter()
+        .map(|c| (c.at.to_string(), c.kind))
+        .collect()
+}
+
+/// Writes nonsense into the copy of a picture.
+fn damage(knight: &Knight, stored: &Stored, label: &str) {
+    let folder = knight.projects().join(&files_in(&knight.projects())[0]);
+    let file = &stored.project.find_picture(label).unwrap().file;
+    fs::write(folder.join("pictures").join(file), "x").unwrap();
+}
+
+#[test]
+fn only_the_named_area_is_planned_again() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let change = json!({ "areas": [
+        { "name": "Cloak", "picture": "back", "outlines": [outline(CLOAK)] }
+    ] });
+    let new = knight.replan(&stored, change);
+    others_are_kept(&stored, &new.project, &["cloak"]);
+    let [before, after] = [&stored.project, &new.project].map(|p| area(p, "cloak"));
+    assert_eq!(after.input.picture.as_deref(), Some("back"));
+    assert_eq!(after.name(), "cloak");
+    let base = |a: &ProjectArea| a.steps[1].original_colour.as_ref().unwrap().lab();
+    assert!(delta_e(base(before), base(after)) > 4.0);
+    assert!((after.share - before.share).abs() < 1e-9);
+    assert_eq!(after.size, before.size);
+    assert!(!after.share_estimated);
+    assert!(new.changes.iter().all(|c| c.at.area == "cloak"));
+
+    // The share also stays when something else changes later.
+    let share = before.share;
+    let saved = save(&knight, &stored, new);
+    let later = knight.replan(
+        &saved,
+        json!({ "areas": [{ "name": "belt", "surface": "textured" }] }),
+    );
+    assert!((area(&later.project, "cloak").share - share).abs() < 0.02);
+}
+
+#[test]
+fn a_moved_area_needs_new_outlines() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let error = knight
+        .try_replan(
+            &stored,
+            json!({ "areas": [{ "name": "cloak", "picture": "back" }] }),
+        )
+        .unwrap_err();
+    assert!(
+        error.contains("outlines") && error.contains("front"),
+        "{error}"
+    );
+}
+
+#[test]
+fn fields_are_merged() {
+    let knight = Knight::new();
+    let mut stored = knight.save();
+    let input = |stored: &Stored| area(&stored.project, "armour").input.clone();
+    let change = |stored: &Stored, mut fields: Value| {
+        fields["name"] = json!("armour");
+        let new = knight.replan(stored, json!({ "areas": [fields] }));
+        save(&knight, stored, new)
+    };
+    stored = change(
+        &stored,
+        json!({ "surface": "flat", "colours": { "base": "#808080", "highlight": "#c0c0c0" } }),
+    );
+    assert_eq!(input(&stored).outlines.len(), 1);
+    stored = change(
+        &stored,
+        json!({ "colours": { "highlight": null, "shadow": "#202020" } }),
+    );
+    let colours = input(&stored).colours;
+    assert_eq!(colours.base, Some(json!("#808080")));
+    assert_eq!(
+        (colours.shadow, colours.highlight),
+        (Some(json!("#202020")), None)
+    );
+
+    stored = change(&stored, json!({ "paint": { "code": "72.096" } }));
+    assert!(input(&stored).colours.base.is_none() && input(&stored).paint.is_some());
+    stored = change(&stored, json!({ "colours": { "highlight": null } }));
+    assert!(input(&stored).paint.is_some());
+    stored = change(&stored, json!({ "colours": { "base": "#808080" } }));
+    assert!(input(&stored).paint.is_none());
+    stored = change(&stored, json!({ "colours": null, "surface": null }));
+    let last = input(&stored);
+    assert!(last.surface.is_none() && last.colours.base.is_none());
+}
+
+#[test]
+fn a_wrong_change_says_what_is_wrong() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let table = [
+        (json!({}), "nothing to change"),
+        (
+            json!({ "pictures": [{ "label": "x", "file": knight.file("back.png") }] }),
+            "project_update",
+        ),
+        (json!({ "areas": [{ "surface": "flat" }] }), "no name"),
+        (json!({ "areas": [{ "name": "belt", "size": 1 }] }), "size"),
+        (
+            json!({ "areas": [{ "name": "belt", "colour": null }] }),
+            "colour",
+        ),
+        (
+            json!({ "areas": [{ "name": "belt", "surface": "wet" }] }),
+            "belt",
+        ),
+        (
+            json!({ "areas": [{ "name": "belt" }, { "name": "Belt" }] }),
+            "twice",
+        ),
+        (
+            json!({ "areas": [{ "name": "belt" }], "remove_areas": ["belt"] }),
+            "both",
+        ),
+        (
+            json!({ "areas": [{ "name": "belt", "outlines": null }] }),
+            "belt: it needs outlines",
+        ),
+        (
+            json!({ "areas": [{ "name": "belt", "share": 2 }] }),
+            "share",
+        ),
+        (
+            json!({ "areas": [{ "name": "boots", "outlines": [outline(BELT)] }] }),
+            "front, back",
+        ),
+        (
+            json!({ "remove_areas": ["boots"] }),
+            "cloak, armour, belt, pack",
+        ),
+        (
+            json!({ "remove_areas": ["cloak", "armour", "belt", "pack"] }),
+            "project_delete",
+        ),
+        (
+            json!({ "order": ["cloak", "belt"] }),
+            "cloak, armour, belt, pack",
+        ),
+        (
+            json!({ "order": ["cloak", "belt", "belt", "pack"] }),
+            "each area once",
+        ),
+    ];
+    for (change, expected) in table {
+        let error = knight
+            .try_replan(&stored, change.clone())
+            .expect_err(expected);
+        assert!(error.contains(expected), "{change}: {error}");
+    }
+    assert_eq!(
+        knight.store.find("Knight").unwrap().revision,
+        stored.revision
+    );
+}
+
+#[test]
+fn areas_are_added_removed_and_ordered() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let change = json!({
+        "areas": [{ "name": "gem", "colours": { "base": "#208040" }, "share": 0.02 }],
+        "remove_areas": ["Armour"],
+        "order": ["gem", "pack", "belt", "cloak"],
+    });
+    let new = knight.replan(&stored, change);
+    assert_eq!(names(&new.project), ["gem", "pack", "belt", "cloak"]);
+    others_are_kept(&stored, &new.project, &["armour"]);
+    assert_eq!(area(&new.project, "gem").size, Size::Small);
+    let kinds = kinds(&new);
+    assert_eq!(kinds[0], ("gem base".into(), ChangeKind::Added));
+    assert!(
+        kinds[1..]
+            .iter()
+            .all(|(at, k)| at.starts_with("armour") && *k == ChangeKind::Removed)
+    );
+    save(&knight, &stored, new);
+
+    let order = knight.replan(
+        &stored,
+        json!({ "order": ["pack", "belt", "armour", "cloak"] }),
+    );
+    assert!(order.changes.is_empty());
+    others_are_kept(&stored, &order.project, &[]);
+}
+
+#[test]
+fn a_new_picture_can_come_with_the_change() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let side = common::picture(
+        knight.dir.path(),
+        "side.png",
+        (100, 100),
+        &[(PACK, common::knight::shaded(60.0, 20.0, 30.0))],
+    );
+    let new = knight.replan(
+        &stored,
+        json!({ "areas": [on("side", "pack", PACK)], "pictures": [{ "label": "side", "file": side }] }),
+    );
+    others_are_kept(&stored, &new.project, &["pack"]);
+    // The back is no longer used, but stays.
+    let states: Vec<_> = new
+        .opened
+        .iter()
+        .map(|(l, p)| (l.as_str(), p.as_ref().unwrap().is_some()))
+        .collect();
+    assert_eq!(states, [("front", true), ("back", false), ("side", true)]);
+    let saved = save(&knight, &stored, new);
+    assert!(saved.open_pictures().iter().all(|(_, p)| p.is_ok()));
+
+    // A second label for a known file means the known picture.
+    let again = json!({
+        "areas": [on("rear", "strap", PACK)],
+        "pictures": [{ "label": "rear", "file": knight.file("back.png") }],
+    });
+    let new = knight.replan(&saved, again);
+    assert_eq!(
+        area(&new.project, "strap").input.picture.as_deref(),
+        Some("back")
+    );
+    assert_eq!(new.project.pictures.len(), 3);
+    assert_eq!(new.pictures.same[0].kept_as, "back");
+}
+
+#[test]
+fn a_damaged_picture_stops_only_changes_that_measure_in_it() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    damage(&knight, &stored, "front");
+    let texture = |name: &str| json!({ "areas": [{ "name": name, "surface": "textured" }] });
+    let new = knight.replan(&stored, texture("pack"));
+    others_are_kept(&stored, &new.project, &["pack"]);
+    assert!(new.opened[0].1.is_err());
+    let share = |project: &Project| area(project, "cloak").share;
+    assert!((share(&new.project) - share(&stored.project)).abs() < 1e-9);
+
+    let error = knight.try_replan(&stored, texture("cloak")).unwrap_err();
+    assert!(
+        error.contains("damaged") && error.contains("Nothing was changed"),
+        "{error}"
+    );
+    let moved = json!({ "areas": [on("back", "cloak", CLOAK)] });
+    assert!(knight.try_replan(&stored, moved).is_ok());
+}
+
+// Work that is already done
+
+#[test]
+fn done_steps_stay_exactly_as_they_were_painted() {
+    let knight = Knight::new();
+    let stored = mark(&knight, &knight.save(), "armour", Some(Step::Shadow));
+    let stored = mark(&knight, &stored, "armour", Some(Step::Highlight));
+    let change = json!({ "areas": [
+        { "name": "armour", "colours": { "base": "#7a3020" }, "steps": ["base"] }
+    ] });
+    let new = knight.replan(&stored, change);
+    for done in [Step::Shadow, Step::Highlight] {
+        assert_eq!(
+            step(&new.project, "armour", done),
+            step(&stored.project, "armour", done)
+        );
+    }
+    let base = |p: &Project| step(p, "armour", Step::Base).clone();
+    assert_ne!(base(&new.project).recipe, base(&stored.project).recipe);
+    let expected = [
+        ("armour shadow".into(), ChangeKind::Kept),
+        ("armour base".into(), ChangeKind::Changed),
+        ("armour highlight".into(), ChangeKind::Kept),
+    ];
+    assert_eq!(kinds(&new), expected);
+    save(&knight, &stored, new);
+}
+
+#[test]
+fn removing_done_steps_needs_consent() {
+    let knight = Knight::new();
+    let stored = mark(&knight, &knight.save(), "belt", None);
+    let mut change = json!({ "remove_areas": ["belt"] });
+    let error = knight.try_replan(&stored, change.clone()).unwrap_err();
+    assert!(
+        error.contains("belt base") && error.contains("lose_done"),
+        "{error}"
+    );
+    change["lose_done"] = json!(true);
+    assert_eq!(
+        names(&knight.replan(&stored, change).project),
+        ["cloak", "armour", "pack"]
+    );
+}
+
+#[test]
+fn updating_to_the_shelf_changes_only_open_steps() {
+    let mut knight = Knight::new();
+    let stored = mark(&knight, &knight.save(), "cloak", None);
+    let stored = mark(&knight, &stored, "armour", Some(Step::Shadow));
+    let same = knight.replan(&stored, json!({ "use_shelf": true }));
+    assert_eq!(kinds(&same), [("armour shadow".into(), ChangeKind::Kept)]);
+    assert_eq!(same.project.areas, stored.project.areas);
+
+    let keep = ["72.001", "72.051"];
+    knight
+        .paints
+        .iter_mut()
+        .for_each(|p| p.owned = keep.contains(&p.code.as_str()));
+    let new = knight.replan(&stored, json!({ "use_shelf": true }));
+    assert_eq!(
+        kept(area(&new.project, "cloak")),
+        kept(area(&stored.project, "cloak"))
+    );
+    let shadow = |p: &Project| step(p, "armour", Step::Shadow).clone();
+    assert_eq!(shadow(&new.project), shadow(&stored.project));
+    let open = new
+        .project
+        .areas
+        .iter()
+        .flat_map(|a| &a.steps)
+        .filter(|s| !s.done);
+    for recipe in open.filter_map(|s| s.recipe.as_ref()) {
+        assert!(
+            recipe
+                .ingredients
+                .iter()
+                .all(|i| keep.contains(&i.paint.code.as_str()))
+        );
+    }
+    assert!(new.changes.iter().any(|c| c.kind == ChangeKind::Changed));
+}
+
+#[test]
+fn a_chosen_recipe_stays_while_its_colour_does() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let own = json!({ "area": "armour", "step": "base", "ingredients": [
+        { "paint": { "code": "72.001" }, "drops": 1 }, { "paint": { "code": "72.051" }, "drops": 1 }
+    ] });
+    let mut project = stored.project.clone();
+    let own = serde_json::from_value(own).unwrap();
+    let shelf = Shelf::new(&knight.paints);
+    project.choose_recipe(&KubelkaMunk, &shelf, &own).unwrap();
+    project.set_note(Some("armour"), "two thin coats").unwrap();
+    let stored = knight
+        .store
+        .save_change(&stored, project, &Pictures::default())
+        .unwrap();
+    let chosen = step(&stored.project, "armour", Step::Base)
+        .recipe
+        .clone()
+        .unwrap();
+
+    let new = knight.replan(
+        &stored,
+        json!({ "areas": [{ "name": "armour", "surface": "textured" }] }),
+    );
+    let base = step(&new.project, "armour", Step::Base);
+    assert_eq!(
+        base.recipe.as_ref().unwrap().ingredients,
+        chosen.ingredients
+    );
+    assert_eq!(base.recipe.as_ref().unwrap().from, Some(RecipeFrom::Own));
+    assert_eq!(
+        area(&new.project, "armour").note.as_deref(),
+        Some("two thin coats")
+    );
+    assert!(new.changes.iter().all(|c| !c.choice_dropped));
+
+    let other = json!({ "areas": [{ "name": "armour", "colours": { "base": "#7a3020" } }] });
+    let new = knight.replan(&stored, other);
+    let dropped: Vec<_> = new.changes.iter().filter(|c| c.choice_dropped).collect();
+    assert_eq!(dropped.len(), 1);
+    assert_eq!(dropped[0].at.to_string(), "armour base");
+    assert!(!step(&new.project, "armour", Step::Base).is_chosen());
+}
+
+#[test]
+fn working_out_a_change_saves_nothing() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let folder = knight.projects().join(&files_in(&knight.projects())[0]);
+    let before = files_in(&folder.join("pictures"));
+    let side = common::picture(
+        knight.dir.path(),
+        "side.png",
+        (50, 50),
+        &[(ARMOUR, common::knight::shaded(50.0, 0.0, 9.0))],
+    );
+    knight.replan(
+        &stored,
+        json!({ "areas": [on("side", "gem", ARMOUR)], "pictures": [{ "label": "side", "file": side }] }),
+    );
+    assert_eq!(files_in(&folder.join("pictures")), before);
+    assert_eq!(
+        knight.store.find("Knight").unwrap().revision,
+        stored.revision
+    );
+}
+
+#[test]
+fn a_paint_bought_after_painting_does_not_change_the_done_step() {
+    let mut knight = Knight::new();
+    let request = knight.request(
+        knight.front_and_back(),
+        json!([{ "name": "flag", "colours": { "base": "#506e8c", "highlight": "#7d9bb9" } }]),
+    );
+    let stored = knight.save_as("Knight", &request).unwrap();
+    let stored = mark(&knight, &stored, "flag", Some(Step::Base));
+    let suggested = step(&stored.project, "flag", Step::Base).suggested.clone();
+    let code = suggested.unwrap().code;
+    let bought = knight.paints.iter_mut().find(|p| p.code == code);
+    bought.unwrap().owned = true;
+
+    let new = knight.replan(&stored, json!({ "use_shelf": true }));
+    let base = new
+        .changes
+        .iter()
+        .find(|c| c.at.step == Step::Base)
+        .unwrap();
+    assert_eq!(base.kind, ChangeKind::Kept);
+    let recipe = |s: &Option<PlanStep>| {
+        let recipe = s.as_ref().unwrap().result.recommended.clone().unwrap();
+        let used = recipe.ingredients.iter();
+        used.map(|i| (i.paint.code.clone(), i.drops))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(recipe(&base.before), recipe(&base.after));
+}

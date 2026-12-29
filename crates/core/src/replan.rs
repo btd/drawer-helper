@@ -1,0 +1,510 @@
+//! Changes the plan of a project: only the named areas are planned again, and done steps stay.
+
+use std::{borrow::Cow, collections::HashSet};
+
+use schemars::{JsonSchema, Schema, SchemaGenerator};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::{
+    advice::predict,
+    catalogue::ResolvedPaint,
+    colour::{Colour, delta_e},
+    mixer::PigmentMixer,
+    photo::Picture,
+    plan::{
+        NotPlanned, PictureInput, Pictures, PlanArea, PlanStep, SavedShare, Step, check_names,
+        measure, problems, same_name, solve_areas,
+    },
+    project::{Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
+    projects::{Stored, lost},
+};
+
+/// A chosen recipe stays while the colour it was chosen for moves less than this.
+const SAME_COLOUR: f64 = 0.5;
+
+/// All fields of an area.
+const FIELDS: [&str; 8] = [
+    "name", "picture", "outlines", "colours", "paint", "surface", "steps", "share",
+];
+
+/// The fields of an area to change. `null` removes one, and a missing one stays.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(transparent)]
+pub struct AreaChange(Map<String, Value>);
+
+impl JsonSchema for AreaChange {
+    fn schema_name() -> Cow<'static, str> {
+        "AreaChange".into()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = PlanArea::json_schema(generator);
+        schema.insert(
+            "description".into(),
+            "Only what changes in an area. Missing fields stay, and null removes one. An unknown name adds an area.".into(),
+        );
+        schema.insert("required".into(), json!(["name"]));
+        let fields = schema.get_mut("properties").and_then(Value::as_object_mut);
+        for (name, field) in fields.into_iter().flatten() {
+            let Some(field) = field.as_object_mut().filter(|_| name != "name") else {
+                continue;
+            };
+            field.remove("default");
+            if let Some(Value::String(kind)) = field.get("type") {
+                let kind = json!([kind, "null"]);
+                field.insert("type".into(), kind);
+            } else if let Some(reference) = field.remove("$ref") {
+                field.insert(
+                    "anyOf".into(),
+                    json!([{ "$ref": reference }, { "type": "null" }]),
+                );
+            }
+        }
+        schema
+    }
+}
+
+/// What to change in a plan.
+#[derive(Clone, Debug, Default)]
+pub struct Replan {
+    pub areas: Vec<AreaChange>,
+    /// New pictures that the changed areas are measured in.
+    pub pictures: Vec<PictureInput>,
+    pub remove_areas: Vec<String>,
+    pub lose_done: bool,
+    /// All names in their new order, or empty.
+    pub order: Vec<String>,
+    /// Plan all areas with open steps again.
+    pub use_shelf: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    Added,
+    Removed,
+    Changed,
+    /// It is done, so it stays as it was painted.
+    Kept,
+}
+
+#[derive(Clone, Debug)]
+pub struct StepChange {
+    pub at: StepAt,
+    pub kind: ChangeKind,
+    pub before: Option<PlanStep>,
+    pub after: Option<PlanStep>,
+    /// The user's recipe no longer fits, because the colour is a different one.
+    pub choice_dropped: bool,
+}
+
+/// A changed project that is not saved yet.
+#[derive(Clone, Debug)]
+pub struct Replanned {
+    pub project: Project,
+    pub pictures: Pictures,
+    /// The pictures as `Project::view` takes them.
+    pub opened: Vec<(String, Result<Option<Picture>, String>)>,
+    /// Steps of newly planned and removed areas. Steps that stay the same are left out.
+    pub changes: Vec<StepChange>,
+}
+
+impl AreaChange {
+    fn name(&self) -> Result<&str, String> {
+        let name = self.0.get("name").and_then(Value::as_str).map(str::trim);
+        name.filter(|n| !n.is_empty())
+            .ok_or_else(|| "an area to change has no name".into())
+    }
+
+    fn sets(&self, field: &str) -> bool {
+        self.0.get(field).is_some_and(|v| !v.is_null())
+    }
+
+    /// The input of the area with the changes.
+    fn merge(&self, old: Option<&PlanArea>) -> Result<PlanArea, String> {
+        let name = self.name()?;
+        if let Some(unknown) = self.0.keys().find(|k| !FIELDS.contains(&k.as_str())) {
+            return Err(format!(
+                "{name}: there is no field {unknown}. Use {}",
+                FIELDS.join(", ")
+            ));
+        }
+        let mut merged = match serde_json::to_value(old) {
+            Ok(Value::Object(old)) => old,
+            _ => Map::new(),
+        };
+        if self.sets("paint") {
+            merged.remove("colours");
+        }
+        let colours = self.0.get("colours").and_then(Value::as_object);
+        if colours.is_some_and(|c| c.values().any(|v| !v.is_null())) {
+            merged.remove("paint");
+        }
+        for (field, value) in &self.0 {
+            match (field.as_str(), value) {
+                ("name", _) if old.is_some() => {}
+                (_, Value::Null) => {
+                    merged.remove(field);
+                }
+                ("colours", Value::Object(new)) => {
+                    let colours = merged.entry(field.clone()).or_insert_with(|| json!({}));
+                    for (step, colour) in new {
+                        colours[step] = colour.clone();
+                    }
+                }
+                _ => {
+                    merged.insert(field.clone(), value.clone());
+                }
+            }
+        }
+        PlanArea::deserialize(Value::Object(merged)).map_err(|e| format!("{name}: {e}"))
+    }
+}
+
+impl Replan {
+    fn is_empty(&self) -> bool {
+        let lists = self.areas.is_empty() && self.remove_areas.is_empty() && self.order.is_empty();
+        lists && !self.use_shelf
+    }
+}
+
+/// An area of the changed plan before it is planned.
+struct Entry<'a> {
+    input: PlanArea,
+    old: Option<&'a ProjectArea>,
+    again: bool,
+    /// Its share must not come from its new picture.
+    moved: bool,
+    /// The saved share counts.
+    keeps_share: bool,
+}
+
+/// Works out the changed project. Nothing is saved.
+pub fn replan<M: PigmentMixer>(
+    mixer: &M,
+    paints: &[ResolvedPaint],
+    stored: &Stored,
+    change: &Replan,
+) -> Result<Replanned, String> {
+    let project = &stored.project;
+    if change.is_empty() {
+        return Err(
+            "nothing to change. Give areas, remove_areas, order or use_shelf. To only add a picture, use project_update"
+                .into(),
+        );
+    }
+    let mut pictures = stored.pictures(|_| false);
+    pictures.add_all(&change.pictures)?;
+    let removed = removed_areas(project, change)?;
+    let mut entries = entries(project, change, &pictures, &removed)?;
+    sort(&mut entries, &change.order)?;
+    let inputs: Vec<PlanArea> = entries.iter().map(|e| e.input.clone()).collect();
+    check_names(&inputs)?;
+
+    let is_used = |label: &str| {
+        let mut own = inputs.iter().filter(|i| !i.outlines.is_empty());
+        own.any(|i| match &i.picture {
+            Some(own) => pictures
+                .find(own)
+                .is_some_and(|p| pictures.list[p].label == label),
+            None => pictures.list.len() == 1,
+        })
+    };
+    let used: Vec<bool> = pictures.list.iter().map(|p| is_used(&p.label)).collect();
+    for (labelled, _) in pictures
+        .list
+        .iter_mut()
+        .zip(&used)
+        .filter(|(_, used)| **used)
+    {
+        let saved = project.pictures.iter().find(|p| p.id == labelled.id);
+        if let Some(saved) = saved.filter(|_| labelled.picture.is_err()) {
+            labelled.picture = stored.open_picture(saved);
+        }
+    }
+
+    let saved: Vec<Option<SavedShare>> = entries.iter().map(Entry::saved_share).collect();
+    let measured = measure(&inputs, &pictures, &saved)?;
+    let mut planned = Vec::new();
+    if entries.iter().any(|e| e.again) {
+        planned = solve_areas(mixer, paints, &inputs, &pictures, &measured).0;
+    }
+    let shelf = Shelf::new(paints);
+    let mut changes = Vec::new();
+    let mut areas = Vec::new();
+    let mut failed = Vec::new();
+    let mut planned = planned.into_iter();
+    for (entry, share) in entries.iter().zip(&measured.shares) {
+        let plan = planned.next();
+        let mut area = match (entry.old, plan.filter(|_| entry.again)) {
+            (_, Some(Ok(plan))) => {
+                let new = ProjectArea::of(&entry.input, &plan);
+                combine(mixer, &shelf, entry.old, new, &mut changes)
+            }
+            (_, Some(Err(message))) => {
+                failed.push(NotPlanned {
+                    name: entry.input.name.trim().to_owned(),
+                    message,
+                });
+                continue;
+            }
+            (Some(old), None) => old.clone(),
+            (None, None) => continue,
+        };
+        area.share = saved_share(share.value);
+        area.share_estimated = share.estimated;
+        areas.push(area);
+    }
+    if !failed.is_empty() {
+        return Err(format!("{}\nNothing was changed", problems(&failed)));
+    }
+    for area in removed {
+        changes.extend(area.steps.iter().map(|step| StepChange {
+            at: at(area, step.step),
+            kind: ChangeKind::Removed,
+            before: Some(step.on(area.name(), &shelf)),
+            after: None,
+            choice_dropped: false,
+        }));
+    }
+
+    let mut project = project.clone();
+    project.areas = areas;
+    project.add_pictures(&pictures);
+    let opened = project.pictures.iter().map(|own| {
+        let place = pictures.list.iter().position(|p| p.id == own.id);
+        let state = match place.map(|i| (&pictures.list[i].picture, used[i])) {
+            Some((Ok(picture), true)) => Ok(Some(picture.clone())),
+            Some((Ok(_), false)) => Ok(None),
+            Some((Err(problem), true)) => Err(problem.clone()),
+            _ => stored.check_copy(own).map(|()| None),
+        };
+        (own.label.clone(), state)
+    });
+    Ok(Replanned {
+        opened: opened.collect(),
+        project,
+        pictures,
+        changes,
+    })
+}
+
+fn at(area: &ProjectArea, step: Step) -> StepAt {
+    StepAt {
+        area: area.name().to_owned(),
+        step,
+    }
+}
+
+fn removed_areas<'a>(
+    project: &'a Project,
+    change: &Replan,
+) -> Result<Vec<&'a ProjectArea>, String> {
+    let mut removed: Vec<&ProjectArea> = Vec::new();
+    for name in &change.remove_areas {
+        let area = &project.areas[project.area(name)?];
+        if !removed.iter().any(|r| r.name() == area.name()) {
+            removed.push(area);
+        }
+    }
+    if removed.len() == project.areas.len() {
+        return Err(format!(
+            "this would remove all areas of \"{}\". Delete the project with project_delete instead",
+            project.name
+        ));
+    }
+    let done = removed.iter().flat_map(|area| {
+        let done = area.steps.iter().filter(|s| s.done);
+        done.map(|s| at(area, s.step))
+    });
+    let done: Vec<_> = done.collect();
+    if !done.is_empty() && !change.lose_done {
+        return Err(lost(&done));
+    }
+    Ok(removed)
+}
+
+fn entries<'a>(
+    project: &'a Project,
+    change: &Replan,
+    pictures: &Pictures,
+    removed: &[&ProjectArea],
+) -> Result<Vec<Entry<'a>>, String> {
+    let mut entries: Vec<Entry> = project
+        .areas
+        .iter()
+        .map(|old| Entry {
+            input: old.input.clone(),
+            old: Some(old),
+            again: change.use_shelf && old.steps.iter().any(|s| !s.done),
+            moved: false,
+            keeps_share: !old.share_estimated,
+        })
+        .collect();
+    let mut seen = HashSet::new();
+    for area in &change.areas {
+        let name = area.name()?;
+        if !seen.insert(name.to_lowercase()) {
+            return Err(format!(
+                "\"{name}\" is in areas twice. Put its changes together"
+            ));
+        }
+        if removed.iter().any(|r| same_name(r.name(), name)) {
+            return Err(format!("\"{name}\" is in both areas and remove_areas"));
+        }
+        let known = entries.iter_mut().find(|e| same_name(&e.input.name, name));
+        let Some(entry) = known else {
+            entries.push(Entry {
+                input: area.merge(None)?,
+                old: None,
+                again: true,
+                moved: false,
+                keeps_share: false,
+            });
+            continue;
+        };
+        let place = |input: &PlanArea| {
+            let label = input
+                .picture
+                .as_deref()
+                .filter(|_| !input.outlines.is_empty());
+            label.and_then(|l| pictures.find(l))
+        };
+        let before = place(&entry.input);
+        entry.input = area.merge(Some(&entry.input))?;
+        let after = place(&entry.input);
+        entry.again = true;
+        entry.moved = before.is_some() && after.is_some() && before != after;
+        entry.keeps_share &= !area.0.contains_key("share");
+        if entry.moved && !area.sets("outlines") {
+            return Err(format!(
+                "{name}: its outlines belong to the picture \"{}\". Give outlines for the new picture too",
+                before.map_or("", |p| pictures.list[p].label.as_str())
+            ));
+        }
+    }
+    entries.retain(|e| !removed.iter().any(|r| r.name() == e.input.name));
+    Ok(entries)
+}
+
+impl Entry<'_> {
+    fn saved_share(&self) -> Option<SavedShare> {
+        let old = self.old.filter(|_| self.keeps_share)?;
+        Some(SavedShare {
+            value: old.share,
+            keep: self.moved,
+        })
+    }
+}
+
+fn sort(entries: &mut [Entry<'_>], order: &[String]) -> Result<(), String> {
+    if order.is_empty() {
+        return Ok(());
+    }
+    let place = |name: &str| order.iter().position(|o| same_name(o, name));
+    let all = entries.iter().all(|e| place(&e.input.name).is_some());
+    if !all || order.len() != entries.len() {
+        let names: Vec<_> = entries.iter().map(|e| e.input.name.trim()).collect();
+        return Err(format!(
+            "order must have each area once. The areas are: {}",
+            names.join(", ")
+        ));
+    }
+    entries.sort_by_key(|e| place(&e.input.name));
+    Ok(())
+}
+
+/// Puts done steps, chosen recipes and the note of the old area into the newly planned one.
+fn combine<M: PigmentMixer>(
+    mixer: &M,
+    shelf: &Shelf<'_>,
+    old: Option<&ProjectArea>,
+    mut new: ProjectArea,
+    changes: &mut Vec<StepChange>,
+) -> ProjectArea {
+    let mut planned = std::mem::take(&mut new.steps);
+    new.note = old.and_then(|o| o.note.clone());
+    for step in Step::ALL {
+        let old = old.and_then(|o| o.steps.iter().find(|s| s.step == step));
+        let position = planned.iter().position(|s| s.step == step);
+        let mut after = position.map(|i| planned.remove(i));
+        let mut choice_dropped = false;
+        let kind = match (old, &mut after) {
+            (None, None) => continue,
+            (Some(old), _) if old.done => {
+                after = Some(old.clone());
+                ChangeKind::Kept
+            }
+            (None, Some(_)) => ChangeKind::Added,
+            (Some(_), None) => ChangeKind::Removed,
+            (Some(old), Some(after)) => {
+                choice_dropped = old.is_chosen() && !keep_choice(mixer, shelf, old, after);
+                ChangeKind::Changed
+            }
+        };
+        let mut before = old.cloned();
+        if let Some(before) = before.as_mut().filter(|b| !b.done) {
+            before.use_bought(shelf);
+        }
+        let stays = before.as_ref().zip(after.as_ref());
+        let stays = stays.is_some_and(|(before, after)| before.looks_like(after));
+        if kind != ChangeKind::Changed || !stays {
+            let show = |step: &ProjectStep| step.on(new.name(), shelf);
+            changes.push(StepChange {
+                at: at(&new, step),
+                kind,
+                before: before.as_ref().map(show),
+                after: after.as_ref().map(show),
+                choice_dropped,
+            });
+        }
+        new.steps.extend(after);
+    }
+    new
+}
+
+/// Gives the new step the recipe that the user chose for the old one, if it is for the same colour.
+fn keep_choice<M: PigmentMixer>(
+    mixer: &M,
+    shelf: &Shelf<'_>,
+    old: &ProjectStep,
+    new: &mut ProjectStep,
+) -> bool {
+    let colours = old
+        .original_colour
+        .as_ref()
+        .zip(new.original_colour.as_ref());
+    let same = colours.is_some_and(|(a, b)| delta_e(a.lab(), b.lab()) < SAME_COLOUR);
+    let (true, None, Some(aim), Some(recipe)) = (same, &new.paint, &new.aim, &old.recipe) else {
+        return false;
+    };
+    let mut on = recipe.on(shelf);
+    if let Some(today) = predict(mixer, &on.ingredients) {
+        on.predicted = today;
+    }
+    on.delta_e = delta_e(Colour::lab(aim), on.predicted);
+    new.choose(&on, recipe.from.unwrap_or_default(), shelf);
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use schemars::SchemaGenerator;
+
+    use super::*;
+
+    #[test]
+    fn the_schema_of_a_change_has_all_fields_of_an_area() {
+        let schema = AreaChange::json_schema(&mut SchemaGenerator::default());
+        let fields = schema.get("properties").and_then(Value::as_object).unwrap();
+        let mut names: Vec<_> = fields.keys().map(String::as_str).collect();
+        let mut known = FIELDS.to_vec();
+        names.sort_unstable();
+        known.sort_unstable();
+        assert_eq!(names, known);
+        for (name, field) in fields.iter().filter(|(name, _)| *name != "name") {
+            assert!(field.to_string().contains("null"), "{name}: {field}");
+        }
+    }
+}

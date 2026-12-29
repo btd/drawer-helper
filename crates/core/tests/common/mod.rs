@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod knight;
+
 use std::path::{Path, PathBuf};
 
 use paint_core::{

@@ -1,5 +1,7 @@
 //! MCP tools. Reads requests, calls the core and formats its answers.
 
+mod projects;
+
 use std::path::PathBuf;
 
 use base64::{Engine, prelude::BASE64_STANDARD};
@@ -10,14 +12,15 @@ use paint_core::{
     measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
     mixer::KubelkaMunk,
     photo::Area,
-    plan::{AreaPlan, PlanRequest, PlanStep, plan},
+    plan::{AreaPlan, PaintPlan, PlanRequest, PlanStep, plan},
+    projects::ProjectStore,
     render,
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match_message},
     swatches::{PaintReadings, Photo, Reference},
 };
 use rmcp::{
     ErrorData, ServerHandler,
-    handler::server::wrapper::Parameters,
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
     tool, tool_handler, tool_router,
 };
@@ -250,7 +253,7 @@ struct Answer {
     text: String,
     data: Value,
     /// Each with its media type.
-    images: Vec<(Vec<u8>, &'static str)>,
+    images: Vec<Image>,
 }
 
 const PNG: &str = "image/png";
@@ -269,13 +272,19 @@ impl Answer {
 #[derive(Clone)]
 pub struct PaintServer {
     store: ShelfStore,
+    projects: ProjectStore,
 }
 
 impl PaintServer {
     pub fn new(data_dir: PathBuf) -> Self {
         Self {
+            projects: ProjectStore::new(&data_dir),
             store: ShelfStore::new(data_dir, built_in()),
         }
+    }
+
+    fn all_tools() -> ToolRouter<Self> {
+        Self::tool_router() + Self::project_router()
     }
 
     /// Runs blocking work and turns its error into a tool result the agent can act on.
@@ -316,7 +325,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Measure areas of a reference picture of a miniature and plan shadow, base and highlight for each: recipes from the user's paints, a shopping list and a contrast check. Saves nothing. You find and outline the areas, the tool measures their colours. To correct a plan, send the complete corrected request. Show the user both images: the outlined areas and the planned colours.",
+        description = "Measure areas in one or more pictures of a miniature and plan shadow, base and highlight for each: recipes from the user's paints, a shopping list and a contrast check. Saves nothing. You find and outline the areas, the tool measures their colours. To correct a plan, send the complete corrected request. Show the user all images: the outlined areas of each picture and the planned colours.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn reference_plan(
@@ -488,16 +497,17 @@ impl PaintServer {
     }
 }
 
-#[tool_handler]
+#[tool_handler(router = Self::all_tools())]
 impl ServerHandler for PaintServer {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("paint-helper", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Keeps the user's miniature paints, finds mixing recipes from them, plans paints for a \
-                 miniature from a reference picture and measures paint colours in photos of swatches. The shelf is \
-                 the only reliable list of what the user owns, so do not rely on memory for it. Show \
-                 the user the returned images.",
+                 miniature from reference pictures, saves plans as projects with their progress, and measures \
+                 paint colours in photos of swatches. The shelf is the only reliable list of what the user owns, \
+                 and the projects are the only reliable record of a saved plan, so do not rely on memory for \
+                 them. Show the user the returned images.",
             )
     }
 }
@@ -805,24 +815,39 @@ fn shopping_data(list: &advice::ShoppingList) -> Value {
 fn reference_plan(store: &ShelfStore, input: &PlanRequest) -> Result<Answer, String> {
     let paints = store.paints().map_err(|e| e.to_string())?;
     let plan = plan(&KubelkaMunk, &paints, input)?;
-    let areas = render::area_picture(&plan).map_err(|e| e.to_string())?;
-    let colours = render::to_png(&render::plan_svg(&plan)).map_err(|e| e.to_string())?;
+    let mut images = area_pictures(&plan)?;
+    images.push(plan_picture(&plan)?);
     Ok(Answer {
         text: text::plan(&plan),
         data: json!({
             "areas": plan.areas.iter().map(area_data).collect::<Vec<_>>(),
             "not_planned": plan.not_planned,
+            "same_pictures": plan.same_pictures,
             "shopping_list": shopping_data(&plan.shopping_list),
             "take_from_shelf": plan.take_from_shelf,
             "alike": plan.alike,
         }),
-        images: vec![(areas, JPEG), (colours, PNG)],
+        images,
     })
+}
+
+type Image = (Vec<u8>, &'static str);
+
+/// One for each picture that areas are measured in.
+fn area_pictures(plan: &PaintPlan) -> Result<Vec<Image>, String> {
+    let draw = |p| Ok((render::area_picture(p).map_err(|e| e.to_string())?, JPEG));
+    plan.pictures.iter().map(draw).collect()
+}
+
+fn plan_picture(plan: &PaintPlan) -> Result<Image, String> {
+    let png = render::to_png(&render::plan_svg(plan)).map_err(|e| e.to_string())?;
+    Ok((png, PNG))
 }
 
 fn area_data(area: &AreaPlan) -> Value {
     json!({
         "name": area.name,
+        "picture": area.picture,
         "surface": area.surface,
         "share": (area.share * 1000.0).round() / 1000.0,
         "size": area.size,

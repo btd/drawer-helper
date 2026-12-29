@@ -1,105 +1,11 @@
 //! Runs the server in process and talks to it as an MCP client.
 
+mod common;
+
 use std::{fs, path::PathBuf};
 
-use paint_helper::mcp::PaintServer;
-use rmcp::{
-    RoleClient, ServiceExt,
-    model::{CallToolRequestParams, CallToolResult},
-    service::RunningService,
-};
+use common::{ARMOUR, Answer, BELT, CLOAK, SHELF, Session, area, connect, knight, with_paints};
 use serde_json::{Value, json};
-use tempfile::TempDir;
-
-struct Session {
-    client: RunningService<RoleClient, ()>,
-    dir: TempDir,
-}
-
-struct Answer {
-    text: String,
-    data: Value,
-    images: usize,
-    formats: Vec<String>,
-}
-
-async fn connect() -> Session {
-    let dir = tempfile::tempdir().unwrap();
-    let (client_io, server_io) = tokio::io::duplex(1 << 20);
-    let server = PaintServer::new(dir.path().to_owned());
-    tokio::spawn(async move { server.serve(server_io).await.unwrap().waiting().await });
-    let client = ().serve(client_io).await.unwrap();
-    Session { client, dir }
-}
-
-/// A session with these paints already on the shelf.
-async fn with_paints(codes: &[&str]) -> Session {
-    let session = connect().await;
-    session.own(codes).await;
-    session
-}
-
-const SHELF: [&str; 11] = [
-    "72.001", "72.005", "72.008", "72.021", "72.023", "72.051", "72.096", "72.098", "72.101",
-    "72.118", "72.119",
-];
-
-impl Session {
-    async fn request(&self, tool: &'static str, input: Value) -> CallToolResult {
-        let input = input.as_object().unwrap().clone();
-        let request = CallToolRequestParams::new(tool).with_arguments(input);
-        self.client.call_tool(request).await.unwrap()
-    }
-
-    async fn call(&self, tool: &'static str, input: Value) -> Answer {
-        let result = self.request(tool, input).await;
-        let text = result.content[0].as_text().unwrap().text.clone();
-        assert_ne!(result.is_error, Some(true), "{text}");
-        let images = result.content.iter().filter_map(|c| c.as_image());
-        let formats: Vec<_> = images
-            .map(|i| {
-                let start = if i.mime_type == "image/png" {
-                    "iVBOR"
-                } else {
-                    "/9j/"
-                };
-                assert!(i.data.starts_with(start));
-                i.mime_type.clone()
-            })
-            .collect();
-        Answer {
-            text,
-            images: formats.len(),
-            formats,
-            data: result.structured_content.unwrap(),
-        }
-    }
-
-    /// The message of a call that must fail as a tool error.
-    async fn fails(&self, tool: &'static str, input: Value) -> String {
-        let result = self.request(tool, input).await;
-        let text = result.content[0].as_text().unwrap().text.clone();
-        assert_eq!(result.is_error, Some(true), "{text}");
-        text
-    }
-
-    async fn own(&self, codes: &[&str]) {
-        let paints: Vec<_> = codes
-            .iter()
-            .map(|c| json!({ "vendor": "Vallejo", "code": c }))
-            .collect();
-        self.call("shelf_add", json!({ "paints": paints })).await;
-    }
-
-    async fn find(&self, targets: Value) -> Answer {
-        self.call("recipe_find", json!({ "targets": targets }))
-            .await
-    }
-
-    fn shelf_file(&self) -> PathBuf {
-        self.dir.path().join("shelf.json")
-    }
-}
 
 #[tokio::test]
 async fn completes_the_handshake_and_lists_the_tools() {
@@ -113,6 +19,14 @@ async fn completes_the_handshake_and_lists_the_tools() {
         names,
         [
             "paint_search",
+            "project_delete",
+            "project_list",
+            "project_open",
+            "project_picture",
+            "project_replan",
+            "project_save",
+            "project_shopping",
+            "project_update",
             "recipe_find",
             "reference_plan",
             "shelf_add",
@@ -1268,37 +1182,6 @@ async fn a_correction_starts_from_the_saved_input() {
 
 // reference_plan
 
-type Box4 = [f64; 4];
-
-const CLOAK: Box4 = [0.0, 0.0, 0.5, 1.0];
-const ARMOUR: Box4 = [0.5, 0.0, 1.0, 0.9];
-const BELT: Box4 = [0.5, 0.9, 0.9, 1.0];
-
-/// A blue cloak in three tones, grey armour in three tones and an even brown belt.
-fn knight(session: &Session) -> String {
-    let picture = image::RgbImage::from_fn(200, 200, |x, y| {
-        let tone = (x % 3) as usize;
-        image::Rgb(if x < 100 {
-            [[45, 70, 95], [80, 110, 140], [125, 155, 185]][tone]
-        } else if y < 180 {
-            [[85; 3], [128; 3], [175; 3]][tone]
-        } else {
-            [96, 66, 44]
-        })
-    });
-    let path = session.dir.path().join("knight.png");
-    picture.save(&path).unwrap();
-    path.to_str().unwrap().to_owned()
-}
-
-fn area(name: &str, [left, top, right, bottom]: Box4, more: Value) -> Value {
-    let corners = json!([[left, top], [right, top], [right, bottom], [left, bottom]]);
-    let mut area = json!({ "name": name, "outlines": [corners] });
-    let more = more.as_object().unwrap().clone();
-    area.as_object_mut().unwrap().extend(more);
-    area
-}
-
 impl Session {
     async fn plan(&self, areas: Value) -> Answer {
         let input = json!({ "picture": knight(self), "areas": areas });
@@ -1584,4 +1467,59 @@ async fn explains_plans_it_cannot_make() {
         let message = session.fails("reference_plan", input).await;
         assert!(message.contains(file), "{message}");
     }
+}
+
+#[tokio::test]
+async fn plans_from_several_pictures() {
+    let session = with_paints(&SHELF).await;
+    let front = knight(&session);
+    let back = session.dir.path().join("back.png");
+    let brown = image::RgbImage::from_pixel(100, 100, image::Rgb([120, 80, 50]));
+    brown.save(&back).unwrap();
+    let pictures = json!([
+        { "label": "front", "file": front },
+        { "label": "back", "file": back },
+        { "label": "detail", "file": front },
+    ]);
+    let areas = json!([
+        area("cloak", CLOAK, json!({ "picture": "front", "share": 0.4 })),
+        area("belt", BELT, json!({ "picture": "detail", "share": 0.03 })),
+        area("pack", CLOAK, json!({ "picture": "back", "share": 0.2 })),
+        area("boots", CLOAK, json!({})),
+    ]);
+    let input = json!({ "pictures": pictures, "areas": areas });
+    let answer = session.call("reference_plan", input).await;
+    assert_eq!(answer.formats, ["image/jpeg", "image/jpeg", "image/png"]);
+    let of = |n: usize| answer.data["areas"][n]["picture"].clone();
+    assert_eq!([of(0), of(1), of(2)], ["front", "front", "back"]);
+    assert_eq!(answer.data["not_planned"][0]["name"], "boots");
+    for part in [
+        "cloak (40% of the miniature, picture: front)",
+        "Picture detail is the same file as front",
+        "contrast between areas from different pictures is less certain",
+        "front, back",
+    ] {
+        assert!(
+            answer.text.contains(part),
+            "{part} missing in {}",
+            answer.text
+        );
+    }
+
+    let one = session.plan(json!([area("cloak", CLOAK, json!({}))])).await;
+    assert!(!one.text.contains("picture:") && !one.text.contains("less certain"));
+    let both = json!({ "picture": front, "pictures": pictures, "areas": areas });
+    assert!(
+        session
+            .fails("reference_plan", both)
+            .await
+            .contains("not both")
+    );
+    let none = json!({ "areas": areas });
+    assert!(
+        session
+            .fails("reference_plan", none)
+            .await
+            .contains("no picture")
+    );
 }
