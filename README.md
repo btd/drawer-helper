@@ -164,3 +164,7 @@ the [app on Mac and Windows](specs/009-native-app/quickstart.md). `crates/core` 
 `crates/paint-helper` the program and the agent's access. After an update of `gpui-kit`, run
 `crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.
+
+## Licence
+
+[MIT](LICENSE). The font Noto Sans has its own licence, in `data/fonts/OFL.txt`.
