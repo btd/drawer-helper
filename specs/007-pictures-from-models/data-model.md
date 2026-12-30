@@ -13,8 +13,8 @@ Builds on [feature 006](../006-projects-in-the-app/data-model.md). `shelf.json`,
     └── 3f9a…c2-shape.png    # new, only for pictures of models
 ```
 
-The shape file has the size of the picture reduced to 1400 pixels. Red and green: direction of the surface to the right and up. Blue and alpha: depth in 65 535 steps, 0 where there is
-nothing. It is kept and removed together with its picture.
+The shape file has the size of the picture reduced to 1400 pixels. Red and green: direction of the surface to the right and up. Blue and alpha: distance behind the nearest place, in steps of 1/8 pixel
+from 1, 0 where there is nothing. It is kept and removed together with its picture.
 
 ### ProjectPicture (changed)
 

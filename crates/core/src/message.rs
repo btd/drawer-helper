@@ -301,6 +301,151 @@ impl Display for Missing {
     }
 }
 
+/// Why a file of a model cannot be shown.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StlProblem {
+    NotOpened(String),
+    Empty,
+    /// It is neither a binary nor a text STL.
+    NotStl,
+    /// It ends before the last triangle.
+    CutOff,
+    NotNumbers,
+}
+
+impl Display for StlProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::NotOpened(detail) => write!(f, "it cannot be opened: {detail}"),
+            Self::Empty => f.write_str("it has no surfaces"),
+            Self::NotStl => f.write_str("it is not an STL file"),
+            Self::CutOff => f.write_str("it is damaged: it ends too early"),
+            Self::NotNumbers => f.write_str("it is damaged: some corners are not numbers"),
+        }
+    }
+}
+
+/// A file of a model that is left out, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unread {
+    pub file: String,
+    pub problem: StlProblem,
+}
+
+/// Why a model or a view of it cannot be shown.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ModelProblem {
+    Folder {
+        folder: String,
+        detail: String,
+        /// The same folder as this system would name it, if it has a path of the other one.
+        other: Option<String>,
+    },
+    NotFullPath(String),
+    NoStl {
+        folder: String,
+        /// Endings of other files there, such as "3mf".
+        kinds: Vec<String>,
+        /// Folders in it with STL files, and how many.
+        below: Vec<(String, usize)>,
+    },
+    /// The folder has no such STL file.
+    UnknownFile {
+        file: String,
+        known: Vec<String>,
+    },
+    TooLarge {
+        bytes: u64,
+        triangles: u64,
+    },
+    NothingReadable(Vec<Unread>),
+    UnknownPart {
+        part: String,
+        known: Vec<String>,
+    },
+    AllHidden,
+    /// Only a call by an agent can cause it.
+    Input(String),
+}
+
+impl Display for ModelProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::Folder {
+                folder,
+                detail,
+                other,
+            } => {
+                write!(f, "cannot open the folder {folder}: {detail}")?;
+                match other {
+                    Some(other) => write!(f, ". On this system it may be {other}"),
+                    None => Ok(()),
+                }
+            }
+            Self::NotFullPath(folder) => {
+                write!(f, "{folder} is not a full path of a folder")
+            }
+            Self::NoStl {
+                folder,
+                kinds,
+                below,
+            } => {
+                write!(f, "there are no STL files in {folder}")?;
+                if !kinds.is_empty() {
+                    write!(
+                        f,
+                        ". It has .{} files, but only STL can be read",
+                        kinds.join(", .")
+                    )?;
+                }
+                if !below.is_empty() {
+                    let below = below
+                        .iter()
+                        .map(|(name, count)| format!("{name} ({count})"));
+                    let below: Vec<_> = below.collect();
+                    write!(
+                        f,
+                        ". These folders in it have STL files: {}",
+                        below.join(", ")
+                    )?;
+                }
+                Ok(())
+            }
+            Self::UnknownFile { file, known } => write!(
+                f,
+                "there is no STL file \"{file}\". The folder has: {}",
+                known.join(", ")
+            ),
+            Self::TooLarge { bytes, triangles } => write!(
+                f,
+                "the model is too large: {:.1} GB and {:.1} million triangles, and at most {} GB and {} million can be shown. Name fewer files with files",
+                *bytes as f64 / 1e9,
+                *triangles as f64 / 1e6,
+                crate::stl::MOST_BYTES / 1_000_000_000,
+                crate::stl::MOST_TRIANGLES / 1_000_000
+            ),
+            Self::NothingReadable(files) => {
+                let files = files.iter().map(|u| format!("{}: {}", u.file, u.problem));
+                let files: Vec<_> = files.collect();
+                write!(f, "no file can be read. {}", files.join(". "))
+            }
+            Self::UnknownPart { part, known } => write!(
+                f,
+                "there is no part \"{part}\". The parts are: {}",
+                known.join(", ")
+            ),
+            Self::AllHidden => f.write_str("all parts are hidden. Show at least one"),
+            Self::Input(text) => f.write_str(text),
+        }
+    }
+}
+
+impl From<ModelProblem> for String {
+    fn from(problem: ModelProblem) -> Self {
+        problem.to_string()
+    }
+}
+
 /// Why a request was refused. Nothing was changed then.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Problem {

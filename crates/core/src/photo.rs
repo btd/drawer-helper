@@ -101,6 +101,15 @@ pub(crate) struct Sample {
 }
 
 impl Picture {
+    pub fn image(&self) -> &RgbImage {
+        &self.image
+    }
+
+    /// The unchanged content of the file.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     pub fn open(path: &Path) -> Result<Self, PictureProblem> {
         let name = || path.display().to_string();
         let not_opened = |e: io::Error| PictureProblem::NotOpened {

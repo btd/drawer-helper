@@ -35,7 +35,7 @@ without a measurement.
 - **Measured**: test model 5584 mm² for +Y, at most 99 mm² for every other direction. That is right; Z would have been wrong.
 - **Front**: with Z or −Z up, the side that −Y points to; otherwise the side that Z points to. Right for the test model. For others the user corrects it with one press.
 
-- **Files for printing**: recognised when, for more than half of all pairs of parts, the boxes around both share more than half of the smaller box. In the test model: 210 of 231 pairs in the files with supports, 18 of 231 in the
+- **Files for printing**: recognised when, for more than half of all pairs of parts, the boxes around both begin at the same height (z, within 0.5 % of the smaller part) and share more than half of the smaller box. Without the height, a belt or a button inside the box of a body would count too. In the test model: 210 of 231 pairs in the files with supports, 18 of 231 in the
   others **[measured]**. A model with fewer than three parts gets no hint.
 
 ## 4. A brush that follows the shape

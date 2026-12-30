@@ -27,8 +27,8 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ## Phase 1: Setup
 
-- [ ] T001 Record what today's program returns for the shelf, all recipes of the measured colours and all projects of the real data folder, reading only, in the scratch folder, for T050 (`~/paint-helper`)
-- [ ] T002 [P] Write test helpers in `crates/core/tests/models/mod.rs` that make small models and their STL files, binary and text: a cube on a plate; a ball with a groove around it; a box with a raised button and a belt of three pieces across two files; a part with a hole and one with surfaces the wrong way round; three tilted parts with supports in the same place
+- [X] T001 Record what today's program returns for the shelf, all recipes of the measured colours and all projects of the real data folder, reading only, in the scratch folder, for T050 (`~/paint-helper`)
+- [X] T002 [P] Write test helpers in `crates/core/tests/models/mod.rs` that make small models and their STL files, binary and text: a cube on a plate; a ball with a groove around it; a box with a raised button and a belt of three pieces across two files; a part with a hole and one with surfaces the wrong way round; three tilted parts with supports in the same place
 
 ---
 
@@ -38,15 +38,15 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Reading a model (FR-001 to FR-006)
 
-- [ ] T003 [P] Write tests in `crates/core/tests/stl.rs`: binary and text; a binary file that begins with `solid`; one file, several, a folder; upper case endings; parts in their own positions; files with the same content as one part with all names; a damaged and an empty file named with the reason while the rest opens; nothing readable; a folder with other kinds only, and one with STL files only in folders below; size and number of triangles over the limit, refused before reading; the files unchanged afterwards
-- [ ] T004 Implement reading in `crates/core/src/stl.rs`, following `data-model.md`, "Model", and research.md section 2, with errors as values that the app can translate
-- [ ] T005 Write tests in `crates/core/tests/stl.rs` for, then add in `crates/core/src/stl.rs`, the direction up and the usual front, following research.md section 3: a ground on each of the six sides, no ground at all, and +Y for the test model (ignored by default)
+- [X] T003 [P] Write tests in `crates/core/tests/stl.rs`: binary and text; a binary file that begins with `solid`; one file, several, a folder; upper case endings; parts in their own positions; files with the same content as one part with all names; a damaged and an empty file named with the reason while the rest opens; nothing readable; a folder with other kinds only, and one with STL files only in folders below; size and number of triangles over the limit, refused before reading; the files unchanged afterwards
+- [X] T004 Implement reading in `crates/core/src/stl.rs`, following `data-model.md`, "Model", and research.md section 2, with errors as values that the app can translate
+- [X] T005 Write tests in `crates/core/tests/stl.rs` for, then add in `crates/core/src/stl.rs`, the direction up and the usual front, following research.md section 3: a ground on each of the six sides, no ground at all, and +Y for the test model (ignored by default)
 
 ### Drawing a view (FR-011, FR-015, FR-022)
 
-- [ ] T006 Write tests in `crates/core/tests/model.rs`: the ten sides show the marked face of the cube; the usual front for each of the six directions up; `turn`, `zoom` and `centre`; an enlarged view with the proportions of the view at zoom 1; hidden parts do not count for what fits; no empty borders, and 2400 pixels on the longer side of a saved picture; the same bytes with one thread and with many; a hole and wrong surfaces leave no gap where a surface exists; neighbouring parts differ clearly with part colours; side names from `turn`; each rule of a view that is not valid
-- [ ] T007 Implement `View` and its checks in `crates/core/src/model.rs`, following `data-model.md`, `ModelView.folder`, `ModelView.files`, `ModelView.hidden`, `ModelView.up`, `ModelView.front`, `ModelView.turn`, `ModelView.zoom`, `ModelView.centre`, `ModelView.part_colours` and "Side names"
-- [ ] T008 Implement drawing on all cores in `crates/core/src/model.rs`, following `data-model.md`, "Drawn", and research.md section 1: picture and shape from the same view, light fixed to the viewer, smooth edges in the saved picture
+- [X] T006 Write tests in `crates/core/tests/model.rs`: the ten sides show the marked face of the cube; the usual front for each of the six directions up; `turn`, `zoom` and `centre`; an enlarged view with the proportions of the view at zoom 1; hidden parts do not count for what fits; no empty borders, and 2400 pixels on the longer side of a saved picture; the same bytes with one thread and with many; a hole and wrong surfaces leave no gap where a surface exists; neighbouring parts differ clearly with part colours; side names from `turn`; each rule of a view that is not valid
+- [X] T007 Implement `View` and its checks in `crates/core/src/model.rs`, following `data-model.md`, `ModelView.folder`, `ModelView.files`, `ModelView.hidden`, `ModelView.up`, `ModelView.front`, `ModelView.turn`, `ModelView.zoom`, `ModelView.centre`, `ModelView.part_colours` and "Side names"
+- [X] T008 Implement drawing on all cores in `crates/core/src/model.rs`, following `data-model.md`, "Drawn", and research.md section 1: picture and shape from the same view, light fixed to the viewer, smooth edges in the saved picture
 
 ### Looking at a model with the agent
 
