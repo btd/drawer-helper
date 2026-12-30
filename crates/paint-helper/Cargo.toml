@@ -25,6 +25,9 @@ base64.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
+[build-dependencies]
+embed-resource.workspace = true
+
 [dev-dependencies]
 rmcp = { workspace = true, features = ["client"] }
 tempfile.workspace = true

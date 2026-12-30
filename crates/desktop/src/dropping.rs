@@ -2,7 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{Context, Div, ExternalPaths, Window, div, prelude::*, px};
+use gpui_kit::{
+    App, Context, DispatchPhase, Div, ExternalPaths, MouseUpEvent, Window, canvas, div, prelude::*,
+    px,
+};
 use paint_core::project::LONGEST_NAME;
 
 use crate::{
@@ -100,13 +103,25 @@ impl Desk {
 
     pub(crate) fn dragged(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
         if self.dropping.is_none() {
-            self.dropping = Some(self.landing(paths.paths()));
+            let paths = paths.paths().to_vec();
+            self.dropping = Some((self.landing(&paths), paths));
             cx.notify();
         }
     }
 
+    /// The files that are dragged are let go.
+    fn let_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((landing, paths)) = self.dropping.take() else {
+            return;
+        };
+        cx.notify();
+        // Something may have ended meanwhile, and the user was told otherwise.
+        if self.landing(&paths) == landing {
+            self.dropped(&paths, window, cx);
+        }
+    }
+
     pub fn dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
-        self.dropping = None;
         cx.notify();
         match self.landing(paths) {
             Landing::Nothing => {}
@@ -191,7 +206,8 @@ impl Desk {
             self.dropping = None;
         }
         let words = &self.words;
-        let (icon, text) = match self.dropping? {
+        let landing = self.dropping.as_ref()?.0;
+        let (icon, text) = match landing {
             Landing::Photo => (IconName::Pipette, words.get("drop-photo")),
             Landing::Colour => (IconName::Pipette, words.get("drop-colour")),
             Landing::Pictures(count) => {
@@ -202,7 +218,7 @@ impl Desk {
             Landing::Model => (IconName::Box, words.get("drop-model")),
             Landing::Nothing => (IconName::X, words.get("drop-nothing")),
         };
-        let is_useful = self.dropping != Some(Landing::Nothing);
+        let is_useful = landing != Landing::Nothing;
         let frame = if is_useful { look::ACCENT } else { look::FRAME };
         let card = div()
             .size_full()
@@ -218,6 +234,19 @@ impl Desk {
             .child(look::icon(icon))
             .child(look::big(text).min_w_0());
         let ground = grey(look::GROUND).alpha(0.92);
-        Some(div().absolute().inset_0().p_4().bg(ground).child(card))
+        let cover = div().absolute().inset_0().p_4().bg(ground).child(card);
+        // `on_drop` ignores files after a key was pressed, until the mouse has moved.
+        let desk = cx.weak_entity();
+        let listen = move |_, (), window: &mut Window, _: &mut App| {
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && cx.has_active_drag() {
+                    cx.stop_active_drag(window);
+                    cx.stop_propagation();
+                    // Fails only if the desk is gone.
+                    let _ = desk.update(cx, |desk, cx| desk.let_go(window, cx));
+                }
+            });
+        };
+        Some(cover.child(canvas(|_, _, _| (), listen).absolute().size_0()))
     }
 }

@@ -154,7 +154,7 @@ pub struct Desk {
     /// Their folders, as they are in `desktop.json`.
     remembered: Vec<String>,
     /// What is dragged over the window, and is not dropped yet.
-    dropping: Option<Landing>,
+    dropping: Option<(Landing, Vec<PathBuf>)>,
 }
 
 /// A paint that is not in the catalogue, or one that is corrected.
@@ -1089,9 +1089,6 @@ impl Render for Desk {
                     desk.dragged(&paths, cx);
                 }),
             )
-            .on_drop(cx.listener(|desk, paths: &ExternalPaths, window, cx| {
-                desk.dropped(paths.paths(), window, cx);
-            }))
             .bg(look::grey(look::GROUND))
             .text_color(look::grey(look::TEXT))
             .text_size(px(look::SMALL_TEXT))

@@ -30,8 +30,8 @@
 
 **Purpose**: both kinds of window buttons can be tested on one computer, and the two ways to start stay apart.
 
-- [ ] T002 [P] Add to `crates/desktop/tests/common/` a helper that opens the app as `Chrome::Mac`, `Chrome::Windows` or `Chrome::System`, and one that drags files over the window, drops them and drags them out again
-- [ ] T003 [P] Write tests in `crates/paint-helper/tests/command_line.rs` for contracts/desktop.md, "How the program starts": `paint-helper mcp` answers over stdin and stdout, writes nothing else to stdout, opens no window and ends when stdin closes; the help names `mcp` and `--data-dir`, not `--dock-action`; `--dock-action` with something other than a number is refused
+- [X] T002 [P] Add to `crates/desktop/tests/common/` a helper that opens the app as `Chrome::Mac`, `Chrome::Windows` or `Chrome::System`, and one that drags files over the window, drops them and drags them out again
+- [X] T003 [P] Write tests in `crates/paint-helper/tests/command_line.rs` for contracts/desktop.md, "How the program starts": `paint-helper mcp` answers over stdin and stdout, writes nothing else to stdout, opens no window and ends when stdin closes; the help names `mcp` and `--data-dir`, not `--dock-action`; `--dock-action` with something other than a number is refused
 
 **Checkpoint**: everything passes as before, and the agent's way to start is covered by tests.
 
@@ -43,12 +43,12 @@
 
 **Independent test**: build both packages; start the Mac app from Finder; check the contents of the Windows package.
 
-- [ ] T004 [P] [US1] Add the icon and version to the Windows program in `crates/paint-helper/build.rs`, `crates/paint-helper/app.rc` and `crates/paint-helper/Cargo.toml` with `embed-resource`, only for Windows targets, following research.md section 2. Other targets and `--no-default-features` build as before
-- [ ] T005 [P] [US1] Write `packaging/manifest.py`, following research.md section 1: sets `consoleAllocationPolicy` in the finished program without changing its length, and stops with a reason if the manifest is not found, is there twice or has no room. `packaging/manifest.py --check` fails if the setting, the icon or the version is missing
-- [ ] T006 [US1] Write `packaging/install.cmd`, following research.md section 3 and `data-model.md`, "Installed files": copies the program for the current user, renames one that is in use and removes the renamed one the next time, adds the Start menu entry, and says what it did or what failed. It never touches the data folder
-- [ ] T007 [US1] Write `packaging/windows.sh`: builds for `x86_64-pc-windows-gnu`, runs `packaging/manifest.py` on a copy, checks it, and puts the program and `install.cmd` into `target/package/windows/` (needs T004 to T006)
-- [ ] T008 [P] [US1] Write `packaging/mac.sh` and `packaging/Info.plist`: builds `target/package/Paint Helper.app` with icon, name, version and the languages English and Russian, and signs it for this Mac
-- [ ] T009 [US1] Run both scripts. Start the Mac app from Finder with an icon in the Dock, and run `paint-helper mcp` from inside the `.app` and list its tools. Read icon, version and manifest back from the Windows program
+- [X] T004 [P] [US1] Add the icon and version to the Windows program in `crates/paint-helper/build.rs`, `crates/paint-helper/app.rc` and `crates/paint-helper/Cargo.toml` with `embed-resource`, only for Windows targets, following research.md section 2. Other targets and `--no-default-features` build as before
+- [X] T005 [P] [US1] Write `packaging/manifest.py`, following research.md section 1: sets `consoleAllocationPolicy` in the finished program without changing its length, and stops with a reason if the manifest is not found, is there twice or has no room. `packaging/manifest.py --check` fails if the setting, the icon or the version is missing
+- [X] T006 [US1] Write `packaging/install.cmd`, following research.md section 3 and `data-model.md`, "Installed files": copies the program for the current user, renames one that is in use and removes the renamed one the next time, adds the Start menu entry, and says what it did or what failed. It never touches the data folder
+- [X] T007 [US1] Write `packaging/windows.sh`: builds for `x86_64-pc-windows-gnu`, runs `packaging/manifest.py` on a copy, checks it, and puts the program and `install.cmd` into `target/package/windows/` (needs T004 to T006)
+- [X] T008 [P] [US1] Write `packaging/mac.sh` and `packaging/Info.plist`: builds `target/package/Paint Helper.app` with icon, name, version and the languages English and Russian, and signs it for this Mac
+- [X] T009 [US1] Run both scripts. Start the Mac app from Finder with an icon in the Dock, and run `paint-helper mcp` from inside the `.app` and list its tools. Read icon, version and manifest back from the Windows program
 
 **Checkpoint**: the app can be installed on both systems. Commit.
 
@@ -60,9 +60,9 @@
 
 **Independent test**: at each place, drag a picture and a model folder over the window, compare the message, drop them.
 
-- [ ] T010 [P] [US2] Write screen tests in `crates/desktop/tests/dropping.rs` for every cell of contracts/desktop.md, "Dropped or pasted files", with the message before and the result after (SC-004); a model together with pictures; a folder; `.STL` in upper case; dragged out again; a photo while measurements are unsaved; a model while a name or note is being changed and while an area is painted, with nothing lost (FR-008); while a project is created and while a picture of a model is taken
-- [ ] T011 [US2] Write screen tests in `crates/desktop/tests/dropping.rs` for names of new projects: the folder, the folder above "STL", a single file, a used name with a number, a name at the longest length, a name the user typed already; two pictures at once in an open project, both kept; a file that is no picture and one that cannot be read, with the messages of the dialog; the original files unchanged
-- [ ] T012 [US2] Correct `crates/desktop/src/dropping.rs`, `crates/desktop/src/outlining.rs` and the handlers in `crates/desktop/src/lib.rs` until T010 and T011 pass. The kind of the files is asked once when they enter, following research.md section 6
+- [X] T010 [P] [US2] Write screen tests in `crates/desktop/tests/dropping.rs` for every cell of contracts/desktop.md, "Dropped or pasted files", with the message before and the result after (SC-004); a model together with pictures; a folder; `.STL` in upper case; dragged out again; a photo while measurements are unsaved; a model while a name or note is being changed and while an area is painted, with nothing lost (FR-008); while a project is created and while a picture of a model is taken
+- [X] T011 [US2] Write screen tests in `crates/desktop/tests/dropping.rs` for names of new projects: the folder, the folder above "STL", a single file, a used name with a number, a name at the longest length, a name the user typed already; two pictures at once in an open project, both kept; a file that is no picture and one that cannot be read, with the messages of the dialog; the original files unchanged
+- [X] T012 [US2] Correct `crates/desktop/src/dropping.rs`, `crates/desktop/src/outlining.rs` and the handlers in `crates/desktop/src/lib.rs` until T010 and T011 pass. The kind of the files is asked once when they enter, following research.md section 6
 
 **Checkpoint**: a render or model folder dropped on the list of projects starts a project. Commit.
 

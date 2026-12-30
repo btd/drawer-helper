@@ -14,8 +14,8 @@ use std::{
 
 use core::{SHELF, knight::Knight};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, TestAppContext, VisualTestContext,
-    Window,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, ExternalPaths, FileDropEvent,
+    InputEvent as _, TestAppContext, VisualTestContext, Window,
     component::Root,
     point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
@@ -27,7 +27,7 @@ use paint_core::{
     projects::Stored,
     shelf::{NewPaint, PaintChange},
 };
-use paint_desktop::{Desk, Start, prepare, words::ARTIFICIAL};
+use paint_desktop::{Desk, Start, chrome::Chrome, prepare, words::ARTIFICIAL};
 use serde_json::{Value, json};
 
 /// Leads to the search of the shelf.
@@ -394,5 +394,45 @@ impl Screen {
     /// Whether this control is the current one of its group.
     pub fn is_current(&self, cx: &mut TestAppContext, id: &str) -> bool {
         self.find(cx, id).selected() == Some(true)
+    }
+}
+
+/// Files that the system drags over the window.
+impl Screen {
+    pub fn with_chrome(self, cx: &mut TestAppContext, chrome: Chrome) -> Self {
+        self.desk.update(cx, |desk, cx| {
+            desk.chrome = chrome;
+            cx.notify();
+        });
+        self.refresh(cx);
+        self
+    }
+
+    fn drag_event(&self, cx: &mut TestAppContext, event: FileDropEvent) {
+        self.update(cx, |window, cx| {
+            window.dispatch_event(event.to_platform_input(), cx);
+        });
+        self.refresh(cx);
+    }
+
+    /// Holds the files over the middle of the window.
+    pub fn drag_over(&self, cx: &mut TestAppContext, files: &[PathBuf]) {
+        let position = self.update(cx, |window, _| window.viewport_size().center());
+        let paths = ExternalPaths(files.iter().cloned().collect());
+        self.drag_event(cx, FileDropEvent::Entered { position, paths });
+        self.drag_event(cx, FileDropEvent::Pending { position });
+    }
+
+    pub fn drag_away(&self, cx: &mut TestAppContext) {
+        self.drag_event(cx, FileDropEvent::Exited);
+        self.drag_event(cx, FileDropEvent::Ended);
+    }
+
+    /// Lets go of the files that are over the window, and waits for the result.
+    pub fn let_go(&self, cx: &mut TestAppContext) {
+        let position = self.update(cx, |window, _| window.viewport_size().center());
+        self.drag_event(cx, FileDropEvent::Submit { position });
+        self.drag_event(cx, FileDropEvent::Ended);
+        self.settle(cx);
     }
 }

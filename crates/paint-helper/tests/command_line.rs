@@ -64,6 +64,38 @@ fn serving_an_agent_prints_only_messages() {
     }
 }
 
+#[test]
+fn serving_an_agent_ends_with_its_input() {
+    let home = tempfile::tempdir().unwrap();
+    let done = run(&["mcp"], home.path(), "");
+    assert!(done.stdout.is_empty(), "{done:?}");
+    let remembered = home.path().join("paint-helper/desktop.json");
+    assert!(!remembered.exists(), "the app has started");
+}
+
+#[test]
+fn the_help_names_what_a_user_needs() {
+    let home = tempfile::tempdir().unwrap();
+    let done = run(&["--help"], home.path(), "");
+    let text = String::from_utf8(done.stdout).unwrap();
+    assert!(
+        text.contains("mcp") && text.contains("--data-dir"),
+        "{text}"
+    );
+    assert!(!text.contains("dock-action"), "{text}");
+}
+
+#[test]
+fn a_project_at_the_icon_is_a_number() {
+    let home = tempfile::tempdir().unwrap();
+    for wrong in ["knight", "1.5", ""] {
+        let done = run(&["--dock-action", wrong], home.path(), "");
+        let text = String::from_utf8(done.stderr).unwrap();
+        assert!(!done.status.success(), "{wrong}");
+        assert!(text.contains("--dock-action"), "{text}");
+    }
+}
+
 #[cfg(not(feature = "desktop"))]
 #[test]
 fn a_build_without_app_says_what_works() {
