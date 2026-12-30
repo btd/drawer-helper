@@ -8,6 +8,14 @@
 
 **Input**: User description: "load an STL file of a miniature, render it inside the app, turn it, and use the views as pictures of a project (the agent can do the same)"
 
+## Clarifications
+
+### Session 2026-12-30
+
+- Q: Does pressing a part of the model outline the whole part? → A: No. One part, such as a body, has many details with different colours.
+- Q: How is an area outlined in a picture of a model? → A: With the same brush as in other pictures, but it follows the grooves and edges of the shape instead of
+  colours. Parts are only for showing and hiding.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Turn a model and take a picture of it (Priority: P1)
@@ -32,7 +40,27 @@ open the project after the model folder was moved away.
 
 ---
 
-### User Story 2 - Show only some parts (Priority: P2)
+### User Story 2 - Outline details by their shape (Priority: P2)
+
+The body is one file, but the belt, the gloves and the buttons get different colours. The user presses the lens of a helmet and gets the lens. They brush along the belt
+and get the belt.
+
+**Why this priority**: every recipe needs an outline. The brush of feature 006 follows colours, and a model has none, so it would follow light and shadow.
+
+**Independent Test**: in pictures of three parts of the test model, outline ten named details, such as lens, goggles, glove, belt and boot, and compare them with outlines drawn by hand.
+
+**Acceptance Scenarios**:
+
+1. **Given** a picture of a model, **When** the user presses a detail that is bounded by grooves or edges, **Then** the proposed outline follows them.
+2. **Given** a detail that falls into several pieces, such as a belt with its buckle, **When** the user brushes across them, **Then** they form one outline.
+3. **Given** an outline that runs into a neighbour, **When** the user brushes there with "Take away", **Then** that piece leaves the outline.
+4. **Given** a place without a groove, such as an eye that is only painted, **When** the user chooses "Draw", **Then** exactly the drawn shape is used.
+5. **Given** a detail that continues into another file, such as a sleeve, **When** the user brushes across both, **Then** both are in the outline.
+6. **Given** a model that is a single file, **When** the user outlines a detail, **Then** it works in the same way.
+
+---
+
+### User Story 3 - Show only some parts (Priority: P3)
 
 The cape hides the legs, and one of the files is only an advertisement. The user hides both and takes the picture.
 
@@ -50,7 +78,7 @@ The cape hides the legs, and one of the files is only an advertisement. The user
 
 ---
 
-### User Story 3 - Paint an area that has no colour yet (Priority: P3)
+### User Story 4 - Paint an area that has no colour yet (Priority: P4)
 
 The user outlines the cloak in a picture of the model. The model is grey, so the app asks which colour the cloak gets, and does not mix grey.
 
@@ -93,6 +121,13 @@ in the painted render.
 - **The user leaves without taking a picture**: nothing is saved. In a new project the app goes back to the start of it.
 - **The agent changes the project meanwhile**: the picture is added to the new state.
 
+**Outlining**
+
+- **The detail is very small**, such as a button: the user enlarges the picture. A picture of the enlarged model shows more of it.
+- **A soft fold looks like an edge, or an edge is too soft**: the proposal has too much or too little. The next stroke corrects it, as in other pictures.
+- **Two details touch in the picture but not on the model**, such as a hand in front of the cape: the outline stops where the nearer one ends.
+- **The files of the model are gone**: the brush still follows the shape in the pictures already taken.
+
 **Colours**
 
 - **The agent plans an area in a picture of a model without a colour**: nothing is saved, and the answer says how to give one.
@@ -111,6 +146,9 @@ colours for it.
 | Another side | "Add picture", "From a 3D model", "Back", "Take picture", "Done". The folder is known |
 | A place behind another part | The part in the list, "Hide", "Take picture" |
 | A recipe for a place on the model | Outline, name, colour from a picture or a paint, "Show recipes" |
+
+**Outlining in a picture of a model**: the screen, the words and the controls are those of feature 006. Only what the brush follows is different, and the user does not have to
+choose it.
 
 **The model screen**
 
@@ -148,6 +186,7 @@ colours for it.
 | Turn, enlarge, stand upright, choose the front | The same tool: a named side or angles, what to show large, which way is up. Without these, it returns the four sides in one picture |
 | Hide parts, show only some, a colour for each part | The same tool |
 | Take a picture | Tools `project_save` and `project_update`. New: a picture may be a view of a model in place of a file |
+| Outline a detail by its shape | Tools `project_save` and `project_replan`, with a shape as today. New: the agent may give places on the detail, and gets the outline that the brush would give |
 | Be asked for the colour of an area in a picture of a model | Tools `project_save`, `project_replan` and `reference_plan`. New: they refuse such an area without a colour, and say how to give it |
 | See which pictures come from a model, from which side, with which parts | Tool `project_open`. New: this information |
 
@@ -183,7 +222,8 @@ colours for it.
 - **FR-016**: A picture of a model MUST work like every other picture of a project: outlining, renaming, black and white, removing, undoing.
 - **FR-017**: A project MUST work completely without the files of the model. Only taking further pictures needs them.
 - **FR-018**: The project MUST remember where the model is, and for each picture the side and the parts shown. If the model is not there, the app MUST ask for its place.
-- **FR-019**: Areas in pictures of a model [NEEDS CLARIFICATION: can the user press a part of the model to outline it exactly, or are its pictures outlined only by brush and corners as today?]
+- **FR-019**: In a picture of a model, the proposed outline MUST follow grooves, edges and the borders of nearer things, and MUST NOT follow light, shadow or the borders of files.
+  Everything else about outlining, FR-005 to FR-012 of feature 006, MUST apply unchanged.
 
 **Colours**
 
@@ -193,7 +233,8 @@ colours for it.
 **Both sides**
 
 - **FR-022**: For the same files, side and parts, app and agent MUST get the same picture. The agent MUST get it without a display.
-- **FR-023**: The clarity, keyboard, language and safety rules of features 005 and 006 MUST apply to everything new. The new texts MUST be complete in English and Russian.
+- **FR-023**: The agent MUST be able to outline a detail by naming places on it and places beside it, and MUST get the same outline as the brush.
+- **FR-024**: The clarity, keyboard, language and safety rules of features 005 and 006 MUST apply to everything new. The new texts MUST be complete in English and Russian.
 
 ### Key Entities
 
@@ -215,7 +256,10 @@ colours for it.
 - **SC-007**: After the model folder is moved away, everything in the project works except taking further pictures.
 - **SC-008**: Every row of "Agent interface" has been carried out in the app and by an agent, with the same result.
 - **SC-009**: Every new action has been done with the keyboard alone and without dragging.
-- **SC-010**: The user plans one miniature with at least one side that no supplied render shows.
+- **SC-010**: In pictures of the test model, ten named details that are bounded by grooves or edges are outlined with at most 3 strokes each, and each outline overlaps the one drawn by hand by at
+  least 85 %.
+- **SC-011**: A proposed outline follows a stroke within 0.1 seconds, as in feature 006.
+- **SC-012**: The user plans one miniature with at least one side that no supplied render shows.
 
 ## Assumptions
 
@@ -225,6 +269,8 @@ colours for it.
   feature.
 - STL files hold only shapes: no colours, no size unit, no direction up and no front. In the test model another axis points up than is usual for printing.
 - A trial with this model, without any optimisation, read all parts in 0.05 seconds and drew one view of 700 by 700 points in 0.06 seconds, so SC-002 and SC-003 are within reach.
+- A second trial looked for details in one view each of three parts, from the shape alone, in at most 0.1 seconds. Lenses, goggles, helmet rim, gloves, straps, buckle and
+  boot came out as separate pieces. A belt fell into several pieces, single fingers were split from a glove, and a scarf ran into the chest. So strokes that join and take away stay necessary.
 - Model files are large (223 MB in the test model, the advertisement included). So the project remembers where they are and does not copy them. The cost: on another computer their place has to be given once
   before further pictures can be taken.
 - One area is outlined in one picture, as in feature 004. A cloak seen from the front and from the back is one area with one recipe, outlined where it is seen best.
