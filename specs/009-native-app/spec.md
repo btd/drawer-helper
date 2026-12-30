@@ -6,6 +6,7 @@
 
 **Input**: "I am more curious how to make app a bit more native to OS main focus win and mac for now." "Yes, start with the real app setup and file
 drop." "I would merge 3 first part also, it looks nicer" (the title bar). "In general we can look on lib and see what other useful features worth to enable."
+"Yes, A and B" (paste a picture, show the project folder). "C we can look after, but if it is small we can include" (right-click menus).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -76,10 +77,57 @@ The user goes on with the miniature from yesterday. They right-click the icon in
 
 **Acceptance Scenarios**:
 
-1. **Given** saved projects, **When** the user right-clicks the icon, **Then** up to 8 unfinished or recently changed projects are offered by name, and choosing one opens it.
+1. **Given** saved projects, **When** the user right-clicks the icon, **Then** up to 8 projects are offered by name, and choosing one opens it.
 2. **Given** a Mac, **When** the app is in front, **Then** the menu bar has File, Edit, View and Window, in the language of the app, with the usual keys.
 3. **Given** the cursor in a text field, **When** the user chooses Undo in the menu, **Then** the text changes back, not the project.
 4. **Given** the agent has changed the order of projects since the app was closed, **When** the user chooses a name, **Then** the project with that name opens.
+
+---
+
+### User Story 5 - Paste a picture (Priority: P2)
+
+The user finds a render in the browser or in a chat, copies it, and pastes it into the app. Today they save it to a file first and then find that file.
+
+**Why this priority**: It removes a detour, but dropping and choosing files work without it.
+
+**Independent Test**: Copy a picture in a browser, paste it in the list of projects and in an open project.
+
+**Acceptance Scenarios**:
+
+1. **Given** a copied picture, **When** the user pastes it, **Then** the app does the same as if a file with it was dropped at this place.
+2. **Given** picture or model files copied in the system's file window, **When** the user pastes them, **Then** the same happens as if they were dropped.
+3. **Given** the cursor in a text field, **When** the user pastes text, **Then** the text goes into the field. **When** only a picture was copied, **Then** the picture is used.
+4. **Given** the same picture was pasted before, **When** it is pasted again, **Then** the app says that it is there already.
+5. **Given** nothing usable was copied, or pictures have no use at this place, **When** the user pastes, **Then** nothing changes.
+
+---
+
+### User Story 6 - Get to the files of a project (Priority: P3)
+
+The user wants a picture of a project outside of the app, for example to send it to an agent. They open the project's folder from the app.
+
+**Why this priority**: Small and rarely needed, but the folder is hard to find otherwise.
+
+**Independent Test**: Press "Show in folder" while editing a project, on both systems.
+
+**Acceptance Scenarios**:
+
+1. **Given** the page to edit a project, **When** the user presses "Show in folder", **Then** the system's file window shows the folder with its pictures.
+
+---
+
+### User Story 7 - Right-click (Priority: P3)
+
+The user right-clicks a project or an area and finds there what they can do with it.
+
+**Why this priority**: Every action is there without it. It is built last, and left out if it turns out not to be small.
+
+**Independent Test**: Right-click a project in the list and an area in the list of an open project.
+
+**Acceptance Scenarios**:
+
+1. **Given** the list of projects, **When** the user right-clicks one, **Then** the system's own menu offers "Open" and "Show in folder".
+2. **Given** the list of areas, **When** the user right-clicks one, **Then** the menu offers "Change colour or shape" and "Remove", with the same result as the buttons.
 
 ### Edge Cases
 
@@ -87,6 +135,8 @@ The user goes on with the miniature from yesterday. They right-click the icon in
 - The app is open on Windows and a project is chosen at the icon: a second window opens. Both use the same data, as the app and the agent do now.
 - Pictures and a model are dropped together: the model is opened, because it is the rarer and larger choice.
 - The model's folder is only called "STL": the project takes the name of the folder above it. If that name is used, it gets a number.
+- A copied picture has a text with it, such as its address: outside of a text field the picture is used, inside it the text.
+- A pasted picture has no file name: it is called "Pasted picture", with a number if needed.
 - The files are dragged out again without dropping: nothing changes, and the message disappears.
 - Windows before 11 24H2: a console window can still show for a moment.
 - Linux keeps the system's own title bar. Dropping files works there where the system supports it.
@@ -106,6 +156,9 @@ The user goes on with the miniature from yesterday. They right-click the icon in
 | Drop a model | `project_picture` of a model (there already) |
 | Drop a photo to measure | `swatch_measure` (there already) |
 | Drop a picture to choose a colour | `recipe_find`, `reference_plan` (there already) |
+| Paste a picture | The same tools, with the file of the picture (there already) |
+| Show the folder of a project | `project_open` names the files (there already) |
+| Right-click menus | Repeat actions that are there already |
 | Open a recent project | `project_list`, `project_open` (there already) |
 | Icon, menus, title bar, window | Only about the window, so there is no counterpart |
 
@@ -127,7 +180,10 @@ The user goes on with the miniature from yesterday. They right-click the icon in
 - **FR-012**: The system's menu at the icon MUST offer up to 8 projects, unfinished ones first and then the newest change first. The name shown MUST be the project that opens.
 - **FR-013**: On a Mac, the menu bar MUST offer the app's main actions and the usual text actions, and follow a change of language.
 - **FR-014**: Everything MUST stay reachable with the keyboard.
-- **FR-015**: Further features of the UI library: [NEEDS CLARIFICATION: which of pasting a picture, showing the project folder, and right-click menus belong to this feature?]
+- **FR-015**: Pasting a picture or files MUST do the same as dropping them at this place. In a text field, text MUST go first.
+- **FR-016**: A pasted picture MUST be kept with the project like any other. If it is not used, nothing of it MUST stay after the app is closed.
+- **FR-017**: The app MUST show the folder of a project in the system's file window.
+- **FR-018**: Right-click menus MUST only repeat actions that are also buttons.
 
 ## Success Criteria *(mandatory)*
 
@@ -138,7 +194,8 @@ The user goes on with the miniature from yesterday. They right-click the icon in
 - **SC-003**: Another project is opened from the icon with 2 clicks.
 - **SC-004**: At all places of the app, what the window says before a drop is what happens after it.
 - **SC-005**: The top of the window takes one bar of 60 points when it is wide enough, where it took two bars before.
-- **SC-006**: All existing checks of the app and of the agent's access still pass.
+- **SC-006**: A picture in the browser is in an open project after copying and pasting, without saving a file.
+- **SC-007**: All existing checks of the app and of the agent's access still pass.
 
 ## Assumptions
 
@@ -146,4 +203,4 @@ The user goes on with the miniature from yesterday. They right-click the icon in
 - There is no paid certificate. Windows can warn the first time, and the Mac app is meant for the Mac it was built on.
 - The owner tries the Windows app, because no Windows computer is available while it is built.
 - After an update the program is rebuilt everywhere, as the README says already: older ones cannot read the new list of recent projects.
-- Not part of this: automatic updates, opening projects by double-clicking files, a see-through window, system notifications, and native controls inside the window.
+- Not part of this: automatic updates, opening projects by double-clicking files, a see-through window, system notifications, dragging pictures out of the app, and native controls inside the window.
