@@ -22,20 +22,17 @@ estimates from chart or photo colours, so check a dry swatch before you paint th
 Needs [Rust](https://rustup.rs) and Claude Code. Run in this folder:
 
 ```bash
-cargo install --path crates/paint-helper
+cargo build --release
 claude plugin marketplace add "$PWD"
 claude plugin install paint-helper@paint-helper-local
 ```
 
-Start a new Claude session. To update the program, run the first command again.
+Start a new Claude session. To update the program, run the first command again. The plugin starts
+`target/release/paint-helper`, so start Claude in this folder.
 
-- **Windows**: use the same commands in PowerShell, or build the program on macOS (below) and set
-  `PAINT_HELPER_BIN` to the full path of `paint-helper.exe`. The window builds for Windows, but nobody has started it
-  there yet. The agent's access does not depend on it.
 - **Several programs, one data folder**: after an update, rebuild the program everywhere before you use it, on Windows and
-  in WSL too. An older program cannot read what a newer one saved.
-- **WSL**: set `PAINT_HELPER_BIN=/mnt/c/path/to/paint-helper.exe`, so that Windows and WSL use the same shelf.
-  A Linux program in WSL would keep a second shelf.
+  in WSL too. An older program cannot read what a newer one saved. It also calls `desktop.json` damaged, and then the
+  language, the last project and the place of the window are lost. Your paints and projects are not.
 - **Building on WSL or Linux**: first install `build-essential pkg-config libfontconfig-dev libxkbcommon-dev
   libxkbcommon-x11-dev`. The window also needs `mesa-vulkan-drivers`, and an XDG desktop portal such as
   `xdg-desktop-portal-gtk` to choose photos. Without a window, add `--no-default-features` to the first command; none
@@ -50,9 +47,25 @@ cargo build --release -p paint-helper --target x86_64-unknown-linux-musl --no-de
 cargo build --release -p paint-helper --target x86_64-pc-windows-gnu
 ```
 
-## The window
+## The app on Mac and Windows
 
-`paint-helper` opens it. On Windows and macOS, a double-click does the same.
+One program does both: opened from its icon, or as `paint-helper`, it shows the window. An agent starts it as
+`paint-helper mcp`, without a window. They can run at the same time.
+
+- **Mac**: `packaging/mac.sh` makes `target/package/Paint Helper.app`. Move it to Applications.
+- **Windows**: `packaging/windows.sh`, on macOS after `brew install mingw-w64`, makes the folder
+  `target/package/windows`. Copy it to Windows and run `install.cmd`. It adds "Paint Helper" to the Start menu, for you only.
+  Windows may warn about an unknown publisher, because the program is not signed: "More info", then "Run anyway".
+- **Updating**: do the same again. An open window or agent goes on with the old program until it is started again.
+
+It does not matter where the program is. The app and the agent use the same data folder, `paint-helper` in your home folder.
+Only WSL has its own home folder, so an agent there needs the Windows program to see the same paints:
+
+```bash
+claude mcp add --scope user paint-helper -- "/mnt/c/Users/<name>/AppData/Local/Programs/Paint Helper/paint-helper.exe" mcp
+```
+
+## The window
 
 - **New project**: a name and one or more pictures. Then paint in them.
 - **Paint an area**: choose a colour, which is one of your paints, an own mix or a point in a picture, and brush it on. The part
@@ -62,6 +75,9 @@ cargo build --release -p paint-helper --target x86_64-pc-windows-gnu
 - **From a 3D model**: choose the folder with the STL files, turn the model, hide parts that are in the way, and take
   pictures of it. In these pictures the brush follows grooves and edges. The model has no colours, so give each area a paint
   or a colour from another picture. The files of the model are only read, and the pictures stay without them.
+- **Drop or paste** pictures and folders with STL files anywhere in the window. A message says what happens with them.
+  A picture that is copied in the browser can be pasted with Ctrl+V or Cmd+V.
+- **At the icon**: a right-click on it in the Dock or the taskbar offers your newest projects.
 - **Projects**: choose one, then an area in the list or on the picture. Write notes, change areas. To
   change a recipe, press the colour of a step: take another recipe, or put drops together yourself and see the
   result before you mix.
@@ -142,8 +158,9 @@ the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 [plans](specs/003-plan-from-reference/quickstart.md),
 [projects](specs/004-save-paint-projects/quickstart.md),
 the [window](specs/005-desktop-painting-desk/quickstart.md),
-[projects in it](specs/006-projects-in-the-app/quickstart.md) and
-[3D models](specs/007-pictures-from-models/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
+[projects in it](specs/006-projects-in-the-app/quickstart.md),
+[3D models](specs/007-pictures-from-models/quickstart.md) and
+the [app on Mac and Windows](specs/009-native-app/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
 `crates/paint-helper` the program and the agent's access. After an update of `gpui-kit`, run
 `crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.

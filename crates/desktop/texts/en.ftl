@@ -611,3 +611,6 @@ drop-new = Drop to start a new project
 drop-model = Drop to open the 3D model
 drop-nothing = Files cannot be used here
 pasted-picture = Pasted picture
+open = Open
+show-in-folder = Show in folder
+menu-find = Find a paint

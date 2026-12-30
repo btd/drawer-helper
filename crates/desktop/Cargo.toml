@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Lets a script operate the window of a debug build. Never for a release.
+driver = ["gpui-kit/driver"]
+
 [dependencies]
 paint-core.workspace = true
 gpui-kit.workspace = true

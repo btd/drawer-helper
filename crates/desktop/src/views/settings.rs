@@ -47,6 +47,7 @@ impl Desk {
             .child(note)
             .child(self.project_pictures(&stored.project, window, cx))
             .children(order)
+            .child(self.files(&stored.folder(), cx))
             .child(self.ending(&stored.project, cx));
         look::scroller("settings", &self.settings, page).flex_1()
     }
@@ -245,6 +246,18 @@ impl Desk {
             .gap_1()
             .child(look::text(own.label.clone()))
             .child(row().flex_wrap().gap_2().child(rename).child(remove))
+    }
+
+    fn files(&self, folder: &str, cx: &mut Context<Self>) -> Div {
+        let folder = folder.to_owned();
+        let show = look::icon_button(
+            "show-in-folder",
+            IconName::Folder,
+            self.words.get("show-in-folder"),
+            cx,
+        )
+        .on_click(cx.listener(move |desk, _, _, cx| desk.show_folder(&folder, cx)));
+        row().child(show)
     }
 
     /// Finishing and deleting.

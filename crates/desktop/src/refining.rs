@@ -361,6 +361,7 @@ impl Desk {
 
     fn reach(&mut self, goal: Goal, window: &mut Window, cx: &mut Context<Self>) {
         match goal {
+            Goal::Place(Place::Shopping) => self.open_shopping(window, cx),
             Goal::Place(place) => self.go(place, window, cx),
             Goal::Search => self.find(window, cx),
             Goal::Close => window.remove_window(),

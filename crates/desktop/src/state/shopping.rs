@@ -65,8 +65,12 @@ pub fn list_as_text(list: &ProjectShopping, heading: &str) -> String {
 impl State {
     /// From a project, the list starts with only what that project needs.
     pub fn open_shopping(&mut self) {
-        let from = self.place;
-        let open = self.open.as_ref().filter(|_| from == Place::Project);
+        let is_in_project = matches!(
+            self.place,
+            Place::Project | Place::Settings | Place::Outline | Place::Step
+        );
+        let open = self.open.as_ref().filter(|_| is_in_project);
+        let from = open.map_or(Place::Projects, |_| Place::Project);
         let project = open.map(|o| o.folder.clone());
         self.go(Place::Shopping);
         self.shopping = Some(Shopping {

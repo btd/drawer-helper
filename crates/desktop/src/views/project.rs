@@ -3,8 +3,9 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, Bounds, ClickEvent, Context, Corners, Div, KeyDownEvent, Pixels, RenderImage, Role,
-    SharedString, TestSupportExt as _, Window, canvas, div, prelude::*, px, size,
+    AnyElement, Bounds, ClickEvent, Context, Corners, Div, KeyDownEvent, MouseButton, Pixels,
+    RenderImage, Role, SharedString, TestSupportExt as _, Window, canvas, div, prelude::*, px,
+    size,
 };
 use paint_core::{
     advice::Wanted,
@@ -121,6 +122,12 @@ impl Desk {
                         .line_height(px(look::TITLE_TEXT + 6.0))
                         .child(area.name().to_owned()),
                 )
+                .on_mouse_down(MouseButton::Right, {
+                    let area = area.name().to_owned();
+                    cx.listener(move |desk, event, window, cx| {
+                        desk.area_menu(area.clone(), event, window, cx);
+                    })
+                })
                 .on_click(cx.listener(move |desk, _, window, cx| {
                     desk.choose_area(index, window, cx);
                 }))

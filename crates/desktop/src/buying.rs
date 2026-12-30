@@ -38,6 +38,10 @@ impl Desk {
     }
 
     pub fn open_shopping(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_here = self.state.place == Place::Shopping;
+        if is_here || !self.leave_for(Place::Shopping, window, cx) {
+            return;
+        }
         self.state.open_shopping();
         self.shopping_list.set_offset(Default::default());
         self.ask_list();

@@ -82,3 +82,23 @@ fn a_window_on_no_screen_is_noticed() {
     assert!(!at(80.0, -500.0).is_on(&screens));
     assert!(!WINDOW.is_on(&screens[1..1]));
 }
+
+#[test]
+fn offered_projects_are_remembered() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("desktop.json");
+    fs::write(&path, r#"{"version":1,"language":"ru"}"#).unwrap();
+    let file = MemoryFile::new(dir.path());
+    let (memory, problem) = file.load();
+    assert_eq!((memory.recent.len(), problem), (0, None), "as saved before");
+    let folders = vec!["knight".to_owned(), "orc".to_owned()];
+    file.save(&Remember::Recent(folders.clone())).unwrap();
+    file.save(&Remember::Window(WINDOW)).unwrap();
+    let (memory, _) = file.load();
+    assert_eq!(memory.recent, folders);
+    assert_eq!(memory.language.as_deref(), Some("ru"));
+    assert_eq!(memory.version, 1);
+    file.save(&Remember::Recent(Vec::new())).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("recent"), "{text}");
+}

@@ -15,7 +15,8 @@ use std::{
 use core::{SHELF, knight::Knight};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, ExternalPaths, FileDropEvent,
-    InputEvent as _, TestAppContext, VisualTestContext, Window,
+    InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
+    TestAppContext, VisualTestContext, Window,
     component::Root,
     point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
@@ -124,7 +125,18 @@ pub fn new_desk(
     window: &mut Window,
     cx: &mut Context<Root>,
 ) -> (Entity<Desk>, Root) {
+    changed_desk(data, language, |_| (), window, cx)
+}
+
+fn changed_desk(
+    data: &Path,
+    language: &str,
+    change: impl FnOnce(&mut Start),
+    window: &mut Window,
+    cx: &mut Context<Root>,
+) -> (Entity<Desk>, Root) {
     let mut start = Start::read(data);
+    change(&mut start);
     start.system_language = Some(language.into());
     if language == ARTIFICIAL.code {
         start.memory.language = Some(language.into());
@@ -163,16 +175,43 @@ pub fn start(cx: &mut TestAppContext, data: &Path) -> Screen {
     start_in(cx, data, "en", (1440.0, 900.0))
 }
 
-pub fn start_in(
+pub fn start_in(cx: &mut TestAppContext, data: &Path, language: &str, size: (f32, f32)) -> Screen {
+    start_changed(cx, data, language, size, |_| ())
+}
+
+/// Starts with something else than the program would.
+pub fn start_with(cx: &mut TestAppContext, data: &Path, change: impl FnOnce(&mut Start)) -> Screen {
+    start_changed(cx, data, "en", (1440.0, 900.0), change)
+}
+
+/// Pressing and letting go of a mouse button.
+pub fn press_of(button: MouseButton, position: Point<Pixels>) -> [PlatformInput; 2] {
+    let down = MouseDownEvent {
+        button,
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    let up = MouseUpEvent {
+        button,
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    [down.to_platform_input(), up.to_platform_input()]
+}
+
+fn start_changed(
     cx: &mut TestAppContext,
     data: &Path,
     language: &str,
     (width, height): (f32, f32),
+    change: impl FnOnce(&mut Start),
 ) -> Screen {
     cx.update(prepare);
     let mut desk = None;
     let window = cx.open_window(size(px(width), px(height)), |window, cx| {
-        let (own, root) = new_desk(data, language, window, cx);
+        let (own, root) = changed_desk(data, language, change, window, cx);
         desk = Some(own);
         window.activate_window();
         root

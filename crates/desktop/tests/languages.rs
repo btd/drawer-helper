@@ -14,7 +14,8 @@ use common::{
     core::{Card, cell},
     data, knight, mark, start_in, take_off,
 };
-use gpui_kit::{TestAppContext, px};
+use gpui_kit::{OwnedMenuItem, TestAppContext, px};
+use paint_desktop::{NAME, chrome::Chrome, state::Place};
 use serde_json::json;
 
 /// Names that are the same in every language.
@@ -480,6 +481,49 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
                 refine(cx, &screen, &photo, |screen, cx| {
                     check(cx, screen, &own, width);
                 });
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_parts_for_the_system_are_translated_and_fit(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let own = ["Knight".to_owned()];
+    let files: Vec<PathBuf> = ["a.png", "b.png", "c.png"].map(PathBuf::from).into();
+    for width in [480.0, 1440.0] {
+        let size = (width, 900.0);
+        let mut screen = start_in(cx, &data(&knight), "en-XA", size);
+        screen.settle(cx);
+        screen
+            .desk
+            .update(cx, |desk, _| desk.state.go(Place::Projects));
+        for chrome in [Chrome::Mac, Chrome::Windows] {
+            screen = screen.with_chrome(cx, chrome);
+            check(cx, &screen, &own, width);
+            for files in [&files[..], &files[..1], &["notes.txt".into()]] {
+                screen.drag_over(cx, files);
+                check(cx, &screen, &own, width);
+                screen.drag_away(cx);
+            }
+        }
+        screen.click(cx, &format!("project-{}", stored.folder()));
+        screen.settle(cx);
+        screen.click(cx, "edit-project");
+        screen.reach(cx, "show-in-folder");
+        let button = screen.find(cx, "show-in-folder");
+        assert!(button.label().unwrap().contains('⟦'));
+        screen.click(cx, "back");
+        screen.click(cx, "back");
+    }
+    let mut menus = cx.update(|cx| cx.get_menus()).unwrap();
+    assert_eq!(menus.remove(0).name, NAME);
+    for menu in menus {
+        assert!(menu.name.contains('⟦'), "{}", menu.name);
+        for item in menu.items {
+            if let OwnedMenuItem::Action { name, .. } = item {
+                assert!(name.contains('⟦'), "{name}");
             }
         }
     }

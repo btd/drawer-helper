@@ -73,7 +73,7 @@ The window buttons on Windows have names for screen readers. As usual there, Tab
 | :---- | :---- |
 | Paint Helper | Services, Hide, Hide others, Quit |
 | File | New project, Open recent project (up to 8), Close window |
-| Edit | Undo, Cut, Copy, Paste, Select all, Find |
+| Edit | Undo, Cut, Copy, Paste, Select all, Find a paint |
 | View | Projects, Shelf, Shopping list, Full screen |
 | Window | Minimise, Maximise |
 

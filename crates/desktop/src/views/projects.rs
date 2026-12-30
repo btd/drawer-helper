@@ -1,6 +1,8 @@
 //! The list of projects.
 
-use gpui_kit::{Context, Div, ObjectFit, Role, TestSupportExt as _, div, img, prelude::*, px};
+use gpui_kit::{
+    Context, Div, MouseButton, ObjectFit, Role, TestSupportExt as _, div, img, prelude::*, px,
+};
 use paint_core::projects::Stored;
 
 use super::{column, row, told};
@@ -114,6 +116,12 @@ impl Desk {
                             .children(state.map(look::dim)),
                     ),
             )
+            .on_mouse_down(MouseButton::Right, {
+                let folder = folder.clone();
+                cx.listener(move |desk, event, window, cx| {
+                    desk.project_menu(folder.clone(), event, window, cx);
+                })
+            })
             .on_click(cx.listener(move |desk, _, window, cx| {
                 desk.open_project(&folder, window, cx);
             }))

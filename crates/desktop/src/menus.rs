@@ -2,7 +2,8 @@
 //! at its icon in the Dock or the taskbar.
 
 use gpui_kit::{
-    App, Context, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, Window, component::input,
+    App, Context, KeyBinding, Menu, MenuItem, MouseDownEvent, OsAction, SystemMenuType, Window,
+    component::input,
 };
 
 use crate::{
@@ -37,6 +38,18 @@ gpui_kit::actions!(
 #[action(namespace = desk, no_json)]
 pub struct OpenProject {
     pub folder: String,
+}
+
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = desk, no_json)]
+pub struct ShowFolder {
+    pub folder: String,
+}
+
+#[derive(Clone, Debug, PartialEq, gpui_kit::Action)]
+#[action(namespace = desk, no_json)]
+pub struct EditArea {
+    pub area: String,
 }
 
 /// A project that the system offers to open.
@@ -104,7 +117,7 @@ fn menus(words: &Words, recent: &[Recent]) -> Vec<Menu> {
             MenuItem::os_action(text("paste"), Paste, OsAction::Paste),
             MenuItem::os_action(text("select-all"), input::SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
-            MenuItem::action(text("find"), Find),
+            MenuItem::action(text("menu-find"), Find),
         ]),
         Menu::new(text("menu-view")).items([
             MenuItem::action(text("projects"), ShowProjects),
@@ -123,12 +136,12 @@ fn menus(words: &Words, recent: &[Recent]) -> Vec<Menu> {
 impl Desk {
     /// The projects that the system offers, newest first.
     pub fn recent(&self) -> &[Recent] {
-        &self.recent
+        self.recent.as_deref().unwrap_or_default()
     }
 
     /// Offers the projects that are in the list now.
     pub(crate) fn follow_recent(&mut self, cx: &mut Context<Self>) {
-        let Some(Ok(list)) = &self.state.list else {
+        let Some(Ok(list)) = self.state.list.as_ref().filter(|_| self.offers_recent) else {
             return;
         };
         let newest = list.projects.iter().take(MOST);
@@ -138,7 +151,7 @@ impl Desk {
                 name: stored.project.name.clone(),
             })
             .collect();
-        if recent == self.recent {
+        if self.recent.as_ref() == Some(&recent) {
             return;
         }
         // The system only tells the place in the list, so the next start needs the same list.
@@ -147,13 +160,13 @@ impl Desk {
             self.remembered.clone_from(&folders);
             self.work.ask(Ask::Remember(Remember::Recent(folders)));
         }
-        self.recent = recent;
+        cx.set_dock_menu(open_items(&recent));
+        self.recent = Some(recent);
         self.show_menus(cx);
     }
 
     pub(crate) fn show_menus(&self, cx: &mut Context<Self>) {
-        cx.set_menus(menus(&self.words, &self.recent));
-        cx.set_dock_menu(open_items(&self.recent));
+        cx.set_menus(menus(&self.words, self.recent()));
     }
 
     pub(crate) fn open_recent(
@@ -166,6 +179,48 @@ impl Desk {
         if self.state.place == Place::Projects {
             self.open_project(folder, window, cx);
         }
+    }
+
+    /// Shows where the files of a project are.
+    pub(crate) fn show_folder(&self, folder: &str, cx: &mut App) {
+        let listed = self.state.list.iter().flatten().flat_map(|l| &l.projects);
+        let open = self.stored();
+        let mut all = open.as_deref().into_iter().chain(listed);
+        if let Some(stored) = all.find(|stored| stored.folder() == folder) {
+            let file = stored.file();
+            // The system does not know the folder that the program was started in.
+            let file = std::path::absolute(&file).unwrap_or(file);
+            (self.system.show_file)(&file, cx);
+        }
+    }
+
+    pub(crate) fn project_menu(
+        &self,
+        folder: String,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let text = |key: &str| self.words.get(key);
+        let open = OpenProject {
+            folder: folder.clone(),
+        };
+        let menu = Menu::new("").items([
+            MenuItem::action(text("open"), open),
+            MenuItem::action(text("show-in-folder"), ShowFolder { folder }),
+        ]);
+        (self.system.pop_up)(menu, event.position, window, cx);
+    }
+
+    pub(crate) fn area_menu(
+        &self,
+        area: String,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let edit = MenuItem::action(self.words.get("edit-area"), EditArea { area });
+        (self.system.pop_up)(Menu::new("").items([edit]), event.position, window, cx);
     }
 
     pub(crate) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {

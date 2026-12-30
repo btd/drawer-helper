@@ -224,7 +224,9 @@ impl Desk {
                 .update(cx, |input, cx| input.set_value("", window, cx));
         }
         self.go(Place::Create, window, cx);
-        self.project_name.focus_handle(cx).focus(window, cx);
+        if self.state.place == Place::Create {
+            self.project_name.focus_handle(cx).focus(window, cx);
+        }
     }
 
     pub fn name_project(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {

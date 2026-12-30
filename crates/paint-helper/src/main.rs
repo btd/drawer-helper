@@ -31,15 +31,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         .with_ansi(false)
         .init();
     let cli = Cli::parse();
+    let usual = std::env::home_dir().map(|home| home.join("paint-helper"));
     let data_dir = match cli.data_dir {
         Some(dir) => dir,
-        None => std::env::home_dir()
-            .ok_or("no home folder found, use --data-dir")?
-            .join("paint-helper"),
+        None => usual
+            .clone()
+            .ok_or("no home folder found, use --data-dir")?,
     };
     match cli.command {
         Some(Command::Mcp) => serve(data_dir),
-        None => show(data_dir, cli.dock_action),
+        None => {
+            let is_usual = usual.as_ref() == Some(&data_dir);
+            show(data_dir, is_usual, cli.dock_action)
+        }
     }
 }
 
@@ -54,10 +58,10 @@ async fn serve(data_dir: PathBuf) -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(feature = "desktop")]
-fn show(data_dir: PathBuf, recent: Option<usize>) -> Result<(), Box<dyn Error>> {
+fn show(data_dir: PathBuf, is_usual: bool, recent: Option<usize>) -> Result<(), Box<dyn Error>> {
     #[cfg(windows)]
     close_own_console();
-    paint_desktop::run(data_dir, recent)
+    paint_desktop::run(data_dir, is_usual, recent)
 }
 
 /// A double-click opens a console only for this program. One it was started from stays.
@@ -74,6 +78,6 @@ fn close_own_console() {
 }
 
 #[cfg(not(feature = "desktop"))]
-fn show(_: PathBuf, _: Option<usize>) -> Result<(), Box<dyn Error>> {
+fn show(_: PathBuf, _: bool, _: Option<usize>) -> Result<(), Box<dyn Error>> {
     Err("this build has no app. Use `paint-helper mcp` to serve an agent".into())
 }

@@ -17,15 +17,17 @@ use std::{
 
 use common::core::{cell, knight::Knight};
 use gpui_kit::{
-    Entity, HeadlessAppContext, Pixels, Role, WindowHandle,
+    Entity, ExternalPaths, FileDropEvent, HeadlessAppContext, InputEvent as _, Pixels, Role,
+    WindowHandle,
     component::Root,
-    platform, px, size,
+    platform, point, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use image::{Rgba, RgbaImage};
 use paint_core::plan::Step;
 use paint_desktop::{
     Desk,
+    chrome::Chrome,
     drawing::Press,
     icons::Icons,
     look::CONTROL,
@@ -124,6 +126,11 @@ impl Camera {
     }
 
     fn save(&mut self, shot: &Shot, name: &str) {
+        self.save_with(shot, name, |_| true);
+    }
+
+    /// Checks only the elements with these labels.
+    fn save_with(&mut self, shot: &Shot, name: &str, is_checked: impl Fn(&str) -> bool) {
         self.settle(shot);
         let picture = self.cx.capture_screenshot(shot.window.into()).unwrap();
         picture
@@ -132,7 +139,8 @@ impl Camera {
         let read = self.cx.update_window(shot.window.into(), |_, window, _| {
             (window.elements(), window.scale_factor())
         });
-        let (elements, scale) = read.unwrap();
+        let (mut elements, scale) = read.unwrap();
+        elements.retain(|e| is_checked(e.label().unwrap_or_default()));
         self.checked += self.faults.check(name, &picture, &elements, scale);
     }
 }
@@ -315,6 +323,7 @@ fn main() {
                 desk.open_project(&folder, window, cx)
             });
             camera.save(&shot, &name("project"));
+            bars(&mut camera, &shot, name);
             camera.update(&shot, |desk, window, cx| desk.choose_area(1, window, cx));
             camera.save(&shot, &name("project-other-area"));
             paint(&mut camera, &shot, name);
@@ -424,6 +433,47 @@ impl Troubles {
         camera.update(&shot, |desk, window, cx| desk.open_shelf(window, cx));
         camera.save(&shot, &name("damaged-shelf"));
     }
+}
+
+fn drag(camera: &mut Camera, shot: &Shot, event: FileDropEvent) {
+    let sent = camera
+        .cx
+        .update_window(shot.window.into(), |_, window, cx| {
+            window.dispatch_event(event.to_platform_input(), cx);
+        });
+    sent.unwrap();
+    camera.cx.run_until_parked();
+}
+
+/// The bar with the buttons of each system, and the message for files over the window.
+fn bars(camera: &mut Camera, shot: &Shot, name: impl Fn(&str) -> String) {
+    for (chrome, what) in [(Chrome::Mac, "bar-mac"), (Chrome::Windows, "bar-windows")] {
+        camera.update(shot, |desk, _, cx| {
+            desk.chrome = chrome;
+            cx.notify();
+        });
+        camera.save(shot, &name(what));
+    }
+    let position = point(px(240.0), px(400.0));
+    let files = ["front.png", "back.png"].map(PathBuf::from);
+    let paths = ExternalPaths(files.into_iter().collect());
+    drag(camera, shot, FileDropEvent::Entered { position, paths });
+    drag(camera, shot, FileDropEvent::Pending { position });
+    let desk = shot.desk.clone();
+    let message = camera.cx.update(|cx| {
+        let words = &desk.read(cx).words;
+        words.with("drop-pictures", [("count", 2.into())])
+    });
+    // The rest is dimmed.
+    let checked = camera.checked;
+    camera.save_with(shot, &name("dragged"), |label| label == message);
+    assert!(camera.checked > checked, "{message} is not shown");
+    drag(camera, shot, FileDropEvent::Exited);
+    drag(camera, shot, FileDropEvent::Ended);
+    camera.update(shot, |desk, _, cx| {
+        desk.chrome = Chrome::own();
+        cx.notify();
+    });
 }
 
 fn first_project(camera: &mut Camera, shot: &Shot) -> String {

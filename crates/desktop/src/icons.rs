@@ -13,6 +13,7 @@ icon_assets!(
     Extra,
     [
         Box,
+        Folder,
         Pencil,
         Pipette,
         ShoppingCart,

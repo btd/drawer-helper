@@ -11,11 +11,11 @@ use std::{
 use futures::{StreamExt as _, channel::mpsc};
 use gpui_kit::component;
 use gpui_kit::{
-    Action, AnyElement, App, Bounds, Context, DragMoveEvent, Entity, ExternalPaths, Focusable as _,
-    KeyBinding, Pixels, RenderImage, ScrollHandle, Task, Window, WindowBounds, WindowHandle,
-    WindowOptions, actions,
+    Action, AnyElement, AnyWindowHandle, App, Bounds, Context, DragMoveEvent, Entity,
+    ExternalPaths, Focusable as _, KeyBinding, Pixels, RenderImage, ScrollHandle, Task, Window,
+    WindowBounds, WindowOptions, actions,
     component::{
-        Root, Theme, ThemeMode,
+        Theme, ThemeMode,
         input::{InputEvent, InputState, TextareaState},
     },
     div, point,
@@ -44,6 +44,7 @@ pub mod menus;
 mod outlining;
 mod refining;
 pub mod state;
+pub mod system;
 mod turning;
 mod views;
 pub mod words;
@@ -56,13 +57,14 @@ use drawing::View;
 pub use dropping::Landing;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
 use menus::{
-    CloseWindow, Enlarge, FullScreen, HideApp, HideOthers, Minimise, NewProject, OpenProject,
-    Paste, Recent, ShowProjects, ShowShelf, ShowShopping,
+    CloseWindow, EditArea, Enlarge, FullScreen, HideApp, HideOthers, Minimise, NewProject,
+    OpenProject, Paste, Recent, ShowFolder, ShowProjects, ShowShelf, ShowShopping,
 };
 pub(crate) use outlining::ADD_PICTURE;
 pub use outlining::CANVAS;
 use outlining::Files;
 use state::{FormProblem, Goal, Notice, PaintForm, Place, Side, State, Text, read_code};
+use system::System;
 pub use turning::MODEL;
 use turning::Turning;
 use words::{Language, Words, choose};
@@ -150,9 +152,13 @@ pub struct Desk {
     pub chrome: Chrome,
     /// The bar was pressed, and the window follows the mouse as soon as it moves.
     is_moving: bool,
-    recent: Vec<Recent>,
+    /// Nothing until the projects are read.
+    recent: Option<Vec<Recent>>,
     /// Their folders, as they are in `desktop.json`.
     remembered: Vec<String>,
+    /// Whether the projects at the icon follow those of this data folder.
+    offers_recent: bool,
+    pub system: System,
     /// What is dragged over the window, and is not dropped yet.
     dropping: Option<(Landing, Vec<PathBuf>)>,
     /// Copied pictures, until the app is closed.
@@ -206,6 +212,8 @@ pub struct Start {
     pub memory: Memory,
     pub problem: Option<MemoryProblem>,
     pub system_language: Option<String>,
+    /// Whether the projects at the icon follow those of the data folder.
+    pub offers_recent: bool,
 }
 
 impl Start {
@@ -215,6 +223,7 @@ impl Start {
             memory,
             problem,
             system_language: sys_locale::get_locale(),
+            offers_recent: true,
         }
     }
 
@@ -239,6 +248,7 @@ impl Desk {
             memory,
             problem,
             system_language,
+            offers_recent,
         } = start;
         let language = choose(memory.language.as_deref(), system_language.as_deref());
         let work = Work::start(data_dir, wake);
@@ -390,8 +400,10 @@ impl Desk {
             remember_frame: None,
             chrome: Chrome::own(),
             is_moving: false,
-            recent: Vec::new(),
+            recent: None,
             remembered: memory.recent,
+            offers_recent,
+            system: System::default(),
             dropping: None,
             pasted: None,
         };
@@ -711,17 +723,25 @@ impl Desk {
         }
     }
 
-    fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+    /// Ends what the shown place is busy with. False if the user is asked first.
+    fn leave_for(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.may_leave(Goal::Place(place), window, cx) {
-            return;
+            return false;
         }
         if self.state.place == Place::Outline && !matches!(place, Place::Shelf | Place::Model) {
             self.close_outlining();
         }
-        let had_list = self.state.shopping.is_some();
         if self.state.place == Place::Colour && !matches!(place, Place::Colour | Place::Mixing) {
             self.work.ask(Ask::Recipes(None));
         }
+        true
+    }
+
+    fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.leave_for(place, window, cx) {
+            return;
+        }
+        let had_list = self.state.shopping.is_some();
         self.state.go(place);
         if had_list {
             self.ask_list();
@@ -1224,6 +1244,12 @@ fn listen(window: &Window, cx: &mut Context<Desk>) {
     on(window, cx, |desk, open: &OpenProject, window, cx| {
         desk.open_recent(&open.folder, window, cx);
     });
+    on(window, cx, |desk, show: &ShowFolder, _, cx| {
+        desk.show_folder(&show.folder, cx);
+    });
+    on(window, cx, |desk, edit: &EditArea, window, cx| {
+        desk.outline(Some(&edit.area), window, cx);
+    });
     on(window, cx, |desk, _: &ShowProjects, window, cx| {
         desk.go(Place::Projects, window, cx)
     });
@@ -1263,10 +1289,14 @@ fn move_focus(cx: &mut App, to: fn(&mut Window, &mut App)) {
 
 fn open(
     data_dir: &Path,
+    is_usual: bool,
     recent: Option<usize>,
     cx: &mut App,
-) -> Task<gpui_kit::Result<WindowHandle<Root>>> {
+) -> Task<gpui_kit::Result<(AnyWindowHandle, Entity<Desk>)>> {
     let mut start = Start::read(data_dir);
+    // The icon of Windows keeps its list while the app is closed, and always starts with the usual
+    // folder.
+    start.offers_recent = is_usual || !cfg!(target_os = "windows");
     if let Some(index) = recent {
         start = start.with_recent(index);
     }
@@ -1283,8 +1313,8 @@ fn open(
         let _ = waker.unbounded_send(());
     });
     let data_dir = data_dir.to_owned();
-    cx.open_window(options, move |window, cx| {
-        let desk = cx.new(|cx| {
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        cx.new(|cx| {
             cx.observe_window_bounds(window, Desk::window_moved)
                 .detach();
             cx.spawn_in(window, async move |desk, cx| {
@@ -1296,14 +1326,18 @@ fn open(
             })
             .detach();
             Desk::new(&data_dir, start, wake, window, cx)
-        });
-        cx.new(|cx| Root::new(desk, window, cx))
+        })
     })
 }
 
 /// Shows the app until its window is closed, with the project at this place among those that the
-/// system offered. Call it on the main thread.
-pub fn run(data_dir: PathBuf, recent: Option<usize>) -> Result<(), Box<dyn std::error::Error>> {
+/// system offered. `is_usual` says whether the program also uses this folder when nothing else is
+/// said. Call it on the main thread.
+pub fn run(
+    data_dir: PathBuf,
+    is_usual: bool,
+    recent: Option<usize>,
+) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     if gpui_kit::guess_compositor() == "headless" {
         return Err("no screen was found: neither WAYLAND_DISPLAY nor DISPLAY is set".into());
@@ -1320,7 +1354,7 @@ pub fn run(data_dir: PathBuf, recent: Option<usize>) -> Result<(), Box<dyn std::
                 }
             })
             .detach();
-            let opened = open(&data_dir, recent, cx);
+            let opened = open(&data_dir, is_usual, recent, cx);
             cx.spawn(async move |cx| {
                 let opened = opened.await;
                 cx.update(|cx| match opened {

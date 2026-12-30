@@ -84,16 +84,21 @@ fn window_button(
         .child(look::icon(icon))
 }
 
+/// Name and picture of the button that changes the size of the window.
+pub fn size_button(is_maximised: bool) -> (&'static str, IconName) {
+    if is_maximised {
+        ("restore", IconName::WindowRestore)
+    } else {
+        ("maximise", IconName::WindowMaximize)
+    }
+}
+
 impl Desk {
     pub(crate) fn window_buttons(&self, window: &Window) -> Option<Div> {
         if self.chrome != Chrome::Windows {
             return None;
         }
-        let (size, size_icon) = if window.is_maximized() {
-            ("restore", IconName::WindowRestore)
-        } else {
-            ("maximise", IconName::WindowMaximize)
-        };
+        let (size, size_icon) = size_button(window.is_maximized());
         let text = |key: &str| self.words.get(key);
         let buttons = [
             window_button(
@@ -142,7 +147,7 @@ impl Desk {
         .on_mouse_move(cx.listener(|desk, event: &MouseMoveEvent, window, _| {
             let is_pressed = event.pressed_button == Some(MouseButton::Left);
             if std::mem::take(&mut desk.is_moving) && is_pressed {
-                window.start_window_move();
+                (desk.system.move_window)(window);
             }
         }))
     }

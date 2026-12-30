@@ -155,3 +155,41 @@ fn a_model_is_shown_and_turned_soon(cx: &mut TestAppContext) {
     assert!(first < Duration::from_secs(3));
     assert!(slowest[0] < Duration::from_millis(100) && slowest[1] < Duration::from_millis(300));
 }
+
+#[cfg_attr(debug_assertions, ignore = "measures a release build")]
+#[gpui_kit::test]
+fn files_and_copied_pictures_are_taken_at_once(cx: &mut TestAppContext) {
+    let knight = knight();
+    let detailed = image::RgbImage::from_fn(3840, 2160, |x, y| {
+        let wave = ((x * 7 + y * 3) % 97) as u8;
+        image::Rgb([40 + wave, 60 + (x / 40) as u8, 80 + (y / 40) as u8])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    let format = image::ImageFormat::Png;
+    detailed.write_to(&mut bytes, format).unwrap();
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+
+    let begin = Instant::now();
+    screen.drag_over(cx, &["render.png".into()]);
+    let message = begin.elapsed();
+    screen.sees(cx, &["Drop to start a new project"]);
+    screen.drag_away(cx);
+
+    let copied = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes.into_inner());
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&copied));
+    let key = if cfg!(target_os = "macos") {
+        "cmd-v"
+    } else {
+        "ctrl-v"
+    };
+    let begin = Instant::now();
+    screen.press(cx, key);
+    let answer = begin.elapsed();
+    screen.settle(cx);
+    let accepted = begin.elapsed();
+    screen.sees(cx, &["Pasted picture"]);
+    println!("message after {message:?}, answer after {answer:?}, accepted after {accepted:?}");
+    assert!(message < Duration::from_millis(100) && answer < Duration::from_millis(100));
+    assert!(accepted < Duration::from_secs(1));
+}

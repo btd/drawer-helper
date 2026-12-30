@@ -128,6 +128,11 @@ impl Stored {
         name.to_string_lossy().into_owned()
     }
 
+    /// The file with the plan. The pictures are beside it.
+    pub fn file(&self) -> PathBuf {
+        self.folder.join("project.json")
+    }
+
     pub fn check_revision(&self, revision: &str) -> Result<(), DataError> {
         if self.revision == revision.trim() {
             return Ok(());

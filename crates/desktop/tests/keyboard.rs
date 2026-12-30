@@ -612,3 +612,33 @@ fn a_model_is_turned_photographed_and_outlined(cx: &mut TestAppContext) {
     use_it(&screen, cx, "save-area", "enter");
     screen.wait_for(cx, "belt is added.");
 }
+
+#[gpui_kit::test]
+fn what_the_mouse_can_drop_has_a_button_or_a_key(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    let shown = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = shown.clone();
+    screen.desk.update(cx, |desk, _| {
+        desk.system.show_file = std::rc::Rc::new(move |_, _| count.set(count.get() + 1));
+    });
+    reach(&screen, cx, "new-project");
+    use_it(
+        &screen,
+        cx,
+        &format!("project-{}", stored.folder()),
+        "enter",
+    );
+    screen.settle(cx);
+    reach(&screen, cx, "add-picture");
+    use_it(&screen, cx, "edit-project", "enter");
+    reach(&screen, cx, "add-picture");
+    reach(&screen, cx, "from-model");
+    use_it(&screen, cx, "show-in-folder", "space");
+    assert_eq!(shown.get(), 1);
+    screen.press(cx, FIND);
+    use_it(&screen, cx, "refine", "enter");
+    reach(&screen, cx, "choose-photo");
+}
