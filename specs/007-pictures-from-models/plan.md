@@ -73,12 +73,19 @@ crates/
 │   ├── src/model.rs       # new: view, drawing, shape file, side names
 │   ├── src/outline.rs     # canvas from a shape; outlines from places
 │   ├── src/plan.rs        # pictures of models: input, no colour from them; `places` of an area
+│   ├── src/replan.rs      # the same for changed areas
+│   ├── src/render.rs      # four sides in one image
 │   ├── src/point.rs       # no colour at a point of a picture of a model
 │   ├── src/project.rs     # `model` of a picture
 │   ├── src/projects.rs    # shape file beside the picture
 │   └── tests/             # stl.rs, model.rs, shape.rs, performance.rs
 ├── desktop/
-│   ├── src/work.rs        # one thread that reads and draws the model
+│   ├── src/work.rs, src/work/model.rs   # one thread that reads and draws the model
+│   ├── src/work/sketch.rs               # outlining along the shape
+│   ├── src/drawing.rs, src/turning.rs   # dragging, wheel, keys
+│   ├── src/views/create.rs, src/views/settings.rs   # ways to a model; what a picture shows
+│   ├── src/state/step.rs, src/views/choose.rs, src/choosing.rs   # no colour from a model
+│   ├── src/words.rs
 │   ├── src/state/model.rs, src/views/model.rs
 │   ├── src/state/outline.rs, src/views/outline.rs   # colour required, lost shape
 │   └── texts/en.ftl, ru.ftl

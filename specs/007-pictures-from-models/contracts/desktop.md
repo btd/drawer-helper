@@ -13,6 +13,9 @@ Adds to the [contract of feature 006](../../006-projects-in-the-app/contracts/de
 
 "Back" and Escape lead to where Model was opened. Pictures already taken stay.
 
+When a folder has no STL files itself, but folders below it have, these are shown as buttons with their number of STL files. For other kinds only, or too much data, the message of the spec is shown, with "Choose
+folder" and "Choose files".
+
 ## Turning
 
 | Action | Mouse | Keyboard, model in focus |
@@ -31,12 +34,18 @@ Dragging over the whole width turns the model once around. It cannot turn over: 
 ## Parts
 
 One line per part: name, "Hide" or "Show", "Only this". The names are the file names without `.stl`. With "A colour for each part", the line has a sample of the colour, 24 points or higher. Pressing a part in the
-model does nothing; it only turns.
+model does nothing; it only turns. If the files seem to be for printing, one line above the parts says so.
 
 ## Taking a picture
 
-The picture is saved at once. It appears small beside the model with its name and "Undo". For a new project the first picture creates it; if the name is missing, the app
-says so at the name before the model is opened.
+The picture is saved at once. It appears small beside the model with its name. Only the newest has "Undo"; after it was used, or after another change of the project, none has. For a new project the first picture creates it; if the name is missing, the app
+says so at the name before the model is opened. "Undo" for this picture removes the project and stays in the model. If the view was taken before, the app says under which name.
+
+The view on screen has the proportions of the picture. Around it is only ground.
+
+## In the project settings
+
+Under a picture of a model: "From a 3D model: back, without cape", and below it the folder. It cannot be edited there.
 
 ## Outlining in a picture of a model
 

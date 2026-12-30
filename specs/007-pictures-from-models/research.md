@@ -18,7 +18,8 @@ without a measurement.
 - **While turning**: at most 700 pixels on the longer side, on every computer. The full size follows when the model rests. So even one thread stays within 0.1 seconds here.
 - **Same result everywhere**: where two surfaces lie at the same depth, the one that comes first in the files wins, so the number of threads does not matter.
 - **Light**: fixed to the viewer, from the upper left. Surfaces that face the wrong way are drawn like the others, so holes in a part do not look like gaps.
-- **Smooth edges**: the saved picture is drawn at twice its size and reduced **[choice]**.
+- **Smooth edges**: the saved picture is drawn at twice its size and reduced **[choice]**. Its longer side has 2400 pixels.
+- **Enlarged views** keep the proportions of the view at zoom 1, so the window does not matter and app and agent get the same picture **[choice]**.
 - **Alternatives**: `wgpu` would be faster on large models, but needs a graphics card for the agent too, gives slightly different pictures on each, and is a large dependency.
 
 ## 2. Reading STL
@@ -32,7 +33,10 @@ without a measurement.
 
 - **Decision**: of the six directions, the one that has the largest flat ground: surfaces that face down and lie on the lowest plane. If none has any, up is Z, as is usual for printing.
 - **Measured**: test model 5584 mm² for +Y, at most 99 mm² for every other direction. That is right; Z would have been wrong.
-- **Front**: with Y up, the side that Z points to; with Z up, the side that −Y points to. Right for the test model. For others the user corrects it with one press.
+- **Front**: with Z or −Z up, the side that −Y points to; otherwise the side that Z points to. Right for the test model. For others the user corrects it with one press.
+
+- **Files for printing**: recognised when, for more than half of all pairs of parts, the boxes around both share more than half of the smaller box. In the test model: 210 of 231 pairs in the files with supports, 18 of 231 in the
+  others **[measured]**. A model with fewer than three parts gets no hint.
 
 ## 4. A brush that follows the shape
 

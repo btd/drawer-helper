@@ -30,9 +30,9 @@ nothing. It is kept and removed together with its picture.
 | `files` | Optional. File names, if not all of the folder were chosen. At least one |
 | `hidden` | Optional. File names of hidden parts. Never all |
 | `up` | Required. `x`, `-x`, `y`, `-y`, `z` or `-z` |
-| `front` | Required. Degrees around the upright axis from the usual front, from 0 to below 360 |
+| `front` | Required. Degrees around the upright axis from the usual front, from 0 to below 360. Usual front: the side that −Y points to if Z or −Z is up, otherwise the side that Z points to |
 | `turn` | Required. `[around, above]` in degrees from the front. Around: from −180 to 180, positive shows the left side of the miniature. Above: from −90 to 90 |
-| `zoom` | Optional, from 1 to 20. Default 1: all shown parts fit |
+| `zoom` | Optional, from 1 to 20. Default 1: all shown parts fit, without empty borders. An enlarged view keeps the proportions of the view at zoom 1 |
 | `centre` | Optional. `[x, y]` in the view at zoom 1, as fractions. Default the middle |
 | `part_colours` | Optional. `true` if each part has its own colour |
 | `shape` | Required. SHA-256 of the shape file |
@@ -52,7 +52,7 @@ A program from before this feature calls a project with `model` damaged and chan
 | :---- | :---- |
 | `Model` | Parts with name, file names and triangles; files that could not be read, with the reason; up as found |
 | `View` | As `ModelView`, without `shape`. Checked once, for app and agent |
-| `Drawn` | Picture and shape for a `View` in a given size |
+| `Drawn` | Picture and shape for a `View` in a given size. A saved picture has 2400 pixels on its longer side |
 | `Canvas` | As in feature 006, or made from a shape. `Selection` does not know which |
 | `Places` | Only an input: strokes on and beside a detail. They become outlines, as a point becomes a colour. Never saved |
 
@@ -64,5 +64,5 @@ A program from before this feature calls a project with `model` damaged and chan
 
 | Value | Rules |
 | :---- | :---- |
-| Model | One at a time. Files, parts, view, pictures taken since it was opened. Released when the place is left |
-| New project from a model | The first picture creates the project, as "Create project" does |
+| Model | One at a time. Files, parts, view, pictures taken since it was opened, whether the project was created here. Released when the place is left |
+| New project from a model | The first picture creates the project, as "Create project" does. "Undo" deletes it again, only while it has this one picture, no areas, and nobody else has changed it |

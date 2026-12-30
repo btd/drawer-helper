@@ -23,7 +23,7 @@ Look at a 3D model from STL files. Saves nothing. Read-only.
 | `zoom`, `centre` | Optional. As in [data-model.md](../data-model.md) |
 | `part_colours` | Optional. `true`: a colour for each part. The text names the colour of each |
 
-**Result**: the parts with their names and all files with the same content; files that could not be read, with the reason; the up that was used; the view. **Image**: the view, at most
+**Result**: the parts with their names and all files with the same content; files that could not be read, with the reason; the up that was used; the view; a hint if these seem to be files for printing. **Image**: the view, at most
 1600 pixels. Without `side` and `turn`: front, left, back and right in one image, each named.
 
 | Error | Message contains |
@@ -36,13 +36,14 @@ Look at a 3D model from STL files. Saves nothing. Read-only.
 
 ## A picture from a model
 
-Where a picture is given with `label` and `file`, `model` may be given in place of `file`, with the inputs above. `side` or `turn` is required there.
+Where a picture is given with `label` and `file`, `model` may be given in place of `file`, with the inputs above except `project`. `side` or `turn` is required there. In a project that has a picture of a model, `folder` may be left out:
+then folder, files, hidden parts, up and front are taken from the newest one, and everything given wins.
 
 ```json
 { "name": "Vader", "pictures": [ { "label": "back", "model": { "folder": "/Users/me/models/vader/STL", "hide": ["DATA"], "side": "back" } } ] }
 ```
 
-In `project_save`, `project_update`, `project_replan` and `reference_plan`. The picture is the one that the app takes for the same view. **Errors**: those of `model_view`; `file` and `model` together, or neither.
+In `project_save`, `project_update`, `project_replan` and `reference_plan`. The picture is the one that the app takes for the same view. **Errors**: those of `model_view`; `file` and `model` together, or neither; no `folder` where the project has no picture of a model.
 
 ## An area by places
 
@@ -72,7 +73,7 @@ number of corners, and the image shows it. In `reference_plan`, `project_save` a
 | The same | A colour by `picture` and `at` is refused if the picture is one of a model |
 | `project_open` | For each picture of a model: side, folder, hidden parts |
 
-`recipe_find` takes files, not pictures of a project, so it cannot tell that a file shows a model. It stays as it is.
+`recipe_find` takes files, not pictures of a project, so it cannot tell that a file shows a model. It stays as it is. The skills tell the agent not to give it such a file.
 
 ## Parity
 
@@ -85,6 +86,6 @@ number of corners, and the image shows it. In `reference_plan`, `project_save` a
 | Take a picture, existing project | Model from "Add picture" | `project_update` | same files |
 | Outline a detail by its shape | Outline | `project_replan` with `places` | same outline |
 | Colour required | Outline | `project_replan` | both refuse, both accept with a paint |
-| Which side a picture shows | Name of the picture, project settings | `project_open` | same view |
+| Which folder, side and parts a picture shows | Project settings | `project_open` | same view |
 
 Tests as in feature 006: once through the functions of the app, once through the tool, on two copies, then the files are compared.

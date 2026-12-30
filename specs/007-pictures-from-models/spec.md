@@ -101,8 +101,8 @@ in the painted render.
 
 - **A folder has the same part more than once under different names**: it is shown once, and the list names all files.
 - **A file is not part of the miniature**, such as an advertisement: it is shown like every part. The user hides it.
-- **Files prepared for printing, with supports**: their parts lie on the printing plate and do not form a miniature. They are shown as they are. If parts lie inside each
-  other, the app says that these may be print files and that the folder may have others without supports.
+- **Files prepared for printing, with supports**: their parts lie on the printing plate and do not form a miniature. They are shown as they are. If most of
+  them lie in the same place, the app says that these may be print files and that the folder may have others without supports.
 - **A folder without STL files, but with others**, such as `.lys` or `.3mf`: the app says which kinds it found and that it reads only STL.
 - **A folder has STL files only in folders below it**: these folders are offered, and one is chosen.
 - **One file is damaged**: it is named, and the rest is shown.
@@ -155,7 +155,10 @@ choose it.
 1. The model, as large as the window allows. It starts from the front, complete, in light grey on a dark ground, lit from the upper left of the viewer.
 2. Under it: "Front", "Back", "Left", "Right", "Top", arrows to turn in steps, enlarging, "Take picture" as the main action.
 3. On the right: the parts with "Hide" and "Only this", "Show all", "A colour for each part", "Stand upright", "This is the front".
-4. After a picture was taken: a small copy of it with its name, and "Undo". The model stays where it is.
+4. After a picture was taken: a small copy of it with its name. The newest one has "Undo". The model stays where it is. If the picture had just created the project, "Undo" removes the
+   project again.
+
+**The pictures of a project**: in the project settings, a picture of a model says so, with the side and the hidden parts, also after it was renamed. The folder can be read there too.
 
 **Defaults**
 
@@ -186,7 +189,7 @@ choose it.
 | Turn, enlarge, stand upright, choose the front | The same tool: a named side or angles, what to show large, which way is up. Without these, it returns the four sides in one picture |
 | Hide parts, show only some, a colour for each part | The same tool |
 | Take a picture | Tools `project_save` and `project_update`. New: a picture may be a view of a model in place of a file |
-| Outline a detail by its shape | Tools `project_save` and `project_replan`, with a shape as today. New: the agent may give places on the detail, and gets the outline that the brush would give |
+| Outline a detail by its shape | Tools `project_save`, `project_replan` and `reference_plan`, with a shape as today. New: the agent may give places on the detail, and gets the outline that the brush would give |
 | Be asked for the colour of an area in a picture of a model | Tools `project_save`, `project_replan` and `reference_plan`. New: they refuse such an area without a colour, and say how to give it |
 | See which pictures come from a model, from which side, with which parts | Tool `project_open`. New: this information |
 
@@ -218,16 +221,19 @@ choose it.
 **Pictures**
 
 - **FR-014**: The user MUST be able to take any number of pictures of a model, for a new project and for an existing one.
-- **FR-015**: A picture MUST show what the screen shows, without its controls and without empty borders, and at least 2000 pixels on its longer side.
+- **FR-015**: A picture MUST show what the screen shows, without its controls and without empty borders, and at least 2000 pixels on its longer side. What an enlarged view shows MUST NOT depend on the size
+  of the window.
 - **FR-016**: A picture of a model MUST work like every other picture of a project: outlining, renaming, black and white, removing, undoing.
 - **FR-017**: A project MUST work completely without the files of the model. Only taking further pictures needs them.
-- **FR-018**: The project MUST remember where the model is, and for each picture the side and the parts shown. If the model is not there, the app MUST ask for its place.
+- **FR-018**: The project MUST remember where the model is, and for each picture the side and the parts shown. If the model is not there, the app MUST ask for its place. The user MUST be able to see
+  folder, side and hidden parts of each picture.
 - **FR-019**: In a picture of a model, the proposed outline MUST follow grooves, edges and the borders of nearer things, and MUST NOT follow light, shadow or the borders of files.
   Everything else about outlining, FR-005 to FR-012 of feature 006, MUST apply unchanged.
 
 **Colours**
 
-- **FR-020**: The app and the agent's tools MUST NOT plan recipes from the grey or the part colours of a picture of a model. They MUST ask for a colour from another picture or for a paint.
+- **FR-020**: The app and the agent's tools MUST NOT plan recipes from the grey or the part colours of a picture of a model in a project or a plan. They MUST ask for a colour from another picture or for a paint.
+  Not covered: a file given to the tool `recipe_find`, because a file does not say that it shows a model. The instructions for the agent MUST say not to do this.
 - **FR-021**: Where the user points at a colour, pictures of models MUST NOT be offered.
 
 **Both sides**
