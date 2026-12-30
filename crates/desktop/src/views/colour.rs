@@ -13,6 +13,7 @@ use crate::{
     choosing::MIX_OWN,
     colouring::{PAINT, PICTURE},
     drawing::Drawing,
+    icons::IconName,
     look,
     outlining::Files,
     state::{AnyColour, ColourProblem, is_unmixable, read_code, recipes_of},
@@ -82,7 +83,7 @@ impl Desk {
             .gap_5()
             .p_4()
             .max_w(px(WIDEST))
-            .child(look::big(self.words.get("colour-from-paint")))
+            .child(look::title(self.words.get("colour-from-paint")))
             .children(self.colour_told(any))
             .child(row().child(cancel))
             .child(self.paint_chooser(window, cx))
@@ -96,10 +97,10 @@ impl Desk {
         } else {
             "colour-from-picture"
         };
-        let picture = look::button(PICTURE, words.get(key), cx).on_click(
+        let picture = look::icon_button(PICTURE, IconName::Pipette, words.get(key), cx).on_click(
             cx.listener(|desk, _, window, cx| desk.choose_files(Files::Colour, window, cx)),
         );
-        let paint = look::button(PAINT, words.get("colour-from-paint"), cx)
+        let paint = look::icon_button(PAINT, IconName::Palette, words.get("colour-from-paint"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.pick_colour_paint(true, window, cx)));
         let how = has_picture.then(|| look::text(words.get("colour-point-how")));
         let label = words.get("colour-code");
@@ -125,7 +126,7 @@ impl Desk {
             .gap_5()
             .p_4()
             .children(self.no_paints(cx))
-            .child(look::big(words.get("which-colour")))
+            .child(look::title(words.get("which-colour")))
             .children(how)
             .child(ways)
             .children(self.colour_told(any))

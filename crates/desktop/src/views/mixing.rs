@@ -11,6 +11,7 @@ use super::{column, row, told, warning};
 use crate::{
     Desk,
     choosing::{ADD_TO_MIX, plus_id},
+    icons::IconName,
     look::{self, grey},
     state::{Limit, MixProblem, Mixing, Part, Unfit},
     words::Told,
@@ -188,7 +189,7 @@ impl Desk {
             .children(mixing.problem.as_ref().map(|p| self.mix_told(p)))
             .children(rows);
         if mixing.is_choosing {
-            let title = look::big(words.get("add-to-mix")).flex_1();
+            let title = look::title(words.get("add-to-mix")).flex_1();
             let cancel = (!mixing.parts.is_empty()).then(|| {
                 look::button("cancel", words.get("cancel"), cx)
                     .on_click(cx.listener(|desk, _, window, cx| desk.keep_mix(window, cx)))
@@ -198,7 +199,7 @@ impl Desk {
                 .child(row().gap_3().child(title).children(cancel))
                 .child(self.paint_chooser(window, cx));
         }
-        let add = look::button(ADD_TO_MIX, words.get("add-to-mix"), cx)
+        let add = look::icon_button(ADD_TO_MIX, IconName::Plus, words.get("add-to-mix"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.choose_mix_paint(window, cx)));
         let more = mix.map(|m| m.one_more.as_slice()).unwrap_or_default();
         let more = more.iter().map(|more| self.one_more(more, cx));

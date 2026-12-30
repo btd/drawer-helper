@@ -11,7 +11,9 @@ use paint_core::{
 
 use super::{column, row, shelf::capitalised, warning};
 use crate::{
-    CORRECT, Desk, look,
+    CORRECT, Desk,
+    icons::IconName,
+    look,
     state::{FormProblem, read_code},
     work::PaintId,
 };
@@ -20,7 +22,7 @@ impl Desk {
     pub(crate) fn paint_page(&self, paint: &ResolvedPaint, cx: &mut Context<Self>) -> Div {
         let id = PaintId::of(paint);
         let change = if paint.owned {
-            let remove = look::button("remove", self.words.get("remove"), cx);
+            let remove = look::icon_button("remove", IconName::Trash, self.words.get("remove"), cx);
             row().flex_wrap().gap_3().child(
                 remove.on_click(cx.listener(move |desk, _, _, cx| desk.own(id.clone(), false, cx))),
             )
@@ -36,7 +38,7 @@ impl Desk {
                 desk.start_refining(Some(own.clone()), window, cx);
             }),
         );
-        let correct = look::button(CORRECT, self.words.get("correct"), cx)
+        let correct = look::icon_button(CORRECT, IconName::Pencil, self.words.get("correct"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.correct_paint(window, cx)));
         column()
             .gap_4()
@@ -72,7 +74,7 @@ impl Desk {
                 cx,
             )
             .flex()
-            .child(look::framed().px_3().child(words.get("remove-place")))
+            .child(look::icon_face(IconName::Trash, words.get("remove-place")))
             .on_click(cx.listener(move |desk, _, _, cx| desk.remove_reading(photo.clone(), cx)));
             let about = column()
                 .flex_1()
@@ -95,14 +97,14 @@ impl Desk {
             .border_t_1()
             .border_color(look::grey(look::LINE));
         Some(
-            part.child(look::big(words.get("measurements")))
+            part.child(look::title(words.get("measurements")))
                 .children(by_hand)
                 .children(rows),
         )
     }
 
     fn close_side(&self, cx: &mut Context<Self>) -> Div {
-        let close = look::button("close-side", self.words.get("close"), cx)
+        let close = look::icon_button("close-side", IconName::X, self.words.get("close"), cx)
             .on_click(cx.listener(|desk, _, _, cx| desk.open_side(None, cx)));
         row().justify_end().child(close)
     }
@@ -153,7 +155,7 @@ impl Desk {
         if !paint.owned && !paint.mixable {
             return Some(part.child(look::text(words.get("not-mixable"))));
         }
-        let title = look::big(words.get("mix-or-buy"));
+        let title = look::title(words.get("mix-or-buy"));
         let content = match self.state.mix()? {
             Some(result) => self.mix(result),
             None => column().child(look::dim(words.get("loading"))),
@@ -228,7 +230,7 @@ impl Desk {
             .p_4()
             .child(
                 row()
-                    .child(look::big(words.get("new-paint")).flex_1())
+                    .child(look::title(words.get("new-paint")).flex_1())
                     .child(self.close_side(cx)),
             )
             .child(vendor)
@@ -271,7 +273,7 @@ impl Desk {
         column()
             .gap_1()
             .child(look::text(words.get("field-type")))
-            .child(row().flex_wrap().gap_1().children(types))
+            .child(row().child(look::choices(words.get("field-type"), types)))
     }
 
     pub(crate) fn correct_page(
@@ -316,7 +318,7 @@ impl Desk {
         column()
             .gap_4()
             .p_4()
-            .child(look::big(words.get("correct-paint")))
+            .child(look::title(words.get("correct-paint")))
             .child(look::paint_line(words, paint, None))
             .children(changed)
             .child(name)

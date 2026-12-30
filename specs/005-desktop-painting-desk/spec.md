@@ -210,7 +210,10 @@ exact sizes. Its shelf is the owner's real shelf; its projects are invented. Whe
 - The colour sample is the largest element of every paint and every step. It is a square with a dark and a light border on a middle grey tile,
   because dark surroundings make a colour look lighter.
 - Paint colours are the only strong colours on screen, apart from one blue for the current place and the keyboard focus.
-- Each view has at most one filled button, for its main action. Other buttons have a frame. All have a text; icons alone are not used for actions.
+- Each view has at most one filled button, for its main action. Other buttons have a frame. All have a text, and frequent ones an icon before it.
+  Only the arrows that turn a model are icons alone.
+- The values of one setting lie in one common, darker frame with the name of the setting, and the chosen one is raised in it. Something that is on or off has a
+  box that is ticked or empty. So neither looks like a button.
 - A state is never shown by colour alone.
 - Things that belong together are closer to each other than to the rest. Animations take at most 0.2 seconds, and are off when the system asks for reduced
   motion.

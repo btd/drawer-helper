@@ -60,7 +60,8 @@ impl Desk {
         let only = look::choice("list-only", label, !is_all, cx).on_click(
             cx.listener(move |desk, _, _, cx| desk.list_for(ListFor::Project(folder.clone()), cx)),
         );
-        Some(row().flex_wrap().gap_2().child(all).child(only))
+        let both = [all.into_any_element(), only.into_any_element()];
+        Some(look::named_choices(words.get("projects"), both))
     }
 
     fn wants(&self, list: &ProjectShopping) -> Div {
@@ -76,7 +77,7 @@ impl Desk {
                 .min_w(px(COLUMN))
                 .max_w_full()
                 .gap_3()
-                .child(look::big(self.words.get(key)))
+                .child(look::title(self.words.get(key)))
                 .children(wants)
         });
         div().flex().flex_wrap().gap_6().children(groups)

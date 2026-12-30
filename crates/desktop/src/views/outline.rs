@@ -12,6 +12,7 @@ use crate::{
     ADD_PICTURE, CANVAS, Desk, Shown,
     correcting::{KEEP_AREA, REMOVE_AREA},
     drawing::{Drawing, paint_corners, paint_mark, paint_outline},
+    icons::IconName,
     look,
     outlining::Files,
     state::{AreaColour, Choosing, OutlineProblem, Outlining, Tool},
@@ -128,15 +129,22 @@ impl Desk {
                 .on_click(cx.listener(move |desk, _, _, cx| desk.show_picture(&id, cx)))
         });
         let buttons: Vec<_> = buttons.collect();
-        let add = look::button(ADD_PICTURE, self.words.get("add-picture"), cx).on_click(
-            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)),
-        );
+        let add = look::icon_button(
+            ADD_PICTURE,
+            IconName::Plus,
+            self.words.get("add-picture"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)));
         row()
             .flex_none()
+            .w_full()
             .flex_wrap()
             .justify_center()
             .gap_2()
-            .children(buttons)
+            .children((!buttons.is_empty()).then(|| {
+                look::named_choices(self.words.get("picture-choice"), buttons).justify_center()
+            }))
             .child(add)
             .children(is_outlining.then(|| self.model_button(cx)))
     }
@@ -166,7 +174,7 @@ impl Desk {
         let open = self.state.open.as_ref();
         let last = open.and_then(|open| self.last_change(open, cx));
         let panel = column().gap_5().p_4().children(last);
-        let panel = panel.child(look::big(title));
+        let panel = panel.child(look::title(title));
         if own.saving.is_some() || own.wants_save {
             return panel.child(look::text(words.get("working-out")));
         }
@@ -199,9 +207,11 @@ impl Desk {
             .children(self.no_paints(cx))
             .child(save)
             .children((!is_new).then(|| {
-                let remove = look::button(REMOVE_AREA, words.get("remove-area"), cx).on_click(
-                    cx.listener(|desk, _, window, cx| desk.remove_area(false, window, cx)),
-                );
+                let remove =
+                    look::icon_button(REMOVE_AREA, IconName::Trash, words.get("remove-area"), cx)
+                        .on_click(
+                            cx.listener(|desk, _, window, cx| desk.remove_area(false, window, cx)),
+                        );
                 row().pt_4().child(remove)
             }))
     }
@@ -213,8 +223,13 @@ impl Desk {
         let steps = own.done().into_iter().map(|s| words.step(s));
         let steps = words.list(&steps.collect::<Vec<_>>());
         let args = [("area", area.into()), ("steps", steps.into())];
-        let remove = look::button("remove-anyway", words.get("remove-place"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.remove_area(true, window, cx)));
+        let remove = look::icon_button(
+            "remove-anyway",
+            IconName::Trash,
+            words.get("remove-place"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.remove_area(true, window, cx)));
         let keep = look::button(KEEP_AREA, words.get("keep-it"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.keep_area(window, cx)));
         warning(
@@ -242,7 +257,7 @@ impl Desk {
         column()
             .gap_2()
             .child(look::text(words.get("surface")))
-            .child(row().flex_wrap().gap_2().children(choices))
+            .child(row().child(look::choices(words.get("surface"), choices)))
     }
 
     /// Whether the area is painted with one paint that cannot be mixed.
@@ -282,15 +297,20 @@ impl Desk {
         column()
             .gap_2()
             .child(look::text(words.get("colours")))
-            .child(row().flex_wrap().gap_2().children(choices))
+            .child(row().child(look::choices(words.get("colours"), choices)))
     }
 
     /// Without paints there are no recipes.
     pub(super) fn no_paints(&self, cx: &mut Context<Self>) -> Option<Div> {
         let is_read = matches!(self.state.shelf.paints, Some(Ok(_)));
         (is_read && !self.state.has_paints()).then(|| {
-            let to_shelf = look::button("to-shelf", self.words.get("to-shelf"), cx)
-                .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)));
+            let to_shelf = look::icon_button(
+                "to-shelf",
+                IconName::Palette,
+                self.words.get("to-shelf"),
+                cx,
+            )
+            .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)));
             let text = look::text(self.words.get("empty-shelf-recipes"));
             warning(column().gap_2().child(text).child(row().child(to_shelf)))
         })
@@ -316,7 +336,7 @@ impl Desk {
         });
         let sheet = own.sheet();
         let undo = sheet.is_some_and(|s| s.can_undo()).then(|| {
-            look::button("undo-mark", words.get("undo"), cx)
+            look::icon_button("undo-mark", IconName::Undo2, words.get("undo"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.undo_mark(cx)))
         });
         let close = own.can_close().then(|| {
@@ -328,7 +348,7 @@ impl Desk {
         column()
             .gap_3()
             .child(look::text(words.get(how)))
-            .child(row().flex_wrap().gap_2().children(tools))
+            .child(look::named_choices(words.get("tool"), tools))
             .child(row().flex_wrap().gap_2().children(undo).children(close))
             .children(failed)
     }
@@ -345,17 +365,16 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> [AnyElement; 2] {
         let shown = own.picture.clone();
-        let picture = look::button("colour-from-picture", picture, cx).on_click(cx.listener(
-            move |desk, _, window, cx| {
+        let picture = look::icon_button("colour-from-picture", IconName::Pipette, picture, cx)
+            .on_click(cx.listener(move |desk, _, window, cx| {
                 let start = desk.colour_picture(Some(&shown)).unwrap_or_default();
                 desk.choose_colour(Some(Choosing::Point(start)), window, cx);
-            },
-        ));
-        let paint = look::button("colour-from-paint", paint, cx).on_click(cx.listener(
-            |desk, _, window, cx| {
+            }));
+        let paint = look::icon_button("colour-from-paint", IconName::Palette, paint, cx).on_click(
+            cx.listener(|desk, _, window, cx| {
                 desk.choose_colour(Some(Choosing::Paint), window, cx);
-            },
-        ));
+            }),
+        );
         [picture.into_any_element(), paint.into_any_element()]
     }
 
@@ -440,7 +459,7 @@ impl Desk {
         let problem = self.outline_problem(own);
         match choosing {
             Choosing::Point(_) => panel
-                .child(look::big(words.get("point-title")))
+                .child(look::title(words.get("point-title")))
                 .children(
                     self.outline_picture()
                         .map(|_| look::text(words.get("point-how"))),
@@ -448,7 +467,7 @@ impl Desk {
                 .children(problem)
                 .child(row().child(cancel)),
             Choosing::Paint => panel
-                .child(look::big(words.get("colour-from-paint")))
+                .child(look::title(words.get("colour-from-paint")))
                 .children(problem)
                 .child(row().child(cancel))
                 .child(self.paint_chooser(window, cx)),

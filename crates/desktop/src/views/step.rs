@@ -12,6 +12,7 @@ use super::{beside, column, row, told, warning};
 use crate::{
     Desk,
     choosing::{MIX_OWN, POINT},
+    icons::IconName,
     look,
     state::{Choosing, StepProblem, StepView, ready_recipes, waits_for_paint},
 };
@@ -100,7 +101,7 @@ impl Desk {
         } else {
             ("colour-from-paint", None)
         };
-        let panel = column().gap_5().p_4().child(look::big(words.get(title)));
+        let panel = column().gap_5().p_4().child(look::title(words.get(title)));
         if own.saving.is_some() {
             return panel.child(look::text(words.get("working-out")));
         }
@@ -215,13 +216,22 @@ impl Desk {
         if step.done {
             return column().child(look::text(words.get("step-is-done")));
         }
-        let point = look::button(POINT, words.get("colour-from-picture"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.point_for_step(window, cx)));
-        let paint = look::button("step-paint", words.get("colour-from-paint"), cx).on_click(
-            cx.listener(|desk, _, window, cx| {
-                desk.choose_step_colour(Some(Choosing::Paint), window, cx);
-            }),
-        );
+        let point = look::icon_button(
+            POINT,
+            IconName::Pipette,
+            words.get("colour-from-picture"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.point_for_step(window, cx)));
+        let paint = look::icon_button(
+            "step-paint",
+            IconName::Palette,
+            words.get("colour-from-paint"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| {
+            desk.choose_step_colour(Some(Choosing::Paint), window, cx);
+        }));
         column()
             .gap_2()
             .child(look::text(words.get("another-colour")))

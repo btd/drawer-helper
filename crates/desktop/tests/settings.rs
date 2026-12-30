@@ -71,7 +71,7 @@ fn a_project_is_renamed_finished_and_reopened(cx: &mut TestAppContext) {
     screen.settle(cx);
     assert!(saved(&knight).project.finished);
     assert!(screen.is_current(cx, "finish-project"));
-    screen.sees(cx, &["✓ Finished", "The project is finished."]);
+    screen.sees(cx, &["Finished", "The project is finished."]);
     undo(cx, &screen);
     assert_eq!(saved(&knight).project, before);
     for finished in [true, false] {

@@ -31,7 +31,8 @@ both leave open.
 | :---- | :---- |
 | Colour in recipes and on the page of a paint | 120 or higher |
 | Colour in lists and comparisons | 80 or higher |
-| Area, step, drops, name of a paint | Text of 26 or larger |
+| Area above its recipes, step, drops, name of a paint | Text of 26 or larger |
+| Names in the list of areas, name of the place, other headings | Text of 19 |
 | All other text | 16 or larger |
 | Control | 44 × 44 or larger |
 

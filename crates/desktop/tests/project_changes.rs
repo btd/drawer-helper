@@ -31,7 +31,7 @@ fn a_step_marked_by_the_agent_appears(cx: &mut TestAppContext) {
     let screen = open(cx, &knight, &stored);
     screen.click(cx, "area-1");
     mark(&knight, &stored, "armour");
-    soon(&screen, cx, "armour. ✓ Done");
+    soon(&screen, cx, "armour. Done");
     assert!(screen.is_current(cx, "area-1"));
     screen.sees_not(cx, &["was changed"]);
 }

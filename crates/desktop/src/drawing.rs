@@ -19,6 +19,7 @@ use paint_core::{
 
 use crate::{
     Desk,
+    icons::IconName,
     look::{self, grey},
 };
 
@@ -495,14 +496,14 @@ impl Desk {
                     on_press(desk, (at, Press::Click), window, cx);
                 }
             }));
-        let zooming = |key, larger, is_possible: bool| {
+        let zooming = |key, icon, larger, is_possible: bool| {
             is_possible.then(|| {
-                look::button(key, self.words.get(key), cx)
+                look::icon_button(key, icon, self.words.get(key), cx)
                     .on_click(cx.listener(move |desk, _, _, cx| desk.enlarge(larger, cx)))
             })
         };
-        let larger = zooming("larger", true, view.can_enlarge());
-        let smaller = zooming("smaller", false, view.can_reduce());
+        let larger = zooming("larger", IconName::ZoomIn, true, view.can_enlarge());
+        let smaller = zooming("smaller", IconName::ZoomOut, false, view.can_reduce());
         let buttons = div().flex().flex_none().justify_center().gap_2();
         div()
             .flex()

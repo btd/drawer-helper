@@ -80,9 +80,9 @@ fn marks_done_and_optional_steps(cx: &mut TestAppContext) {
     change(&knight, &stored, |p| p.areas[1].steps[0].optional = true);
     let screen = open(cx, &knight, &stored);
     let labels = screen.labels(cx);
-    let done = labels.iter().filter(|l| *l == "✓ Done").count();
+    let done = labels.iter().filter(|l| *l == "Done").count();
     assert_eq!(done, stored.project.areas[0].steps.len());
-    assert!(labels.iter().any(|l| l == "cloak. ✓ Done"));
+    assert!(labels.iter().any(|l| l == "cloak. Done"));
     screen.click(cx, "area-1");
     screen.sees(cx, &["Optional"]);
 }

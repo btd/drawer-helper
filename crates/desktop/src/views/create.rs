@@ -5,6 +5,7 @@ use gpui_kit::{Context, Div, ObjectFit, Window, div, img, prelude::*, px};
 use super::{column, row, told, warning};
 use crate::{
     Desk, Shown,
+    icons::IconName,
     look::{self, grey},
     outlining::Files,
     state::{Create, FileProblem, NameProblem, NewPicture},
@@ -67,9 +68,10 @@ impl Desk {
         let missing = create
             .needs_picture
             .then(|| warning(look::text(words.get("needs-picture"))));
-        let add = look::button("add-picture", words.get("add-picture"), cx).on_click(
-            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Create, window, cx)),
-        );
+        let add = look::icon_button("add-picture", IconName::Plus, words.get("add-picture"), cx)
+            .on_click(
+                cx.listener(|desk, _, window, cx| desk.choose_files(Files::Create, window, cx)),
+            );
         let failed = create.failed.as_ref();
         let failed = failed.map(|e| warning(told(words.data_error(e))));
         let page = column()
@@ -120,7 +122,10 @@ impl Desk {
         let label = self.words.with("remove-picture", args);
         let remove = look::control(format!("remove-picture-{index}"), label, cx)
             .flex()
-            .child(look::framed().px_3().child(self.words.get("remove-place")))
+            .child(look::icon_face(
+                IconName::Trash,
+                self.words.get("remove-place"),
+            ))
             .on_click(cx.listener(move |desk, _, _, cx| {
                 if let Some(create) = &mut desk.state.create {
                     create.remove(index);

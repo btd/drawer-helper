@@ -9,6 +9,7 @@ use paint_core::{
 use super::{column, row, told, warning};
 use crate::{
     Desk, Shown,
+    icons::IconName,
     keeping::{DELETE, KEEP, rename_id},
     look::{self, grey},
     outlining::Files,
@@ -120,9 +121,13 @@ impl Desk {
     fn project_pictures(&self, project: &Project, window: &Window, cx: &mut Context<Self>) -> Div {
         let pictures = project.pictures.iter();
         let pictures: Vec<_> = pictures.map(|p| self.own_picture(p, window, cx)).collect();
-        let add = look::button("add-picture", self.words.get("add-picture"), cx).on_click(
-            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)),
-        );
+        let add = look::icon_button(
+            "add-picture",
+            IconName::Plus,
+            self.words.get("add-picture"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)));
         column()
             .gap_4()
             .child(look::text(self.words.get("pictures")))
@@ -179,7 +184,7 @@ impl Desk {
             .child(self.picture_title(own, window, cx))
             .children(own.model.as_ref().map(|m| self.about_view(m)))
             .children(problem)
-            .child(row().flex_wrap().gap_2().children(kinds))
+            .child(look::named_choices(words.get("kind"), kinds))
             .children(refused);
         let frame = div()
             .flex_none()
@@ -228,13 +233,13 @@ impl Desk {
             cx,
         )
         .flex()
-        .child(look::framed().px_3().child(words.get("rename")))
+        .child(look::icon_face(IconName::Pencil, words.get("rename")))
         .on_click(cx.listener(move |desk, _, window, cx| desk.rename_picture(&id, window, cx)));
         let picture = own.clone();
         let id = format!("remove-picture-{}", own.label);
         let remove = look::control(id, words.with("remove-picture", args()), cx)
             .flex()
-            .child(look::framed().px_3().child(words.get("remove-place")))
+            .child(look::icon_face(IconName::Trash, words.get("remove-place")))
             .on_click(cx.listener(move |desk, _, _, cx| desk.remove_picture(&picture, cx)));
         column()
             .gap_1()
@@ -251,16 +256,18 @@ impl Desk {
         } else {
             "mark-finished"
         };
-        let finish = look::choice("finish-project", words.get(key), is_finished, cx)
+        let finish = look::toggle("finish-project", words.get(key), is_finished, cx)
             .on_click(cx.listener(move |desk, _, _, cx| desk.finish_project(!is_finished, cx)));
         let part = column()
             .gap_4()
             .child(look::dim(words.get("finished-how")))
             .child(row().child(finish));
         if !self.state.keeping.asks_delete {
-            let delete = look::button(DELETE, words.get("delete-project"), cx).on_click(
-                cx.listener(|desk, _, window, cx| desk.delete_project(false, window, cx)),
-            );
+            let delete =
+                look::icon_button(DELETE, IconName::Trash, words.get("delete-project"), cx)
+                    .on_click(
+                        cx.listener(|desk, _, window, cx| desk.delete_project(false, window, cx)),
+                    );
             return part.child(row().pt_4().child(delete));
         }
         let steps = project.areas.iter().flat_map(|a| &a.steps);
@@ -269,7 +276,7 @@ impl Desk {
             ("done", steps.filter(|s| s.done).count().into()),
             ("pictures", project.pictures.len().into()),
         ];
-        let delete = look::button("delete-anyway", words.get("delete"), cx)
+        let delete = look::icon_button("delete-anyway", IconName::Trash, words.get("delete"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.delete_project(true, window, cx)));
         let keep = look::button(KEEP, words.get("keep-it"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.keep_project(window, cx)));

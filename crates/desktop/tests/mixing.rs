@@ -115,7 +115,7 @@ fn a_ready_recipe_is_chosen_and_the_former_stays(cx: &mut TestAppContext) {
     let screen = open_armour(cx, &knight);
     screen.sees(
         cx,
-        &["‹ armour", "Base", "Recipes from your paints", "In use"],
+        &["armour", "Base", "Recipes from your paints", "In use"],
     );
     let before = base_of(&knight, "armour");
     let (used, others) = cx.read(|cx| {
@@ -271,10 +271,7 @@ fn a_mix_is_put_together_and_used(cx: &mut TestAppContext) {
     let before = base_of(&knight, "armour");
     screen.reach_and_press(cx, "mix-own");
     assert_eq!(place(&screen, cx), Place::Mixing);
-    screen.sees(
-        cx,
-        &["‹ Base", "Mix it yourself: Base", "Your mix", "Wanted"],
-    );
+    screen.sees(cx, &["Base", "Mix it yourself: Base", "Your mix", "Wanted"]);
     assert_eq!(
         mix(&screen, cx),
         recipe(&before),

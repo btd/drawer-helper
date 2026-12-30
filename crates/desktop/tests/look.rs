@@ -17,7 +17,7 @@ fn contrast(a: u32, b: u32) -> f64 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-const SURFACES: [u32; 3] = [GROUND, PANEL, RAISED];
+const SURFACES: [u32; 4] = [GROUND, PANEL, RAISED, EDGE_DARK];
 
 #[test]
 fn text_is_readable_on_every_surface() {
@@ -60,7 +60,9 @@ fn everything_but_the_accent_is_grey() {
 #[test]
 fn sizes_are_those_of_the_contract() {
     const {
-        assert!(SMALL_TEXT >= 16.0 && BIG_TEXT >= 26.0 && CONTROL >= 44.0);
+        assert!(
+            SMALL_TEXT >= 16.0 && TITLE_TEXT > SMALL_TEXT && BIG_TEXT >= 26.0 && CONTROL >= 44.0
+        );
         assert!(SAMPLE_BIG >= 120.0 && SAMPLE_SMALL >= 80.0);
         assert!(BRUSH == 16.0);
     }

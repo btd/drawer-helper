@@ -4,6 +4,7 @@ use gpui_kit::{Context, Div, Window, div, prelude::*, px};
 
 use crate::{
     Desk,
+    icons::IconName,
     look::{self, grey},
     state::{Notice, Place},
     words::{LANGUAGES, Told},
@@ -94,7 +95,7 @@ impl Desk {
                 Place::Shopping => self.words.get("shopping-list"),
             };
             let label = self.words.with("back-to", [("place", name.into())]);
-            look::button("back", label, cx)
+            look::icon_button("back", IconName::ChevronLeft, label, cx)
                 .on_click(cx.listener(move |desk, _, window, cx| desk.go(place, window, cx)))
         });
         let name = match self.state.place {
@@ -125,16 +126,21 @@ impl Desk {
         ) && !self.state.is_free_mix();
         let has_list = matches!(self.state.place, Place::Projects | Place::Project);
         let list = has_list.then(|| {
-            look::button("shopping-list", self.words.get("shopping-list"), cx)
-                .on_click(cx.listener(|desk, _, window, cx| desk.open_shopping(window, cx)))
+            look::icon_button(
+                "shopping-list",
+                IconName::ShoppingCart,
+                self.words.get("shopping-list"),
+                cx,
+            )
+            .on_click(cx.listener(|desk, _, window, cx| desk.open_shopping(window, cx)))
         });
         let can_edit = self.state.place == Place::Project && self.stored().is_some();
         let edit = can_edit.then(|| {
-            look::button("edit-project", self.words.get("edit"), cx)
+            look::icon_button("edit-project", IconName::Pencil, self.words.get("edit"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_settings(window, cx)))
         });
         let shelf = has_shelf.then(|| {
-            look::button("shelf", self.words.get("shelf"), cx)
+            look::icon_button("shelf", IconName::Palette, self.words.get("shelf"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)))
         });
         row()
@@ -148,7 +154,7 @@ impl Desk {
             .border_b_1()
             .border_color(grey(look::LINE))
             .children(back)
-            .child(look::big(name).flex_1().min_w(px(NAME)))
+            .child(look::title(name).flex_1().min_w(px(NAME)))
             .children(list)
             .children(edit)
             .children(shelf)
@@ -159,7 +165,12 @@ impl Desk {
         let notices = self.state.notices.iter().enumerate();
         notices
             .map(|(index, notice)| {
-                let close = look::button(format!("close-{index}"), self.words.get("close"), cx);
+                let close = look::icon_button(
+                    format!("close-{index}"),
+                    IconName::X,
+                    self.words.get("close"),
+                    cx,
+                );
                 row()
                     .flex_none()
                     .gap_3()
@@ -228,11 +239,7 @@ impl Desk {
             )
         });
         let buttons: Vec<_> = buttons.collect();
-        row()
-            .flex_wrap()
-            .gap_2()
-            .child(look::dim(self.words.get("language")))
-            .children(buttons)
+        look::named_choices(self.words.get("language"), buttons)
     }
 
     pub(crate) fn reminder(&self) -> Div {

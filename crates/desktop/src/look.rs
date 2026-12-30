@@ -14,7 +14,7 @@ use gpui_kit::{
     },
     div, point,
     prelude::*,
-    px, rgb,
+    px, rgb, svg,
 };
 use paint_core::{
     advice::Recipe,
@@ -22,7 +22,7 @@ use paint_core::{
     colour::{Lab, screen_hex},
 };
 
-use crate::words::Words;
+use crate::{icons::IconName, words::Words};
 
 pub const GROUND: u32 = 0x1b1b1b;
 pub const PANEL: u32 = 0x232323;
@@ -41,7 +41,11 @@ pub const EDGE_DARK: u32 = 0x111111;
 pub const EDGE_LIGHT: u32 = 0xffffff;
 
 pub const SMALL_TEXT: f32 = 16.0;
+/// Names of places and areas, and headings: read close to the screen.
+pub const TITLE_TEXT: f32 = 19.0;
+/// What is read while painting, from an arm's length.
 pub const BIG_TEXT: f32 = 26.0;
+const ICON: f32 = 18.0;
 pub const CONTROL: f32 = 44.0;
 /// Width of the number of drops, so that the names of all paints of a mix start in one line.
 const DROPS: f32 = 64.0;
@@ -161,6 +165,13 @@ pub fn big(content: impl Into<SharedString>) -> impl IntoElement + Styled {
         .font_weight(FontWeight::SEMIBOLD)
 }
 
+pub fn title(content: impl Into<SharedString>) -> impl IntoElement + Styled {
+    text(content)
+        .text_size(px(TITLE_TEXT))
+        .line_height(px(TITLE_TEXT + 6.0))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
 pub fn dim(content: impl Into<SharedString>) -> impl IntoElement + Styled {
     text(content).text_color(grey(DIM))
 }
@@ -207,6 +218,37 @@ pub fn button<I: Into<SharedString>, L: Into<SharedString>>(
         .child(framed().px_3().child(label))
 }
 
+/// A button with a frame, an icon and a text.
+pub fn icon_button<I: Into<SharedString>, L: Into<SharedString>>(
+    id: I,
+    icon: IconName,
+    label: L,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L>
+{
+    let label = label.into();
+    control(id, label.clone(), cx)
+        .flex()
+        .child(icon_face(icon, label))
+}
+
+/// The face of a button with an icon and a text.
+pub fn icon_face(name: IconName, label: impl Into<SharedString>) -> Div {
+    framed()
+        .gap_2()
+        .px_3()
+        .child(icon(name))
+        .child(div().min_w_0().child(label.into()))
+}
+
+pub fn icon(name: IconName) -> impl IntoElement {
+    svg()
+        .flex_none()
+        .size(px(ICON))
+        .path(name.path())
+        .text_color(grey(TEXT))
+}
+
 /// The one button for what is most likely wanted. At most one per place.
 pub fn main_button<I: Into<SharedString>, L: Into<SharedString>>(
     id: I,
@@ -226,7 +268,45 @@ pub fn main_button<I: Into<SharedString>, L: Into<SharedString>>(
         .child(face.child(label))
 }
 
-/// One of several choices. The chosen one is marked by shape and colour.
+/// The values of one setting, in one common frame, so that they do not look like buttons.
+pub fn choices<E: IntoElement>(
+    label: impl Into<SharedString>,
+    values: impl IntoIterator<Item = E>,
+) -> Stateful<Div> {
+    let number = TEXTS.replace(TEXTS.get() + 1);
+    div()
+        .id(("choices", number))
+        .role(Role::RadioGroup)
+        .aria_label(label.into())
+        .flex()
+        .flex_wrap()
+        .min_w_0()
+        .max_w_full()
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(grey(FRAME))
+        .bg(grey(EDGE_DARK))
+        .children(values)
+}
+
+/// The values of one setting with its name in front.
+pub fn named_choices<E: IntoElement>(
+    label: impl Into<SharedString>,
+    values: impl IntoIterator<Item = E>,
+) -> Div {
+    let label = label.into();
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .min_w_0()
+        .max_w_full()
+        .gap_2()
+        .child(dim(label.clone()))
+        .child(choices(label, values))
+}
+
+/// One value inside `choices`. The chosen one is marked by shape and colour.
 pub fn choice<I: Into<SharedString>, L: Into<SharedString>>(
     id: I,
     label: L,
@@ -238,12 +318,38 @@ pub fn choice<I: Into<SharedString>, L: Into<SharedString>>(
     let face = framed()
         .gap_2()
         .px_3()
-        .when(is_chosen, |d| d.child(current_bar()))
-        .child(label.clone());
+        .map(|d| {
+            if is_chosen {
+                d.bg(grey(RAISED)).child(current_bar())
+            } else {
+                d.border_color(grey(FRAME).alpha(0.0))
+            }
+        })
+        .child(div().min_w_0().child(label.clone()));
     control(id, label, cx)
         .aria_selected(is_chosen)
-        .when(is_chosen, |d| d.bg(grey(RAISED)))
+        .max_w_full()
         .child(face)
+}
+
+/// Something that is on or off, with a box that is ticked or empty.
+pub fn toggle<I: Into<SharedString>, L: Into<SharedString>>(
+    id: I,
+    label: L,
+    is_on: bool,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L>
+{
+    let label = label.into();
+    let icon = if is_on {
+        IconName::SquareCheck
+    } else {
+        IconName::Square
+    };
+    control(id, label.clone(), cx)
+        .aria_selected(is_on)
+        .flex()
+        .child(icon_face(icon, label).when(is_on, |d| d.bg(grey(RAISED))))
 }
 
 /// A field for one line of text.

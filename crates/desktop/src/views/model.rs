@@ -6,6 +6,7 @@ use paint_core::{colour::Colour, message::ModelProblem, model::ModelView, stl::M
 use super::{column, row, split, told, warning};
 use crate::{
     Desk, Shown,
+    icons::IconName,
     look::{self, grey},
     state::{LARGER, ModelPlace, OpenProblem, OpenedModel, STEP, Stage, TakeProblem},
     turning::{MODEL, ModelFiles, SIDES},
@@ -130,37 +131,43 @@ impl Desk {
                 .on_click(cx.listener(move |desk, _, _, cx| desk.change_view(cx, |o| o.show(side))))
         });
         let turns = [
-            ("turn-left", "arrow-left", [-STEP, 0.0]),
-            ("turn-right", "arrow-right", [STEP, 0.0]),
-            ("turn-up", "arrow-up", [0.0, -STEP]),
-            ("turn-down", "arrow-down", [0.0, STEP]),
+            ("turn-left", IconName::ArrowLeft, [-STEP, 0.0]),
+            ("turn-right", IconName::ArrowRight, [STEP, 0.0]),
+            ("turn-up", IconName::ArrowUp, [0.0, -STEP]),
+            ("turn-down", IconName::ArrowDown, [0.0, STEP]),
         ];
         let turns = turns.map(|(key, arrow, by)| {
             look::control(key, words.get(key), cx)
                 .flex()
-                .child(look::framed().justify_center().child(words.get(arrow)))
+                .child(look::framed().justify_center().child(look::icon(arrow)))
                 .on_click(cx.listener(move |desk, _, _, cx| desk.change_view(cx, |o| o.turn(by))))
         });
-        let sizes = [("smaller", 1.0 / LARGER), ("larger", LARGER)];
-        let sizes = sizes.map(|(key, by)| {
-            look::button(key, words.get(key), cx).on_click(cx.listener(move |desk, _, _, cx| {
-                desk.change_view(cx, |o| o.enlarge(by, [0.5; 2]));
-            }))
-        });
-        let fit = (!opened.is_whole()).then(|| {
-            look::button("fit", words.get("fit"), cx).on_click(cx.listener(
-                |desk, _, window, cx| {
-                    desk.change_view(cx, OpenedModel::fit);
-                    look::focus_of(&MODEL.into(), cx).focus(window, cx);
+        let sizes = [
+            ("smaller", IconName::ZoomOut, 1.0 / LARGER),
+            ("larger", IconName::ZoomIn, LARGER),
+        ];
+        let sizes = sizes.map(|(key, icon, by)| {
+            look::icon_button(key, icon, words.get(key), cx).on_click(cx.listener(
+                move |desk, _, _, cx| {
+                    desk.change_view(cx, |o| o.enlarge(by, [0.5; 2]));
                 },
             ))
         });
+        let fit = (!opened.is_whole()).then(|| {
+            look::icon_button("fit", IconName::Maximize, words.get("fit"), cx).on_click(
+                cx.listener(|desk, _, window, cx| {
+                    desk.change_view(cx, OpenedModel::fit);
+                    look::focus_of(&MODEL.into(), cx).focus(window, cx);
+                }),
+            )
+        });
         row()
             .flex_none()
+            .w_full()
             .flex_wrap()
             .justify_center()
             .gap_2()
-            .children(sides)
+            .child(look::named_choices(words.get("side"), sides).justify_center())
             .child(row().gap_2().children(turns))
             .child(row().gap_2().children(sizes).children(fit))
     }
@@ -248,7 +255,7 @@ impl Desk {
                 _ => None,
             };
             let undo = (index == newest && can_undo).then(|| {
-                look::button("undo-picture", words.get("undo"), cx)
+                look::icon_button("undo-picture", IconName::Undo2, words.get("undo"), cx)
                     .on_click(cx.listener(|desk, _, window, cx| desk.take_back(window, cx)))
             });
             let frame = div().flex_none().size(px(TAKEN)).rounded(px(6.0));
@@ -341,12 +348,12 @@ impl Desk {
         }
         let args = [("shown", shown.into()), ("total", parts.len().into())];
         let title = words.with("model-parts", args);
-        let colours = look::choice("part-colours", words.get("part-colours"), has_colours, cx)
+        let colours = look::toggle("part-colours", words.get("part-colours"), has_colours, cx)
             .on_click(cx.listener(move |desk, _, _, cx| {
                 desk.change_view(cx, |o| o.view.part_colours = !has_colours);
             }));
         let all = (shown < parts.len()).then(|| {
-            look::button("show-all", words.get("show-all"), cx)
+            look::icon_button("show-all", IconName::Eye, words.get("show-all"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.change_view(cx, OpenedModel::show_all)))
         });
         column()
@@ -364,8 +371,13 @@ impl Desk {
 
     /// Leads to the place where pictures of a model are taken.
     pub(super) fn model_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        look::button("from-model", self.words.get("from-model"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.open_model(window, cx)))
+        look::icon_button(
+            "from-model",
+            IconName::Box,
+            self.words.get("from-model"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.open_model(window, cx)))
     }
 
     /// What a picture of a model shows.

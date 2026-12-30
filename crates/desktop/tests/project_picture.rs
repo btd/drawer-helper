@@ -138,3 +138,28 @@ fn a_missing_or_damaged_picture_is_explained_beside_the_recipe(cx: &mut TestAppC
     screen.click(cx, "area-3");
     screen.wait_until(cx, "damaged", |s, cx| says(s, cx, "changed or damaged"));
 }
+
+#[gpui_kit::test]
+fn many_pictures_stay_beside_the_areas_and_the_recipes(cx: &mut TestAppContext) {
+    let knight = knight();
+    let mut pictures = knight.front_and_back();
+    let front = fs::read(knight.file("front.png")).unwrap();
+    for number in 1..=10_u8 {
+        let file = knight.dir.path().join(format!("turntable-{number}.png"));
+        fs::write(&file, [front.as_slice(), &[number]].concat()).unwrap();
+        let label = format!("Turntable picture {number}");
+        let all = pictures.as_array_mut().unwrap();
+        all.push(json!({ "label": label, "file": file }));
+    }
+    let request = knight.request(pictures, json!([on("front", "cloak", CLOAK)]));
+    let stored = knight.save_as("Many", &request).unwrap();
+    let screen = open(cx, &knight, &stored);
+    screen.wait_for(cx, "front, with cloak outlined");
+    let space = screen.find(cx, "picture").bounds();
+    let labels = (1..=10).map(|n| format!("Turntable picture {n}"));
+    for label in labels.chain(["front".into(), "back".into()]) {
+        let button = screen.find(cx, &format!("picture-{label}")).bounds();
+        assert!(button.left() >= space.left(), "{label}: {button:?}");
+        assert!(button.right() <= space.right(), "{label}: {button:?}");
+    }
+}

@@ -18,7 +18,6 @@ use std::{
 use common::core::{cell, knight::Knight};
 use gpui_kit::{
     Entity, HeadlessAppContext, Pixels, Role, WindowHandle,
-    assets::Assets,
     component::Root,
     platform, px, size,
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
@@ -28,6 +27,8 @@ use paint_core::plan::Step;
 use paint_desktop::{
     Desk,
     drawing::Press,
+    icons::Icons,
+    look::CONTROL,
     prepare,
     state::{Choice, Choosing, Neutral, Place, Shade, Tool},
     work::{ListFor, PaintId},
@@ -55,7 +56,7 @@ impl Camera {
         let text = platform::current_platform(true).text_system();
         let mut cx = HeadlessAppContext::with_platform(
             text,
-            Arc::new(Assets),
+            Arc::new(Icons),
             platform::current_headless_renderer,
         );
         cx.update(prepare);
@@ -185,6 +186,8 @@ impl Faults {
             e.role() == Some(Role::Label) && (space - px(4.0)).abs() < px(1.0)
         };
         let last = elements.iter().filter(is_last);
+        // What is scrolled partly behind the top bar.
+        let bar = px(CONTROL + 16.0);
         let footer = last.map(|e| e.bounds().top()).fold(end, Pixels::min);
         for element in elements {
             let bounds = element.bounds();
@@ -204,7 +207,8 @@ impl Faults {
                 fault(format!("is only {small} points"));
             }
             // What is scrolled away has no pixels.
-            let is_hidden = bounds.top() < footer - px(5.0) && bounds.bottom() > footer - px(12.0)
+            let is_hidden = bounds.top() < bar && bounds.bottom() > bar + px(1.0)
+                || bounds.top() < footer - px(5.0) && bounds.bottom() > footer - px(12.0)
                 || bounds.bottom() > footer && bounds.bottom() < end - px(4.5)
                 || bounds.top() > footer;
             if is_hidden

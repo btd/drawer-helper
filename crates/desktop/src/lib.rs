@@ -13,7 +13,6 @@ use gpui_kit::component;
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Entity, Focusable as _, KeyBinding, Pixels, RenderImage,
     ScrollHandle, SharedString, Task, Window, WindowBounds, WindowHandle, WindowOptions, actions,
-    assets::Assets,
     component::{
         Root, Theme, ThemeMode,
         input::{InputEvent, InputState, TextareaState},
@@ -34,6 +33,7 @@ mod choosing;
 mod colouring;
 mod correcting;
 pub mod drawing;
+pub mod icons;
 mod keeping;
 pub mod look;
 pub mod memory;
@@ -1207,27 +1207,29 @@ pub fn run(data_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     }
     let failure = Arc::new(std::sync::Mutex::new(None));
     let report = failure.clone();
-    gpui_kit::application().with_assets(Assets).run(move |cx| {
-        prepare(cx);
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
-        let opened = open(&data_dir, cx);
-        cx.spawn(async move |cx| {
-            let opened = opened.await;
-            cx.update(|cx| match opened {
-                Ok(_) => cx.activate(true),
-                Err(problem) => {
-                    *report.lock().expect("used only here") = Some(problem.to_string());
+    gpui_kit::application()
+        .with_assets(icons::Icons)
+        .run(move |cx| {
+            prepare(cx);
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
                     cx.quit();
                 }
-            });
-        })
-        .detach();
-    });
+            })
+            .detach();
+            let opened = open(&data_dir, cx);
+            cx.spawn(async move |cx| {
+                let opened = opened.await;
+                cx.update(|cx| match opened {
+                    Ok(_) => cx.activate(true),
+                    Err(problem) => {
+                        *report.lock().expect("used only here") = Some(problem.to_string());
+                        cx.quit();
+                    }
+                });
+            })
+            .detach();
+        });
     let problem = failure.lock().expect("used only here").take();
     match problem {
         Some(problem) => Err(format!("the window could not be opened: {problem}").into()),

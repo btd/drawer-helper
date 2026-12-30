@@ -18,6 +18,7 @@ use super::{beside, column, row, told, warning};
 use crate::{
     Desk,
     drawing::{Drawing, paint_line, stroke},
+    icons::IconName,
     look::{self, grey},
     outlining::Files,
     refining::PHOTO,
@@ -182,7 +183,7 @@ impl Desk {
         column()
             .gap_4()
             .p_4()
-            .child(look::big(words.get("unsaved")))
+            .child(look::title(words.get("unsaved")))
             .children(buttons)
     }
 
@@ -207,7 +208,7 @@ impl Desk {
                 } else {
                     ("another-neutral", "another-neutral-how")
                 };
-                let title = look::big(words.get(title));
+                let title = look::title(words.get(title));
                 let cancel = (!is_first).then(|| row().child(self.rest_button("cancel", cx)));
                 panel
                     .child(title)
@@ -216,7 +217,7 @@ impl Desk {
                     .children(cancel)
             }
             Task::ChangeNeutral(_) => panel
-                .child(look::big(words.get("this-neutral")))
+                .child(look::title(words.get("this-neutral")))
                 .child(self.neutral_choices(photo, window, cx))
                 .child(
                     row()
@@ -240,9 +241,13 @@ impl Desk {
     }
 
     fn drop_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        look::button("remove-place", self.words.get("remove-place"), cx).on_click(
-            cx.listener(|desk, _, window, cx| desk.refine(window, cx, Refine::drop_place)),
+        look::icon_button(
+            "remove-place",
+            IconName::Trash,
+            self.words.get("remove-place"),
+            cx,
         )
+        .on_click(cx.listener(|desk, _, window, cx| desk.refine(window, cx, Refine::drop_place)))
     }
 
     fn refine_problem(&self, refine: &Refine, cx: &mut Context<Self>) -> Option<Div> {
@@ -342,7 +347,7 @@ impl Desk {
             .then(|| self.paint_field(photo.task != Task::Neutral, window, cx));
         column()
             .gap_3()
-            .child(column().gap_2().children(choices))
+            .child(look::choices(words.get("correct-light-how"), choices).flex_col())
             .children(guess)
             .children(paint)
     }
@@ -363,14 +368,18 @@ impl Desk {
             };
             warning(look::text(text))
         });
-        let add = look::button("add-neutral", words.get("another-neutral"), cx).on_click(
-            cx.listener(|desk, _, window, cx| {
-                desk.refine(window, cx, |refine| {
-                    refine.add_neutral();
-                    Next::Nothing
-                });
-            }),
-        );
+        let add = look::icon_button(
+            "add-neutral",
+            IconName::Plus,
+            words.get("another-neutral"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| {
+            desk.refine(window, cx, |refine| {
+                refine.add_neutral();
+                Next::Nothing
+            });
+        }));
         column()
             .gap_3()
             .child(look::text(words.with("light-corrected", args)))
@@ -392,7 +401,7 @@ impl Desk {
             (None, true) => words.get("click-paint"),
             (None, false) => words.get("click-next"),
         };
-        Some(look::big(text))
+        Some(look::title(text))
     }
 
     /// The question which paint is at a place.
@@ -426,7 +435,7 @@ impl Desk {
         let warnings = tile.warnings.iter();
         let warnings = warnings.map(|w| warning(look::text(words.tile_warning(*w))));
         let field = is_asked.then(|| self.paint_field(photo.task != Task::Neutral, window, cx));
-        part.child(look::big(words.get("which-paint")))
+        part.child(look::title(words.get("which-paint")))
             .child(look::sample(words, tile.colour, look::SAMPLE_BIG))
             .children(warnings)
             .children(field)
@@ -515,7 +524,7 @@ impl Desk {
         let middle = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
         let change = look::control(format!("change-{at}"), label, cx)
             .flex()
-            .child(look::framed().px_3().child(words.get("change")))
+            .child(look::icon_face(IconName::Pencil, words.get("change")))
             .on_click(cx.listener(move |desk, _, window, cx| desk.press_photo(middle, window, cx)));
         let about = column()
             .flex_1()

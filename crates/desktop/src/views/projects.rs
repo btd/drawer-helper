@@ -6,6 +6,7 @@ use paint_core::projects::Stored;
 use super::{column, row, told};
 use crate::{
     Desk, Shown,
+    icons::IconName,
     look::{self, grey},
     work::PictureSize,
 };
@@ -24,8 +25,13 @@ impl Desk {
                     card().child(told(problem))
                 });
                 let is_empty = list.projects.is_empty() && list.damaged.is_empty();
-                let to_shelf = look::button("to-shelf", self.words.get("to-shelf"), cx)
-                    .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)));
+                let to_shelf = look::icon_button(
+                    "to-shelf",
+                    IconName::Palette,
+                    self.words.get("to-shelf"),
+                    cx,
+                )
+                .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)));
                 let new = look::main_button("new-project", self.words.get("new-project"), cx)
                     .on_click(cx.listener(|desk, _, window, cx| desk.start_project(window, cx)));
                 let new = row().child(new);
@@ -38,7 +44,7 @@ impl Desk {
                 let cards: Vec<_> = cards.collect();
                 page.children(new)
                     .when(is_empty, |d| {
-                        d.child(look::big(self.words.get("no-projects")))
+                        d.child(look::title(self.words.get("no-projects")))
                             .child(look::text(self.words.get("no-projects-how")))
                             .children(new_first)
                             .child(row().child(to_shelf))
@@ -106,7 +112,7 @@ impl Desk {
                         column()
                             .flex_1()
                             .gap_1()
-                            .child(look::big(project.name.clone()))
+                            .child(look::title(project.name.clone()))
                             .child(look::dim(state)),
                     ),
             )

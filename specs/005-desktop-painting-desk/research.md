@@ -148,7 +148,8 @@ A photo that was never saved needs none.
 ## 11. Look
 
 - **Font**: that of the system, as in the test screen. It has Latin and Cyrillic on all three systems **[docs]**; other characters come from further system fonts.
-- **Sizes**: names of areas, steps and paints, and drops, are 26 points or larger. Capital letters are then about 18 points high: 5 mm on a 24 inch screen
-  with 1920 × 1080 pixels, or 17 arc minutes at 1 metre. 16 is a usual minimum for reading. Everything else is at least 16 points.
+- **Sizes**: what is read while painting (the area above its recipes, steps, paints and drops) is 26 points or larger. Capital letters are then about 18 points high: 5 mm on a 24 inch screen
+  with 1920 × 1080 pixels, or 17 arc minutes at 1 metre. 16 is a usual minimum for reading. The list of areas, the name of the place
+  and other headings are 19. Everything else is at least 16 points.
 - **Animations**: none, and GPUI's switch for reduced motion is on, so that the kit has none either.
 - **Contrast**: greys are named values. A test calculates all pairs that FR-042 names, and another reads them from pictures of the screens.

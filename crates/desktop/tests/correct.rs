@@ -139,7 +139,7 @@ fn steps_and_areas_are_marked(cx: &mut TestAppContext) {
     screen.settle(cx);
     assert!(screen.is_current(cx, "done-base"));
     assert_eq!(done(&knight, "cloak"), [Step::Base]);
-    screen.sees(cx, &["✓ Done", "Undo"]);
+    screen.sees(cx, &["Done", "Undo"]);
     screen.click(cx, "undo");
     screen.settle(cx);
     assert!(done(&knight, "cloak").is_empty());

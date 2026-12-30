@@ -17,6 +17,7 @@ use crate::{
     Desk, Shown,
     correcting::NOTE_BUTTON,
     drawing::{fitted, paint_outline},
+    icons::IconName,
     look::{self, grey},
     outlining::Files,
     state::{Open, Shade, Text, paints_of, waits_for_paint},
@@ -132,17 +133,20 @@ impl Desk {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(look::BIG_TEXT))
-                        .line_height(px(look::BIG_TEXT + 6.0))
+                        .text_size(px(look::TITLE_TEXT))
+                        .line_height(px(look::TITLE_TEXT + 6.0))
                         .child(area.name().to_owned()),
                 )
-                .children(done.map(|done| div().flex_none().child(done)))
+                .children(done.map(|done| {
+                    let mark = div().flex_none().flex().items_center().gap_1();
+                    mark.child(look::icon(IconName::Check)).child(done)
+                }))
                 .on_click(cx.listener(move |desk, _, window, cx| {
                     desk.choose_area(index, window, cx);
                 }))
         });
         let buttons: Vec<_> = buttons.collect();
-        let add = look::button("add-area", self.words.get("add-area"), cx)
+        let add = look::icon_button("add-area", IconName::Plus, self.words.get("add-area"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.outline(None, window, cx)));
         let list = div().flex().gap_1().p_2().children(buttons).child(add);
         let list = if is_narrow {
@@ -214,15 +218,22 @@ impl Desk {
             }
             Some(_) => middle(look::dim(self.words.get("loading")).into_any_element()),
         };
-        let add = look::button("add-picture", self.words.get("add-picture"), cx).on_click(
-            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)),
-        );
+        let add = look::icon_button(
+            "add-picture",
+            IconName::Plus,
+            self.words.get("add-picture"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)));
         let buttons = row()
             .flex_none()
+            .w_full()
             .flex_wrap()
             .justify_center()
             .gap_2()
-            .children(buttons)
+            .children((!buttons.is_empty()).then(|| {
+                look::named_choices(self.words.get("picture-choice"), buttons).justify_center()
+            }))
             .child(add);
         column()
             .items_center()
@@ -253,7 +264,7 @@ impl Desk {
             .into_iter()
             .filter(|(_, s)| has_areas || *s == Shade::Grey);
         let buttons = shades.map(|(key, shade)| {
-            look::choice(key, words.get(key), self.state.shade == shade, cx)
+            look::toggle(key, words.get(key), self.state.shade == shade, cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.choose_shade(shade, cx)))
         });
         let buttons: Vec<_> = buttons.collect();
@@ -356,9 +367,13 @@ impl Desk {
         });
         let steps: Vec<_> = steps.collect();
         let name = area.name.clone();
-        let edit = look::button("edit-area", self.words.get("edit-area"), cx).on_click(
-            cx.listener(move |desk, _, window, cx| desk.outline(Some(&name), window, cx)),
-        );
+        let edit = look::icon_button(
+            "edit-area",
+            IconName::Pencil,
+            self.words.get("edit-area"),
+            cx,
+        )
+        .on_click(cx.listener(move |desk, _, window, cx| desk.outline(Some(&name), window, cx)));
         let title = row().gap_3().child(look::big(area.name.clone()).flex_1());
         list.child(title.child(edit))
             .children(self.area_note(area, window, cx))
@@ -402,7 +417,7 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let name = area.name.clone();
-        look::button(NOTE_BUTTON, self.words.get(key), cx)
+        look::icon_button(NOTE_BUTTON, IconName::Pencil, self.words.get(key), cx)
             .on_click(cx.listener(move |desk, _, window, cx| desk.write_note(&name, window, cx)))
     }
 
@@ -414,7 +429,7 @@ impl Desk {
             let is_done = area.steps.iter().all(|s| s.done);
             let key = if is_done { "all-done" } else { "mark-all" };
             let name = area.name.clone();
-            look::choice("done-all", self.words.get(key), is_done, cx)
+            look::toggle("done-all", self.words.get(key), is_done, cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.mark(&name, None, !is_done, cx)))
         });
         let is_empty = note.is_none() && all.is_none();
@@ -451,7 +466,7 @@ impl Desk {
             self.words.changes(&last.did)
         };
         let undo = open.to_undo().map(|_| {
-            look::button("undo", self.words.get("undo"), cx)
+            look::icon_button("undo", IconName::Undo2, self.words.get("undo"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.undo_change(window, cx)))
         });
         Some(
@@ -474,7 +489,7 @@ impl Desk {
         let optional = step.optional.then(|| look::mark(words.get("optional")));
         let (name, own, is_done) = (area.name.clone(), step.step, step.done);
         let key = if is_done { "done" } else { "mark-done" };
-        let done = look::choice(done_id(own), words.get(key), is_done, cx)
+        let done = look::toggle(done_id(own), words.get(key), is_done, cx)
             .on_click(cx.listener(move |desk, _, _, cx| desk.mark(&name, Some(own), !is_done, cx)));
         let title = row()
             .gap_3()

@@ -6,6 +6,7 @@ use paint_core::catalogue::ResolvedPaint;
 use super::{column, row, told};
 use crate::{
     Desk,
+    icons::IconName,
     look::{self, grey},
     state::{Found, Said, Side},
     work::PaintId,
@@ -109,7 +110,7 @@ impl Desk {
             Said::Removed(..) | Said::ReadingsRemoved(_) | Said::Corrected(_)
         );
         let undo = can_undo.then(|| {
-            look::button("undo", words.get("undo"), cx)
+            look::icon_button("undo", IconName::Undo2, words.get("undo"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.undo(cx)))
         });
         let line = row()
@@ -132,7 +133,7 @@ impl Desk {
         let only = is_open.then(|| {
             let name = self.open_name();
             let label = self.words.with("only-for", [("project", name.into())]);
-            look::choice("only-for", label, self.state.shelf.only_project, cx).on_click(
+            look::toggle("only-for", label, self.state.shelf.only_project, cx).on_click(
                 cx.listener(|desk, _, _, cx| {
                     desk.state.shelf.only_project ^= true;
                     cx.notify();
@@ -170,17 +171,18 @@ impl Desk {
         let is_searching = !self.state.shelf.query.trim().is_empty();
         let has_match = !owned.is_empty() || !not_owned.is_empty();
         let nothing = (!has_match && is_searching).then(|| {
-            let clear = look::button("clear-search", words.get("clear-search"), cx)
-                .on_click(cx.listener(|desk, _, window, cx| desk.clear_search(window, cx)));
+            let clear =
+                look::icon_button("clear-search", IconName::X, words.get("clear-search"), cx)
+                    .on_click(cx.listener(|desk, _, window, cx| desk.clear_search(window, cx)));
             column()
                 .gap_3()
-                .child(look::big(words.get("no-matches")))
+                .child(look::title(words.get("no-matches")))
                 .child(row().flex_wrap().gap_3().child(clear))
         });
         let empty = (is_empty && !is_searching).then(|| {
             column()
                 .gap_2()
-                .child(look::big(words.get("empty-shelf")))
+                .child(look::title(words.get("empty-shelf")))
                 .child(look::text(words.get("empty-shelf-how")))
         });
         let mut groups = Vec::new();
@@ -199,7 +201,7 @@ impl Desk {
             groups.push(group.children(more));
         }
         let other = is_searching.then(|| {
-            let button = look::button("add-other", words.get("add-other"), cx)
+            let button = look::icon_button("add-other", IconName::Plus, words.get("add-other"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.describe_new(window, cx)));
             row().child(button)
         });
@@ -223,7 +225,7 @@ impl Desk {
             .flex()
             .items_baseline()
             .gap_3()
-            .child(look::big(name))
+            .child(look::title(name))
             .child(look::dim(count.to_string()));
         let mut grid = div().flex().flex_wrap().gap_3().children(cards);
         // The last row keeps the widths of the others.
@@ -254,7 +256,7 @@ impl Desk {
             look::control(format!("add-{key}"), label, cx)
                 .flex_none()
                 .flex()
-                .child(look::framed().px_3().child(self.words.get("add")))
+                .child(look::icon_face(IconName::Plus, self.words.get("add")))
                 .on_click(cx.listener(move |desk, _, window, cx| desk.add(&id, window, cx)))
         });
         let open = look::control(format!("paint-{key}"), label, cx)
