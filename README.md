@@ -167,4 +167,18 @@ the [app on Mac and Windows](specs/009-native-app/quickstart.md). `crates/core` 
 
 ## Licence
 
-[MIT](LICENSE). The font Noto Sans has its own licence, in `data/fonts/OFL.txt`.
+Everything in this repository is under the [MIT licence](LICENSE), except these parts, which others made:
+
+| Part | From | Licence |
+| :---- | :---- | :---- |
+| `data/catalogue/vallejo.json`: codes, names, ranges and types | [Paint Commons catalog](https://github.com/paintcommons/catalog) | CC0 1.0, no conditions. About a third of the paints came there from miniature-paints: MIT, as below |
+| `data/catalogue/vallejo.json`: colours | [miniature-paints](https://github.com/Arcturus5404/miniature-paints) by Rick Fleuren | [MIT](data/catalogue/LICENSE-miniature-paints) |
+| `data/fonts/NotoSans-Regular.ttf` | [Noto](https://github.com/notofonts/latin-greek-cyrillic) | [SIL Open Font License 1.1](data/fonts/OFL.txt) |
+| `crates/desktop/shaders/*.cso` | Compiled from GPUI, the window library of Zed | [Apache 2.0](crates/desktop/shaders/LICENSE-APACHE) |
+| `.specify` without `memory`, and `.claude/skills/speckit-*` | [Spec Kit](https://github.com/github/spec-kit) | [MIT](.specify/LICENSE-spec-kit) |
+
+The finished program also contains Rust libraries, each under its own licence. The window uses GPUI and gpui-kit (Apache 2.0)
+and the Lucide icons (ISC). `cargo metadata` lists the licence of every library.
+
+Your own paints, projects and pictures are not part of this repository. Vallejo and the names of its paints are trademarks
+of their owner. This project has no connection to it.
