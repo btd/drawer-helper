@@ -29,6 +29,7 @@ mod correct;
 mod create;
 mod draft;
 mod mixing;
+mod model;
 mod offers;
 mod outline;
 mod refine;
@@ -40,6 +41,7 @@ pub use correct::*;
 pub use create::*;
 pub use draft::*;
 pub use mixing::*;
+pub use model::*;
 pub use offers::offer_change;
 pub use outline::*;
 pub use refine::*;
@@ -53,6 +55,8 @@ pub enum Place {
     /// A new project.
     Create,
     Project,
+    /// A 3D model is turned, and pictures are taken of it.
+    Model,
     /// An area is outlined.
     Outline,
     /// Name, note and areas of the open project.
@@ -252,6 +256,8 @@ pub struct State {
     /// Any colour that is mixed without a project. Stays while the app runs.
     pub any: Option<AnyColour>,
     pub refine: Option<Refine>,
+    pub model: Option<ModelPlace>,
+    pub taking: Option<Taking>,
     pub notices: Vec<Notice>,
     /// Texts of the open project that are being changed.
     pub drafts: Vec<Draft>,
@@ -515,6 +521,7 @@ impl State {
     pub fn back(&self) -> Option<Place> {
         match self.place {
             Place::Projects => None,
+            Place::Model => Some(self.model.as_ref().map_or(Place::Projects, |m| m.from)),
             Place::Refine | Place::Colour => Some(Place::Shelf),
             Place::Mixing if self.is_free_mix() => Some(Place::Colour),
             Place::Settings | Place::Step => Some(Place::Project),
@@ -687,8 +694,20 @@ impl State {
     pub fn changed(&mut self, number: u64, outcome: Outcome<Box<Changed>>) -> Option<u64> {
         self.saving.remove(&number);
         let (is_outlining, finished) = self.outlining_saved(number, &outcome);
-        let is_own =
-            is_outlining || self.draft_saved(number, &outcome) || self.step_saved(number, &outcome);
+        let view = match &outcome {
+            Ok(changed) => {
+                let same = changed.did.iter().find_map(|did| match did {
+                    Did::SamePicture(same) => Some(same.kept_as.clone()),
+                    _ => None,
+                });
+                Ok((changed.loaded.stored.clone(), same))
+            }
+            Err(error) => Err(error.clone()),
+        };
+        let is_own = self.view_saved(number, view)
+            || is_outlining
+            || self.draft_saved(number, &outcome)
+            || self.step_saved(number, &outcome);
         self.notices
             .retain(|n| !matches!(n, Notice::ProjectNotSaved(_)));
         match outcome {
@@ -815,14 +834,14 @@ impl State {
         all.iter().map(|p| p.project.name.as_str())
     }
 
-    /// Returns the folder of the new project.
-    pub fn created(&mut self, number: u64, outcome: Outcome<String>) -> Option<String> {
+    /// Returns the new project.
+    pub fn created(&mut self, number: u64, outcome: Outcome<Arc<Stored>>) -> Option<Arc<Stored>> {
         let create = self.create.as_mut().filter(|c| c.saving == Some(number))?;
         create.saving = None;
         match outcome {
-            Ok(folder) => {
+            Ok(stored) => {
                 self.create = None;
-                Some(folder)
+                Some(stored)
             }
             Err(error) => {
                 create.failed = Some(error);
@@ -1106,7 +1125,8 @@ impl State {
         let was_shown = matches!(
             self.place,
             Place::Project | Place::Outline | Place::Settings
-        ) || self.needs_step();
+        ) || self.needs_step()
+            || (self.place == Place::Model && self.model.as_ref().is_some_and(|m| !m.is_new()));
         self.step = None;
         self.drafts.clear();
         self.outlined = None;

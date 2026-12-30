@@ -76,17 +76,17 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 1
 
-- [ ] T016 [P] [US1] Write tests in `crates/desktop/tests/work.rs`: a model is read and drawn away from the window; of several waiting turns only the last is drawn; coarse while turning, full when it rests; stopping while reading; a closed model is released
-- [ ] T017 [P] [US1] Write screen tests in `crates/desktop/tests/model.rs`: from "New project" and from "Add picture"; choosing a folder and choosing files; the named sides, arrows, enlarging, "Fit"; "Stand upright" and "This is the front"; taking pictures with names by side, a number for a used name; "Undo" only on the newest picture, and on the first one of a new project, also when the agent has changed the project since; the first picture creates the project; a missing name is said before the model opens; leaving without a picture saves nothing; the folder is known the second time, and asked for when it is gone; the states loading, partial and error of the spec; a folder with other kinds only, with STL files only in folders below, and too large; the same view taken twice; files changed since the last picture; the agent changing the project meanwhile; the picture the same in a small and a large window; side, hidden parts and folder in the project settings, also after renaming
-- [ ] T018 [P] [US1] Write parity tests in `crates/paint-helper/tests/parity.rs` for looking at a model, turning it, taking a picture for a new and for an existing project (SC-005), and which folder, side and parts a picture shows
+- [X] T016 [P] [US1] Write tests in `crates/desktop/tests/work.rs`: a model is read and drawn away from the window; of several waiting turns only the last is drawn; coarse while turning, full when it rests; stopping while reading; a closed model is released
+- [X] T017 [P] [US1] Write screen tests in `crates/desktop/tests/model.rs`: from "New project" and from "Add picture"; choosing a folder and choosing files; the named sides, arrows, enlarging, "Fit"; "Stand upright" and "This is the front"; taking pictures with names by side, a number for a used name; "Undo" only on the newest picture, and on the first one of a new project, also when the agent has changed the project since; the first picture creates the project; a missing name is said before the model opens; leaving without a picture saves nothing; the folder is known the second time, and asked for when it is gone; the states loading, partial and error of the spec; a folder with other kinds only, with STL files only in folders below, and too large; the same view taken twice; files changed since the last picture; the agent changing the project meanwhile; the picture the same in a small and a large window; side, hidden parts and folder in the project settings, also after renaming
+- [X] T018 [P] [US1] Write parity tests in `crates/paint-helper/tests/parity.rs` for looking at a model, turning it, taking a picture for a new and for an existing project (SC-005), and which folder, side and parts a picture shows
 
 ### Implementation for User Story 1
 
-- [ ] T019 [US1] Add a thread that reads and draws models in `crates/desktop/src/work/model.rs`, with its requests in `crates/desktop/src/work.rs`, following research.md section 8
-- [ ] T020 [US1] Implement the place in `crates/desktop/src/state/model.rs`, following `data-model.md`, "State of the app", "Model" and "New project from a model"
-- [ ] T021 [US1] Draw it in `crates/desktop/src/views/model.rs`, with dragging, wheel and keys in `crates/desktop/src/drawing.rs` and `crates/desktop/src/turning.rs`, following contracts/desktop.md, "Turning", "Taking a picture" and "Sizes" (FR-007 to FR-010)
-- [ ] T022 [US1] Lead to it from `crates/desktop/src/views/create.rs` and `crates/desktop/src/views/settings.rs`, following contracts/desktop.md, "Ways", with separate choices of folder and files, and show there what a picture of a model shows, following "In the project settings" (FR-018)
-- [ ] T023 [US1] Translate everything that can go wrong with a model, and the refusal of an area without a colour, in `crates/desktop/src/words.rs`
+- [X] T019 [US1] Add a thread that reads and draws models in `crates/desktop/src/work/model.rs`, with its requests in `crates/desktop/src/work.rs`, following research.md section 8
+- [X] T020 [US1] Implement the place in `crates/desktop/src/state/model.rs`, following `data-model.md`, "State of the app", "Model" and "New project from a model"
+- [X] T021 [US1] Draw it in `crates/desktop/src/views/model.rs`, with dragging, wheel and keys in `crates/desktop/src/drawing.rs` and `crates/desktop/src/turning.rs`, following contracts/desktop.md, "Turning", "Taking a picture" and "Sizes" (FR-007 to FR-010)
+- [X] T022 [US1] Lead to it from `crates/desktop/src/views/create.rs` and `crates/desktop/src/views/settings.rs`, following contracts/desktop.md, "Ways", with separate choices of folder and files, and show there what a picture of a model shows, following "In the project settings" (FR-018)
+- [X] T023 [US1] Translate everything that can go wrong with a model, and the refusal of an area without a colour, in `crates/desktop/src/words.rs`
 
 **Checkpoint**: usable. Areas in pictures of models are outlined with the present brush or by drawing, and need a paint or a colour from another picture.
 
@@ -125,13 +125,13 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 3
 
-- [ ] T033 [P] [US3] Write screen tests in `crates/desktop/tests/model.rs`: the list with file names, also for files with the same content; "Hide", "Show", "Only this", "Show all"; no picture while all are hidden; a colour for each part, with its sample in the list; hidden parts and upright position known when the model is opened again
-- [ ] T034 [P] [US3] Write parity tests in `crates/paint-helper/tests/parity.rs` for hiding, showing one part and part colours
+- [X] T033 [P] [US3] Write screen tests in `crates/desktop/tests/model.rs`: the list with file names, also for files with the same content; "Hide", "Show", "Only this", "Show all"; no picture while all are hidden; a colour for each part, with its sample in the list; hidden parts and upright position known when the model is opened again
+- [X] T034 [P] [US3] Write parity tests in `crates/paint-helper/tests/parity.rs` for hiding, showing one part and part colours
 
 ### Implementation for User Story 3
 
-- [ ] T035 [US3] Add the parts to `crates/desktop/src/state/model.rs` and `crates/desktop/src/views/model.rs`, following contracts/desktop.md, "Parts" (FR-012, FR-013)
-- [ ] T036 [US3] Say that files may be prepared for printing following research.md section 3, "Files for printing", in `crates/core/src/model.rs`, `crates/paint-helper/src/text/models.rs` and `crates/desktop/src/views/model.rs`, with tests in `crates/core/tests/model.rs`: true for the three tilted parts and for the test model's files with supports, false for the box in two files and for the test model (the test model ignored by default)
+- [X] T035 [US3] Add the parts to `crates/desktop/src/state/model.rs` and `crates/desktop/src/views/model.rs`, following contracts/desktop.md, "Parts" (FR-012, FR-013)
+- [X] T036 [US3] Say that files may be prepared for printing following research.md section 3, "Files for printing", in `crates/core/src/model.rs`, `crates/paint-helper/src/text/models.rs` and `crates/desktop/src/views/model.rs`, with tests in `crates/core/tests/model.rs`: true for the three tilted parts and for the test model's files with supports, false for the box in two files and for the test model (the test model ignored by default)
 
 **Checkpoint**: every place of a model can be shown.
 

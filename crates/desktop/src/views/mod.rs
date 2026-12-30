@@ -13,6 +13,7 @@ mod choose;
 mod colour;
 mod create;
 mod mixing;
+mod model;
 mod offers;
 mod outline;
 mod paint;
@@ -53,23 +54,25 @@ fn warning(content: impl IntoElement) -> Div {
 
 /// A picture to work in, and beside or below it what is asked.
 fn beside(picture: Div, panel: Div, window: &Window) -> Div {
+    split(picture, panel, 480.0, 0.42, window)
+}
+
+/// `width` is that of the panel. `height` is the share for the picture when it is above the panel.
+fn split(picture: Div, panel: Div, width: f32, height: f32, window: &Window) -> Div {
     const WIDE: f32 = 1100.0;
-    const PANEL: f32 = 480.0;
-    /// Share of the height for the picture when it is above the questions.
-    const PICTURE: f32 = 0.42;
     let space = window.viewport_size();
     let panel = panel.bg(grey(look::PANEL));
     let page = div().flex_1().min_h_0().flex();
     if f32::from(space.width) >= WIDE {
         let panel = panel
             .flex_none()
-            .w(px(PANEL))
+            .w(px(width))
             .h_full()
             .border_l_1()
             .border_color(grey(look::LINE));
         return page.child(picture.flex_1().h_full()).child(panel);
     }
-    let picture = picture.flex_none().h(space.height * PICTURE);
+    let picture = picture.flex_none().h(space.height * height);
     page.flex_col().child(picture).child(panel.flex_1())
 }
 
@@ -86,6 +89,7 @@ impl Desk {
                 Place::Colour => self.words.get("mix-colour"),
                 Place::Refine => self.words.get("refine-colours"),
                 Place::Create => self.words.get("new-project"),
+                Place::Model => self.words.get("model"),
                 Place::Settings => self.words.get("edit-project"),
                 Place::Shopping => self.words.get("shopping-list"),
             };
@@ -97,6 +101,7 @@ impl Desk {
             Place::Projects => self.words.get("projects"),
             Place::Project | Place::Outline => self.open_name(),
             Place::Create => self.words.get("new-project"),
+            Place::Model => self.words.get("model"),
             Place::Settings => self.words.get("edit-project"),
             Place::Shelf => self.words.get("shelf"),
             Place::Colour => self.words.get("mix-colour"),

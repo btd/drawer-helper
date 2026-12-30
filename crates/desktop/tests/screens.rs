@@ -3,6 +3,8 @@
 //! Each picture is checked: contrast, size of controls, and whether anything is cut off.
 
 mod common;
+#[path = "../../core/tests/models/mod.rs"]
+mod shapes;
 
 use std::{
     collections::HashMap,
@@ -219,15 +221,15 @@ impl Faults {
                 (y0 as u32..y1 as u32)
                     .flat_map(move |y| xs.clone().map(move |x| *picture.get_pixel(x, y)))
             };
-            if role == Some(Role::Label) || is_control {
+            // A picture that can be pressed has its own colours.
+            let is_picture = is_control && small > 200.0;
+            if role == Some(Role::Label) || is_control && !is_picture {
                 checked += 1;
                 let best = best_contrast(area(left, top, right, bottom));
                 if best < 4.5 {
                     fault(format!("has a contrast of {best:.1}"));
                 }
             }
-            // A picture that can be pressed has its own colours at the edge.
-            let is_picture = is_control && small > 200.0;
             if is_control && !is_picture {
                 // From the ring of the focus to the inside of the frame.
                 let middle = (top + bottom) / 2.0;
@@ -292,7 +294,12 @@ fn main() {
             .save(&data, "photo.jpeg");
     }
     let troubles = Troubles::new();
+    // One language only, so that several can be checked side by side.
+    let only = std::env::var("SCREENS_LANGUAGE").ok();
     for language in ["en", "ru", "en-XA"] {
+        if only.as_ref().is_some_and(|only| only != language) {
+            continue;
+        }
         for width in [480.0, 700.0, 1100.0, 1440.0] {
             troubles.show(&mut camera, language, width);
             let shot = camera.open(&data, language, width);
@@ -350,6 +357,7 @@ fn main() {
             choose(&mut camera, language, width);
             buy(&mut camera, language, width);
             mix_any(&mut camera, language, width);
+            model(&mut camera, language, width);
         }
     }
     outline_on_greys(&mut camera);
@@ -622,6 +630,45 @@ fn choose(camera: &mut Camera, language: &str, width: f32) {
 }
 
 /// Mixes any colour, and corrects a paint.
+/// Takes pictures of a model for a new project. `PAINT_HELPER_MODEL` may name the folder of one.
+fn model(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    let own = shapes::folder_with(&shapes::box_with_belt());
+    fs::write(own.path().join("broken.stl"), "nothing").unwrap();
+    let given = std::env::var_os("PAINT_HELPER_MODEL").map(PathBuf::from);
+    let folder = given.unwrap_or_else(|| own.path().to_owned());
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, Desk::start_project);
+    camera.update(&shot, |desk, window, cx| {
+        desk.name_project("Vader", window, cx)
+    });
+    camera.update(&shot, Desk::open_model);
+    let gone = folder.join("gone");
+    camera.update(&shot, |desk, _, cx| desk.read_model(gone, None, cx));
+    camera.save(&shot, &name("model-choice"));
+    camera.update(&shot, |desk, _, cx| desk.read_model(folder, None, cx));
+    camera.save(&shot, &name("model"));
+    camera.update(&shot, Desk::take_view);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, _, cx| {
+        desk.change_view(cx, |view| {
+            view.view.part_colours = true;
+            view.hide(0, true);
+            view.turn([30.0, 15.0]);
+            view.enlarge(1.5, [0.5, 0.5]);
+        });
+    });
+    camera.settle(&shot);
+    camera.update(&shot, Desk::take_view);
+    camera.settle(&shot);
+    camera.update(&shot, Desk::take_view);
+    camera.save(&shot, &name("model-taken"));
+    camera.update(&shot, Desk::go_back);
+    camera.save(&shot, &name("model-outline"));
+}
+
 fn mix_any(camera: &mut Camera, language: &str, width: f32) {
     let name = |what: &str| format!("{what}-{language}-{width}");
     let knight = common::knight();

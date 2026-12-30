@@ -1,4 +1,6 @@
 mod common;
+#[path = "../../core/tests/models/mod.rs"]
+mod shapes;
 
 use std::{
     fs,
@@ -14,14 +16,18 @@ use std::{
 use common::*;
 use paint_core::{
     edit::{Did, NoteInput, ProjectEdit},
-    message::Problem,
+    message::{ModelProblem, Problem},
+    model::View,
     plan::Step,
     project::{StepAt, StepRef},
     projects::{DataError, Stored},
+    stl::Model,
 };
 use paint_desktop::{
     memory::{MemoryFile, Remember},
-    work::{Ask, Change, Changed, Outcome, PictureSize, ProjectChange, Told, Touched, Work},
+    work::{
+        Ask, Change, Changed, ModelAsk, Outcome, PictureSize, ProjectChange, Told, Touched, Work,
+    },
 };
 use serde_json::json;
 
@@ -332,4 +338,143 @@ fn the_window_never_calls_the_core_itself() {
             assert!(!code.contains(call), "{call} in {}", file.display());
         }
     }
+}
+
+/// Opens this model, and returns it with a view of its front.
+fn open_model(work: &Work, number: u64, folder: &Path) -> (Arc<Model>, View) {
+    work.model(ModelAsk::Open {
+        number,
+        folder: folder.to_owned(),
+        files: None,
+    });
+    let mut read = Vec::new();
+    loop {
+        match next(work) {
+            Told::ModelRead(now, count, _) if now == number => read.push(count),
+            Told::ModelOpened(now, model) if now == number => {
+                let model = model.unwrap();
+                assert!(!read.is_empty() && read.is_sorted(), "{read:?}");
+                let view = View::new(folder.to_owned(), &model);
+                return (model, view);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn of_several_waiting_turns_only_the_last_is_drawn() {
+    let knight = knight();
+    let folder = shapes::folder_with(&shapes::cube_on_plate());
+    let (work, _) = begin(&data(&knight));
+    let (_, mut view) = open_model(&work, 1, folder.path());
+    let mut last = view.clone();
+    for step in 0..40 {
+        view.turn[0] = f64::from(step);
+        last = view.clone();
+        work.model(ModelAsk::Draw(view.clone()));
+    }
+    let mut drawn = Vec::new();
+    loop {
+        let Told::ModelDrawn(1, view, picture, is_sharp) = next(&work) else {
+            panic!("not drawn");
+        };
+        let side = picture.width().max(picture.height());
+        assert_eq!(is_sharp, side > 1000, "coarse while it turns, {side}");
+        drawn.push((view, is_sharp));
+        if is_sharp {
+            break;
+        }
+    }
+    assert!(drawn.len() < 20, "{} of 40 were drawn", drawn.len());
+    // The last one is drawn coarsely, and sharply as soon as the model rests.
+    let end = &drawn[drawn.len() - 2..];
+    assert_eq!(end, [(last.clone(), false), (last, true)]);
+    thread::sleep(Duration::from_millis(200));
+    assert!(work.next().is_none(), "it is drawn sharply only once");
+}
+
+#[test]
+fn a_view_is_taken_while_the_model_turns() {
+    let knight = knight();
+    let folder = shapes::folder_with(&shapes::cube_on_plate());
+    let (work, _) = begin(&data(&knight));
+    let (model, view) = open_model(&work, 1, folder.path());
+    let mut turned = view.clone();
+    turned.turn = [45.0, 0.0];
+    work.model(ModelAsk::Take(7, view.clone()));
+    work.model(ModelAsk::Draw(turned));
+    let drawn = loop {
+        match next(&work) {
+            Told::ViewTaken(number, drawn, small) => {
+                assert_eq!(number, 7);
+                assert!(small.width().max(small.height()) <= 480);
+                break drawn;
+            }
+            Told::ModelDrawn(..) => {}
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(drawn.picture.id, model.picture(&view).picture.id);
+}
+
+#[test]
+fn reading_stops_when_the_model_is_no_longer_wanted() {
+    let knight = knight();
+    let folder = shapes::folder_with(&shapes::cube_on_plate());
+    let (work, _) = begin(&data(&knight));
+    let open = |number| {
+        work.model(ModelAsk::Open {
+            number,
+            folder: folder.path().to_owned(),
+            files: None,
+        });
+    };
+    for number in 1..=5 {
+        open(number);
+    }
+    let mut finished = Vec::new();
+    while finished.last() != Some(&5) {
+        if let Told::ModelOpened(number, _) = next(&work) {
+            finished.push(number);
+        }
+    }
+    assert!(finished.len() < 5, "{finished:?}");
+    open(6);
+    work.model(ModelAsk::Close);
+    thread::sleep(Duration::from_millis(300));
+    while let Some(told) = work.next() {
+        assert!(!matches!(told, Told::ModelDrawn(..)), "{told:?}");
+    }
+}
+
+#[test]
+fn a_closed_model_is_released() {
+    let knight = knight();
+    let folder = shapes::folder_with(&shapes::cube_on_plate());
+    let (work, _) = begin(&data(&knight));
+    let (model, view) = open_model(&work, 1, folder.path());
+    let own = model;
+    let model = Arc::downgrade(&own);
+    drop(own);
+    assert!(model.upgrade().is_some());
+    work.model(ModelAsk::Close);
+    let start = Instant::now();
+    while model.upgrade().is_some() {
+        assert!(start.elapsed() < Duration::from_secs(8), "it is kept");
+        thread::sleep(Duration::from_millis(5));
+    }
+    work.model(ModelAsk::Draw(view));
+    thread::sleep(Duration::from_millis(100));
+    assert!(work.next().is_none());
+
+    work.model(ModelAsk::Open {
+        number: 2,
+        folder: folder.path().join("gone"),
+        files: None,
+    });
+    let Told::ModelOpened(2, Err(problem)) = next(&work) else {
+        panic!("not a problem");
+    };
+    assert!(matches!(problem, ModelProblem::Folder { .. }));
 }

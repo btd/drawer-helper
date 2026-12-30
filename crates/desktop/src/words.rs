@@ -9,12 +9,14 @@ use paint_core::{
     edit::Did,
     measure::TileWarning,
     message::{
-        AreaProblem, MeasureWarning, Missing, NoMatch, PictureProblem, Problem, ReadingProblem,
-        ReferenceProblem, TileProblem,
+        AreaProblem, MeasureWarning, Missing, ModelProblem, NoMatch, PictureProblem, Problem,
+        ReadingProblem, ReferenceProblem, StlProblem, TileProblem,
     },
+    model::Side,
     plan::Step,
     project::{Marked, ShelfChange},
     projects::DataError,
+    stl::{MOST_BYTES, MOST_TRIANGLES},
 };
 use unic_langid::LanguageIdentifier;
 
@@ -359,6 +361,96 @@ impl Words {
                 self.file("picture-no-shape", file, detail.as_deref())
             }
             PictureProblem::Skipped => self.get("picture-skipped").into(),
+        }
+    }
+
+    /// The name of a side of a model. A picture of it is called so.
+    pub fn side(&self, side: Side) -> String {
+        self.get(match side {
+            Side::Front => "side-front",
+            Side::FrontLeft => "side-front-left",
+            Side::Left => "side-left",
+            Side::BackLeft => "side-back-left",
+            Side::Back => "side-back",
+            Side::BackRight => "side-back-right",
+            Side::Right => "side-right",
+            Side::FrontRight => "side-front-right",
+            Side::Top => "side-top",
+            Side::Bottom => "side-bottom",
+        })
+    }
+
+    pub fn stl_problem(&self, problem: &StlProblem) -> Told {
+        let key = match problem {
+            StlProblem::NotOpened(detail) => {
+                return Told {
+                    text: self.get("stl-not-opened"),
+                    detail: Some(detail.clone()),
+                };
+            }
+            StlProblem::Empty => "stl-empty",
+            StlProblem::NotStl => "stl-other",
+            StlProblem::CutOff => "stl-cut-off",
+            StlProblem::NotNumbers => "stl-not-numbers",
+        };
+        self.get(key).into()
+    }
+
+    pub fn model_problem(&self, problem: &ModelProblem) -> Told {
+        let folder = |key: &str, folder: &str, detail: Option<String>| Told {
+            text: self.with(key, [("folder", folder.into())]),
+            detail,
+        };
+        match problem {
+            ModelProblem::Folder {
+                folder: name,
+                detail,
+                ..
+            } => folder("model-folder", name, Some(detail.clone())),
+            ModelProblem::NotFullPath(name) => folder("model-folder", name, None),
+            ModelProblem::NoStl {
+                folder: name,
+                kinds,
+                below,
+            } => {
+                let key = if below.is_empty() {
+                    "model-no-stl"
+                } else {
+                    "model-stl-below"
+                };
+                let kinds: Vec<_> = kinds.iter().map(|k| format!(".{k}")).collect();
+                let kinds = (!kinds.is_empty()).then(|| {
+                    let args = [("kinds", self.list(&kinds).into())];
+                    self.with("model-other-kinds", args)
+                });
+                folder(key, name, kinds)
+            }
+            ModelProblem::UnknownFile { file, .. } => self.file("model-file-gone", file, None),
+            ModelProblem::TooLarge { bytes, triangles } => {
+                let round = |value: f64| (value * 10.0).round() / 10.0;
+                let args = [
+                    ("size", round(*bytes as f64 / 1e9).into()),
+                    ("triangles", round(*triangles as f64 / 1e6).into()),
+                    ("most", (MOST_BYTES / 1_000_000_000).into()),
+                    ("mosttriangles", (MOST_TRIANGLES / 1_000_000).into()),
+                ];
+                self.with("model-too-large", args).into()
+            }
+            ModelProblem::NothingReadable(files) => {
+                let files = files.iter().map(|unread| {
+                    let about = self.stl_problem(&unread.problem);
+                    format!("{}: {}", unread.file, about.text)
+                });
+                Told {
+                    text: self.get("model-unreadable"),
+                    detail: Some(files.collect::<Vec<_>>().join(" ")),
+                }
+            }
+            ModelProblem::AllHidden => self.get("all-hidden").into(),
+            ModelProblem::UnknownPart { .. } | ModelProblem::Input(_) => Told {
+                text: self.get("request-refused"),
+                detail: Some(problem.to_string()),
+            },
         }
     }
 

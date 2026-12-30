@@ -75,7 +75,7 @@ pub struct Drawing {
     pub on_key: Option<Act<String>>,
 }
 
-fn size_of(image: &RenderImage) -> Size<Pixels> {
+pub(crate) fn size_of(image: &RenderImage) -> Size<Pixels> {
     let own = image.size(0);
     size(px(own.width.0 as f32), px(own.height.0 as f32))
 }

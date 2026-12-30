@@ -2,6 +2,8 @@
 #![cfg(feature = "desktop")]
 
 mod common;
+#[path = "../../core/tests/models/mod.rs"]
+mod shapes;
 
 use std::{
     collections::BTreeMap,
@@ -20,12 +22,14 @@ use paint_core::{
     edit::{PictureChange, ProjectEdit},
     measure::{Measurement, ReferenceInput, TileInput},
     mix::Compared,
+    model::{Drawn, Side, View as ModelView},
     photo::Area,
-    plan::{PictureInput, PictureKind, PlanStep, Step, Surface},
+    plan::{DrawnInput, PictureInput, PictureKind, PlanStep, Step, Surface},
     project::{Project, StepAt, View},
     projects::{ProjectWant, Stored},
     replan::{Replan, StepChange},
     shelf::{Details, NewPaint},
+    stl::Model,
 };
 use paint_desktop::{
     memory::Remember,
@@ -34,8 +38,8 @@ use paint_desktop::{
         State, Text, colour_at, colour_change, colour_of, offer_change, parts_of, recipe_change,
     },
     work::{
-        Ask, Change, Draft, ListFor, Loaded, NewProject, Opened, PaintId, Part, PictureSize,
-        ProjectChange, Sketch, Told, Touched, Want, Work,
+        Ask, Change, Draft, ListFor, Loaded, ModelAsk, NewProject, Opened, PaintId, Part,
+        PictureSize, ProjectChange, Sketch, Told, Touched, Want, Work,
     },
 };
 use serde_json::{Value, json};
@@ -368,9 +372,10 @@ async fn starting_a_project_is_the_same() {
     let new = NewProject {
         name: "Knight".into(),
         pictures,
+        ..Default::default()
     };
     let folder = app.ask(Ask::Create(1, new), |told| match told {
-        Told::Created(1, folder) => Some(folder.unwrap()),
+        Told::Created(1, stored) => Some(stored.unwrap().folder()),
         _ => None,
     });
     let theirs = json!({ "name": "Knight", "areas": [], "pictures": [
@@ -436,6 +441,127 @@ async fn starting_a_project_is_the_same() {
     let steps = |area: usize| now.project.areas[area].steps.len();
     assert_eq!([steps(2), steps(3)], [3, 1]);
     app.saved_the_same_as(&session);
+}
+
+impl App {
+    fn open_model(&self, folder: &Path) -> (Arc<Model>, ModelView) {
+        self.work.model(ModelAsk::Open {
+            number: 1,
+            folder: folder.to_owned(),
+            files: None,
+        });
+        let model = self.wait(|told| match told {
+            Told::ModelOpened(1, model) => Some(model.unwrap()),
+            _ => None,
+        });
+        let view = ModelView::new(folder.to_owned(), &model);
+        (model, view)
+    }
+
+    fn take(&self, view: &ModelView, label: &str) -> DrawnInput {
+        self.work.model(ModelAsk::Take(2, view.clone()));
+        let drawn: Drawn = self.wait(|told| match told {
+            Told::ViewTaken(2, drawn, _) => Some(*drawn),
+            _ => None,
+        });
+        DrawnInput {
+            label: label.into(),
+            kind: PictureKind::Reference,
+            drawn,
+        }
+    }
+
+    fn add_view(&self, now: &Arc<Stored>, view: &ModelView, label: &str) -> Arc<Stored> {
+        let edit = ProjectEdit {
+            add_drawn: vec![self.take(view, label)],
+            ..Default::default()
+        };
+        let change = ProjectChange {
+            seen: now.clone(),
+            touches: Vec::new(),
+            change: Change::Edit(Box::new(edit)),
+        };
+        self.change(change).stored
+    }
+}
+
+#[tokio::test]
+async fn pictures_from_a_model_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let app = App::beside(&session);
+    let model = shapes::folder_with(&shapes::box_with_belt());
+    let folder = model.path();
+
+    // Looking at it: the same parts, and the same position.
+    let (own, mut view) = app.open_model(folder);
+    let look = json!({ "model": { "folder": folder } });
+    let theirs = session.call("model_view", look).await;
+    let names: Vec<_> = own.parts.iter().map(|p| p.name.as_str()).collect();
+    let parts = theirs.data["parts"].as_array().unwrap();
+    let named: Vec<_> = parts.iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, named);
+    assert_eq!(theirs.data["for_printing"], own.for_printing);
+
+    // The first picture creates the project.
+    let new = NewProject {
+        name: "Vader".into(),
+        drawn: vec![app.take(&view, "front")],
+        ..Default::default()
+    };
+    let mut now = app.ask(Ask::Create(1, new), |told| match told {
+        Told::Created(1, stored) => Some(stored.unwrap()),
+        _ => None,
+    });
+    let input = json!({ "name": "Vader", "areas": [], "pictures": [
+        { "label": "front", "model": { "folder": folder, "side": "front" } },
+    ] });
+    let mut theirs = session.call("project_save", input).await;
+    app.saved_the_same_as(&session);
+
+    // Turned, with one part hidden, only one shown, a colour for each part, enlarged, put upright.
+    let hide = |view: &mut ModelView, name: &str| {
+        let part = own.parts.iter().position(|p| p.name == name).unwrap();
+        view.hide(&own, part, true);
+    };
+    let mut steps = Vec::new();
+    view.turn = Side::Back.turn();
+    hide(&mut view, "belt-1");
+    steps.push((view.clone(), json!({ "side": "back", "hide": ["belt-1"] })));
+    view.turn = [-20.0, 30.0];
+    hide(&mut view, "belt-2");
+    view.part_colours = true;
+    steps.push((
+        view.clone(),
+        json!({ "turn": [-20, 30], "only": ["body"], "part_colours": true }),
+    ));
+    view.hidden.clear();
+    view.part_colours = false;
+    (view.zoom, view.centre) = (2.0, [0.4, 0.5]);
+    view.up = serde_json::from_value(json!("y")).unwrap();
+    view.front = 90.0;
+    steps.push((
+        view.clone(),
+        json!({ "turn": [-20, 30], "hide": [], "zoom": 2, "centre": [0.4, 0.5], "up": "y",
+            "front": 90 }),
+    ));
+    for (number, (view, mut input)) in steps.into_iter().enumerate() {
+        let label = format!("view {number}");
+        now = app.add_view(&now, &view, &label);
+        input["folder"] = json!(folder);
+        let input = json!({ "project": "Vader", "revision": theirs.data["revision"],
+            "add_pictures": [{ "label": label, "model": input }] });
+        theirs = session.call("project_update", input).await;
+        app.saved_the_same_as(&session);
+    }
+
+    // What a picture shows.
+    let input = json!({ "project": "Vader" });
+    let opened = session.call("project_open", input).await;
+    let shown = now.project.pictures[1].model.as_ref().unwrap();
+    assert_eq!(shown.hidden_parts(), ["belt-1"]);
+    for text in [&shown.folder, "back", "belt-1"] {
+        assert!(opened.text.contains(text), "{}", opened.text);
+    }
 }
 
 /// Outlines the area anew where the app shows it.
@@ -966,9 +1092,10 @@ async fn a_project_goes_on_from_one_side_to_the_other() {
     let new = NewProject {
         name: "Knight".into(),
         pictures: vec![picture],
+        ..Default::default()
     };
     let folder = app.ask(Ask::Create(1, new), |told| match told {
-        Told::Created(1, folder) => Some(folder.unwrap()),
+        Told::Created(1, stored) => Some(stored.unwrap().folder()),
         _ => None,
     });
     let now = app.project(&folder).stored;

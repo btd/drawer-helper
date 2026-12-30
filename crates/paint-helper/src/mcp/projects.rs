@@ -557,6 +557,7 @@ fn update(
         rename: input.rename,
         finished: input.finished,
         add_pictures: input.add_pictures,
+        add_drawn: Vec::new(),
         change_pictures: input.change_pictures,
         remove_pictures: input.remove_pictures,
     };

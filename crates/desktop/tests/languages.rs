@@ -1,6 +1,8 @@
 //! The artificial test language shows texts that are not translated or do not fit.
 
 mod common;
+#[path = "../../core/tests/models/mod.rs"]
+mod shapes;
 
 use std::{
     fs,
@@ -151,6 +153,51 @@ fn starting_a_project_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.settle(cx);
         check(cx);
         screen.click(cx, "back");
+        check(cx);
+    }
+}
+
+/// Opens a model, takes pictures, and shows in the settings what they show.
+#[gpui_kit::test]
+fn a_model_is_translated_and_fits(cx: &mut TestAppContext) {
+    let folder = shapes::folder_with(&shapes::box_with_belt());
+    fs::write(folder.path().join("broken.stl"), "nothing").unwrap();
+    let above = tempfile::tempdir().unwrap();
+    fs::create_dir(above.path().join("parts")).unwrap();
+    shapes::write(&above.path().join("parts"), &shapes::for_printing());
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let knight = knight();
+        let mut own: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        own.extend(["body", "belt-1", "belt-2", "arm", "head", "Vader"].map(String::from));
+        own.extend([folder.path(), above.path()].map(|p| p.display().to_string()));
+        own.push(above.path().join("parts").display().to_string());
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
+        screen.settle(cx);
+        screen.click(cx, "new-project");
+        screen.input(cx, "Vader");
+        screen.reach_and_press(cx, "from-model");
+        check(cx);
+        screen.choose_files(cx, "choose-folder", &[above.path().to_owned()]);
+        check(cx);
+        screen.click(cx, "below-parts");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "other-files");
+        screen.choose_files(cx, "choose-folder", &[folder.path().to_owned()]);
+        check(cx);
+        screen.reach_and_press(cx, "hide-part-body");
+        screen.reach_and_press(cx, "part-colours");
+        screen.reach_and_press(cx, "larger");
+        screen.settle(cx);
+        check(cx);
+        for _ in 0..2 {
+            screen.reach_and_press(cx, "take-picture");
+            screen.settle(cx);
+            check(cx);
+        }
+        screen.reach_and_press(cx, "model-done");
+        screen.settle(cx);
         check(cx);
     }
 }

@@ -122,16 +122,22 @@ impl Create {
         if !is_ready || self.saving.is_some() {
             return None;
         }
+        Some(self.project(name))
+    }
+
+    /// With the pictures that were chosen so far.
+    pub fn project(&self, name: &str) -> NewProject {
         let pictures = self.pictures.iter().map(|p| PictureInput {
             label: p.label.clone(),
             file: Some(p.file.clone()),
             model: None,
             kind: PictureKind::Reference,
         });
-        Some(NewProject {
+        NewProject {
             name: name.trim().to_owned(),
             pictures: pictures.collect(),
-        })
+            drawn: Vec::new(),
+        }
     }
 }
 

@@ -91,6 +91,7 @@ fn everything(knight: &Knight) -> ProjectEdit {
             kind: Some(PictureKind::OwnModel),
         }],
         remove_pictures: Vec::new(),
+        add_drawn: Vec::new(),
     }
 }
 

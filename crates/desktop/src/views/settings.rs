@@ -128,7 +128,13 @@ impl Desk {
             .child(look::text(self.words.get("pictures")))
             .children(pictures)
             .children(self.picture_told())
-            .child(row().child(add))
+            .child(
+                row()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(add)
+                    .child(self.model_button(cx)),
+            )
     }
 
     fn own_picture(&self, own: &ProjectPicture, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -171,6 +177,7 @@ impl Desk {
             .flex_1()
             .gap_2()
             .child(self.picture_title(own, window, cx))
+            .children(own.model.as_ref().map(|m| self.about_view(m)))
             .children(problem)
             .child(row().flex_wrap().gap_2().children(kinds))
             .children(refused);

@@ -84,7 +84,13 @@ impl Desk {
                     .children(opening)
                     .children(problem)
                     .children(missing)
-                    .child(row().child(add)),
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(add)
+                            .child(self.model_button(cx)),
+                    ),
             )
             .children(failed)
             .child(self.create_button(create, cx));

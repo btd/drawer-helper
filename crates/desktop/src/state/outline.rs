@@ -111,6 +111,8 @@ impl Sheet {
 #[derive(Clone, Debug)]
 pub enum OutlineProblem {
     NothingOutlined,
+    /// It is outlined in a picture of a model, which has none.
+    NoColour,
     Data(Arc<DataError>),
     File(FileProblem),
     /// With the reason of the core.
@@ -458,6 +460,13 @@ impl Outlining {
         let used = self.used().map(|(id, o)| (id.clone(), o.clone()));
         if used.is_none() && self.colour == AreaColour::Outlined {
             self.problem = Some(OutlineProblem::NothingOutlined);
+        }
+        let mut of_models = project.pictures.iter().filter(|p| p.model.is_some());
+        if self.colour == AreaColour::Outlined
+            && let Some((id, _)) = &used
+            && of_models.any(|p| p.id == *id)
+        {
+            self.problem = Some(OutlineProblem::NoColour);
         }
         if self.name_problem.is_some() || self.problem.is_some() || self.saving.is_some() {
             return Ready::No;

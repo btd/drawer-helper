@@ -40,6 +40,7 @@ pub mod memory;
 mod outlining;
 mod refining;
 pub mod state;
+mod turning;
 mod views;
 pub mod words;
 pub mod work;
@@ -51,6 +52,8 @@ use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
 pub use outlining::CANVAS;
 use outlining::Files;
 use state::{FormProblem, Goal, Notice, PaintForm, Place, Side, State, Text, read_code};
+pub use turning::MODEL;
+use turning::Turning;
 use words::{Language, Words, choose};
 use work::{
     Ask, GreyKey, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work,
@@ -127,6 +130,10 @@ pub struct Desk {
     colour_code: Entity<InputState>,
     colour_page: ScrollHandle,
     pub view: View,
+    turning: Turning,
+    model_panel: ScrollHandle,
+    /// Folder and files of the model that is being read.
+    model_files: Option<(PathBuf, Option<Vec<String>>)>,
     frame: Option<Frame>,
     remember_frame: Option<Task<()>>,
 }
@@ -347,6 +354,9 @@ impl Desk {
             colour_code,
             colour_page: ScrollHandle::new(),
             view: View::default(),
+            turning: Turning::default(),
+            model_panel: ScrollHandle::new(),
+            model_files: None,
             frame: memory.window,
             remember_frame: None,
         }
@@ -413,10 +423,19 @@ impl Desk {
                     self.picture_added(number, &did, cx);
                 }
                 Told::Deleted(number, outcome) => {
-                    if self.state.deleted(number, outcome) {
+                    let model = self.state.model.as_ref();
+                    let is_done = if model.is_some_and(|m| m.taking_back == Some(number)) {
+                        self.state.creation_taken_back(number, outcome)
+                    } else {
+                        self.state.deleted(number, outcome)
+                    };
+                    if is_done {
                         self.remember_project();
                     }
                 }
+                Told::PhotoLoaded(outcome) => self.photo_loaded(outcome, window, cx),
+                Told::Restored(outcome) => self.state.restored(outcome),
+                Told::Owned(outcome) => self.state.owned(outcome),
                 Told::Grey(key, picture) => self.grey_drawn(key, picture, window, cx),
                 Told::Created(number, outcome) => {
                     self.project_created(number, outcome, window, cx);
@@ -473,9 +492,14 @@ impl Desk {
                 Told::ReadingsRemoved(outcome) => {
                     self.photo_done(window, cx, |state| state.readings_removed(outcome));
                 }
-                Told::PhotoLoaded(outcome) => self.photo_loaded(outcome, window, cx),
-                Told::Restored(outcome) => self.state.restored(outcome),
-                Told::Owned(outcome) => self.state.owned(outcome),
+                Told::ModelRead(number, read, of) => self.model_progress(number, read, of),
+                Told::ModelOpened(number, opened) => self.model_opened(number, opened, cx),
+                Told::ModelDrawn(number, view, picture, is_sharp) => {
+                    self.model_drawn(number, view, &picture, is_sharp, window, cx);
+                }
+                Told::ViewTaken(number, drawn, small) => {
+                    self.view_taken(number, *drawn, &small, cx);
+                }
                 Told::NotRemembered(problem) => {
                     self.state.notify(Notice::MemoryNotSaved(problem));
                 }
@@ -499,6 +523,11 @@ impl Desk {
                 .as_ref()
                 .is_some_and(|s| s.list.is_none()),
             Place::Settings | Place::Step | Place::Mixing => false,
+            Place::Model => self
+                .state
+                .model
+                .as_ref()
+                .is_some_and(state::ModelPlace::is_waiting),
             Place::Create => self
                 .state
                 .create
@@ -521,6 +550,7 @@ impl Desk {
         };
         is_loading
             || self.state.is_saving()
+            || self.is_taking_view()
             || !self.previewing.is_empty()
             || self.is_drawing_grey()
             || self.pictures.values().any(|p| matches!(p, Shown::Asked))
@@ -543,6 +573,9 @@ impl Desk {
                 self.close_outlining();
             }
         }
+        if self.state.place != Place::Model {
+            self.close_model(window, cx);
+        }
         self.follow_drafts(window, cx);
         self.ask_pictures();
         window.set_window_title(&self.title());
@@ -560,6 +593,7 @@ impl Desk {
                 format!("{} – {NAME}", self.open_name())
             }
             Place::Create => format!("{} – {NAME}", self.words.get("new-project")),
+            Place::Model => format!("{} – {NAME}", self.words.get("model")),
             Place::Shelf => format!("{} – {NAME}", self.words.get("shelf")),
             Place::Shopping => format!("{} – {NAME}", self.words.get("shopping-list")),
             Place::Refine => format!("{} – {NAME}", self.words.get("refine-colours")),
@@ -612,6 +646,11 @@ impl Desk {
     // What the user does
 
     pub fn open_project(&mut self, folder: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_folder(folder, window, cx);
+        self.shown_changed(window, cx);
+    }
+
+    fn open_folder(&mut self, folder: &str, window: &mut Window, cx: &mut Context<Self>) {
         let is_other = self.state.open.as_ref().is_none_or(|o| o.folder != folder);
         if is_other {
             self.finish_texts(window, cx);
@@ -630,14 +669,13 @@ impl Desk {
             self.remember_project();
             self.recipes.set_offset(point(px(0.0), px(0.0)));
         }
-        self.shown_changed(window, cx);
     }
 
     fn go(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         if !self.may_leave(Goal::Place(place), window, cx) {
             return;
         }
-        if self.state.place == Place::Outline && place != Place::Shelf {
+        if self.state.place == Place::Outline && !matches!(place, Place::Shelf | Place::Model) {
             self.close_outlining();
         }
         let had_list = self.state.shopping.is_some();
@@ -702,6 +740,9 @@ impl Desk {
 
     /// Ctrl+Z or Cmd+Z: while outlining, first the marks.
     fn undo_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.place == Place::Model {
+            return self.take_back(window, cx);
+        }
         if self.state.place == Place::Outline {
             let sheet = self.state.outlining().and_then(state::Outlining::sheet);
             if sheet.is_some_and(state::Sheet::can_undo) {
@@ -914,6 +955,7 @@ impl Desk {
             Place::Outline => return self.leave_outline(window, cx),
             Place::Step | Place::Mixing => return self.leave_step(window, cx),
             Place::Create => return self.go(Place::Projects, window, cx),
+            Place::Model => return self.go_back(window, cx),
             Place::Shopping => return self.go_back(window, cx),
             Place::Settings if self.state.picture_draft().is_some() => {
                 return self.cancel_picture_name(window, cx);
@@ -989,6 +1031,7 @@ impl Render for Desk {
             Place::Refine => self.refine_page(window, cx),
             Place::Colour => self.colour_page(window, cx),
             Place::Create => self.create_page(window, cx).into_any_element(),
+            Place::Model => self.model_page(window, cx),
             Place::Outline => self.outline_page(window, cx),
             Place::Step => self.step_page(window, cx),
             Place::Shopping => self.shopping_page(cx).into_any_element(),

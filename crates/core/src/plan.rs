@@ -88,6 +88,14 @@ pub enum PictureKind {
     Progress,
 }
 
+/// A view of a model that is drawn already.
+#[derive(Clone, Debug)]
+pub struct DrawnInput {
+    pub label: String,
+    pub kind: PictureKind,
+    pub drawn: Drawn,
+}
+
 /// Needs outlines, a base colour or a paint.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

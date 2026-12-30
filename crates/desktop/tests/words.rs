@@ -6,6 +6,7 @@ use paint_core::{
     colour::{Difference, Direction, Strength},
     measure::TileWarning,
     message::*,
+    model::Side,
     photo::Area,
     plan::Step,
     project::ShelfChange,
@@ -325,4 +326,65 @@ fn differences_are_joined() {
         russian.difference(&three),
         "намного темнее, тусклее и немного синее"
     );
+}
+
+#[test]
+fn everything_about_models_has_a_text() {
+    let detail = || "why".to_owned();
+    let stl = [
+        StlProblem::NotOpened(detail()),
+        StlProblem::Empty,
+        StlProblem::NotStl,
+        StlProblem::CutOff,
+        StlProblem::NotNumbers,
+    ];
+    let unread = stl.clone().map(|problem| Unread {
+        file: "arm.stl".into(),
+        problem,
+    });
+    let folder = || "/models/vader".to_owned();
+    let none = |kinds: &[&str], below: &[(&str, usize)]| ModelProblem::NoStl {
+        folder: folder(),
+        kinds: kinds.iter().map(|k| (*k).to_owned()).collect(),
+        below: below.iter().map(|(n, c)| ((*n).to_owned(), *c)).collect(),
+    };
+    let problems = [
+        ModelProblem::Folder {
+            folder: folder(),
+            detail: detail(),
+            other: None,
+        },
+        ModelProblem::NotFullPath("vader".into()),
+        none(&[], &[]),
+        none(&["3mf", "lys"], &[]),
+        none(&["3mf"], &[("STL", 24)]),
+        ModelProblem::UnknownFile {
+            file: "arm.stl".into(),
+            known: vec!["leg.stl".into()],
+        },
+        ModelProblem::TooLarge {
+            bytes: 4_200_000_000,
+            triangles: 84_000_000,
+        },
+        ModelProblem::NothingReadable(unread.to_vec()),
+        ModelProblem::AllHidden,
+    ];
+    for words in all() {
+        let sides: BTreeSet<_> = Side::ALL.iter().map(|s| words.side(*s)).collect();
+        assert_eq!(sides.len(), Side::ALL.len());
+        let mut texts: Vec<_> = stl.iter().map(|p| words.stl_problem(p).text).collect();
+        for problem in &problems {
+            let told = words.model_problem(problem);
+            texts.push(format!("{} {}", told.text, told.detail.unwrap_or_default()));
+        }
+        for text in &texts {
+            assert!(!text.contains("{$") && !text.contains("{ $"), "{text}");
+        }
+        assert!(texts[8].contains(".3mf"), "{}", texts[8]);
+        assert!(
+            texts[11].contains("4.2") || texts[11].contains("4,2"),
+            "{}",
+            texts[11]
+        );
+    }
 }

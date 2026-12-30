@@ -116,6 +116,9 @@ impl Desk {
                 .on_click(cx.listener(move |desk, _, _, cx| desk.show_picture(&id, cx)))
         });
         let buttons: Vec<_> = buttons.collect();
+        // A colour is not in a picture of a model.
+        let own = self.state.outlining();
+        let is_outlining = own.is_some_and(|o| o.choosing.is_none());
         let add = look::button("add-picture", self.words.get("add-picture"), cx).on_click(
             cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)),
         );
@@ -126,12 +129,14 @@ impl Desk {
             .gap_2()
             .children(buttons)
             .child(add)
+            .children(is_outlining.then(|| self.model_button(cx)))
     }
 
     fn outline_problem(&self, own: &Outlining) -> Option<Div> {
         let words = &self.words;
         let text: Told = match own.problem.as_ref()? {
             OutlineProblem::NothingOutlined => words.get("nothing-outlined").into(),
+            OutlineProblem::NoColour => words.get("model-no-colour").into(),
             OutlineProblem::Data(error) => words.data_error(error),
             OutlineProblem::File(problem) => self.file_told(problem),
             OutlineProblem::Point(detail) => Told {

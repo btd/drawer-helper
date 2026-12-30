@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::{
     mixer::PigmentMixer,
-    plan::{PictureInput, PictureKind, Pictures, PlanStep, SamePicture, same_name},
+    plan::{DrawnInput, PictureInput, PictureKind, Pictures, PlanStep, SamePicture, same_name},
     project::{Marked, OwnRecipe, Project, ProjectArea, Shelf, StepAt, StepRef},
     projects::Stored,
 };
@@ -21,6 +21,7 @@ pub struct ProjectEdit {
     pub rename: Option<String>,
     pub finished: Option<bool>,
     pub add_pictures: Vec<PictureInput>,
+    pub add_drawn: Vec<DrawnInput>,
     pub change_pictures: Vec<PictureChange>,
     /// Labels.
     pub remove_pictures: Vec<String>,
@@ -127,6 +128,9 @@ impl ProjectEdit {
         }
         let mut pictures = changed.pictures(|_| false);
         pictures.add_all(&self.add_pictures)?;
+        for own in &self.add_drawn {
+            pictures.add_drawn(&own.label, own.kind, own.drawn.clone())?;
+        }
         let mut project = changed.project;
         let before = project.pictures.len();
         project.add_pictures(&pictures);

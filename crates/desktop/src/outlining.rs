@@ -19,8 +19,8 @@ use crate::{
     drawing::{CORNER, Press},
     look, on_screen,
     state::{
-        Choosing, ColourProblem, Create, FileProblem, OutlineProblem, Outlining, Place, Ready,
-        RefineProblem, StepProblem, Tool, label_of,
+        Choosing, ColourProblem, Create, FileProblem, NameProblem, OutlineProblem, Outlining,
+        Place, Ready, RefineProblem, StepProblem, TakeProblem, Tool, label_of,
     },
     work::{Ask, Change, Outcome, PaintId, PictureSize, Preview, ProjectChange, Sketch},
 };
@@ -237,6 +237,19 @@ impl Desk {
         }
     }
 
+    /// Whether the new project has a name that can be used. If not, it is asked for.
+    pub(crate) fn has_project_name(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let name = self.project_name.read(cx).value();
+        let problem = NameProblem::of(&name, self.state.project_names());
+        if let Some(create) = &mut self.state.create {
+            create.name_problem = problem;
+        }
+        if problem.is_some() {
+            self.project_name.focus_handle(cx).focus(window, cx);
+        }
+        problem.is_none()
+    }
+
     pub fn create_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.project_name.read(cx).value();
         let names: Vec<_> = self.state.project_names().map(str::to_owned).collect();
@@ -259,14 +272,31 @@ impl Desk {
     pub(crate) fn project_created(
         &mut self,
         number: u64,
-        outcome: Outcome<String>,
+        outcome: Outcome<Arc<Stored>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(folder) = self.state.created(number, outcome)
+        if self.state.is_taking(number) && self.state.model.is_some() {
+            if let Some(create) = &mut self.state.create {
+                create.saving = None;
+            }
+            match outcome {
+                Ok(stored) => {
+                    let entered = self.state.create.take();
+                    self.open_folder(&stored.folder(), window, cx);
+                    self.state.model_created(entered, &stored);
+                }
+                Err(error) => self.state.view_refused(TakeProblem::Data(error)),
+            }
+            return;
+        }
+        if self.state.is_taking(number) {
+            self.state.taking = None;
+        }
+        if let Some(stored) = self.state.created(number, outcome)
             && self.state.place == Place::Create
         {
-            self.open_project(&folder, window, cx);
+            self.open_project(&stored.folder(), window, cx);
         }
     }
 
