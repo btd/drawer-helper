@@ -44,24 +44,34 @@ without a measurement.
 - **How it works**:
   1. For each pixel: how strongly the shape bends there. Grooves count in full, outer edges a third, a step in depth in full.
   2. The picture is split along these bends into pieces with closed borders. Each border has a mean strength.
-  3. A stroke grows as today. Moving inside a piece costs little, crossing a border costs by the cube of its strength. So a soft fold is crossed and a groove is not.
-  4. A piece that the brush only grazes is not a start: less than 8 % of the stroke and less than a quarter of the piece.
+  3. A stroke chooses whole pieces, those that it means: its line comes at least half as near to the middle of the piece as is possible, or half of the line lies in it, or the brush covers half of it. Other
+     pieces that it touches stay as they are.
+  4. From these it goes on to neighbours. Crossing a border costs by the cube of its strength: (strength / 0.30)³ · 8, up to 8 for adding and 4 for taking away. So a soft fold is crossed and a groove is not.
+  5. A piece that was meant once changes only with a stroke that means it again.
 - **Why pieces, not only bends**: a groove with a small gap would let the outline run through it. Borders of pieces are closed.
-- **Measured**, three parts from one side each, against outlines traced by hand from the grey picture:
+- **Changed after the trial**: the trial grew from pixel to pixel, and started in pieces with 8 % of the stroke. Then a careless stroke took a neighbour, and taking it away cut it in half, because the nearer stroke
+  won. With that, 13 of 15 details reached 85 % with careful strokes, but only 8 with careless ones **[measured]**.
+- **Measured** with three parts of the test model, 15 details, traced with 15 to 70 corners each before the brush was written, at most 3 strokes each (`crates/core/tests/shape.rs`):
 
-  | Detail | Strokes | Overlap |
-  | :---- | ----: | ----: |
-  | Dome, scarf, trouser leg | 1 | 95 to 96 % |
-  | Boot, glove, lens, helmet rim | 1 | 90 to 93 % |
-  | Chest panel | 2 | 90 % |
-  | Raised glove | 2 | 89 % |
-  | Sleeve, belt, knee pad | 1 | 79 to 81 % |
+  | Detail | Careful strokes | Overlap | Careless strokes | Overlap |
+  | :---- | ----: | ----: | ----: | ----: |
+  | Lens, small lens | 1 | 97, 95 % | 2 | 96, 95 % |
+  | Goggles without lenses | 1 | 95 % | 3 | 95 % |
+  | Helmet rim, dome | 1 | 94, 99 % | 2 | 94, 98 % |
+  | Filter | 2 | 98 % | 3 | 98 % |
+  | Raised glove | 3 | 99 % | 3 | 99 % |
+  | Sleeve, boot | 2 | 98 % | 2, 3 | 98 % |
+  | Knee pad | 3 | 98 % | 3 | 98 % |
+  | Knee strap, gaiter | 1 | 96, 97 % | 2 | 96, 97 % |
+  | Belt buckle | 1 | 91 % | 2 | 91 % |
+  | **Belt** | 3 | **77 %** | 3 | **47 %** |
+  | **Chest panel** | 2 | **72 %** | 3 | **79 %** |
 
-  In the last row most of the difference lies in the tracing, not in the stroke, seen for sleeve and belt in the picture. The test for SC-010 therefore needs more careful outlines.
-- **On the whole diorama** in one view, chest panel, belt, dome, scarf, sabre blade, tunic flap and boot came out with one stroke, and most of the raised glove with two. With 1400 pixels the glove and the helmet rim were better than with 900.
-  **Decision**: 1400 pixels for pictures of models. Preparing took 96 ms, a stroke at most 18 ms **[measured]**.
-- **Weak points**: a stroke along the goggles that ran partly over the scarf took the whole scarf. Taking it away again with one stroke left an overlap of 57 %. So the values of step 4 and of taking away are to be tuned with such careless
-  strokes, not only with careful ones. Single fingers and small buttons can need a stroke of their own.
+  SC-010 holds: 13 of 15 with both kinds. Careless means that the first stroke runs over a neighbour.
+- **The two that miss it**: the traced belt includes its dark underside, which no stroke hit in the middle; the front of the belt follows its edges in the picture. On the panel each button is a piece of its own, and the
+  strokes did not cross all of them. So a thing with many buttons needs more strokes, or a wider brush.
+- **Limit**: a piece cannot be divided with the brush. For a border of colour without a groove there is "Draw".
+- **Size and time**: 1400 pixels for pictures of models; in the trial the glove and the helmet rim were better than with 900. Preparing takes 70 to 170 ms, a stroke with its outline at most 28 ms **[measured]**.
 - **Alternatives**: following the light and shadow of the grey picture with the present brush: it follows lighting, not details. Choosing a whole file: rejected by the owner.
 
 ## 5. What is kept for a picture

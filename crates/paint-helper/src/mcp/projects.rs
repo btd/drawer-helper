@@ -7,7 +7,8 @@ use paint_core::{
     message::PictureProblem,
     mixer::KubelkaMunk,
     photo::Picture,
-    plan::{PictureInput, PlanArea, PlanRequest, PlanStep, plan_in},
+    places::read_places,
+    plan::{Labelled, PictureInput, PlanArea, PlanRequest, PlanStep, plan_in},
     point::read_points,
     project::{
         Marked, OwnRecipe, Project, ProjectPicture, Shelf, ShelfChange, StepAt, StepRef, View,
@@ -25,10 +26,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    Answer, JPEG, PaintServer, add_points, area_data, area_pictures, plan_picture, point_pictures,
-    recipe_data, round, shopping_data, step_data,
+    Answer, JPEG, PaintServer, add_placed, add_points, area_data, area_pictures, plan_picture,
+    point_pictures, recipe_data, round, shopping_data, step_data,
 };
-use crate::text::{projects as text, with_points};
+use crate::text::{projects as text, with_placed, with_points};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -343,6 +344,12 @@ fn save(shelf: &ShelfStore, projects: &ProjectStore, input: SaveInput) -> Result
     let paints = shelf.paints().map_err(|e| e.to_string())?;
     let mut pictures = request.open()?;
     let points = read_points(&mut request.areas, &mut pictures, |p| p.picture.clone())?;
+    let placed = read_places(
+        &mut request.areas,
+        &mut pictures,
+        |p| p.picture.clone(),
+        Labelled::new_shape,
+    )?;
     let note = input.note.as_deref();
     let mut project = if request.areas.is_empty() {
         Project::without_areas(&input.name, note, &pictures)?
@@ -364,8 +371,9 @@ fn save(shelf: &ShelfStore, projects: &ProjectStore, input: SaveInput) -> Result
     let text = text::saved(&view, &stored.revision, &pictures.same, replace.is_some());
     let mut data = saved_data(&view, &stored.revision, &pictures.same);
     add_points(&mut data, &points);
+    add_placed(&mut data, &placed);
     Ok(Answer {
-        text: with_points(text, &points),
+        text: with_points(with_placed(text, &placed), &points),
         data,
         images: point_pictures(&points)?,
     })
@@ -528,12 +536,13 @@ fn change_plan(
     data["renamed"] = renamed.collect();
     data["same_pictures"] = json!(new.pictures.same);
     add_points(&mut data, &new.points);
+    add_placed(&mut data, &new.from_places);
     let mut images = images(&view, open_picture, &project)?;
     images.extend(point_pictures(&new.points)?);
     let project = text::project(&view, &revision);
     let text = text::replanned(&new, &project, input.preview, input.keep);
     Ok(Answer {
-        text: with_points(text, &new.points),
+        text: with_points(with_placed(text, &new.from_places), &new.points),
         data,
         images,
     })

@@ -49,6 +49,8 @@ struct Sheet {
     selection: Selection,
     /// Whether each mark changed the selection, so that taking it back does nothing if not.
     did: Vec<bool>,
+    /// The shape in a picture of a model is lost, so the brush has nothing to follow.
+    is_lost: bool,
 }
 
 impl Sheet {
@@ -80,6 +82,22 @@ impl Sheets {
         Ok(opened)
     }
 
+    /// What the brush follows. With a lost shape there is a canvas to draw on, and the problem.
+    fn canvas(
+        &mut self,
+        stored: &Stored,
+        picture: &ProjectPicture,
+    ) -> (Option<Canvas>, Result<(), PictureProblem>) {
+        let shape = stored.open_shape(picture);
+        if let Ok(Some(shape)) = &shape {
+            return (Some(Canvas::of_shape(shape)), Ok(()));
+        }
+        match self.picture(stored, picture) {
+            Ok(picture) => (Some(Canvas::new(&picture)), shape.map(|_| ())),
+            Err(problem) => (None, Err(problem)),
+        }
+    }
+
     /// The sheet that needs new outlines, and the number to answer with.
     fn answer(&mut self, ask: Sketch, answers: &Answers) -> Option<(SheetKey, u64)> {
         match ask {
@@ -89,17 +107,21 @@ impl Sheets {
                 picture,
                 saved,
             } => {
-                let opened = self.picture(&stored, &picture).map(|picture| {
-                    let selection = Selection::new(Arc::new(Canvas::new(&picture)), &saved);
-                    let did = Vec::new();
-                    self.open.insert(key.clone(), Sheet { selection, did });
-                });
+                let (canvas, opened) = self.canvas(&stored, &picture);
+                if let Some(canvas) = canvas {
+                    let sheet = Sheet {
+                        selection: Selection::new(Arc::new(canvas), &saved),
+                        did: Vec::new(),
+                        is_lost: opened.is_err(),
+                    };
+                    self.open.insert(key.clone(), sheet);
+                }
                 answers.send(Told::SheetOpened(key, opened));
                 None
             }
             Sketch::Mark(key, number, mark) => {
                 let sheet = self.open.get_mut(&key)?;
-                let did = sheet.selection.mark(&mark);
+                let did = !sheet.is_lost && sheet.selection.mark(&mark);
                 sheet.did.push(did);
                 Some((key, number))
             }

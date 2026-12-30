@@ -12,6 +12,7 @@ use crate::{
     colour::{Colour, delta_e},
     message::PictureProblem,
     mixer::PigmentMixer,
+    places::{Placed, read_places},
     plan::{
         Labelled, NotPlanned, PictureInput, Pictures, PlanArea, PlanStep, SavedShare, Step,
         check_names, measure, problems, same_name, solve_areas,
@@ -25,8 +26,8 @@ use crate::{
 const SAME_COLOUR: f64 = 0.5;
 
 /// All fields of an area.
-const FIELDS: [&str; 8] = [
-    "name", "picture", "outlines", "colours", "paint", "surface", "steps", "share",
+const FIELDS: [&str; 9] = [
+    "name", "picture", "outlines", "places", "colours", "paint", "surface", "steps", "share",
 ];
 
 /// The fields of an area to change. `null` removes one, and a missing one stays.
@@ -125,6 +126,8 @@ pub struct Replanned {
     pub renamed: Vec<(String, String)>,
     /// Pictures with places that colours were read from.
     pub points: Vec<PointPicture>,
+    /// Areas that were outlined from places.
+    pub from_places: Vec<Placed>,
     /// Steps of newly planned and removed areas. Steps that stay the same are left out.
     pub changes: Vec<StepChange>,
 }
@@ -159,6 +162,9 @@ impl AreaChange {
         let colours = self.0.get("colours").and_then(Value::as_object);
         if colours.is_some_and(|c| c.values().any(|v| !v.is_null())) {
             merged.remove("paint");
+        }
+        if self.sets("places") {
+            merged.remove("outlines");
         }
         for (field, value) in &self.0 {
             match (field.as_str(), value) {
@@ -250,6 +256,15 @@ pub fn replan<M: PigmentMixer>(
         }
     };
     let points = read_points(&mut inputs, &mut pictures, open)?;
+    let shape = |labelled: &Labelled| {
+        let new = labelled.new_shape()?;
+        let saved = project.pictures.iter().find(|p| p.id == labelled.id);
+        match saved.filter(|_| new.is_none()) {
+            Some(saved) => stored.open_shape(saved),
+            None => Ok(new),
+        }
+    };
+    let from_places = read_places(&mut inputs, &mut pictures, open, shape)?;
     for (entry, input) in entries.iter_mut().zip(&inputs) {
         entry.input.clone_from(input);
     }
@@ -342,6 +357,7 @@ pub fn replan<M: PigmentMixer>(
         pictures,
         renamed,
         points,
+        from_places,
         changes,
     })
 }
@@ -443,7 +459,7 @@ fn entries<'a>(
             let label = input
                 .picture
                 .as_deref()
-                .filter(|_| !input.outlines.is_empty());
+                .filter(|_| !input.outlines.is_empty() || input.places.is_some());
             label.and_then(|l| pictures.find(l))
         };
         let before = place(&entry.input);
@@ -452,9 +468,9 @@ fn entries<'a>(
         entry.again = true;
         entry.moved = before.is_some() && after.is_some() && before != after;
         entry.keeps_share &= !area.0.contains_key("share");
-        if entry.moved && !area.sets("outlines") {
+        if entry.moved && !area.sets("outlines") && !area.sets("places") {
             return Err(format!(
-                "{name}: its outlines belong to the picture \"{}\". Give outlines for the new picture too",
+                "{name}: its outlines belong to the picture \"{}\". Give outlines or places for the new picture too",
                 before.map_or("", |p| pictures.list[p].label.as_str())
             ));
         }

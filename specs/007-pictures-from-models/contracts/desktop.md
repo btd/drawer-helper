@@ -55,7 +55,7 @@ As in feature 006, same keys, buttons and brush. New:
 | :---- | :---- |
 | No colour is chosen yet | In place of "Show recipes": "Choose a colour for it", with "From another picture" and "A paint" |
 | "From another picture" | Only pictures that are not of a model. If there are none, "Add picture" |
-| The shape file is missing | "This picture has lost its shape. You can still draw the area.", with "Draw" chosen |
+| The shape file is missing | "The brush cannot follow the shape in this picture, because … is missing or changed. You can still draw.", and how to repair it, with "Draw" chosen |
 
 ## Sizes
 

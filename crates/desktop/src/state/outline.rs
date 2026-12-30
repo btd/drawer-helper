@@ -98,11 +98,16 @@ impl Sheet {
         self.marks > 0 || !self.corners.is_empty()
     }
 
+    /// The brush has nothing to follow, but shapes can be drawn.
+    fn is_lost(&self) -> bool {
+        matches!(self.opened, Some(Err(PictureProblem::ShapeMissing { .. })))
+    }
+
     pub fn is_waiting(&self) -> bool {
         match &self.opened {
             None => true,
-            Some(Ok(())) => self.answered < self.asked,
-            Some(Err(_)) => false,
+            Some(Err(_)) if !self.is_lost() => false,
+            Some(_) => self.answered < self.asked,
         }
     }
 }
@@ -240,6 +245,7 @@ impl Outlining {
         self.picture.clone_from(&picture.id);
         self.problem = None;
         if self.sheets.contains_key(&picture.id) {
+            self.draw_if_lost();
             return None;
         }
         let saved = match &self.opened {
@@ -262,6 +268,12 @@ impl Outlining {
         })
     }
 
+    fn draw_if_lost(&mut self) {
+        if self.sheet().is_some_and(Sheet::is_lost) {
+            self.tool = Tool::Draw;
+        }
+    }
+
     fn next(&mut self) -> Option<(u64, SheetKey, &mut Sheet)> {
         self.problem = None;
         self.marked = Some(self.picture.clone());
@@ -274,6 +286,9 @@ impl Outlining {
 
     /// A stroke or a click with the brush.
     pub fn mark(&mut self, points: Vec<[f64; 2]>, radius: f64) -> Option<Sketch> {
+        if self.sheet().is_some_and(Sheet::is_lost) {
+            return None;
+        }
         let adds = self.tool != Tool::TakeAway;
         let mark = Mark {
             points,
@@ -328,6 +343,7 @@ impl Outlining {
         if let Some(sheet) = self.sheets.get_mut(picture) {
             sheet.opened = Some(opened);
         }
+        self.draw_if_lost();
     }
 
     /// The outline after a mark. One that is older than what is shown is dropped.
@@ -698,6 +714,34 @@ mod tests {
         let (touches, plan) = change(own.ready(&stored));
         assert_eq!(touches, [Touched::Area("belt".into())]);
         assert!(fields(&plan).contains("front"));
+    }
+
+    #[test]
+    fn a_picture_that_lost_its_shape_can_only_be_drawn_in() {
+        let stored = stored(Vec::new());
+        let mut own = begin(&stored);
+        assert!(own.show(&stored, &picture("back")).is_some());
+        let lost = PictureProblem::ShapeMissing {
+            file: "back-shape.png".into(),
+            detail: None,
+        };
+        own.sheet_opened("id-back", Err(lost));
+        assert_eq!(own.tool, Tool::Draw);
+        own.tool = Tool::Add;
+        assert!(own.mark(vec![[0.2, 0.2]], 0.01).is_none());
+        for corner in &SQUARE[..3] {
+            own.corner(*corner);
+        }
+        let shape = number(own.close_shape());
+        assert!(own.is_waiting());
+        own.outlined("id-back", shape, square());
+        assert!(!own.is_waiting());
+
+        own.show(&stored, &picture("front"));
+        own.tool = Tool::Add;
+        assert!(own.mark(vec![[0.2, 0.2]], 0.01).is_some());
+        own.show(&stored, &picture("back"));
+        assert_eq!(own.tool, Tool::Draw);
     }
 
     #[test]

@@ -524,3 +524,120 @@ fn the_shape_files_are_there(cx: &mut TestAppContext) {
     let picture = &stored.project.pictures[0];
     assert!(stored.open_shape(picture).is_ok());
 }
+
+/// Left, top, right and bottom of what is outlined in the shown picture.
+fn outlined(screen: &Screen, cx: &TestAppContext) -> Option<[f64; 4]> {
+    screen.desk.read_with(cx, |desk, _| {
+        let outlines = &desk.state.outlining().unwrap().sheet()?.outlines;
+        let points = || outlines.iter().flatten();
+        points().next()?;
+        let of = |i: usize, start: f64, best: fn(f64, f64) -> f64| {
+            points().map(|p| p[i]).fold(start, best)
+        };
+        Some([
+            of(0, 1.0, f64::min),
+            of(1, 1.0, f64::min),
+            of(0, 0.0, f64::max),
+            of(1, 0.0, f64::max),
+        ])
+    })
+}
+
+fn is_belt(outlined: Option<[f64; 4]>) -> bool {
+    outlined.is_some_and(|[left, top, right, bottom]| {
+        top > 0.4 && bottom < 0.66 && right - left > 0.2 && left > 0.1 && right < 0.9
+    })
+}
+
+/// A project with a view of the box with the belt, whose files are gone, and a new area in it.
+fn outlining(cx: &mut TestAppContext, knight: &Knight) -> Screen {
+    let folder = folder_with(&box_with_belt());
+    let screen = project(cx, knight, &folder);
+    folder.close().unwrap();
+    screen.click(cx, "model-done");
+    screen.wait_for(cx, "New area");
+    screen.settle(cx);
+    screen
+}
+
+fn shape_files(knight: &Knight) -> Vec<std::path::PathBuf> {
+    let files = fs::read_dir(
+        data(knight)
+            .join("projects")
+            .join(saved(knight)[0].folder())
+            .join("pictures"),
+    )
+    .unwrap();
+    let files = files.map(|f| f.unwrap().path());
+    files
+        .filter(|f| f.to_string_lossy().ends_with("-shape.png"))
+        .collect()
+}
+
+#[gpui_kit::test]
+fn the_brush_follows_the_shape_of_a_model(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = outlining(cx, &knight);
+    // One click gives one piece of the belt.
+    screen.click_in(cx, "canvas", 0.5, 0.54);
+    screen.settle(cx);
+    let piece = outlined(&screen, cx);
+    assert!(is_belt(piece), "{piece:?}");
+    // A stroke gives all three.
+    screen.brush(cx, [0.25, 0.54], [0.75, 0.54]);
+    screen.settle(cx);
+    let belt = outlined(&screen, cx);
+    assert!(is_belt(belt), "{belt:?}");
+    assert!(belt.unwrap()[2] - belt.unwrap()[0] > 0.6, "{belt:?}");
+    screen.click(cx, "undo-mark");
+    screen.settle(cx);
+    assert_eq!(outlined(&screen, cx), piece);
+
+    screen.click(cx, "tool-take-away");
+    screen.click_in(cx, "canvas", 0.5, 0.54);
+    screen.settle(cx);
+    assert_eq!(outlined(&screen, cx), None);
+}
+
+#[gpui_kit::test]
+fn a_detail_of_a_model_is_outlined_with_the_keyboard(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = outlining(cx, &knight);
+    screen.reach(cx, "canvas");
+    // The cross starts in the middle, and the belt is just below.
+    screen.press(cx, "down");
+    screen.press(cx, "space");
+    screen.settle(cx);
+    let found = outlined(&screen, cx);
+    assert!(found.is_some(), "{:#?}", screen.labels(cx));
+}
+
+#[gpui_kit::test]
+fn without_its_shape_a_picture_is_drawn_in(cx: &mut TestAppContext) {
+    let knight = knight();
+    let folder = folder_with(&box_with_belt());
+    let screen = project(cx, &knight, &folder);
+    let files = shape_files(&knight);
+    assert_eq!(files.len(), 1);
+    fs::remove_file(&files[0]).unwrap();
+    screen.click(cx, "model-done");
+    screen.wait_for(cx, "New area");
+    screen.settle(cx);
+    assert!(
+        screen.mentions(cx, "The brush cannot follow the shape"),
+        "{:#?}",
+        screen.labels(cx)
+    );
+    assert!(screen.is_current(cx, "tool-draw"));
+    for (x, y) in [(0.4, 0.4), (0.6, 0.4), (0.6, 0.6)] {
+        screen.click_in(cx, "canvas", x, y);
+    }
+    screen.click(cx, "close-shape");
+    screen.settle(cx);
+    let drawn = outlined(&screen, cx).unwrap();
+    assert!((drawn[0] - 0.4).abs() < 0.02 && (drawn[3] - 0.6).abs() < 0.02);
+    screen.click(cx, "tool-add");
+    screen.click_in(cx, "canvas", 0.2, 0.2);
+    screen.settle(cx);
+    assert_eq!(outlined(&screen, cx), Some(drawn));
+}

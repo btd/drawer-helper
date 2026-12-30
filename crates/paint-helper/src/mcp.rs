@@ -14,6 +14,7 @@ use paint_core::{
     mix::{Compared, try_mix},
     mixer::KubelkaMunk,
     photo::{Area, Picture},
+    places::Placed,
     plan::{AreaPlan, PaintPlan, PlanRequest, PlanStep, Step, plan},
     point::{Point, PointPicture, add_point, read_at, read_colour as colour_at},
     project::{OwnIngredient, Shelf, StepAt},
@@ -1066,11 +1067,22 @@ fn reference_plan(store: &ShelfStore, input: &PlanRequest) -> Result<Answer, Str
         "alike": plan.alike,
     });
     add_points(&mut data, &plan.points);
+    add_placed(&mut data, &plan.from_places);
     Ok(Answer {
-        text: text::with_points(text::plan(&plan), &plan.points),
+        text: text::with_points(
+            text::with_placed(text::plan(&plan), &plan.from_places),
+            &plan.points,
+        ),
         data,
         images,
     })
+}
+
+/// Areas that were outlined from places. Nothing is added if there are none.
+fn add_placed(data: &mut Value, placed: &[Placed]) {
+    if !placed.is_empty() {
+        data["from_places"] = json!(placed);
+    }
 }
 
 /// Colours that were read from pictures. Nothing is added if there are none.

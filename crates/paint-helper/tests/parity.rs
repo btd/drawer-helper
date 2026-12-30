@@ -24,6 +24,7 @@ use paint_core::{
     mix::Compared,
     model::{Drawn, Side, View as ModelView},
     photo::Area,
+    places::PLACES_BRUSH,
     plan::{DrawnInput, PictureInput, PictureKind, PlanStep, Step, Surface},
     project::{Project, StepAt, View},
     projects::{ProjectWant, Stored},
@@ -35,7 +36,8 @@ use paint_desktop::{
     memory::Remember,
     state::{
         AreaColour, Draft as TextDraft, Mixing, Outlining, PaintForm, Part as MixPart, Ready,
-        State, Text, colour_at, colour_change, colour_of, offer_change, parts_of, recipe_change,
+        State, Text, Tool, colour_at, colour_change, colour_of, offer_change, parts_of,
+        recipe_change,
     },
     work::{
         Ask, Change, Draft, ListFor, Loaded, ModelAsk, NewProject, Opened, PaintId, Part,
@@ -749,6 +751,55 @@ async fn correcting_an_outline_and_removing_the_last_area_are_the_same() {
     session.call("project_replan", input).await;
     app.saved_the_same_as(&session);
     assert!(loaded.stored.project.areas.is_empty());
+}
+
+/// Strokes in the app, and the same places from the agent.
+#[tokio::test]
+async fn outlining_a_detail_is_the_same() {
+    let session = with_paints(&SHELF).await;
+    let model = shapes::folder_with(&shapes::box_with_belt());
+    let input = json!({ "name": "Vader", "areas": [], "pictures": [
+        { "label": "front", "model": { "folder": model.path(), "side": "front" } },
+        { "label": "knight", "file": knight(&session) },
+    ] });
+    let first = session.call("project_save", input).await;
+    let app = App::beside(&session);
+    let mut now = app.project(&only_folder(&session)).stored;
+    let mut revision = first.data["revision"].clone();
+
+    let belt = json!({ "on": [[[0.25, 0.54], [0.75, 0.54]]], "beside": [[[0.75, 0.54]]] });
+    let cloak = json!({ "on": [[[0.2, 0.3], [0.3, 0.6]], [[0.7, 0.2]]], "beside": [[[0.7, 0.4]]] });
+    for (index, (name, places)) in [("belt", belt), ("cloak", cloak)].into_iter().enumerate() {
+        let picture = now.project.pictures[index].clone();
+        let mut own = Outlining::new(index as u64 + 1, &picture.id);
+        let ask = own.show(&now, &picture);
+        app.sketch(&mut own, ask);
+        for (tool, field) in [(Tool::Add, "on"), (Tool::TakeAway, "beside")] {
+            own.tool = tool;
+            let strokes: Vec<Vec<[f64; 2]>> =
+                serde_json::from_value(places[field].clone()).unwrap();
+            for stroke in strokes {
+                let ask = own.mark(stroke, PLACES_BRUSH);
+                app.sketch(&mut own, ask);
+            }
+        }
+        own.name = name.into();
+        own.take_paint(id("72.021"), true);
+        now = app.save_area(&mut own, &now).stored;
+
+        let input = json!({ "project": "Vader", "revision": revision, "areas": [{
+            "name": name, "picture": picture.label, "places": places, "paint": vallejo("72.021"),
+        }] });
+        let theirs = session.call("project_replan", input).await;
+        app.saved_the_same_as(&session);
+        revision = theirs.data["revision"].clone();
+    }
+    assert!(
+        now.project
+            .areas
+            .iter()
+            .all(|a| a.input.outlines.iter().any(|o| o.len() > 3))
+    );
 }
 
 /// Name, end, pictures and deleting.

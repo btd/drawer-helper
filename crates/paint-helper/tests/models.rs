@@ -292,3 +292,172 @@ async fn a_plan_can_use_a_view_without_a_project() {
         &["picture \"front\": give file or model, not both"],
     );
 }
+
+// Areas by places
+
+fn belt_by(places: Value) -> Value {
+    json!({ "name": "belt", "picture": "front", "paint": { "code": "72.051" }, "places": places })
+}
+
+const ON_BELT: [[f64; 2]; 2] = [[0.35, 0.53], [0.65, 0.53]];
+
+/// Left, top, right and bottom of all outlines.
+fn bounds(outlines: &Value) -> [f64; 4] {
+    let mut all = [1.0_f64, 1.0, 0.0, 0.0];
+    for outline in outlines.as_array().unwrap() {
+        for point in outline.as_array().unwrap() {
+            let [x, y] = [0, 1].map(|i| point[i].as_f64().unwrap());
+            all = [all[0].min(x), all[1].min(y), all[2].max(x), all[3].max(y)];
+        }
+    }
+    all
+}
+
+fn saved_area(session: &Session, name: &str) -> Value {
+    let projects = fs::read_dir(session.dir.path().join("projects")).unwrap();
+    let folder = projects.map(|f| f.unwrap().path()).find(|p| p.is_dir());
+    let text = fs::read_to_string(folder.unwrap().join("project.json")).unwrap();
+    let project: Value = serde_json::from_str(&text).unwrap();
+    let areas = project["areas"].as_array().unwrap();
+    let own = areas
+        .iter()
+        .map(|a| &a["input"])
+        .find(|a| a["name"] == name);
+    own.unwrap_or_else(|| panic!("no {name} in {text}")).clone()
+}
+
+#[tokio::test]
+async fn places_outline_a_detail_of_a_model() {
+    let session = with_paints(&SHELF).await;
+    let folder = folder_with(&box_with_belt());
+    let view = json!({ "label": "front", "model": { "folder": folder.path(), "side": "front" } });
+    let areas = json!([belt_by(json!({ "on": [ON_BELT] }))]);
+
+    let input = json!({ "pictures": [view], "areas": areas });
+    let plan = session.call("reference_plan", input.clone()).await;
+    has(
+        &plan.text,
+        &["Outlined from places", "- belt in front: 1 outline with "],
+    );
+    let told = &plan.data["from_places"][0];
+    assert_eq!(
+        (&told["name"], &told["picture"]),
+        (&json!("belt"), &json!("front"))
+    );
+    assert!(told["corners"].as_u64().unwrap() >= 4);
+    assert_eq!(plan.images, 2);
+
+    let input = with(input, json!({ "name": "Knight" }));
+    let saved = session.call("project_save", input).await;
+    has(&saved.text, &["- belt in front: 1 outline with "]);
+    assert_eq!(saved.data["from_places"], plan.data["from_places"]);
+    let area = saved_area(&session, "belt");
+    assert!(area.to_string().contains("outlines") && !area.to_string().contains("places"));
+
+    // Another stroke in place of the outline, also when the model is gone.
+    drop(folder);
+    let body = json!({ "on": [[[0.5, 0.8]]], "beside": [ON_BELT] });
+    let input = json!({ "project": "Knight", "revision": saved.data["revision"],
+        "areas": [belt_by(body)] });
+    let changed = session.call("project_replan", input).await;
+    has(&changed.text, &["- belt in front: "]);
+    let body = bounds(&saved_area(&session, "belt")["outlines"]);
+    let belt = bounds(&area["outlines"]);
+    assert!(belt[1] > 0.4 && belt[3] < 0.66, "{belt:?}");
+    assert!(body[0] < 0.2 && body[3] > belt[3] + 0.1, "{body:?}");
+}
+
+#[tokio::test]
+async fn places_outline_a_colour_in_other_pictures() {
+    let session = with_paints(&SHELF).await;
+    let places = json!({ "on": [[[0.5, 0.3]]] });
+    let input = json!({ "picture": knight(&session), "areas": [
+        { "name": "cloak", "places": places },
+    ] });
+    let plan = session.call("reference_plan", input).await;
+    has(&plan.text, &["- cloak in "]);
+    let steps = plan.data["areas"][0]["steps"].as_array().unwrap();
+    assert!(steps.iter().any(|s| s["source"] == "measured"));
+}
+
+#[tokio::test]
+async fn explains_places_it_cannot_use() {
+    let session = with_paints(&SHELF).await;
+    let folder = folder_with(&box_with_belt());
+    let revision = session.with_model(&folder).await;
+    let replan =
+        |area: Value| json!({ "project": "Knight", "revision": revision, "areas": [area] });
+    let both = area("belt", BELT, belt_by(json!({ "on": [ON_BELT] })));
+    let unnamed = json!({ "name": "belt", "paint": { "code": "72.051" },
+        "places": { "on": [ON_BELT] } });
+    for (area, expected) in [
+        (both, "belt: give places or outlines, not both"),
+        (
+            belt_by(json!({ "on": [] })),
+            "places need at least one stroke in on",
+        ),
+        (
+            belt_by(json!({ "on": [[]] })),
+            "stroke 1 of places.on has no points",
+        ),
+        (
+            belt_by(json!({ "on": [ON_BELT], "beside": [[[0.5, 53]]] })),
+            "stroke 1 of places.beside has the value 53",
+        ),
+        (
+            belt_by(json!({ "on": [ON_BELT, [[0.001, 0.001]]] })),
+            "stroke 2 of places.on lies beside the model",
+        ),
+        (
+            belt_by(json!({ "on": [ON_BELT], "beside": [ON_BELT] })),
+            "nothing is left of its places",
+        ),
+        (unnamed, "it does not say which picture its places are in"),
+        (
+            with(
+                belt_by(json!({ "on": [ON_BELT] })),
+                json!({ "picture": "left" }),
+            ),
+            "left",
+        ),
+    ] {
+        has(
+            &session.fails("project_replan", replan(area)).await,
+            &[expected],
+        );
+    }
+    let missing = session
+        .request(
+            "project_replan",
+            replan(belt_by(json!({ "beside": [ON_BELT] }))),
+        )
+        .await;
+    has(&format!("{missing:?}"), &["missing field `on`"]);
+
+    // Strokes on empty ground take nothing away.
+    let ground = belt_by(json!({ "on": [ON_BELT], "beside": [[[0.001, 0.001]]] }));
+    let preview = with(replan(ground), json!({ "preview": true }));
+    session.call("project_replan", preview).await;
+
+    let projects = session.dir.path().join("projects");
+    for entry in walk(&projects) {
+        if entry.to_string_lossy().ends_with("-shape.png") {
+            fs::remove_file(entry).unwrap();
+        }
+    }
+    let places = replan(belt_by(json!({ "on": [ON_BELT] })));
+    let problem = session.fails("project_replan", places).await;
+    has(&problem, &["outlines still work, but places do not"]);
+    let outlined = area(
+        "belt",
+        BELT,
+        json!({ "picture": "front", "paint": { "code": "72.051" } }),
+    );
+    session.call("project_replan", replan(outlined)).await;
+}
+
+fn walk(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let entries = fs::read_dir(folder).unwrap().map(|e| e.unwrap().path());
+    let deeper = |p: std::path::PathBuf| if p.is_dir() { walk(&p) } else { vec![p] };
+    entries.flat_map(deeper).collect()
+}

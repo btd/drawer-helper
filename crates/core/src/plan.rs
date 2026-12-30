@@ -20,6 +20,7 @@ use crate::{
     mixer::PigmentMixer,
     model::{Drawn, ModelInput, ModelView},
     photo::Picture,
+    places::{Placed as FromPlaces, Places, read_places},
     point::{ColourOrPoint, PointPicture, read_points},
     reference::{Outline, Reading, STEP_LIMIT, read_areas},
     solver::{self, Choice, Verdict},
@@ -111,6 +112,10 @@ pub struct PlanArea {
     /// over.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outlines: Vec<Outline>,
+    /// Instead of outlines: strokes on the detail, which is then outlined along its edges. In a view
+    /// of a 3D model along grooves, in other pictures along colours. Only the outlines are saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub places: Option<Places>,
     /// Colours the user wants instead of those in the picture, as values or as places in a picture.
     /// Never your own estimate.
     #[serde(default, skip_serializing_if = "StepColours::is_empty")]
@@ -294,6 +299,8 @@ pub struct PaintPlan {
     pub same_pictures: Vec<SamePicture>,
     /// Pictures with places that colours were read from.
     pub points: Vec<PointPicture>,
+    /// Areas that were outlined from places.
+    pub from_places: Vec<FromPlaces>,
     pub areas: Vec<AreaPlan>,
     pub not_planned: Vec<NotPlanned>,
     pub shopping_list: ShoppingList,
@@ -553,8 +560,15 @@ pub fn plan<M: PigmentMixer>(
     let mut pictures = request.open()?;
     let mut areas = request.areas.clone();
     let points = read_points(&mut areas, &mut pictures, |label| label.picture.clone())?;
+    let from_places = read_places(
+        &mut areas,
+        &mut pictures,
+        |label| label.picture.clone(),
+        Labelled::new_shape,
+    )?;
     let mut plan = plan_in(mixer, paints, &areas, &pictures)?;
     plan.points = points;
+    plan.from_places = from_places;
     Ok(plan)
 }
 
@@ -634,6 +648,7 @@ impl PaintPlan {
             pictures,
             same_pictures: Vec::new(),
             points: Vec::new(),
+            from_places: Vec::new(),
             alike: alike(&areas),
             take_from_shelf: take_from_shelf(&areas, paints),
             areas,

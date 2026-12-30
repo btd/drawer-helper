@@ -11,6 +11,7 @@ use paint_core::{
     colour::{delta_e, screen_hex},
     measure::{Measurement, Outcome, Tile, TileWarning},
     mix::{Compared, Mix},
+    places::Placed,
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Surface, step_names},
     point::PointPicture,
     shelf::{AddOutcome, Change, Updated},
@@ -172,6 +173,27 @@ pub fn notes(report: &Report) -> Vec<String> {
         ));
     }
     notes
+}
+
+/// Names the areas that were outlined from places.
+pub fn with_placed(text: String, placed: &[Placed]) -> String {
+    if placed.is_empty() {
+        return text;
+    }
+    let line = |own: &Placed| {
+        format!(
+            "- {} in {}: {} with {}",
+            own.name,
+            own.picture,
+            count(own.outlines, "outline"),
+            count(own.corners, "corner"),
+        )
+    };
+    let lines: Vec<String> = placed.iter().map(line).collect();
+    format!(
+        "{text}\n\nOutlined from places. Look at the picture to see whether each fits:\n{}",
+        lines.join("\n")
+    )
 }
 
 /// Adds the colours that were read from pictures.

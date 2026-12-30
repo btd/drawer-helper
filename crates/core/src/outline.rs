@@ -11,6 +11,8 @@ use image::imageops;
 
 use crate::{
     colour::{Colour, Lab},
+    model::Shape,
+    patches::Patches,
     photo::Picture,
     reference::{Outline, each_pixel},
 };
@@ -50,7 +52,14 @@ const DECIMALS: f64 = 10_000.0;
 pub struct Canvas {
     width: usize,
     height: usize,
-    pixels: Vec<Lab>,
+    seen: Seen,
+}
+
+/// What strokes follow.
+#[derive(Debug)]
+enum Seen {
+    Colours(Vec<Lab>),
+    Patches(Patches),
 }
 
 impl Canvas {
@@ -59,7 +68,16 @@ impl Canvas {
         Self {
             width: smooth.width() as usize,
             height: smooth.height() as usize,
-            pixels: smooth.pixels().map(|p| Colour::Rgb(p.0).lab()).collect(),
+            seen: Seen::Colours(smooth.pixels().map(|p| Colour::Rgb(p.0).lab()).collect()),
+        }
+    }
+
+    /// Strokes follow the grooves and edges of a model.
+    pub fn of_shape(shape: &Shape) -> Self {
+        Self {
+            width: shape.width,
+            height: shape.height,
+            seen: Seen::Patches(Patches::new(shape)),
         }
     }
 
@@ -74,10 +92,10 @@ impl Canvas {
     }
 
     /// The pixels under the brush.
-    fn under(&self, mark: &Mark) -> Vec<usize> {
+    fn under(&self, points: &[[f64; 2]], radius: f64) -> Vec<usize> {
         let (width, height) = (self.width as f64, self.height as f64);
-        let radius = (mark.radius * width.max(height)).max(0.5);
-        let points = mark.points.iter().map(|[x, y]| [x * width, y * height]);
+        let radius = (radius * width.max(height)).max(0.5);
+        let points = points.iter().map(|[x, y]| [x * width, y * height]);
         let points: Vec<[f64; 2]> = points.collect();
         let mut pixels = Vec::new();
         let inside = |from: f64, to: f64, size: usize| -> Range<usize> {
@@ -105,20 +123,31 @@ impl Canvas {
         pixels
     }
 
-    /// Colours of the stroke, evenly from dark to light.
-    fn typical(&self, pixels: &[usize]) -> Vec<Lab> {
-        let mut colours: Vec<Lab> = pixels.iter().map(|p| self.pixels[*p]).collect();
-        colours.sort_by(|a, b| a.l.total_cmp(&b.l));
-        let count = STROKE_COLOURS.min(colours.len());
-        let at = |i: usize| colours[(i * 2 + 1) * colours.len() / (2 * count)];
-        (0..count).map(at).collect()
+    /// The pixels that a mark means, and all that belong to them with what it costs to reach them.
+    fn grow(&self, mark: &Mark, reach: f64) -> (Vec<usize>, HashMap<usize, u16>) {
+        let under = self.under(&mark.points, mark.radius);
+        match &self.seen {
+            Seen::Colours(pixels) => {
+                let grown = self.follow_colours(pixels, &under, reach);
+                (under, grown)
+            }
+            Seen::Patches(patches) => {
+                let meant = patches.meant(&self.under(&mark.points, 0.0), &under);
+                let grown = patches.grow(&meant, reach).into_iter();
+                let grown = grown.flat_map(|(patch, cost)| {
+                    let pixels = patches.pixels(patch).iter();
+                    pixels.map(move |at| (*at, (cost * UNIT) as u16))
+                });
+                let pixels = |patch: &u32| patches.pixels(*patch).iter().copied();
+                (meant.iter().flat_map(pixels).collect(), grown.collect())
+            }
+        }
     }
 
-    /// Pixels that belong to the marked ones, with what it costs to reach them.
-    fn grow(&self, marked: &[usize], reach: f64) -> HashMap<usize, u16> {
+    fn follow_colours(&self, pixels: &[Lab], marked: &[usize], reach: f64) -> HashMap<usize, u16> {
         let limit = (reach * UNIT) as u32;
-        let typical = self.typical(marked);
-        let mut costs = vec![u32::MAX; self.pixels.len()];
+        let typical = typical(marked.iter().map(|at| pixels[*at]).collect());
+        let mut costs = vec![u32::MAX; pixels.len()];
         let mut open = BinaryHeap::new();
         let mut reached = HashMap::new();
         for at in marked {
@@ -130,12 +159,12 @@ impl Canvas {
                 continue;
             }
             reached.insert(at, cost as u16);
-            let own = self.pixels[at];
+            let own = pixels[at];
             for next in self.neighbours(at) {
                 if costs[next] <= cost {
                     continue;
                 }
-                let colour = self.pixels[next];
+                let colour = pixels[next];
                 let edge = difference(own, colour, LIGHTNESS_AT_EDGES);
                 let far = typical.iter().map(|t| from_typical(colour, *t));
                 let far = (far.fold(f64::MAX, f64::min) - FREE).max(0.0);
@@ -149,6 +178,14 @@ impl Canvas {
         }
         reached
     }
+}
+
+/// Colours of a stroke, evenly from dark to light.
+fn typical(mut colours: Vec<Lab>) -> Vec<Lab> {
+    colours.sort_by(|a, b| a.l.total_cmp(&b.l));
+    let count = STROKE_COLOURS.min(colours.len());
+    let at = |i: usize| colours[(i * 2 + 1) * colours.len() / (2 * count)];
+    (0..count).map(at).collect()
 }
 
 /// Difference of two colours in which lightness counts only in part.
@@ -230,7 +267,7 @@ pub struct Selection {
 impl Selection {
     /// Starts with saved outlines, or empty.
     pub fn new(canvas: Arc<Canvas>, saved: &[Outline]) -> Self {
-        let mut pixels = vec![UNKNOWN; canvas.pixels.len()];
+        let mut pixels = vec![UNKNOWN; canvas.width * canvas.height];
         let size = (canvas.width as u32, canvas.height as u32);
         // Everything that takes away reaches this far, so it can correct saved outlines.
         let add = (REACH * TAKE_AWAY * UNIT) as u16;
@@ -247,14 +284,13 @@ impl Selection {
         &self.canvas
     }
 
-    /// Whether the mark is in the picture at all.
+    /// Whether the mark is in the picture at all, and on the model if it shows one.
     pub fn mark(&mut self, mark: &Mark) -> bool {
-        let marked = self.canvas.under(mark);
+        let reach = if mark.adds { REACH } else { REACH * TAKE_AWAY };
+        let (marked, grown) = self.canvas.grow(mark, reach);
         if marked.is_empty() {
             return false;
         }
-        let reach = if mark.adds { REACH } else { REACH * TAKE_AWAY };
-        let grown = self.canvas.grow(&marked, reach);
         let mut before = Vec::with_capacity(grown.len());
         for (at, cost) in grown {
             let pixel = &mut self.pixels[at];
