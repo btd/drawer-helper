@@ -304,6 +304,38 @@ impl Svg {
         }
     }
 
+    /// Shadow, base and highlight side by side. The base takes the most room.
+    fn band(&mut self, [left, top, width, height]: [u32; 4], tones: Option<&Tones>) {
+        let parts = tones.map_or(vec![], |t| {
+            let parts = [(t.shadow, 1), (Some(t.base), 2), (t.highlight, 1)];
+            parts
+                .into_iter()
+                .filter_map(|(c, n)| Some((c?, n)))
+                .collect()
+        });
+        let all: u32 = parts.iter().map(|(_, n)| n).sum();
+        let mut before = 0;
+        for (colour, share) in parts {
+            let (from, to) = (width * before / all, width * (before + share) / all);
+            let (x, own, hex) = (left + from, to - from, screen_hex(colour));
+            writeln!(
+                self.body,
+                r#"<rect class="tone" x="{x}" y="{top}" width="{own}" height="{height}" fill="{hex}"/>"#
+            )
+            .expect("writing to a string");
+            before += share;
+        }
+        writeln!(
+            self.body,
+            r##"<rect x="{left}" y="{top}" width="{width}" height="{height}" fill="none" stroke="#444"/>"##
+        )
+        .expect("writing to a string");
+        if tones.is_none() {
+            let (middle, base) = (left + width / 2, top + height / 2 + 6);
+            self.caption(middle as usize, base as usize, "colour not known");
+        }
+    }
+
     fn finish(self, width: usize, height: usize) -> String {
         // The background is a neutral grey, so it does not shift how colours look.
         self.finish_on(
@@ -372,6 +404,71 @@ pub fn painted_view(
     coats: &[(Tones, &[Outline])],
 ) -> Result<Vec<u8>, RenderError> {
     to_jpeg(&painted(&picture.reduced(VIEW_SIDE), coats))
+}
+
+/// How many pictures of an overview are side by side.
+pub fn overview_columns(pictures: usize) -> usize {
+    match pictures {
+        0 | 1 => 1,
+        2 | 4 => 2,
+        _ => 3,
+    }
+}
+
+/// Longest side of a picture in an overview with this many.
+pub fn overview_side(pictures: usize) -> u32 {
+    let columns = overview_columns(pictures) as u32;
+    ((VIEW_SIDE - (columns - 1) * GAP) / columns).min(1000)
+}
+
+/// All areas of a project together: its painted pictures with their names, no larger than
+/// `overview_side`, and below them the shadow, base and highlight of each area. JPEG.
+pub fn overview(
+    pictures: &[(String, RgbImage)],
+    areas: &[(String, Option<Tones>)],
+) -> Result<Vec<u8>, RenderError> {
+    const COLUMNS: u32 = 4;
+    const BAND: u32 = 90;
+    const SPACE: u32 = 20;
+    let columns = overview_columns(pictures.len());
+    let cell = (VIEW_SIDE - (columns as u32 - 1) * GAP) / columns as u32;
+    let mut svg = Svg::default();
+    let mut places = Vec::new();
+    let mut y = 0;
+    for row in pictures.chunks(columns) {
+        let height = row.iter().map(|(_, p)| p.height()).max().unwrap_or(0);
+        for (column, (label, picture)) in row.iter().enumerate() {
+            let left = column as u32 * (cell + GAP) + cell.saturating_sub(picture.width()) / 2;
+            let top = y + (height - picture.height()) / 2;
+            places.push((picture, left, top));
+            let own = (14 + 11 * label.chars().count()) as f64;
+            let own = own.min(f64::from(picture.width()));
+            svg.name([f64::from(left), f64::from(top), own], label, "#FFF", None);
+        }
+        y += height + GAP;
+    }
+    y += SPACE;
+    let width = (VIEW_SIDE - (COLUMNS + 1) * SPACE) / COLUMNS;
+    for row in areas.chunks(COLUMNS as usize) {
+        let mut lines = 0;
+        for (column, (name, tones)) in row.iter().enumerate() {
+            let left = SPACE + column as u32 * (width + SPACE);
+            svg.band([left, y, width, BAND], tones.as_ref());
+            let name = wrap_at(name, width as usize / 11);
+            for (n, line) in name.iter().enumerate() {
+                let below = (y + BAND) as usize + n * LINE + LINE;
+                svg.start(left as usize, below, 19, "#111111", line);
+            }
+            lines = lines.max(name.len());
+        }
+        y += BAND + (lines * LINE) as u32 + SPACE;
+    }
+    let mut all = RgbImage::from_pixel(VIEW_SIDE, y, image::Rgb([212; 3]));
+    for (picture, left, top) in places {
+        imageops::replace(&mut all, picture, i64::from(left), i64::from(top));
+    }
+    let svg = svg.finish_on(VIEW_SIDE as usize, y as usize, "");
+    to_jpeg(&draw_over(&all, &svg)?)
 }
 
 /// A picture as it is, upright and not larger than needed to look at it. JPEG.

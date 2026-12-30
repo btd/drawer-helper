@@ -280,6 +280,32 @@ fn kind_name(kind: PictureKind) -> &'static str {
     }
 }
 
+/// What the overview of a project shows.
+pub fn overview(
+    project: &str,
+    areas: usize,
+    pictures: &[&str],
+    unknown: &[String],
+    problems: &[String],
+) -> String {
+    let colours = match areas {
+        1 => "the colours of its 1 area".to_owned(),
+        _ => format!("the colours of all {areas} areas together"),
+    };
+    let place = match pictures {
+        [] => ", not in a picture".to_owned(),
+        _ => format!(", painted in: {}", pictures.join(", ")),
+    };
+    let mut text = format!("{project}: {colours}{place}. Screen colours are approximate.");
+    if !unknown.is_empty() {
+        text += &format!(" The colour is not known: {}.", unknown.join(", "));
+    }
+    if !problems.is_empty() {
+        text += &format!(" Not shown: {}.", problems.join("; "));
+    }
+    text
+}
+
 /// What is painted in a picture, after its name.
 pub fn painted(count: usize, unknown: &[String]) -> String {
     let mut text = match count {

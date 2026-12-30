@@ -302,6 +302,11 @@ pub struct DrawnKey {
 }
 
 impl DrawnKey {
+    /// Of the same picture and in the same way, maybe with other colours.
+    pub fn is_like(&self, other: &Self) -> bool {
+        self.picture == other.picture && self.is_grey == other.is_grey
+    }
+
     fn draw(&self, picture: &RgbImage) -> RgbImage {
         if self.is_grey {
             let planned = self.coats.iter().map(|(t, o)| (t.base, o.as_slice()));
@@ -399,8 +404,19 @@ impl Work {
     }
 
     /// Only the last one that was asked for is drawn.
-    pub fn ask_drawn(&self, stored: &Arc<Stored>, picture: &ProjectPicture, key: DrawnKey) {
-        self.ask_kind(stored, picture, Kind::Drawn(key));
+    /// What was asked before and is not drawn yet is not needed any more.
+    pub fn ask_drawn(&self, stored: &Arc<Stored>, asked: Vec<(ProjectPicture, DrawnKey)>) {
+        let mut asks = self.pictures.asks.lock().expect("no thread panics with it");
+        asks.0.retain(|a| !matches!(a.kind, Kind::Drawn(_)));
+        // The first one is drawn first.
+        for (picture, key) in asked.into_iter().rev() {
+            asks.0.push_front(PictureAsk {
+                stored: stored.clone(),
+                picture,
+                kind: Kind::Drawn(key),
+            });
+        }
+        self.pictures.changed.notify_all();
     }
 
     fn ask_kind(&self, stored: &Arc<Stored>, picture: &ProjectPicture, kind: Kind) {
@@ -411,9 +427,6 @@ impl Work {
             kind,
         };
         let mut asks = self.pictures.asks.lock().expect("no thread panics with it");
-        if matches!(ask.kind, Kind::Drawn(_)) {
-            asks.0.retain(|a| !matches!(a.kind, Kind::Drawn(_)));
-        }
         if is_last {
             asks.0.push_back(ask);
         } else {

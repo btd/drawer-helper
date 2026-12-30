@@ -207,7 +207,17 @@ impl Desk {
         cx.notify();
     }
 
-    /// The picture that may be shown in another way than it is.
+    /// The pictures that may be shown in another way than they are.
+    fn drawn_pictures(&self) -> Vec<&ProjectPicture> {
+        let open = self.state.open.as_ref();
+        if self.state.place == Place::Project
+            && let Some(open) = open.filter(|o| o.is_overview())
+        {
+            return open.overview_pictures();
+        }
+        self.drawn_picture().into_iter().collect()
+    }
+
     fn drawn_picture(&self) -> Option<&ProjectPicture> {
         match self.state.place {
             Place::Project => self.state.open.as_ref()?.picture(),
@@ -283,13 +293,20 @@ impl Desk {
         coats
     }
 
-    /// The colours on the shown picture, and where they are. The later ones are on top.
+    /// The colours on the shown pictures, and where they are. The later ones are on top.
     pub fn painted(&self) -> Vec<(Tones, Vec<Outline>)> {
-        self.drawn_key().map(|key| key.coats).unwrap_or_default()
+        self.drawn_keys()
+            .into_iter()
+            .flat_map(|k| k.coats)
+            .collect()
     }
 
-    pub(crate) fn drawn_key(&self) -> Option<DrawnKey> {
-        let picture = self.drawn_picture()?;
+    fn drawn_keys(&self) -> Vec<DrawnKey> {
+        let pictures = self.drawn_pictures().into_iter();
+        pictures.filter_map(|p| self.drawn_key(p)).collect()
+    }
+
+    fn drawn_key(&self, picture: &ProjectPicture) -> Option<DrawnKey> {
         let coats = match self.state.shade {
             Shade::Original => return None,
             Shade::Grey => Vec::new(),
@@ -304,14 +321,17 @@ impl Desk {
     }
 
     pub(crate) fn ask_drawn(&mut self) {
-        let Some(key) = self.drawn_key() else { return };
-        if self.drawn_asked.as_ref() == Some(&key) {
+        let keys = self.drawn_keys();
+        if keys.is_empty() || self.drawn_asked == keys {
             return;
         }
-        if let (Some(stored), Some(picture)) = (self.stored(), self.drawn_picture()) {
-            self.work.ask_drawn(&stored, picture, key.clone());
-            self.drawn_asked = Some(key);
-        }
+        let Some(stored) = self.stored() else { return };
+        let is_drawn = |key: &DrawnKey| self.drawn.iter().any(|(drawn, _)| drawn == key);
+        let asks = self.drawn_pictures().into_iter();
+        let asks = asks.filter_map(|p| Some((p.clone(), self.drawn_key(p)?)));
+        let asks: Vec<_> = asks.filter(|(_, key)| !is_drawn(key)).collect();
+        self.work.ask_drawn(&stored, asks);
+        self.drawn_asked = keys;
     }
 
     pub(crate) fn picture_drawn(
@@ -321,30 +341,35 @@ impl Desk {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.drawn_asked.as_ref() != Some(&key) {
+        if !self.drawn_asked.contains(&key) {
             return;
         }
         let shown = match picture {
             Ok(picture) => Shown::Ready(Arc::new(on_screen(&picture))),
             Err(problem) => Shown::Failed(problem),
         };
-        if let Some((_, Shown::Ready(old))) = self.drawn.replace((key, shown)) {
-            cx.drop_image(old, Some(window));
+        let asked = &self.drawn_asked;
+        let is_over =
+            |old: &DrawnKey| old.is_like(&key) || !asked.iter().any(|asked| old.is_like(asked));
+        for (_, old) in self.drawn.extract_if(.., |(old, _)| is_over(old)) {
+            if let Shown::Ready(old) = old {
+                cx.drop_image(old, Some(window));
+            }
         }
+        self.drawn.push((key, shown));
     }
 
-    /// What is shown in place of the picture as it is. `Some(None)` while its black and white copy is
+    /// What is shown in place of a picture as it is. `Some(None)` while its black and white copy is
     /// drawn for the first time. Until a new stroke is drawn, the one before stays.
-    pub(crate) fn shown_drawn(&self) -> Option<Option<&Shown>> {
-        let key = self.drawn_key()?;
-        let is_same = |old: &DrawnKey| old.picture == key.picture && old.is_grey == key.is_grey;
-        let own = self.drawn.as_ref().filter(|(old, _)| is_same(old));
+    pub(crate) fn shown_drawn(&self, picture: &ProjectPicture) -> Option<Option<&Shown>> {
+        let key = self.drawn_key(picture)?;
+        let own = self.drawn.iter().find(|(old, _)| old.is_like(&key));
         let shown = own.map(|(_, shown)| shown);
         (key.is_grey || shown.is_some()).then_some(shown)
     }
 
     pub(crate) fn is_drawing(&self) -> bool {
-        let key = self.drawn_key();
-        key.is_some_and(|key| self.drawn.as_ref().is_none_or(|(drawn, _)| *drawn != key))
+        let is_drawn = |key: &DrawnKey| self.drawn.iter().any(|(drawn, _)| drawn == key);
+        !self.drawn_keys().iter().all(is_drawn)
     }
 }

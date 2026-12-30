@@ -21,6 +21,7 @@ use paint_core::{
     advice::Recipe,
     catalogue::ResolvedPaint,
     colour::{Lab, screen_hex},
+    plan::Tones,
 };
 
 use crate::{icons::IconName, words::Words};
@@ -51,6 +52,7 @@ const ICON: f32 = 16.0;
 pub const CONTROL: f32 = 36.0;
 /// Width of the number of drops, so that the names of all paints of a mix start in one line.
 const DROPS: f32 = 56.0;
+const BAND: f32 = 64.0;
 /// Height of a field for several lines.
 const TEXT_FIELD: f32 = 120.0;
 pub const SAMPLE_BIG: f32 = 120.0;
@@ -508,6 +510,32 @@ pub fn spot(colour: Option<Lab>) -> Div {
         .when_some(colour, |d, colour| {
             d.bg(rgb(number_of(&screen_hex(colour))))
         })
+}
+
+/// Shadow, base and highlight of an area side by side. The base takes the most room.
+pub fn band(words: &Words, tones: Option<&Tones>) -> Div {
+    let parts = tones.map_or(vec![], |t| {
+        vec![(t.shadow, 1.0), (Some(t.base), 2.0), (t.highlight, 1.0)]
+    });
+    let parts = parts.into_iter().filter_map(|(colour, share)| {
+        let part = div().h_full().w_0().flex_grow(share);
+        Some(part.bg(rgb(number_of(&screen_hex(colour?)))))
+    });
+    let inside = div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size_full()
+        .children(parts)
+        .when(tones.is_none(), |d| {
+            d.bg(grey(GROUND)).child(dim(words.get("sample-none")))
+        });
+    div()
+        .h(px(BAND))
+        .p(px(5.0))
+        .rounded(px(8.0))
+        .bg(grey(TILE))
+        .child(inside)
 }
 
 /// A mark such as "Not owned": a text in a frame, so it does not depend on colour.

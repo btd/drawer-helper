@@ -283,6 +283,16 @@ pub struct Tones {
 }
 
 impl Tones {
+    /// The same lightness without colour.
+    pub fn grey(self) -> Self {
+        let grey = |c: Lab| Lab::new(c.l, 0.0, 0.0);
+        Self {
+            shadow: self.shadow.map(grey),
+            base: grey(self.base),
+            highlight: self.highlight.map(grey),
+        }
+    }
+
     /// Only one colour, whose light and shadow come from its shape.
     pub fn plain(base: Lab) -> Self {
         Self {

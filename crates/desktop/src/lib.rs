@@ -101,10 +101,11 @@ pub struct Desk {
     work: Work,
     pictures: HashMap<PictureKey, Shown>,
     /// The picture that was shown last in black and white, and the one that was asked for last.
-    drawn: Option<(DrawnKey, Shown)>,
-    drawn_asked: Option<DrawnKey>,
+    drawn: Vec<(DrawnKey, Shown)>,
+    drawn_asked: Vec<DrawnKey>,
     recipes: ScrollHandle,
     area_list: ScrollHandle,
+    overview: ScrollHandle,
     project_list: ScrollHandle,
     paint_list: ScrollHandle,
     side: ScrollHandle,
@@ -361,10 +362,11 @@ impl Desk {
             words,
             work,
             pictures: HashMap::new(),
-            drawn: None,
-            drawn_asked: None,
+            drawn: Vec::new(),
+            drawn_asked: Vec::new(),
             recipes: ScrollHandle::new(),
             area_list: ScrollHandle::new(),
+            overview: ScrollHandle::new(),
             project_list: ScrollHandle::new(),
             paint_list: ScrollHandle::new(),
             side: ScrollHandle::new(),
@@ -611,9 +613,10 @@ impl Desk {
     /// Pictures that failed are tried again after a change.
     fn forget_failed(&mut self) {
         self.pictures.retain(|_, p| !matches!(p, Shown::Failed(_)));
-        if matches!(self.drawn, Some((_, Shown::Failed(_)))) {
-            self.drawn = None;
-            self.drawn_asked = None;
+        let before = self.drawn.len();
+        self.drawn.retain(|(_, p)| !matches!(p, Shown::Failed(_)));
+        if self.drawn.len() < before {
+            self.drawn_asked.clear();
         }
     }
 
@@ -667,7 +670,13 @@ impl Desk {
             };
             let is_busy = self.pictures.iter().any(waiting);
             let shown = self.outline_picture().or_else(|| open.picture());
-            let next = shown.filter(|p| !asked(&self.pictures, &p.id, PictureSize::Large));
+            let shown = if open.is_overview() && self.state.place == Place::Project {
+                open.overview_pictures()
+            } else {
+                shown.into_iter().collect()
+            };
+            let mut shown = shown.into_iter();
+            let next = shown.find(|p| !asked(&self.pictures, &p.id, PictureSize::Large));
             let mut others = open.pictures().iter();
             let mut other = || others.find(|p| !asked(&self.pictures, &p.id, PictureSize::Large));
             let next = next.or_else(|| if is_busy { None } else { other() });
@@ -771,6 +780,11 @@ impl Desk {
 
     pub fn pick_picture(&mut self, label: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.change(cx, window, |open| open.pick_picture(label));
+    }
+
+    /// Shows the colours of all areas together.
+    pub fn pick_overview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(cx, window, state::Open::pick_overview);
     }
 
     /// Returns the number of the change, unless the same thing is being changed already.

@@ -8,12 +8,12 @@ use paint_core::{
     mixer::KubelkaMunk,
     photo::Picture,
     places::read_places,
-    plan::{Labelled, PictureInput, PlanArea, PlanRequest, PlanStep, plan_in},
+    plan::{AreaPlan, Labelled, PictureInput, PlanArea, PlanRequest, PlanStep, plan_in},
     point::read_points,
     project::{
         Marked, OwnRecipe, Project, ProjectPicture, Shelf, ShelfChange, StepAt, StepRef, View,
     },
-    projects::{ProjectStore, ProjectWant, Replace},
+    projects::{ProjectStore, ProjectWant, Replace, Stored},
     render,
     replan::{AreaChange, AreaRename, Replan, StepChange, replan},
     shelf::ShelfStore,
@@ -157,8 +157,9 @@ pub struct UndoInput {
 #[serde(deny_unknown_fields)]
 pub struct PictureViewInput {
     project: String,
-    /// Label of the picture.
-    picture: String,
+    /// Label of the picture. Without it, the overview: all pictures with areas, painted, and the colours of every area.
+    #[serde(default)]
+    picture: Option<String>,
     /// Show the areas in it with their planned colours, as if painted, with light and shadow kept. Everything else is
     /// grey like primer.
     #[serde(default)]
@@ -270,7 +271,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Look at a picture of a project by its label. With painted, its areas have their planned colours, so that the user sees the whole scheme on the miniature. Show it after a plan is saved or changed.",
+        description = "Look at the colours of a project. Without picture, the overview: every picture with areas side by side, painted in the planned colours, and below them shadow, base and highlight of all areas, so that the user sees the whole scheme at once. Show it after a plan is saved or changed. With picture, only that one by its label, as it is or painted.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn project_picture(
@@ -633,7 +634,10 @@ fn picture(
 ) -> Result<Answer, String> {
     let stored = projects.find(&input.project).map_err(|e| e.to_string())?;
     let project = &stored.project;
-    let own = project.find_picture(&input.picture)?;
+    let Some(label) = &input.picture else {
+        return overview(shelf, &stored);
+    };
+    let own = project.find_picture(label)?;
     let picture = stored.open_picture(own)?;
     let name = text::picture_name(&own.label, own.kind);
     let mut text = format!("{}: {name}, added {}", project.name, own.added);
@@ -659,6 +663,57 @@ fn picture(
         text,
         data,
         images: vec![(jpeg.map_err(|e| e.to_string())?, JPEG)],
+    })
+}
+
+/// All pictures with areas, painted, and the colours of every area.
+fn overview(shelf: &ShelfStore, stored: &Stored) -> Result<Answer, String> {
+    let project = &stored.project;
+    if project.areas.is_empty() {
+        return Err(format!(
+            "{} has no areas yet, so there are no colours to show.",
+            project.name
+        ));
+    }
+    let paints = shelf.paints().map_err(|e| e.to_string())?;
+    let view = project.view(&KubelkaMunk, &Shelf::new(&paints), &[]);
+    let side = render::overview_side(project.outlined_pictures().count());
+    let mut pictures = Vec::new();
+    let mut shown = Vec::new();
+    let mut problems = Vec::new();
+    for own in project.outlined_pictures() {
+        match stored.open_picture(own) {
+            Ok(picture) => {
+                let (coats, _) = project.coats(&view.plan.areas, &own.label);
+                let names: Vec<_> = coats.iter().map(|c| c.area).collect();
+                shown.push(json!({ "label": own.label, "painted": names }));
+                let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
+                let painted = render::painted(&picture.reduced(side), &coats);
+                pictures.push((own.label.clone(), painted));
+            }
+            Err(problem) => problems.push(format!("{}: {problem}", own.label)),
+        }
+    }
+    let areas = project.areas.iter().map(|area| {
+        let plan = view.plan.areas.iter().find(|p| p.name == area.name());
+        (area.name().to_owned(), plan.and_then(AreaPlan::tones))
+    });
+    let areas: Vec<_> = areas.collect();
+    let unknown = areas.iter().filter(|(_, tones)| tones.is_none());
+    let unknown: Vec<_> = unknown.map(|(name, _)| name.clone()).collect();
+    let labels: Vec<_> = pictures.iter().map(|(label, _)| label.as_str()).collect();
+    let text = text::overview(&project.name, areas.len(), &labels, &unknown, &problems);
+    let jpeg = render::overview(&pictures, &areas).map_err(|e| e.to_string())?;
+    Ok(Answer {
+        text,
+        data: json!({
+            "project": project.name,
+            "pictures": shown,
+            "areas": areas.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+            "colour_not_known": unknown,
+            "not_shown": problems,
+        }),
+        images: vec![(jpeg, JPEG)],
     })
 }
 

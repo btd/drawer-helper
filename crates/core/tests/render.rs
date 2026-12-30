@@ -1,6 +1,7 @@
 mod common;
 
 use common::{cell, paints_with, tile};
+use image::RgbImage;
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
     catalogue::ResolvedPaint,
@@ -12,8 +13,8 @@ use paint_core::{
     point::{Point, PointPicture},
     render::{
         area_outlines_svg, area_picture, check_picture, colour_sheet_svg, comparison_svg,
-        grey_copy, outlines_svg, overview_svg, painted, plan_svg, point_picture, points_svg,
-        to_png,
+        grey_copy, outlines_svg, overview, overview_side, overview_svg, painted, plan_svg,
+        point_picture, points_svg, to_png,
     },
 };
 
@@ -653,4 +654,40 @@ fn only_the_areas_are_painted_and_the_later_one_lies_on_top() {
         copy.get_pixel(90, 5),
         grey_copy(&render, &[]).get_pixel(90, 5)
     );
+}
+
+#[test]
+fn the_overview_shows_every_picture_and_the_colours_of_every_area() {
+    let picture = |side: u32, grey: u8| RgbImage::from_pixel(side, side, image::Rgb([grey; 3]));
+    let tones = Tones {
+        shadow: Some(hex("#101010")),
+        base: hex("#C02020"),
+        highlight: None,
+    };
+    let areas = [("eye".to_owned(), Some(tones)), ("gem".to_owned(), None)];
+    let side = overview_side(2);
+    let pictures = [
+        ("front".to_owned(), picture(side, 40)),
+        ("back".to_owned(), picture(side / 2, 220)),
+    ];
+    let shown = overview(&pictures, &areas).unwrap();
+    let shown = image::load_from_memory(&shown).unwrap().to_rgb8();
+    assert_eq!(shown.width(), 1600);
+    assert!(shown.height() > side + 90);
+    let is_near = |x: u32, y: u32, own: [u8; 3]| {
+        let there = shown.get_pixel(x, y).0;
+        assert!(
+            there.iter().zip(own).all(|(a, b)| a.abs_diff(b) <= 6),
+            "{there:?} at {x}, {y}"
+        );
+    };
+    is_near(side / 2, side / 2, [40; 3]);
+    is_near(side + side / 2, side / 2, [220; 3]);
+    // The first band is below: a third is shadow, the rest is base.
+    let band = side + 80;
+    is_near(60, band, [16; 3]);
+    is_near(300, band, [192, 32, 32]);
+
+    let without = overview(&[], &areas).unwrap();
+    assert!(image::load_from_memory(&without).unwrap().height() < 200);
 }

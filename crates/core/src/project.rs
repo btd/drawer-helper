@@ -1286,6 +1286,12 @@ impl Project {
         wants
     }
 
+    /// The pictures with areas, which together show the whole plan.
+    pub fn outlined_pictures(&self) -> impl Iterator<Item = &ProjectPicture> {
+        let pictures = self.pictures.iter();
+        pictures.filter(|p| self.is_used(p))
+    }
+
     /// The areas in this picture with their planned colours, the later ones on top, and the names of
     /// those whose colour is not known.
     pub fn coats(&self, plans: &[AreaPlan], label: &str) -> (Vec<Coat<'_>>, Vec<String>) {

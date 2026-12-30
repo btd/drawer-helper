@@ -879,6 +879,15 @@ async fn pictures_are_added_shown_changed_and_removed() {
     assert_ne!(painted.files[0], plain.files[0]);
     let empty = session.call("project_picture", paint("Day 1")).await;
     has(&empty.text, &["nothing to paint"]);
+    let all = session
+        .call("project_picture", json!({ "project": "Knight" }))
+        .await;
+    assert_eq!((all.images, &all.data["areas"]), (1, &json!(names)));
+    assert_eq!(
+        all.data["pictures"],
+        json!([{ "label": "reference", "painted": names }])
+    );
+    has(&all.text, &["areas together, painted in: reference"]);
     has(
         &session.fails("project_picture", look("top")).await,
         &["reference, day 1"],

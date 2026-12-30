@@ -10,7 +10,8 @@ use gpui_kit::{
 use paint_core::{
     advice::Wanted,
     plan::{AreaPlan, PlanStep, Size, Step},
-    project::ShelfChange,
+    project::{ProjectArea, ProjectPicture, ShelfChange},
+    render::overview_columns,
 };
 
 use super::{column, row, told, warning};
@@ -32,6 +33,9 @@ const AREAS: f32 = 220.0;
 const RECIPES: f32 = 420.0;
 /// Height of the picture when it is above or below something.
 const PICTURE: f32 = 420.0;
+/// Least height of a row of pictures in the overview.
+const OVERVIEW_ROW: f32 = 200.0;
+const BAND_WIDTH: f32 = 170.0;
 
 fn area_id(index: usize) -> SharedString {
     format!("area-{index}").into()
@@ -43,6 +47,14 @@ fn more_id(step: Step) -> &'static str {
         Step::Base => "step-base",
         Step::Highlight => "step-highlight",
     }
+}
+
+fn in_the_middle(content: impl IntoElement) -> Div {
+    row_in_the_middle().flex_1().min_h_0().child(content)
+}
+
+fn row_in_the_middle() -> Div {
+    div().flex().w_full().items_center().justify_center()
 }
 
 impl Desk {
@@ -74,14 +86,19 @@ impl Desk {
                 .bg(grey(look::PANEL))
                 .border_l_1()
                 .border_color(grey(look::LINE));
-            let picture = self.picture_part(open, cx).flex_1().h_full();
+            let picture = self.picture_part(open, true, cx).flex_1().h_full();
             return page
                 .child(areas)
                 .child(picture)
                 .child(recipes)
                 .into_any_element();
         }
-        let picture = self.picture_part(open, cx).flex_none().h(px(PICTURE));
+        let picture = self.picture_part(open, false, cx).flex_none();
+        let picture = if open.is_overview() {
+            picture
+        } else {
+            picture.h(px(PICTURE))
+        };
         let both = column().child(recipes.flex_none()).child(picture);
         let below = look::scroller("recipes", &self.recipes, both).flex_1();
         page.when(width < NARROW, |d| d.flex_col())
@@ -179,8 +196,9 @@ impl Desk {
 
     // Picture
 
-    fn picture_part(&self, open: &Open, cx: &mut Context<Self>) -> Div {
-        let shown = open.picture();
+    fn picture_part(&self, open: &Open, is_wide: bool, cx: &mut Context<Self>) -> Div {
+        let is_overview = open.is_overview();
+        let shown = open.picture().filter(|_| !is_overview);
         let label = shown.map(|p| p.label.as_str());
         let buttons = open.pictures().iter().map(|picture| {
             let is_current = Some(picture.label.as_str()) == label;
@@ -195,22 +213,20 @@ impl Desk {
                 desk.pick_picture(&own, window, cx);
             }))
         });
-        let buttons: Vec<_> = buttons.collect();
-        let key = shown.map(|p| (p.id.clone(), PictureSize::Large));
-        let middle = |content: AnyElement| {
-            let space = div().flex_1().min_h_0().w_full();
-            space.flex().items_center().justify_center().child(content)
-        };
-        let shown = key.map(|key| self.pictures.get(&key));
-        let picture = match self.shown_drawn().or(shown) {
-            None => middle(look::dim(self.words.get("no-picture")).into_any_element()),
-            Some(Some(Shown::Ready(image))) => self.picture(open, image, cx),
-            Some(Some(Shown::Failed(problem))) => {
-                let Told { text, detail } = self.words.picture_problem(problem);
-                let text = format!("{} {text}", self.words.get("picture-failed"));
-                middle(told(Told { text, detail }).p_4().into_any_element())
-            }
-            Some(_) => middle(look::dim(self.words.get("loading")).into_any_element()),
+        let all = (!open.areas().is_empty()).then(|| {
+            look::choice("overview", self.words.get("overview"), is_overview, cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.pick_overview(window, cx)))
+                .into_any_element()
+        });
+        let buttons = buttons.map(IntoElement::into_any_element);
+        let buttons: Vec<_> = all.into_iter().chain(buttons).collect();
+        let picture = if is_overview {
+            self.overview(open, is_wide, cx)
+        } else if let Some(shown) = shown {
+            let outlined = open.area().filter(|_| open.is_outlined());
+            self.shown_picture("picture".into(), shown, outlined, cx)
+        } else {
+            in_the_middle(look::dim(self.words.get("no-picture")))
         };
         let add = look::icon_button(
             "add-picture",
@@ -283,16 +299,129 @@ impl Desk {
             .children(alike)
     }
 
-    fn picture(&self, open: &Open, image: &Arc<RenderImage>, cx: &mut Context<Self>) -> Div {
-        let label = open.picture().map_or("", |p| p.label.as_str());
-        let area = open.area().filter(|_| open.is_outlined());
+    /// The colours of all areas together: the pictures they are in, and shadow, base and highlight of
+    /// each.
+    fn overview(&self, open: &Open, is_wide: bool, cx: &mut Context<Self>) -> Div {
+        let pictures = open.overview_pictures();
+        let columns = overview_columns(pictures.len());
+        let columns = if is_wide { columns } else { columns.min(2) };
+        let rows = pictures.chunks(columns).map(|row| {
+            let cells = (0..columns).map(|n| {
+                let cell = div().flex().flex_col().flex_1().min_w_0().gap_1();
+                cell.children(row.get(n).map(|picture| {
+                    let id = format!("overview-{}", picture.label);
+                    self.shown_picture(id.into(), picture, None, cx)
+                }))
+                .children(row.get(n).map(|picture| {
+                    let name = look::dim(picture.label.clone());
+                    row_in_the_middle().child(name)
+                }))
+            });
+            let cells: Vec<_> = cells.collect();
+            div()
+                .flex()
+                .flex_1()
+                .min_h(px(OVERVIEW_ROW))
+                .gap_3()
+                .children(cells)
+        });
+        let rows: Vec<_> = rows.collect();
+        let bands = self.bands(open, cx);
+        let all = column().min_h_full().gap_3().children(rows).child(bands);
+        if is_wide {
+            look::scroller("overview-inside", &self.overview, all)
+                .flex_1()
+                .w_full()
+        } else {
+            div().w_full().child(all)
+        }
+    }
+
+    /// The colours of each area. Pressing them shows its recipes.
+    fn bands(&self, open: &Open, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let chosen = open.chosen();
+        let is_grey = matches!(self.state.shade, Shade::Grey | Shade::Planned);
+        let areas = open.areas().iter().enumerate().map(|(index, area)| {
+            let tones = self.plan_of(area.name()).and_then(AreaPlan::tones);
+            let tones = tones.map(|t| if is_grey { t.grey() } else { t });
+            let is_current = index == chosen;
+            look::control(format!("band-{index}"), area.name().to_owned(), cx)
+                .aria_selected(is_current)
+                .when(is_current, |d| d.bg(grey(look::RAISED)))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .w(px(BAND_WIDTH))
+                .child(look::band(&self.words, tones.as_ref()))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .children(is_current.then(look::current_bar))
+                        .child(div().min_w_0().child(area.name().to_owned())),
+                )
+                .on_click(cx.listener(move |desk, _, window, cx| {
+                    desk.choose_area(index, window, cx);
+                }))
+        });
+        let areas: Vec<_> = areas.collect();
+        let label = self
+            .words
+            .with("overview-of", [("project", self.open_name().into())]);
+        div()
+            .id("bands")
+            .role(Role::List)
+            .aria_label(label)
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .justify_center()
+            .gap_2()
+            .children(areas)
+    }
+
+    /// A picture in the chosen view, or why it cannot be shown.
+    fn shown_picture(
+        &self,
+        id: SharedString,
+        shown: &ProjectPicture,
+        outlined: Option<&ProjectArea>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let key = (shown.id.clone(), PictureSize::Large);
+        let plain = || self.pictures.get(&key);
+        match self.shown_drawn(shown).unwrap_or_else(plain) {
+            Some(Shown::Ready(image)) => self.picture(id, &shown.label, outlined, image, cx),
+            Some(Shown::Failed(problem)) => {
+                let Told { text, detail } = self.words.picture_problem(problem);
+                let text = format!("{} {text}", self.words.get("picture-failed"));
+                in_the_middle(told(Told { text, detail }).p_4())
+            }
+            _ => in_the_middle(look::dim(self.words.get("loading"))),
+        }
+    }
+
+    /// Pressing a place in it chooses the area there.
+    fn picture(
+        &self,
+        id: SharedString,
+        shown: &str,
+        area: Option<&ProjectArea>,
+        image: &Arc<RenderImage>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let label = match area {
             Some(area) => {
-                let args = [("picture", label.into()), ("area", area.name().into())];
+                let args = [("picture", shown.into()), ("area", area.name().into())];
                 self.words.with("area-picture", args)
             }
-            None => self.words.with("picture", [("picture", label.into())]),
+            None => self.words.with("picture", [("picture", shown.into())]),
         };
+        // In the overview its name is right below it.
+        let is_named = self.state.open.as_ref().is_some_and(Open::is_overview);
+        let shown = shown.to_owned();
         let outlines = area.map(|a| a.input.outlines.clone()).unwrap_or_default();
         let image = image.clone();
         let own = image.size(0);
@@ -301,7 +430,10 @@ impl Desk {
         let drawn = place.clone();
         let drawing = canvas(
             move |space, _, _| {
-                let bounds = fitted(space, own);
+                let mut bounds = fitted(space, own);
+                if is_named {
+                    bounds.origin.y = space.bottom() - bounds.size.height;
+                }
                 drawn.set(bounds);
                 bounds
             },
@@ -316,7 +448,7 @@ impl Desk {
         );
         div().flex_1().min_h_0().w_full().child(
             div()
-                .id("picture")
+                .id(id)
                 .role(Role::Image)
                 .aria_label(label)
                 .test_support()
@@ -328,7 +460,7 @@ impl Desk {
                     let x = f64::from(from.x / bounds.size.width);
                     let y = f64::from(from.y / bounds.size.height);
                     let open = desk.state.open.as_ref();
-                    if let Some(area) = open.and_then(|o| o.area_at(x, y)) {
+                    if let Some(area) = open.and_then(|o| o.area_at(&shown, x, y)) {
                         desk.choose_area(area, window, cx);
                     }
                 })),

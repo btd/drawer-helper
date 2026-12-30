@@ -657,6 +657,12 @@ fn correct(camera: &mut Camera, language: &str, width: f32) {
         camera.settle(&shot);
         camera.save(&shot, &name(what));
     }
+    camera.update(&shot, Desk::pick_overview);
+    camera.settle(&shot);
+    camera.save(&shot, &name("overview-grey"));
+    camera.update(&shot, |desk, _, cx| desk.choose_shade(Shade::Painted, cx));
+    camera.settle(&shot);
+    camera.save(&shot, &name("overview"));
     camera.update(&shot, Desk::open_settings);
     camera.settle(&shot);
     camera.save(&shot, &name("settings"));

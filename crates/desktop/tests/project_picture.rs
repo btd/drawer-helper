@@ -163,3 +163,77 @@ fn many_pictures_stay_beside_the_areas_and_the_recipes(cx: &mut TestAppContext) 
         assert!(button.right() <= space.right(), "{label}: {button:?}");
     }
 }
+
+#[gpui_kit::test]
+fn the_overview_shows_the_colours_of_all_areas_together(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    let painted = |s: &Screen, cx: &TestAppContext| cx.read(|cx| s.desk.read(cx).painted().len());
+    let on_front = painted(&screen, cx);
+    screen.click(cx, "area-3");
+    screen.settle(cx);
+    let on_back = painted(&screen, cx);
+    screen.click(cx, "area-0");
+
+    screen.click(cx, "overview");
+    screen.settle(cx);
+    assert!(screen.is_current(cx, "overview"));
+    assert!(!screen.is_current(cx, "picture-front"));
+    assert_eq!(painted(&screen, cx), on_front + on_back);
+    screen.find(cx, "overview-front");
+    screen.find(cx, "overview-back");
+    screen.sees_not(cx, &["outlined"]);
+
+    // Its recipes are shown, and the overview stays.
+    screen.click(cx, "band-3");
+    assert!(screen.is_current(cx, "area-3") && screen.is_current(cx, "band-3"));
+    assert!(screen.is_current(cx, "overview"));
+    screen.click(cx, "area-1");
+    assert!(screen.is_current(cx, "band-1") && screen.is_current(cx, "overview"));
+
+    screen.click(cx, "picture-back");
+    assert!(!screen.is_current(cx, "overview"));
+    assert_eq!(painted(&screen, cx), on_back);
+}
+
+#[gpui_kit::test]
+fn an_area_is_chosen_in_a_picture_of_the_overview(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    screen.click(cx, "overview");
+    screen.settle(cx);
+    // The picture is square and at the bottom of its space.
+    let space = screen.find(cx, "overview-front").bounds().size;
+    let side = space.width.min(space.height);
+    let offset = point(
+        (space.width - side) / 2.0 + side * 0.8,
+        space.height - side * 0.7,
+    );
+    screen.update(cx, |window, cx| {
+        window.click_at("overview-front", offset, cx)
+    });
+    screen.refresh(cx);
+    assert!(screen.is_current(cx, "area-1"));
+    assert!(screen.is_current(cx, "overview"));
+}
+
+#[gpui_kit::test]
+fn the_overview_has_areas_without_a_picture_too(cx: &mut TestAppContext) {
+    let knight = knight();
+    let areas = json!([
+        on("back", "cloak", CLOAK),
+        { "name": "gem", "colours": { "base": "#2F6F73" } },
+    ]);
+    let request = knight.request(knight.front_and_back(), areas);
+    let screen = open(cx, &knight, &knight.save_as("Gem", &request).unwrap());
+    screen.settle(cx);
+    screen.click(cx, "overview");
+    screen.settle(cx);
+    screen.find(cx, "band-1");
+    // Nothing is outlined in the front picture.
+    screen.sees(cx, &["gem"]);
+    let ids = screen.update(cx, |window, _| window.try_find("overview-front").is_some());
+    assert!(!ids);
+}

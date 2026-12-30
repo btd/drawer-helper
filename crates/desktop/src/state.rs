@@ -209,6 +209,8 @@ pub struct Open {
     area: Option<String>,
     /// The picture the user picked instead of that of the area.
     picked: Option<String>,
+    /// The user looks at the colours of all areas together.
+    overview: bool,
     /// Opened by the app at the start, not by the user.
     from_last_time: bool,
 }
@@ -360,11 +362,25 @@ impl Open {
 
     pub fn pick_picture(&mut self, label: &str) {
         self.picked = Some(label.to_owned());
+        self.overview = false;
     }
 
-    /// The area at a place of the shown picture, as fractions of its sides. The smallest one wins.
-    pub fn area_at(&self, x: f64, y: f64) -> Option<usize> {
-        let shown = self.picture()?.label.as_str();
+    pub fn pick_overview(&mut self) {
+        self.overview = true;
+    }
+
+    /// Whether all pictures with areas are shown together. It stays while areas are chosen.
+    pub fn is_overview(&self) -> bool {
+        self.overview && !self.areas().is_empty()
+    }
+
+    pub fn overview_pictures(&self) -> Vec<&ProjectPicture> {
+        let loaded = self.loaded.as_ref();
+        loaded.map_or_else(Vec::new, |l| l.stored.project.outlined_pictures().collect())
+    }
+
+    /// The area at a place of a picture, as fractions of its sides. The smallest one wins.
+    pub fn area_at(&self, shown: &str, x: f64, y: f64) -> Option<usize> {
         let here = self.areas().iter().enumerate().filter(|(_, a)| {
             a.input.picture.as_deref() == Some(shown)
                 && a.input.outlines.iter().any(|o| is_inside(o, x, y))

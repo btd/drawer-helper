@@ -118,6 +118,9 @@ owned; the result names them. A picture that is already there is named and not a
 
 `project` and `picture` (label). **Result**: the picture, with label, kind and date.
 
+Without `picture`: the overview, one image with every picture that has areas, painted, and shadow, base and highlight of every area. **Result**: `pictures`
+with the areas `painted` in each, `areas`, `colour_not_known`, and `not_shown` for pictures that cannot be opened.
+
 `painted`: optional. With `true`, the areas in the picture have their planned colours over a grey copy of it, so that light and shadow stay. **Result**: also
 `painted`, the areas that are shown, and `colour_not_known`, those without a known colour.
 

@@ -70,9 +70,9 @@ Done steps always stay as they are.
 
 ## Show the scheme on the miniature
 
-`project_picture` with `painted: true` shows all areas of a picture in their planned colours, over grey like primer. Many users
-cannot imagine a scheme from colour squares, so show it after a plan is saved and after each change of a colour. Take the picture
-in which the most areas are outlined. An area is painted only in the picture it is outlined in. Colours on a screen are estimates.
+`project_picture` without `picture` shows the overview: all pictures with areas, painted over grey like primer, and the shadow,
+base and highlight of every area. Many users cannot imagine a scheme from colour squares, so show it after a plan is saved and
+after each change of a colour. For one picture, name it and set `painted: true`. An area is painted only in the picture it is outlined in. Colours on a screen are estimates.
 
 ## Change the plan
 

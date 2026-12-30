@@ -70,7 +70,7 @@ impl Desk {
             return middle(look::dim(words.get(text)).into_any_element());
         };
         let key = (picture.id.clone(), PictureSize::Large);
-        let image = match self.shown_drawn().unwrap_or(self.pictures.get(&key)) {
+        let image = match self.shown_drawn(picture).unwrap_or(self.pictures.get(&key)) {
             Some(Shown::Ready(image)) => image.clone(),
             Some(Shown::Failed(problem)) => {
                 let problem = told(words.picture_problem(problem));

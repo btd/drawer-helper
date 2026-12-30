@@ -27,6 +27,17 @@ next part until they see the whole miniature.
 1. **Given** a painted picture, **When** the user clicks a part, **Then** its shadow, base and highlight are shown in drops.
 2. **Given** an own mix, **When** the area is saved, **Then** the mix is its base recipe, and is still there weeks later.
 
+### User Story 3 - See the complete idea (Priority: P1)
+
+"Merging colours from all areas to show on one overview, to see the complete idea." Areas are outlined in different pictures, so no single picture shows them
+all.
+
+1. **Given** areas in several pictures, **When** the user chooses "Overview" beside the names of the pictures, **Then** all pictures with areas are side by
+   side, painted, and below them are the shadow, base and highlight of every area.
+2. **Given** the overview, **When** the user presses a painted part, the colours of an area or its name, **Then** its recipes are shown and the overview stays.
+3. **Given** the overview, **When** the user chooses a view in black and white, **Then** pictures and colours are both without colour.
+4. **Given** the overview, **When** the user chooses a picture, **Then** only that one is shown.
+
 ## Requirements
 
 - **FR-001**: A picture MUST show its areas in their planned colours over a grey copy. The original, and the views in black and white, MUST be one press away.
@@ -38,6 +49,9 @@ next part until they see the whole miniature.
 - **FR-007**: Removing an area MUST NOT ask. Undo MUST bring it back.
 - **FR-008**: The agent MUST be able to show the same painted picture (`project_picture` with `painted`).
 - **FR-009**: "Mark as finished" stays, because it takes a project off the shopping list.
+- **FR-010**: A project with areas MUST have an overview: every picture with areas, and shadow, base and highlight of every area. An area without a picture
+  is among the colours only. Pictures without areas are left out.
+- **FR-011**: The agent MUST be able to show the same overview (`project_picture` without `picture`).
 
 ## Limits
 
