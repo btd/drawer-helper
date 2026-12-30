@@ -111,7 +111,7 @@ impl Desk {
         self.take_file(files, file, cx);
     }
 
-    fn take_file(&mut self, files: Files, file: PathBuf, cx: &mut Context<Self>) {
+    pub(crate) fn take_file(&mut self, files: Files, file: PathBuf, cx: &mut Context<Self>) {
         if files == Files::Photo {
             return self.open_photo(file, cx);
         }

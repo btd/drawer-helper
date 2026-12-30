@@ -590,3 +590,33 @@ stl-empty = Он пуст.
 stl-other = Это не файл STL.
 stl-cut-off = Он повреждён: нет конца файла.
 stl-not-numbers = Он повреждён: некоторые вершины — не числа.
+
+# The system: menu bar, window and files dragged onto it
+menu-file = Файл
+menu-edit = Правка
+menu-view = Вид
+menu-window = Окно
+open-recent = Открыть недавний проект
+close-window = Закрыть окно
+services = Службы
+hide-app = Скрыть { $app }
+hide-others = Скрыть остальные
+quit-app = Завершить { $app }
+cut = Вырезать
+copy-text = Копировать
+paste = Вставить
+select-all = Выбрать всё
+full-screen = Полный экран
+minimise = Свернуть
+maximise = Развернуть
+restore = Восстановить
+drop-photo = Отпустите фото, чтобы измерить на нём цвета
+drop-colour = Отпустите изображение, чтобы выбрать на нём цвет
+drop-pictures = { $count ->
+    [one] Отпустите, чтобы добавить { $count } изображение
+    [few] Отпустите, чтобы добавить { $count } изображения
+   *[other] Отпустите, чтобы добавить { $count } изображений
+}
+drop-new = Отпустите, чтобы начать новый проект
+drop-model = Отпустите, чтобы открыть 3D-модель
+drop-nothing = Здесь нельзя использовать файлы

@@ -1,9 +1,10 @@
 //! The places of the app, and the parts around them. Texts come from [`Words`](crate::words::Words).
 
-use gpui_kit::{Context, Div, Window, div, prelude::*, px};
+use gpui_kit::{Context, Div, Window, WindowControlArea, div, prelude::*, px};
 
 use crate::{
     Desk,
+    chrome::{BAR, Chrome},
     icons::IconName,
     look::{self, grey},
     state::{Notice, Place},
@@ -78,7 +79,7 @@ fn split(picture: Div, panel: Div, width: f32, height: f32, window: &Window) -> 
 }
 
 impl Desk {
-    pub(crate) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn top_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let is_step = self.state.place == Place::Step;
         let back = self.state.back().map(|place| {
             let name = match place {
@@ -143,21 +144,37 @@ impl Desk {
             look::icon_button("shelf", IconName::Palette, self.words.get("shelf"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)))
         });
-        row()
-            .flex_none()
+        let title = row()
+            .flex_1()
+            .min_w(px(NAME))
+            .min_h(px(look::CONTROL))
+            .when(self.chrome == Chrome::Windows, |title| {
+                title.window_control_area(WindowControlArea::Drag)
+            })
+            .child(look::title(name).flex_1().min_w_0());
+        let content = row()
+            .flex_1()
             .flex_wrap()
             .gap_3()
-            .px_4()
+            .pl(px(self.bar_start(window)))
+            .pr_4()
             .py_2()
-            .min_h(px(look::CONTROL + 16.0))
+            .min_h(px(BAR))
+            .children(back)
+            .child(title)
+            .children(list)
+            .children(edit)
+            .children(shelf);
+        let bar = div()
+            .flex_none()
+            .flex()
+            .items_start()
             .bg(grey(look::PANEL))
             .border_b_1()
             .border_color(grey(look::LINE))
-            .children(back)
-            .child(look::title(name).flex_1().min_w(px(NAME)))
-            .children(list)
-            .children(edit)
-            .children(shelf)
+            .child(content)
+            .children(self.window_buttons(window));
+        self.moves_window(bar, cx)
     }
 
     /// Messages push the place down instead of covering it.

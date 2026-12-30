@@ -13,6 +13,9 @@ struct Cli {
     /// Folder with your shelf and projects. Default: paint-helper in your home folder.
     #[arg(long, global = true)]
     data_dir: Option<PathBuf>,
+    /// Windows starts the program with this when a project is chosen at its icon.
+    #[arg(long, hide = true)]
+    dock_action: Option<usize>,
 }
 
 #[derive(Subcommand)]
@@ -36,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     match cli.command {
         Some(Command::Mcp) => serve(data_dir),
-        None => show(data_dir),
+        None => show(data_dir, cli.dock_action),
     }
 }
 
@@ -51,10 +54,10 @@ async fn serve(data_dir: PathBuf) -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(feature = "desktop")]
-fn show(data_dir: PathBuf) -> Result<(), Box<dyn Error>> {
+fn show(data_dir: PathBuf, recent: Option<usize>) -> Result<(), Box<dyn Error>> {
     #[cfg(windows)]
     close_own_console();
-    paint_desktop::run(data_dir)
+    paint_desktop::run(data_dir, recent)
 }
 
 /// A double-click opens a console only for this program. One it was started from stays.
@@ -71,6 +74,6 @@ fn close_own_console() {
 }
 
 #[cfg(not(feature = "desktop"))]
-fn show(_: PathBuf) -> Result<(), Box<dyn Error>> {
+fn show(_: PathBuf, _: Option<usize>) -> Result<(), Box<dyn Error>> {
     Err("this build has no app. Use `paint-helper mcp` to serve an agent".into())
 }

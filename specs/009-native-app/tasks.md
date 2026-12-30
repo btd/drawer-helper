@@ -22,7 +22,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Make the program build again: add the hidden option `--dock-action` in `crates/paint-helper/src/main.rs` and pass it to `paint_desktop::run`, following contracts/desktop.md, "How the program starts". Then run all checks of quickstart.md, "Automatic checks", and correct what the first version of the code broke in `crates/desktop/src/` and `crates/desktop/tests/`
+- [X] T001 Make the program build again: add the hidden option `--dock-action` in `crates/paint-helper/src/main.rs` and pass it to `paint_desktop::run`, following contracts/desktop.md, "How the program starts". Then run all checks of quickstart.md, "Automatic checks", and correct what the first version of the code broke in `crates/desktop/src/` and `crates/desktop/tests/`
 
 ---
 

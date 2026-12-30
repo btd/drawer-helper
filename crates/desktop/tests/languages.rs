@@ -427,6 +427,11 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
             screen.wait_until(cx, "loading", |s, cx| {
                 s.desk.read_with(cx, |desk, _| !desk.is_waiting())
             });
+            // Otherwise this window can still replace the file that the next one starts with.
+            screen.wait_until(cx, "remembering", |_, _| {
+                let text = fs::read_to_string(data(&knight).join("desktop.json"));
+                text.is_ok_and(|text| text.contains("recent"))
+            });
             check(cx, &screen, &own, width);
             if place.is_some() {
                 let shelf = |screen: &Screen, cx: &mut TestAppContext| {

@@ -72,7 +72,8 @@ fn starts_with_the_last_project(cx: &mut TestAppContext) {
     first.click(cx, &format!("project-{folder}"));
     let file = data(&knight).join("desktop.json");
     first.wait_until(cx, "remembering", |_, _| {
-        fs::read_to_string(&file).is_ok_and(|text| text.contains(&folder))
+        let project = format!("\"project\": \"{folder}\"");
+        fs::read_to_string(&file).is_ok_and(|text| text.contains(&project))
     });
     let second = start(cx, &data(&knight));
     second.wait_for(cx, "Shadow");

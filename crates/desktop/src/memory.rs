@@ -47,6 +47,9 @@ pub struct Memory {
     pub project: Option<String>,
     #[serde(default)]
     pub window: Option<Frame>,
+    /// Folders of the projects that the system offers to open, in its order.
+    #[serde(default)]
+    pub recent: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +57,7 @@ pub enum Remember {
     Language(String),
     Project(Option<String>),
     Window(Frame),
+    Recent(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,7 +109,6 @@ impl MemoryFile {
     /// Changes one value and keeps the others as they are in the file now, because another window
     /// may have changed them.
     pub fn save(&self, change: &Remember) -> Result<(), MemoryProblem> {
-        let now = self.read().unwrap_or_default();
         let mut fields = Map::new();
         fields.insert("version".into(), json!(VERSION));
         let mut put = |name: &str, value: Option<Value>| {
@@ -113,14 +116,20 @@ impl MemoryFile {
                 fields.insert(name.into(), value);
             }
         };
-        let (language, project, window) = match change.clone() {
-            Remember::Language(new) => (Some(new), now.project, now.window),
-            Remember::Project(new) => (now.language, new, now.window),
-            Remember::Window(new) => (now.language, now.project, Some(new)),
-        };
-        put("language", language.map(Value::from));
-        put("project", project.map(Value::from));
-        put("window", window.map(|w| json!(w)));
+        let mut new = self.read().unwrap_or_default();
+        match change.clone() {
+            Remember::Language(language) => new.language = Some(language),
+            Remember::Project(project) => new.project = project,
+            Remember::Window(window) => new.window = Some(window),
+            Remember::Recent(recent) => new.recent = recent,
+        }
+        put("language", new.language.map(Value::from));
+        put("project", new.project.map(Value::from));
+        put("window", new.window.map(|w| json!(w)));
+        put(
+            "recent",
+            (!new.recent.is_empty()).then(|| json!(new.recent)),
+        );
         let text = serde_json::to_string_pretty(&fields).expect("always valid JSON") + "\n";
         self.write(&text).map_err(|e| self.problem(&e))
     }

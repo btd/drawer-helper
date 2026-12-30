@@ -11,8 +11,9 @@ use std::{
 use futures::{StreamExt as _, channel::mpsc};
 use gpui_kit::component;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Entity, Focusable as _, KeyBinding, Pixels, RenderImage,
-    ScrollHandle, SharedString, Task, Window, WindowBounds, WindowHandle, WindowOptions, actions,
+    Action, AnyElement, App, Bounds, Context, DragMoveEvent, Entity, ExternalPaths, Focusable as _,
+    KeyBinding, Pixels, RenderImage, ScrollHandle, Task, Window, WindowBounds, WindowHandle,
+    WindowOptions, actions,
     component::{
         Root, Theme, ThemeMode,
         input::{InputEvent, InputState, TextareaState},
@@ -30,13 +31,16 @@ use paint_core::{
 
 mod buying;
 mod choosing;
+pub mod chrome;
 mod colouring;
 mod correcting;
 pub mod drawing;
+mod dropping;
 pub mod icons;
 mod keeping;
 pub mod look;
 pub mod memory;
+pub mod menus;
 mod outlining;
 mod refining;
 pub mod state;
@@ -46,9 +50,15 @@ pub mod words;
 pub mod work;
 
 use choosing::{MIX_OWN, POINT};
+use chrome::Chrome;
 use correcting::NOTE_BUTTON;
 use drawing::View;
+pub use dropping::Landing;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
+use menus::{
+    CloseWindow, Enlarge, FullScreen, HideApp, HideOthers, Minimise, NewProject, OpenProject,
+    Recent, ShowProjects, ShowShelf, ShowShopping,
+};
 pub(crate) use outlining::ADD_PICTURE;
 pub use outlining::CANVAS;
 use outlining::Files;
@@ -137,6 +147,14 @@ pub struct Desk {
     model_files: Option<(PathBuf, Option<Vec<String>>)>,
     frame: Option<Frame>,
     remember_frame: Option<Task<()>>,
+    pub chrome: Chrome,
+    /// The bar was pressed, and the window follows the mouse as soon as it moves.
+    is_moving: bool,
+    recent: Vec<Recent>,
+    /// Their folders, as they are in `desktop.json`.
+    remembered: Vec<String>,
+    /// What is dragged over the window, and is not dropped yet.
+    dropping: Option<Landing>,
 }
 
 /// A paint that is not in the catalogue, or one that is corrected.
@@ -196,6 +214,14 @@ impl Start {
             problem,
             system_language: sys_locale::get_locale(),
         }
+    }
+
+    /// With the project at this place among those that the system offered.
+    pub fn with_recent(mut self, index: usize) -> Self {
+        if let Some(folder) = self.memory.recent.get(index) {
+            self.memory.project = Some(folder.clone());
+        }
+        self
     }
 }
 
@@ -318,7 +344,7 @@ impl Desk {
         )
         .detach();
         listen(window, cx);
-        Self {
+        let desk = Self {
             state,
             words,
             work,
@@ -360,7 +386,14 @@ impl Desk {
             model_files: None,
             frame: memory.window,
             remember_frame: None,
-        }
+            chrome: Chrome::own(),
+            is_moving: false,
+            recent: Vec::new(),
+            remembered: memory.recent,
+            dropping: None,
+        };
+        desk.show_menus(cx);
+        desk
     }
 
     /// Saves what is still waiting to be saved.
@@ -382,6 +415,7 @@ impl Desk {
                 Told::Projects(list) => {
                     self.forget_failed();
                     self.state.listed(list);
+                    self.follow_recent(cx);
                 }
                 Told::Project(folder, project) => {
                     self.forget_failed();
@@ -741,6 +775,10 @@ impl Desk {
 
     /// Ctrl+Z or Cmd+Z: while outlining, first the marks.
     fn undo_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // From the menu bar. The key goes to the text itself.
+        if window.context_stack().iter().any(|c| c.contains("Input")) {
+            return window.dispatch_action(Box::new(component::input::Undo), cx);
+        }
         if self.state.place == Place::Model {
             return self.take_back(window, cx);
         }
@@ -995,6 +1033,7 @@ impl Desk {
         self.search
             .update(cx, |search, cx| search.set_placeholder(find, window, cx));
         window.set_window_title(&self.title());
+        self.show_menus(cx);
         let code = language.code.to_owned();
         self.work.ask(Ask::Remember(Remember::Language(code)));
         cx.notify();
@@ -1038,18 +1077,30 @@ impl Render for Desk {
             Place::Shopping => self.shopping_page(cx).into_any_element(),
             Place::Mixing => self.mixing_page(window, cx).into_any_element(),
         };
+        let cover = self.drop_cover(cx);
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
+            .on_drag_move(
+                cx.listener(|desk, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    let paths = event.drag(cx).clone();
+                    desk.dragged(&paths, cx);
+                }),
+            )
+            .on_drop(cx.listener(|desk, paths: &ExternalPaths, window, cx| {
+                desk.dropped(paths.paths(), window, cx);
+            }))
             .bg(look::grey(look::GROUND))
             .text_color(look::grey(look::TEXT))
             .text_size(px(look::SMALL_TEXT))
             .line_height(px(look::SMALL_TEXT + 6.0))
-            .child(self.top_bar(cx))
+            .child(self.top_bar(window, cx))
             .children(self.notices(cx))
             .child(place)
             .child(self.reminder())
+            .children(cover)
     }
 }
 
@@ -1115,33 +1166,72 @@ pub fn prepare(cx: &mut App) {
         KeyBinding::new("escape", Leave, None),
         KeyBinding::new(KEYS[2], Undo, None),
     ]);
+    menus::bind_keys(cx);
     // For the whole app, so they also work when nothing has the focus.
     cx.on_action(|_: &Next, cx| move_focus(cx, Window::focus_next));
     cx.on_action(|_: &Previous, cx| move_focus(cx, Window::focus_prev));
+    cx.on_action(|_: &HideApp, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
 }
 
 /// For the whole app, so they also work when nothing has the focus.
 fn listen(window: &Window, cx: &mut Context<Desk>) {
-    let on = |desk: gpui_kit::WeakEntity<Desk>,
-              act: fn(&mut Desk, &mut Window, &mut Context<Desk>)| {
-        let window = window.window_handle();
-        move |cx: &mut App| {
-            let desk = desk.clone();
+    fn on<A: Action>(
+        window: &Window,
+        cx: &mut Context<Desk>,
+        act: impl Fn(&mut Desk, &A, &mut Window, &mut Context<Desk>) + Clone + 'static,
+    ) {
+        let (window, desk) = (window.window_handle(), cx.weak_entity());
+        App::on_action(cx, move |action: &A, cx| {
+            let (desk, act) = (desk.clone(), act.clone());
+            let action = action.boxed_clone();
             cx.defer(move |cx| {
+                let action = action.as_any().downcast_ref().expect("is a copy");
                 // Fails only if the window was closed in the meantime.
                 let _ = window.update(cx, |_, window, cx| {
-                    desk.update(cx, |desk, cx| act(desk, window, cx))
+                    desk.update(cx, |desk, cx| act(desk, action, window, cx))
                 });
             });
-        }
-    };
-    let find = on(cx.weak_entity(), Desk::find);
-    let leave = on(cx.weak_entity(), Desk::leave);
-    let undo = on(cx.weak_entity(), Desk::undo_last);
-    let quit = on(cx.weak_entity(), |desk, window, cx| {
+        });
+    }
+    on(window, cx, |desk, _: &Find, window, cx| {
+        desk.find(window, cx)
+    });
+    on(window, cx, |desk, _: &Leave, window, cx| {
+        desk.leave(window, cx)
+    });
+    on(window, cx, |desk, _: &Undo, window, cx| {
+        desk.undo_last(window, cx)
+    });
+    on(window, cx, |desk, _: &Quit, window, cx| {
         if desk.may_leave(Goal::Close, window, cx) {
             cx.quit();
         }
+    });
+    on(window, cx, |desk, _: &NewProject, window, cx| {
+        desk.start_project(window, cx)
+    });
+    on(window, cx, |desk, open: &OpenProject, window, cx| {
+        desk.open_recent(&open.folder, window, cx);
+    });
+    on(window, cx, |desk, _: &ShowProjects, window, cx| {
+        desk.go(Place::Projects, window, cx)
+    });
+    on(window, cx, |desk, _: &ShowShelf, window, cx| {
+        desk.open_shelf(window, cx)
+    });
+    on(window, cx, |desk, _: &ShowShopping, window, cx| {
+        desk.open_shopping(window, cx)
+    });
+    on(window, cx, |desk, _: &CloseWindow, window, cx| {
+        desk.close_window(window, cx)
+    });
+    on(window, cx, |_, _: &Minimise, window, _| {
+        window.minimize_window()
+    });
+    on(window, cx, |_, _: &Enlarge, window, _| window.zoom_window());
+    on(window, cx, |_, _: &FullScreen, window, _| {
+        window.toggle_fullscreen()
     });
     let desk = cx.weak_entity();
     window.on_window_should_close(cx, move |window, cx| {
@@ -1149,10 +1239,6 @@ fn listen(window: &Window, cx: &mut Context<Desk>) {
             |desk: &mut Desk, cx: &mut Context<Desk>| desk.may_leave(Goal::Close, window, cx);
         desk.update(cx, may_leave).unwrap_or(true)
     });
-    App::on_action(cx, move |_: &Quit, cx| quit(cx));
-    App::on_action(cx, move |_: &Find, cx| find(cx));
-    App::on_action(cx, move |_: &Leave, cx| leave(cx));
-    App::on_action(cx, move |_: &Undo, cx| undo(cx));
 }
 
 fn move_focus(cx: &mut App, to: fn(&mut Window, &mut App)) {
@@ -1165,15 +1251,21 @@ fn move_focus(cx: &mut App, to: fn(&mut Window, &mut App)) {
     });
 }
 
-fn open(data_dir: &Path, cx: &mut App) -> Task<gpui_kit::Result<WindowHandle<Root>>> {
-    let start = Start::read(data_dir);
+fn open(
+    data_dir: &Path,
+    recent: Option<usize>,
+    cx: &mut App,
+) -> Task<gpui_kit::Result<WindowHandle<Root>>> {
+    let mut start = Start::read(data_dir);
+    if let Some(index) = recent {
+        start = start.with_recent(index);
+    }
+    let chrome = Chrome::own();
     let options = WindowOptions {
         window_bounds: Some(window_bounds(start.memory.window, cx)),
         window_min_size: Some(size(px(SMALLEST), px(SMALLEST))),
-        titlebar: Some(gpui_kit::TitlebarOptions {
-            title: Some(SharedString::from(NAME)),
-            ..Default::default()
-        }),
+        titlebar: Some(chrome.title_bar()),
+        app_owns_titlebar_drag: chrome.is_merged(),
         ..Default::default()
     };
     let (waker, mut woken) = mpsc::unbounded();
@@ -1199,8 +1291,9 @@ fn open(data_dir: &Path, cx: &mut App) -> Task<gpui_kit::Result<WindowHandle<Roo
     })
 }
 
-/// Shows the app until its window is closed. Call it on the main thread.
-pub fn run(data_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+/// Shows the app until its window is closed, with the project at this place among those that the
+/// system offered. Call it on the main thread.
+pub fn run(data_dir: PathBuf, recent: Option<usize>) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     if gpui_kit::guess_compositor() == "headless" {
         return Err("no screen was found: neither WAYLAND_DISPLAY nor DISPLAY is set".into());
@@ -1217,7 +1310,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
                 }
             })
             .detach();
-            let opened = open(&data_dir, cx);
+            let opened = open(&data_dir, recent, cx);
             cx.spawn(async move |cx| {
                 let opened = opened.await;
                 cx.update(|cx| match opened {

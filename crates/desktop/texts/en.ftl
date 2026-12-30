@@ -581,3 +581,32 @@ stl-empty = It is empty.
 stl-other = It is not an STL file.
 stl-cut-off = It is damaged: its end is missing.
 stl-not-numbers = It is damaged: some of its corners are not numbers.
+
+# The system: menu bar, window and files dragged onto it
+menu-file = File
+menu-edit = Edit
+menu-view = View
+menu-window = Window
+open-recent = Open recent project
+close-window = Close window
+services = Services
+hide-app = Hide { $app }
+hide-others = Hide others
+quit-app = Quit { $app }
+cut = Cut
+copy-text = Copy
+paste = Paste
+select-all = Select all
+full-screen = Full screen
+minimise = Minimise
+maximise = Maximise
+restore = Restore
+drop-photo = Drop the photo to measure its colours
+drop-colour = Drop the picture to choose a colour in it
+drop-pictures = { $count ->
+    [one] Drop to add the picture
+   *[other] Drop to add { $count } pictures
+}
+drop-new = Drop to start a new project
+drop-model = Drop to open the 3D model
+drop-nothing = Files cannot be used here
