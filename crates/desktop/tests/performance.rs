@@ -112,3 +112,46 @@ fn a_photo_is_measured_soon(cx: &mut TestAppContext) {
     assert!(opened < Duration::from_secs(2) && corrected < Duration::from_secs(1));
     assert!(slowest < Duration::from_millis(500));
 }
+
+/// SC-002 and SC-003, from pressing to the picture on screen.
+#[cfg_attr(debug_assertions, ignore = "measures a release build")]
+#[gpui_kit::test]
+fn a_model_is_shown_and_turned_soon(cx: &mut TestAppContext) {
+    let Some(folder) = std::env::var_os("PAINT_HELPER_MODEL") else {
+        return println!("not measured without PAINT_HELPER_MODEL");
+    };
+    let knight = knight();
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    screen.click(cx, "new-project");
+    screen.input(cx, "Vader");
+    screen.click(cx, "from-model");
+    let shown = |screen: &Screen, cx: &TestAppContext| {
+        screen.desk.read_with(cx, |desk, _| desk.model_width())
+    };
+    let begin = Instant::now();
+    let path = folder.into();
+    screen
+        .desk
+        .update(cx, |desk, cx| desk.read_model(path, None, cx));
+    screen.wait_until(cx, "the model", |s, cx| shown(s, cx).is_some_and(|w| w > 0));
+    let first = begin.elapsed();
+    screen.settle(cx);
+    let sharp = shown(&screen, cx).unwrap();
+    let mut slowest = [Duration::ZERO; 2];
+    for _ in 0..8 {
+        let begin = Instant::now();
+        screen.click(cx, "turn-right");
+        screen.wait_until(cx, "a turn", |s, cx| shown(s, cx).unwrap() < sharp);
+        slowest[0] = slowest[0].max(begin.elapsed());
+        let begin = Instant::now();
+        screen.wait_until(cx, "a sharp view", |s, cx| shown(s, cx).unwrap() >= sharp);
+        slowest[1] = slowest[1].max(begin.elapsed());
+    }
+    println!(
+        "shown after {first:?}, turned after {:?}, sharp after {:?}",
+        slowest[0], slowest[1]
+    );
+    assert!(first < Duration::from_secs(3));
+    assert!(slowest[0] < Duration::from_millis(100) && slowest[1] < Duration::from_millis(300));
+}

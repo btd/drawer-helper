@@ -629,7 +629,6 @@ fn choose(camera: &mut Camera, language: &str, width: f32) {
     camera.save(&shot, &name("mixing"));
 }
 
-/// Mixes any colour, and corrects a paint.
 /// Takes pictures of a model for a new project. `PAINT_HELPER_MODEL` may name the folder of one.
 fn model(camera: &mut Camera, language: &str, width: f32) {
     let name = |what: &str| format!("{what}-{language}-{width}");
@@ -667,8 +666,21 @@ fn model(camera: &mut Camera, language: &str, width: f32) {
     camera.save(&shot, &name("model-taken"));
     camera.update(&shot, Desk::go_back);
     camera.save(&shot, &name("model-outline"));
+    // Until the picture is prepared, marks wait.
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.press_canvas([0.5, 0.54], Press::Click, window, cx);
+        desk.name_area("belt", window, cx);
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("model-outlined"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.choose_colour(Some(Choosing::Point(String::new())), window, cx);
+    });
+    camera.save(&shot, &name("model-no-colours"));
 }
 
+/// Mixes any colour, and corrects a paint.
 fn mix_any(camera: &mut Camera, language: &str, width: f32) {
     let name = |what: &str| format!("{what}-{language}-{width}");
     let knight = common::knight();

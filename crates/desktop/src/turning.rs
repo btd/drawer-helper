@@ -58,6 +58,12 @@ fn is_same(stored: &paint_core::projects::Stored, drawn: &Drawn) -> Option<Strin
 }
 
 impl Desk {
+    /// Width of the model as it is drawn now. It is smaller while the model turns.
+    pub fn model_width(&self) -> Option<i32> {
+        let image = self.turning.image.as_ref()?;
+        Some(image.size(0).width.into())
+    }
+
     /// Shows the model of the open project, or asks for one.
     pub fn open_model(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();

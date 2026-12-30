@@ -1,5 +1,8 @@
 mod common;
 
+#[path = "models/mod.rs"]
+mod models;
+
 use std::time::{Duration, Instant};
 
 use common::{
@@ -12,6 +15,7 @@ use paint_core::{
     colour::Lab,
     mix::try_mix,
     mixer::KubelkaMunk,
+    model::View,
     plan::{PlanRequest, plan, plan_in},
     project::{OwnIngredient, Project, Shelf},
     projects::ProjectStore,
@@ -19,6 +23,7 @@ use paint_core::{
         area_picture, check_picture, colour_sheet_svg, comparison_svg, overview_svg, plan_svg,
         to_png,
     },
+    stl::Model,
 };
 use serde_json::json;
 
@@ -227,4 +232,68 @@ fn a_new_area_and_a_mix_are_there_at_once() {
     println!("A mix with one more drop of each: {time:?}");
     assert_eq!(mix.one_more.len(), 3);
     assert!(time <= Duration::from_millis(100));
+}
+
+/// SC-002 and SC-003, with the model of the owner.
+#[test]
+#[ignore = "needs a release build and PAINT_HELPER_MODEL"]
+fn shows_and_turns_a_model_in_time() {
+    let start = Instant::now();
+    let model = Model::open(&models::owners_model(), None).unwrap();
+    let mut view = View::new(models::owners_model(), &model);
+    model.draw(&view, 1800);
+    let shown = start.elapsed();
+    println!("{} triangles on screen: {shown:?}", model.triangles());
+    assert!(shown <= Duration::from_secs(3));
+
+    for threads in [1, 4, 8] {
+        let times = (0..8).map(|n| {
+            view.turn = [f64::from(n) * 45.0, 15.0];
+            let start = Instant::now();
+            model.draw_with(&view, 700, threads);
+            start.elapsed()
+        });
+        let slowest = times.max().unwrap();
+        println!("turned with {threads} threads: {slowest:?}");
+        // One thread is only for comparison with slow computers.
+        assert!(threads == 1 || slowest <= Duration::from_millis(100));
+    }
+    let start = Instant::now();
+    model.picture(&view);
+    println!("picture with shape: {:?}", start.elapsed());
+}
+
+/// FR-006.
+#[test]
+#[ignore = "needs a release build, 1 GB of memory and 500 MB on disk"]
+fn opens_ten_million_triangles() {
+    let folder = tempfile::tempdir().unwrap();
+    let side = 2236_u32;
+    let height = |x: u32, y: u32| ((x as f32 / 90.0).sin() + (y as f32 / 70.0).cos()) * 20.0;
+    let corner = |x: u32, y: u32| [x as f32 / 10.0, y as f32 / 10.0, height(x, y)];
+    let count = u64::from(side) * u64::from(side) * 2;
+    let mut bytes = vec![0; 80];
+    bytes.extend(u32::try_from(count).unwrap().to_le_bytes());
+    for (x, y) in (0..side).flat_map(|x| (0..side).map(move |y| (x, y))) {
+        let [a, b, c, d] = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(i, j)| corner(x + i, y + j));
+        for triangle in [[a, b, c], [a, c, d]] {
+            bytes.extend([0; 12]);
+            bytes.extend(triangle.iter().flatten().flat_map(|v| v.to_le_bytes()));
+            bytes.extend([0; 2]);
+        }
+    }
+    std::fs::write(folder.path().join("land.stl"), &bytes).unwrap();
+    drop(bytes);
+    let start = Instant::now();
+    let model = Model::open(folder.path(), None).unwrap();
+    println!(
+        "{} triangles read: {:?}",
+        model.triangles(),
+        start.elapsed()
+    );
+    assert_eq!(model.triangles() as u64, count);
+    let view = View::new(folder.path().to_owned(), &model);
+    let start = Instant::now();
+    model.draw(&view, 700);
+    println!("turned: {:?}", start.elapsed());
 }

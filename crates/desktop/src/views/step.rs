@@ -95,7 +95,8 @@ impl Desk {
     ) -> Div {
         let words = &self.words;
         let (title, how) = if is_point {
-            ("point-title", Some("point-how"))
+            let how = self.outline_picture().map(|_| "point-how");
+            ("point-title", how)
         } else {
             ("colour-from-paint", None)
         };

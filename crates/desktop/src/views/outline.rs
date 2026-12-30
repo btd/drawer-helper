@@ -441,7 +441,10 @@ impl Desk {
         match choosing {
             Choosing::Point(_) => panel
                 .child(look::big(words.get("point-title")))
-                .child(look::text(words.get("point-how")))
+                .children(
+                    self.outline_picture()
+                        .map(|_| look::text(words.get("point-how"))),
+                )
                 .children(problem)
                 .child(row().child(cancel)),
             Choosing::Paint => panel

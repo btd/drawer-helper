@@ -171,6 +171,8 @@ fn a_model_is_translated_and_fits(cx: &mut TestAppContext) {
         own.extend(["body", "belt-1", "belt-2", "arm", "head", "Vader"].map(String::from));
         own.extend([folder.path(), above.path()].map(|p| p.display().to_string()));
         own.push(above.path().join("parts").display().to_string());
+        // The reason for a lost file comes from the system.
+        own.push(fs::read(above.path().join("no")).unwrap_err().to_string());
         let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
         let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
         screen.settle(cx);
@@ -198,6 +200,29 @@ fn a_model_is_translated_and_fits(cx: &mut TestAppContext) {
         }
         screen.reach_and_press(cx, "model-done");
         screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "colour-from-picture");
+        check(cx);
+        screen.press(cx, "escape");
+        screen.settle(cx);
+        // The next one has lost its shape.
+        let projects = fs::read_dir(data(&knight).join("projects")).unwrap();
+        let mut projects = projects.map(|f| f.unwrap().path());
+        let project = projects.find(|p| p.is_dir()).unwrap();
+        for file in fs::read_dir(project.join("pictures"))
+            .unwrap()
+            .map(|f| f.unwrap().path())
+        {
+            if file.to_string_lossy().ends_with("-shape.png") {
+                fs::remove_file(file).unwrap();
+            }
+        }
+        screen.press(cx, "escape");
+        screen.settle(cx);
+        let name = project.file_name().unwrap().to_string_lossy();
+        screen.reach_and_press(cx, &format!("project-{name}"));
+        screen.settle(cx);
+        assert!(screen.is_current(cx, "tool-draw"));
         check(cx);
     }
 }

@@ -159,10 +159,10 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ## Phase 7: Polish
 
-- [ ] T041 [P] Extend `crates/desktop/tests/words.rs`, `crates/desktop/tests/languages.rs` and `crates/desktop/tests/look.rs` to the new place: no text cut off or left in English, contrast, sizes from contracts/desktop.md, "Sizes", and the outline visible on the grey of a model
-- [ ] T042 [P] Write a screen test in `crates/desktop/tests/keyboard.rs` that does every action of contracts/desktop.md without the mouse, and check that no action needs dragging (SC-009)
+- [X] T041 [P] Extend `crates/desktop/tests/words.rs`, `crates/desktop/tests/languages.rs` and `crates/desktop/tests/look.rs` to the new place: no text cut off or left in English, contrast, sizes from contracts/desktop.md, "Sizes", and the outline visible on the grey of a model
+- [X] T042 [P] Write a screen test in `crates/desktop/tests/keyboard.rs` that does every action of contracts/desktop.md without the mouse, and check that no action needs dragging (SC-009)
 - [ ] T043 [P] Add pictures of the new place, wide and narrow, English and Russian, to `crates/desktop/tests/screens.rs`, with a model of T002, and look at them
-- [ ] T044 [P] Add to `crates/core/tests/performance.rs` with the test model, ignored by default: on screen within 3 seconds (SC-002), a turn within 0.1 seconds, also with one thread (SC-003), and opening a made model of 10 million triangles (FR-006) with the memory it needs. Add to `crates/desktop/tests/performance.rs` the same times from pressing to the picture on screen, and sharp within 0.3 seconds after a turn
+- [X] T044 [P] Add to `crates/core/tests/performance.rs` with the test model, ignored by default: on screen within 3 seconds (SC-002), a turn within 0.1 seconds, also with one thread (SC-003), and opening a made model of 10 million triangles (FR-006) with the memory it needs. Add to `crates/desktop/tests/performance.rs` the same times from pressing to the picture on screen, and sharp within 0.3 seconds after a turn
 - [ ] T045 Go through the tables in the spec, "Agent interface", and in contracts/mcp-tools.md, "Parity", and add what no test in `crates/paint-helper/tests/parity.rs` covers (SC-008)
 - [ ] T046 [P] Update `plugin/skills/plan-miniature/SKILL.md` and `plugin/skills/paint-project/SKILL.md`: looking at a model, pictures from it, places, that a model has no colours, and that a file of such a picture is not given to `recipe_find`
 - [ ] T047 [P] Update `README.md`: pictures from models, the new tool, and that the programs on Windows and in WSL are rebuilt before they use the same data folder

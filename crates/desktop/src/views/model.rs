@@ -8,7 +8,7 @@ use crate::{
     Desk, Shown,
     look::{self, grey},
     state::{LARGER, ModelPlace, OpenProblem, OpenedModel, STEP, Stage, TakeProblem},
-    turning::{ModelFiles, SIDES},
+    turning::{MODEL, ModelFiles, SIDES},
     words::Told,
     work::PictureSize,
 };
@@ -148,8 +148,12 @@ impl Desk {
             }))
         });
         let fit = (!opened.is_whole()).then(|| {
-            look::button("fit", words.get("fit"), cx)
-                .on_click(cx.listener(|desk, _, _, cx| desk.change_view(cx, OpenedModel::fit)))
+            look::button("fit", words.get("fit"), cx).on_click(cx.listener(
+                |desk, _, window, cx| {
+                    desk.change_view(cx, OpenedModel::fit);
+                    look::focus_of(&MODEL.into(), cx).focus(window, cx);
+                },
+            ))
         });
         row()
             .flex_none()
@@ -300,15 +304,21 @@ impl Desk {
                 Some(button("show-part", "show-named"))
             };
             let hide = hide.map(|hide| {
-                hide.on_click(cx.listener(move |desk, _, _, cx| {
+                let next = if is_shown { "show-part" } else { "hide-part" };
+                let next = format!("{next}-{}", part.name);
+                hide.on_click(cx.listener(move |desk, _, window, cx| {
                     desk.change_view(cx, |o| o.hide(index, is_shown));
+                    look::focus_of(&next.clone().into(), cx).focus(window, cx);
                 }))
             });
             let is_only = is_shown && shown == 1;
             let only = (!is_only).then(|| {
-                button("only-part", "only-named").on_click(
-                    cx.listener(move |desk, _, _, cx| desk.change_view(cx, |o| o.only(index))),
-                )
+                button("only-part", "only-named").on_click(cx.listener(
+                    move |desk, _, window, cx| {
+                        desk.change_view(cx, |o| o.only(index));
+                        look::focus_of(&MODEL.into(), cx).focus(window, cx);
+                    },
+                ))
             });
             let name = if is_shown {
                 look::text(part.name.clone()).into_any_element()

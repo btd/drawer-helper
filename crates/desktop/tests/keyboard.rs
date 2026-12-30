@@ -1,6 +1,8 @@
 //! Everything the user can do, with the keyboard alone.
 
 mod common;
+#[path = "../../core/tests/models/mod.rs"]
+mod shapes;
 
 use std::{fs, path::Path};
 
@@ -518,4 +520,91 @@ fn any_colour_and_a_correction(cx: &mut TestAppContext) {
     assert_eq!(own().as_deref(), Some("Game Color New"));
     use_it(&screen, cx, "undo", "enter");
     assert_eq!(own().as_deref(), Some("Game Color"));
+}
+
+/// From the choice of the files to the recipes. Every action has a control or a key.
+#[gpui_kit::test]
+fn a_model_is_turned_photographed_and_outlined(cx: &mut TestAppContext) {
+    let knight = knight();
+    let folder = shapes::folder_with(&shapes::box_with_belt());
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    use_it(&screen, cx, "new-project", "enter");
+    screen.input(cx, "Vader");
+    let read = |screen: &Screen, cx: &mut TestAppContext| {
+        reach(screen, cx, "choose-folder");
+        screen.press(cx, "enter");
+        let path = folder.path().to_owned();
+        cx.simulate_path_prompt_response(|_| Some(vec![path]));
+        screen.refresh(cx);
+        screen.settle(cx);
+    };
+    use_it(&screen, cx, "from-model", "enter");
+    read(&screen, cx);
+    use_it(&screen, cx, "other-files", "enter");
+    read(&screen, cx);
+
+    let view = |cx: &TestAppContext| {
+        screen.desk.read_with(cx, |desk, _| {
+            let model = desk.state.model.as_ref().unwrap();
+            model.opened().unwrap().view.clone()
+        })
+    };
+    for id in [
+        "side-back",
+        "side-left",
+        "side-right",
+        "side-top",
+        "side-front",
+        "turn-left",
+        "turn-right",
+        "turn-up",
+        "turn-down",
+        "larger",
+        "larger",
+        "smaller",
+        "fit",
+        "stand-upright",
+        "is-front",
+        "part-colours",
+        "hide-part-body",
+        "show-part-body",
+        "only-part-belt-1",
+        "show-part-body",
+        "show-part-belt-2",
+    ] {
+        let before = view(cx);
+        use_it(&screen, cx, id, "space");
+        if !["side-front", "smaller", "is-front"].contains(&id) {
+            assert_ne!(view(cx), before, "{id}");
+        }
+        focus(&screen, cx).unwrap_or_else(|| panic!("the focus is lost after {id}"));
+    }
+    // Five more times, and it stands as before.
+    for _ in 0..5 {
+        use_it(&screen, cx, "stand-upright", "space");
+    }
+    use_it(&screen, cx, "side-front", "space");
+
+    for id in ["take-picture", "side-back", "take-picture", "undo-picture"] {
+        use_it(&screen, cx, id, "enter");
+        focus(&screen, cx).unwrap_or_else(|| panic!("the focus is lost after {id}"));
+    }
+    use_it(&screen, cx, "model-done", "enter");
+    screen.wait_for(cx, "New area");
+    screen.settle(cx);
+
+    reach(&screen, cx, "canvas");
+    screen.press(cx, "down");
+    screen.press(cx, "space");
+    screen.settle(cx);
+    assert_eq!(drawn(&screen, cx).0, 1);
+    reach(&screen, cx, "area-name");
+    screen.input(cx, "belt");
+    use_it(&screen, cx, "colour-from-paint", "enter");
+    screen.input(cx, "72.021");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    use_it(&screen, cx, "save-area", "enter");
+    screen.wait_for(cx, "belt is added.");
 }
