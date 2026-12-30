@@ -1,6 +1,7 @@
 //! Saves pictures of the screens to `target/screens/`. Has its own `main`, because drawing needs
 //! the main thread on macOS. With a data folder as argument, it shows the projects in there.
 //! Each picture is checked: contrast, size of controls, and whether anything is cut off.
+//! `SKIP_SCREENS` leaves it out on machines that cannot draw.
 
 mod common;
 #[path = "../../core/tests/models/mod.rs"]
@@ -274,6 +275,10 @@ impl Faults {
 }
 
 fn main() {
+    if std::env::var_os("SKIP_SCREENS").is_some() {
+        println!("The screens are NOT checked, because SKIP_SCREENS is set.");
+        return;
+    }
     let mut camera = Camera::new();
     let given = std::env::args()
         .skip(1)

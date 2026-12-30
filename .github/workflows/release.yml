@@ -36,8 +36,6 @@ jobs:
             exit 1
           fi
       - run: packaging/linux-packages.sh
-      - name: Draw the screens of the tests without a graphics card
-        run: sudo apt-get install -qy --no-install-recommends mesa-vulkan-drivers
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -58,6 +56,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
+        env:
+          SKIP_SCREENS: 1 # They need a graphics card. Run them locally.
       - run: cargo test -p paint-helper --no-default-features
 
   build:

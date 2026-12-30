@@ -172,6 +172,8 @@ On Mondays [Renovate](https://docs.renovatebot.com) opens pull requests with new
 the tests pass. If they fail, the pull request stays open. New versions of libraries that are named in `Cargo.toml` wait 14 days
 first. The window library is left out and updated by hand, because it needs new shaders and a look at the window.
 
+GitHub does not draw the screens, so run `cargo test -p paint-desktop --test screens` yourself after a change of the window.
+
 Checks and a walk-through are in
 the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 [swatches](specs/002-measure-swatch-colours/quickstart.md),
