@@ -17,10 +17,11 @@ use crate::{
     colour::{Colour, Lab, delta_e, describe_difference},
     message::PictureProblem,
     mixer::PigmentMixer,
+    model::{ModelView, Side},
     photo::Picture,
     plan::{
-        AreaPlan, Outlined, PaintPlan, PictureKind, Pictures, PlanArea, PlanPicture, PlanStep,
-        PlanWarning, RecipeFrom, Size, Source, Step, check_label, same_name, steps_alike,
+        AreaPlan, Labelled, Outlined, PaintPlan, PictureKind, Pictures, PlanArea, PlanPicture,
+        PlanStep, PlanWarning, RecipeFrom, Size, Source, Step, check_label, same_name, steps_alike,
         used_paints,
     },
     projects::OpenedPicture,
@@ -55,6 +56,9 @@ pub struct ProjectPicture {
     pub file: String,
     pub id: String,
     pub added: String,
+    /// Only for a picture of a model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -794,6 +798,28 @@ pub struct PictureState {
     pub areas: Vec<String>,
     #[serde(serialize_with = "as_text")]
     pub problem: Option<PictureProblem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelState>,
+}
+
+/// What a picture of a model shows.
+#[derive(Clone, Debug, Serialize)]
+pub struct ModelState {
+    pub side: Side,
+    pub folder: String,
+    /// Names of the hidden parts.
+    pub hidden: Vec<String>,
+}
+
+impl ModelState {
+    fn of(view: &ModelView) -> Self {
+        let hidden = view.hidden_parts().into_iter();
+        Self {
+            side: view.side(),
+            folder: view.folder.clone(),
+            hidden: hidden.map(str::to_owned).collect(),
+        }
+    }
 }
 
 /// A project with everything that depends on the current shelf.
@@ -821,7 +847,14 @@ fn now() -> String {
 }
 
 impl ProjectPicture {
-    pub(crate) fn of(label: &str, kind: PictureKind, picture: &Picture) -> Self {
+    /// The name of the file beside the picture that holds what is seen in it.
+    pub(crate) fn shape_file(&self) -> Option<String> {
+        self.model.as_ref()?;
+        let (name, _) = self.file.split_once('.')?;
+        Some(format!("{name}-shape.png"))
+    }
+
+    fn of(new: &Labelled, picture: &Picture) -> Self {
         let end = picture
             .format
             .extensions_str()
@@ -829,8 +862,9 @@ impl ProjectPicture {
             .copied()
             .unwrap_or("img");
         Self {
-            label: label.to_owned(),
-            kind,
+            label: new.label.clone(),
+            kind: new.kind,
+            model: new.model.as_ref().map(|m| m.view.clone()),
             file: format!("{}.{end}", &picture.id[..16]),
             id: picture.id.clone(),
             added: today(),
@@ -875,14 +909,18 @@ impl Project {
         Ok(project)
     }
 
-    /// Adds the pictures that are not there yet.
+    /// Adds the pictures that are not there yet. One of a model that was drawn again names the new
+    /// place of the model.
     pub fn add_pictures(&mut self, pictures: &Pictures) {
         for new in &pictures.list {
-            if let Ok(picture) = &new.picture
-                && !self.pictures.iter().any(|p| p.id == new.id)
-            {
-                self.pictures
-                    .push(ProjectPicture::of(&new.label, new.kind, picture));
+            let Ok(picture) = &new.picture else { continue };
+            match self.pictures.iter_mut().find(|p| p.id == new.id) {
+                None => self.pictures.push(ProjectPicture::of(new, picture)),
+                Some(known) => {
+                    if let Some(drawn) = new.model.as_ref().filter(|m| m.shape.is_some()) {
+                        known.model = Some(drawn.view.clone());
+                    }
+                }
             }
         }
     }
@@ -929,6 +967,9 @@ impl Project {
             }
             if !is_date(&picture.added) {
                 return Err(place("added must be a date such as 2026-12-29".into()));
+            }
+            if let Some(model) = &picture.model {
+                model.check().map_err(|e| place(format!("model: {e}")))?;
             }
         }
         let mut names = HashSet::new();
@@ -1271,6 +1312,7 @@ impl Project {
                 added: picture.added.clone(),
                 areas: used,
                 problem: copy.and_then(|(_, copy)| copy.as_ref().err().cloned()),
+                model: picture.model.as_ref().map(ModelState::of),
             });
         }
         let wants = self.to_buy(shelf).into_iter();

@@ -175,7 +175,8 @@ impl Desk {
         let labels = pictures.iter().map(|p| p.label.as_str());
         let picture = PictureInput {
             label: label_of(&name, labels),
-            file: preview.file,
+            file: Some(preview.file),
+            model: None,
             kind: PictureKind::Reference,
         };
         let edit = ProjectEdit {

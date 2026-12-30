@@ -302,6 +302,18 @@ fn pictures(view: &View) -> Option<String> {
         Some(format!("- {number}: {}", labels.join(", ")))
     };
     let mut lines: Vec<_> = kinds.into_iter().filter_map(line).collect();
+    lines.extend(view.pictures.iter().filter_map(|p| {
+        let model = p.model.as_ref()?;
+        let hidden = match model.hidden.as_slice() {
+            [] => String::new(),
+            hidden => format!(", without {}", hidden.join(", ")),
+        };
+        let side = model.side.name();
+        Some(format!(
+            "- {} is the {side} of the 3D model in {}{hidden}",
+            p.label, model.folder
+        ))
+    }));
     let problems = view.pictures.iter();
     lines.extend(problems.filter_map(|p| {
         let problem = p.problem.as_ref()?;

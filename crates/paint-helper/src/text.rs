@@ -1,5 +1,6 @@
 //! Readable answers. The text alone is enough to mix a recipe.
 
+pub mod models;
 pub mod projects;
 
 use std::collections::HashSet;

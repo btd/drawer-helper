@@ -50,19 +50,19 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Looking at a model with the agent
 
-- [ ] T009 Write tests in `crates/paint-helper/tests/models.rs`: all inputs, results, images and errors of `model_view` in contracts/mcp-tools.md; four sides in one image without `side` and `turn`; values taken from the newest picture of a model of a `project`; a Windows path in WSL and the other way round; nothing saved
-- [ ] T010 Add the tool `model_view` in `crates/paint-helper/src/mcp/models.rs`, `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text/models.rs`, with the image of four sides in `crates/core/src/render.rs`
+- [X] T009 Write tests in `crates/paint-helper/tests/models.rs`: all inputs, results, images and errors of `model_view` in contracts/mcp-tools.md; four sides in one image without `side` and `turn`; values taken from the newest picture of a model of a `project`; a Windows path in WSL and the other way round; nothing saved
+- [X] T010 Add the tool `model_view` in `crates/paint-helper/src/mcp/models.rs`, `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text/models.rs`, with the image of four sides in `crates/core/src/render.rs`
 
 ### Pictures of models in projects (FR-014, FR-016 to FR-018)
 
-- [ ] T011 Write tests in `crates/core/tests/projects.rs` and `crates/core/tests/undo.rs`: a picture of a model saved with its shape file; both kept while `undo.json` names them, and removed together; the same view twice is kept once; everything but new pictures works without the model files; a missing or changed shape file does not make the project damaged; wrong fields in `model` do; projects without models give the same bytes as before
-- [ ] T012 Save pictures of models in `crates/core/src/project.rs` and `crates/core/src/projects.rs`, following `data-model.md`, `ProjectPicture.model`, `ModelView.shape` and "Files"
-- [ ] T013 Write tests in `crates/paint-helper/tests/models.rs` for, then add, `model` in place of `file` for pictures in `crates/core/src/plan.rs` and `crates/paint-helper/src/mcp/projects.rs`: in `project_save`, `project_update`, `project_replan` and `reference_plan`, with `folder` left out in a project that has a picture of a model, and with all errors in contracts/mcp-tools.md, "A picture from a model"; `project_open` names side, folder and hidden parts in `crates/paint-helper/src/text/projects.rs`
+- [X] T011 Write tests in `crates/core/tests/model_pictures.rs`: a picture of a model saved with its shape file; both kept while `undo.json` names them, and removed together; the same view twice is kept once; everything but new pictures works without the model files; a missing or changed shape file does not make the project damaged; wrong fields in `model` do; projects without models give the same bytes as before
+- [X] T012 Save pictures of models in `crates/core/src/project.rs` and `crates/core/src/projects.rs`, following `data-model.md`, `ProjectPicture.model`, `ModelView.shape` and "Files"
+- [X] T013 Write tests in `crates/paint-helper/tests/models.rs` for, then add, `model` in place of `file` for pictures in `crates/core/src/plan.rs` and `crates/paint-helper/src/mcp/projects.rs`: in `project_save`, `project_update`, `project_replan` and `reference_plan`, with `folder` left out in a project that has a picture of a model, and with all errors in contracts/mcp-tools.md, "A picture from a model"; `project_open` names side, folder and hidden parts in `crates/paint-helper/src/text/projects.rs`
 
 ### No colour from a model (FR-020, FR-021)
 
-- [ ] T014 Write tests in `crates/core/tests/plan.rs`, `crates/core/tests/replan.rs` and `crates/paint-helper/tests/models.rs`: an area in a picture of a model is refused without `paint` or `colours.base`, also with only a shadow given, and also when an area moves to such a picture; with a paint or a base it has the recipes that the same colour gives without any outline; its share comes from the outline; no "as seen" colour and no warning of several colours; a point in such a picture is refused as a colour; two areas in a painted picture and a picture of a model in one project (SC-006)
-- [ ] T015 Implement this in `crates/core/src/plan.rs`, `crates/core/src/point.rs` and `crates/core/src/replan.rs`, following `data-model.md`, "Area in a picture of a model", and research.md section 6
+- [X] T014 Write tests in `crates/core/tests/model_pictures.rs` and `crates/paint-helper/tests/models.rs`: an area in a picture of a model is refused without `paint` or `colours.base`, also with only a shadow given, and also when an area moves to such a picture; with a paint or a base it has the recipes that the same colour gives without any outline; its share comes from the outline; no "as seen" colour and no warning of several colours; a point in such a picture is refused as a colour; two areas in a painted picture and a picture of a model in one project (SC-006)
+- [X] T015 Implement this in `crates/core/src/plan.rs`, `crates/core/src/point.rs` and `crates/core/src/replan.rs`, following `data-model.md`, "Area in a picture of a model", and research.md section 6
 
 **Checkpoint**: the agent can look at a model, start a project from its sides, and plan areas there with a given colour. The app shows these pictures like any other.
 

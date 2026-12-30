@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     file::DataFile,
     message::{PictureProblem, Problem},
+    model::Shape,
     photo::{Picture, sha256},
-    plan::{Labelled, Pictures, same_name},
+    plan::{Labelled, OfModel, Pictures, same_name},
     project::{Project, ProjectPicture, Shelf, StepAt, check_name, group, today},
 };
 
@@ -148,6 +149,23 @@ impl Stored {
         }
     }
 
+    /// What is seen in a picture of a model. `None` for other pictures.
+    pub fn open_shape(&self, picture: &ProjectPicture) -> Result<Option<Shape>, PictureProblem> {
+        let Some((model, name)) = picture.model.as_ref().zip(picture.shape_file()) else {
+            return Ok(None);
+        };
+        let path = self.folder.join("pictures").join(name);
+        let file = path.display().to_string();
+        let bytes = fs::read(&path).map_err(|e| PictureProblem::ShapeMissing {
+            file: file.clone(),
+            detail: Some(e.to_string()),
+        })?;
+        let shape = Some(&bytes).filter(|b| sha256(b) == model.shape);
+        let shape = shape.and_then(|bytes| Shape::read(bytes).ok());
+        let changed = PictureProblem::ShapeMissing { file, detail: None };
+        shape.map(Some).ok_or(changed)
+    }
+
     fn damaged(&self, picture: &ProjectPicture) -> PictureProblem {
         PictureProblem::CopyChanged {
             file: self.picture_file(picture).display().to_string(),
@@ -190,6 +208,10 @@ impl Stored {
             } else {
                 Err(PictureProblem::Skipped)
             },
+            model: picture
+                .model
+                .clone()
+                .map(|view| OfModel { view, shape: None }),
         };
         Pictures {
             list: self.project.pictures.iter().map(labelled).collect(),
@@ -431,8 +453,13 @@ impl ProjectStore {
         let copies = folder.join("pictures");
         for own in &project.pictures {
             let opened = pictures.list.iter().find(|p| p.id == own.id);
-            if let Some(Ok(picture)) = opened.map(|p| &p.picture) {
-                copy(&copies, &own.file, picture).map_err(|e| file.failed(e))?;
+            let Some(opened) = opened else { continue };
+            if let Ok(picture) = &opened.picture {
+                copy(&copies, &own.file, &picture.bytes).map_err(|e| file.failed(e))?;
+            }
+            let shape = opened.model.as_ref().and_then(|m| m.shape.as_ref());
+            if let Some((shape, name)) = shape.zip(own.shape_file()) {
+                copy(&copies, &name, shape).map_err(|e| file.failed(e))?;
             }
         }
         let json = project.to_json();
@@ -638,9 +665,10 @@ fn files_in(folder: &Path) -> Vec<String> {
     names
 }
 
-/// Whether the program gave a file this name: a copy, or an unfinished one.
+/// Whether the program gave a file this name: a copy, the shape beside it, or an unfinished one.
 fn is_own(name: &str) -> bool {
     let copy = name.split_once('.').is_some_and(|(id, end)| {
+        let id = id.strip_suffix("-shape").unwrap_or(id);
         id.len() == 16
             && id.bytes().all(|b| b.is_ascii_hexdigit())
             && ["jpg", "png", "webp"].contains(&end)
@@ -648,14 +676,14 @@ fn is_own(name: &str) -> bool {
     copy || name.starts_with(".tmp")
 }
 
-fn copy(folder: &Path, name: &str, picture: &Picture) -> io::Result<()> {
+fn copy(folder: &Path, name: &str, content: &[u8]) -> io::Result<()> {
     let path = folder.join(name);
-    if fs::read(&path).is_ok_and(|bytes| bytes == picture.bytes) {
+    if fs::read(&path).is_ok_and(|bytes| bytes == content) {
         return Ok(());
     }
     fs::create_dir_all(folder)?;
     let mut file = tempfile::NamedTempFile::new_in(folder)?;
-    file.write_all(&picture.bytes)?;
+    file.write_all(content)?;
     file.as_file().sync_all()?;
     file.persist(&path)?;
     Ok(())
@@ -666,7 +694,10 @@ fn copy(folder: &Path, name: &str, picture: &Picture) -> io::Result<()> {
 fn remove_unused(stored: &Stored, former: Option<&Project>) {
     let folder = stored.folder.join("pictures");
     let states = || former.into_iter().chain([&stored.project]);
-    let used = |name: &str| states().any(|p| p.pictures.iter().any(|p| p.file == name));
+    let is_of = |p: &ProjectPicture, name: &str| {
+        p.file == name || p.shape_file().is_some_and(|shape| shape == name)
+    };
+    let used = |name: &str| states().any(|p| p.pictures.iter().any(|p| is_of(p, name)));
     let copies = files_in(&folder).into_iter();
     for name in copies.filter(|n| is_own(n) && !used(n)) {
         let _ = fs::remove_file(folder.join(name));

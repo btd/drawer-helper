@@ -33,6 +33,11 @@ pub enum PictureProblem {
         file: String,
         detail: String,
     },
+    /// The file with the shape in a picture of a model. Without detail, it was changed.
+    ShapeMissing {
+        file: String,
+        detail: Option<String>,
+    },
     /// Nobody asked for it.
     Skipped,
 }
@@ -68,6 +73,13 @@ impl Display for PictureProblem {
                 f,
                 "cannot open {file}: {detail}. Adding the original file again repairs it"
             ),
+            Self::ShapeMissing { file, detail } => {
+                match detail {
+                    Some(detail) => write!(f, "cannot open {file}: {detail}")?,
+                    None => write!(f, "{file} was changed or damaged")?,
+                }
+                f.write_str(". Adding the same view of the model again repairs it. Until then, outlines still work, but places do not")
+            }
             Self::Skipped => f.write_str("it was not opened"),
         }
     }

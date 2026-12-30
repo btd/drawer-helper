@@ -404,6 +404,7 @@ picture-unsupported = { $file } is not a picture that can be read here. Use JPEG
 picture-unreadable = The picture { $file } is damaged and cannot be read. Use another copy of it.
 picture-changed = { $file } was changed or damaged. Add the original picture to the project again.
 picture-missing = { $file } is missing. Add the original picture to the project again.
+picture-no-shape = The brush cannot follow the shape in this picture, because { $file } is missing or changed. You can still draw. Taking the same picture of the model again repairs it.
 picture-skipped = This picture was not opened.
 
 # Files

@@ -104,9 +104,10 @@ pub fn grooved_ball() -> Shape {
     turned(&line, 240)
 }
 
-/// A box with a raised button, and a belt of three pieces in two files.
+/// A box on a plate, with a raised button and a belt of three pieces in two files.
 pub fn box_with_belt() -> Vec<(&'static str, Shape)> {
     let mut body = cuboid([-15.0, -8.0, 0.0], [15.0, 8.0, 40.0]);
+    body.extend(cuboid([-20.0, -20.0, -2.0], [20.0, 20.0, 0.0]));
     // The button points to the front.
     let button = turned(&[[0.0, 7.0], [3.0, 7.0], [3.0, 9.5], [0.0, 9.5]], 48);
     body.extend(changed(&button, |[x, y, z]| [x, -z, y + 30.0]));

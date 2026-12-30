@@ -149,6 +149,12 @@ fn read_point(
         "it does not say which picture the point is in",
     )?;
     let labelled = &mut pictures.list[place];
+    if labelled.model.is_some() {
+        return Err(format!(
+            "\"{}\" is a view of a 3D model and has no colours. Take the point in another picture, or give a colour or a paint",
+            labelled.label
+        ));
+    }
     let picture = open(labelled).map_err(|e| e.to_string())?;
     labelled.picture = Ok(picture.clone());
     let colour = read_colour(&picture, at)?;

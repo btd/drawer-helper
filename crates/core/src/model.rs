@@ -42,6 +42,14 @@ const LIGHT: Point = [-0.40, 0.60, 0.69];
 /// folds are seen in the shade too.
 const DARKEST: f32 = 0.22;
 const SOFT: f32 = 0.20;
+/// A surface behind a nearer one is darker along the edge, so that details which face the viewer are
+/// seen too: how wide, how far behind it must lie at least, and for the full effect, as shares of the
+/// longer side, and how much light is lost.
+const EDGE_WIDTH: f32 = 0.001;
+const EDGE_FROM: f32 = 0.002;
+const EDGE_FULL: f32 = 0.02;
+const EDGE_LOSS: f32 = 0.55;
+
 /// The drawing of a saved picture has this many pixels for each one, along each side.
 const SMOOTH: u32 = 2;
 
@@ -144,6 +152,9 @@ impl Side {
         Self::Bottom,
     ];
 
+    /// The sides that show a model all around.
+    pub const AROUND: [Self; 4] = [Self::Front, Self::Left, Self::Back, Self::Right];
+
     pub fn turn(self) -> [f64; 2] {
         match self {
             Self::Front => [0.0, 0.0],
@@ -229,11 +240,7 @@ impl ModelInput {
     pub fn with_known(&self, known: Option<&ModelView>) -> Self {
         let mut input = self.clone();
         let Some(known) = known else { return input };
-        let same_folder = match &input.folder {
-            None => true,
-            Some(folder) => folder.as_os_str() == known.folder.as_str(),
-        };
-        if input.files.is_none() && same_folder {
+        if input.files.is_none() {
             input.files.clone_from(&known.files);
         }
         input.folder.get_or_insert_with(|| (&known.folder).into());
@@ -248,7 +255,7 @@ impl ModelInput {
     pub fn open(&self) -> Result<Model, ModelProblem> {
         let folder = self.folder.as_ref().ok_or_else(|| {
             ModelProblem::Input(
-                "folder is missing. Give the full path of the folder with the STL files".into(),
+                "folder is missing, and there is no picture of a model to take it from. Give the full path of the folder with the STL files".into(),
             )
         })?;
         Model::open(folder, self.files.as_deref())
@@ -503,6 +510,62 @@ const NOTHING: Seen = Seen {
     part: 0,
 };
 
+/// Some rows of a drawing, with a few more above and below.
+struct Band {
+    seen: Vec<Seen>,
+    width: usize,
+    /// Rows above the first own one.
+    above: usize,
+    rows: usize,
+}
+
+impl Band {
+    fn own(&self) -> &[Seen] {
+        &self.seen[self.above * self.width..][..self.rows * self.width]
+    }
+
+    /// Brightness of a pixel of the band, from 0 to 1.
+    fn light(&self, x: usize, y: usize, edge: Edge) -> f32 {
+        let at = (y + self.above) * self.width + x;
+        let seen = &self.seen[at];
+        let [right, up, near] = seen.normal;
+        let light = DARKEST + SOFT * near;
+        let light = light + (1.0 - DARKEST - SOFT) * dot(seen.normal, LIGHT).max(0.0);
+        let [across, down] = [right, up].map(|v| (v / near.max(0.05)).abs() * edge.width as f32);
+        let step = edge.width * self.width;
+        let mut behind = 0.0_f32;
+        for (is_there, other, slope) in [
+            (x >= edge.width, at.wrapping_sub(edge.width), across),
+            (x + edge.width < self.width, at + edge.width, across),
+            (true, at.wrapping_sub(step), down),
+            (true, at + step, down),
+        ] {
+            if let Some(other) = self.seen.get(other).filter(|_| is_there) {
+                behind = behind.max(other.depth - seen.depth - slope);
+            }
+        }
+        let loss = ((behind - edge.from) / (edge.full - edge.from)).clamp(0.0, 1.0);
+        light * (1.0 - EDGE_LOSS * loss)
+    }
+
+    fn lit(&self, x: usize, y: usize, edge: Edge, colours: &[[u8; 3]]) -> [u8; 3] {
+        let seen = &self.own()[y * self.width + x];
+        if seen.depth == f32::MIN {
+            return GROUND;
+        }
+        let light = self.light(x, y, edge);
+        colours[usize::from(seen.part)].map(|v| (f32::from(v) * light).round().min(255.0) as u8)
+    }
+}
+
+/// The dark line beside a nearer surface, in pixels.
+#[derive(Clone, Copy)]
+struct Edge {
+    width: usize,
+    from: f32,
+    full: f32,
+}
+
 /// From places of the model to pixels.
 struct Camera {
     axes: [Point; 3],
@@ -514,6 +577,15 @@ struct Camera {
 }
 
 impl Camera {
+    fn edge(&self) -> Edge {
+        let longer = self.width.max(self.height) as f32;
+        Edge {
+            width: ((longer * EDGE_WIDTH).round() as usize).max(1),
+            from: longer * EDGE_FROM,
+            full: longer * EDGE_FULL,
+        }
+    }
+
     /// Right, down and towards the viewer, in pixels.
     fn place(&self, point: Point) -> Point {
         let [right, up, near] = self.axes.map(|axis| dot(axis, point));
@@ -630,9 +702,10 @@ impl Model {
         view: &View,
         camera: &Camera,
         threads: usize,
-        finish: impl Fn(&[Seen]) -> Vec<T> + Sync,
+        finish: impl Fn(&Band) -> Vec<T> + Sync,
     ) -> Vec<T> {
         let (width, height) = (camera.width, camera.height);
+        let more = camera.edge().width;
         let rows = height
             .div_ceil(threads * 4)
             .max(16)
@@ -649,26 +722,36 @@ impl Model {
                     if middles(left, right, width).is_empty() || down.is_empty() {
                         continue;
                     }
-                    for band in &mut own[down.start / rows..=(down.end - 1) / rows] {
+                    let first = down.start.saturating_sub(more) / rows;
+                    let last = (down.end - 1 + more).min(height - 1) / rows;
+                    for band in &mut own[first..=last] {
                         band.push((turned, *part));
                     }
                 }
                 own
             });
         let parts = on_threads(&bands, threads, |band| {
-            let top = band * rows;
-            let mut seen = vec![NOTHING; width * rows.min(height - top)];
+            let first = band * rows;
+            let own_rows = rows.min(height - first);
+            let top = first.saturating_sub(more);
+            let bottom = (first + own_rows + more).min(height);
+            let mut seen = vec![NOTHING; width * (bottom - top)];
             for (triangle, part) in sorted.iter().flat_map(|own| &own[*band]) {
                 fill(&mut seen, width, top, triangle, *part);
             }
-            finish(&seen)
+            finish(&Band {
+                seen,
+                width,
+                above: first - top,
+                rows: own_rows,
+            })
         });
         parts.into_iter().flatten().collect()
     }
 
     fn colours_for(&self, view: &View) -> Vec<[u8; 3]> {
         if view.part_colours {
-            self.part_colours()
+            self.part_colours().iter().map(|c| c.rgb).collect()
         } else {
             vec![GREY; self.parts.len()]
         }
@@ -683,8 +766,12 @@ impl Model {
     pub fn draw_with(&self, view: &View, longest: u32, threads: usize) -> RgbImage {
         let camera = self.camera(view, longest, threads);
         let colours = self.colours_for(view);
-        let pixels = self.draw_bands(view, &camera, threads, |seen| {
-            seen.iter().flat_map(|s| lit(s, &colours)).collect()
+        let edge = camera.edge();
+        let pixels = self.draw_bands(view, &camera, threads, |band| {
+            let places = (0..band.rows).flat_map(|y| (0..band.width).map(move |x| (x, y)));
+            places
+                .flat_map(|(x, y)| band.lit(x, y, edge, &colours))
+                .collect()
         });
         image(camera.width, camera.height, pixels)
     }
@@ -702,15 +789,16 @@ impl Model {
         camera.height *= smooth;
         camera.scale *= SMOOTH as f32;
         let colours = self.colours_for(view);
-        let pixels = self.draw_bands(view, &camera, threads, |seen| {
-            let rows = seen.len() / camera.width / smooth;
+        let edge = camera.edge();
+        let pixels = self.draw_bands(view, &camera, threads, |band| {
+            let rows = band.rows / smooth;
             let mut pixels = Vec::with_capacity(rows * width * 3);
             for y in 0..rows {
                 for x in 0..width {
                     let mut sum = [0_u32; 3];
                     for (down, right) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                        let at = (y * smooth + down) * camera.width + x * smooth + right;
-                        for (sum, value) in sum.iter_mut().zip(lit(&seen[at], &colours)) {
+                        let (x, y) = (x * smooth + right, y * smooth + down);
+                        for (sum, value) in sum.iter_mut().zip(band.lit(x, y, edge, &colours)) {
                             *sum += u32::from(value);
                         }
                     }
@@ -739,7 +827,7 @@ impl Model {
     /// The shape file of a view.
     fn shape(&self, view: &View, threads: usize) -> Vec<u8> {
         let camera = self.camera(view, SHAPE_SIDE, threads);
-        let seen = self.draw_bands(view, &camera, threads, <[Seen]>::to_vec);
+        let seen = self.draw_bands(view, &camera, threads, |band| band.own().to_vec());
         let nearest = seen.iter().map(|s| s.depth).fold(f32::MIN, f32::max);
         let pixels: Vec<u8> = seen
             .iter()
@@ -762,24 +850,8 @@ impl Model {
     }
 
     /// A colour for each part. Those of parts that may touch are clearly different.
-    pub fn part_colours(&self) -> Vec<[u8; 3]> {
-        const COLOURS: [[u8; 3]; 14] = [
-            [231, 111, 97],
-            [92, 173, 226],
-            [241, 199, 74],
-            [126, 200, 120],
-            [178, 131, 219],
-            [240, 157, 80],
-            [84, 201, 194],
-            [226, 130, 185],
-            [168, 184, 72],
-            [120, 134, 219],
-            [201, 162, 122],
-            [235, 235, 225],
-            [146, 98, 78],
-            [122, 146, 158],
-        ];
-        let labs = COLOURS.map(|c| Colour::Rgb(c).lab());
+    pub fn part_colours(&self) -> Vec<PartColour> {
+        let labs = PART_COLOURS.map(|c| Colour::Rgb(c.rgb).lab());
         let mut chosen: Vec<usize> = Vec::new();
         for part in &self.parts {
             let score = |colour: usize| {
@@ -790,17 +862,46 @@ impl Model {
                 // Beyond this, two colours are different enough and the least used one is better.
                 closest.fold(40.0, f64::min) - 10.0 * used as f64
             };
-            let best = (0..COLOURS.len()).rev();
+            let best = (0..PART_COLOURS.len()).rev();
             let best = best.max_by(|a, b| score(*a).total_cmp(&score(*b)));
             chosen.extend(best);
         }
-        chosen.into_iter().map(|c| COLOURS[c]).collect()
+        chosen.into_iter().map(|c| PART_COLOURS[c]).collect()
     }
 }
 
 fn touch(a: [Point; 2], b: [Point; 2]) -> bool {
     (0..3).all(|axis| a[0][axis] <= b[1][axis] && b[0][axis] <= a[1][axis])
 }
+
+/// The colour of a part, only to tell it from others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartColour {
+    pub name: &'static str,
+    pub rgb: [u8; 3],
+}
+
+const PART_COLOURS: [PartColour; 14] = {
+    const fn colour(name: &'static str, rgb: [u8; 3]) -> PartColour {
+        PartColour { name, rgb }
+    }
+    [
+        colour("red", [231, 111, 97]),
+        colour("light blue", [92, 173, 226]),
+        colour("yellow", [241, 199, 74]),
+        colour("green", [126, 200, 120]),
+        colour("purple", [178, 131, 219]),
+        colour("orange", [240, 157, 80]),
+        colour("turquoise", [84, 201, 194]),
+        colour("pink", [226, 130, 185]),
+        colour("olive", [168, 184, 72]),
+        colour("dark blue", [120, 134, 219]),
+        colour("sand", [201, 162, 122]),
+        colour("white", [235, 235, 225]),
+        colour("brown", [146, 98, 78]),
+        colour("grey blue", [122, 146, 158]),
+    ]
+};
 
 /// Draws a triangle into a band whose first row is `top`.
 fn fill(seen: &mut [Seen], width: usize, top: usize, triangle: &Triangle, part: u16) {
@@ -845,15 +946,6 @@ fn fill(seen: &mut [Seen], width: usize, top: usize, triangle: &Triangle, part: 
             }
         }
     }
-}
-
-fn lit(seen: &Seen, colours: &[[u8; 3]]) -> [u8; 3] {
-    if seen.depth == f32::MIN {
-        return GROUND;
-    }
-    let light =
-        DARKEST + SOFT * seen.normal[2] + (1.0 - DARKEST - SOFT) * dot(seen.normal, LIGHT).max(0.0);
-    colours[usize::from(seen.part)].map(|v| (f32::from(v) * light).round().min(255.0) as u8)
 }
 
 fn image(width: usize, height: usize, pixels: Vec<u8>) -> RgbImage {

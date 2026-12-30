@@ -355,6 +355,9 @@ impl Words {
             PictureProblem::CopyMissing { file, detail } => {
                 self.file("picture-missing", file, Some(detail))
             }
+            PictureProblem::ShapeMissing { file, detail } => {
+                self.file("picture-no-shape", file, detail.as_deref())
+            }
             PictureProblem::Skipped => self.get("picture-skipped").into(),
         }
     }

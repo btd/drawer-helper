@@ -1,5 +1,6 @@
 //! MCP tools. Reads requests, calls the core and formats its answers.
 
+mod models;
 mod projects;
 
 use std::path::PathBuf;
@@ -359,7 +360,7 @@ impl PaintServer {
     }
 
     fn all_tools() -> ToolRouter<Self> {
-        Self::tool_router() + Self::project_router()
+        Self::tool_router() + Self::project_router() + Self::model_router()
     }
 
     /// Runs blocking work and turns its error into a tool result the agent can act on.
@@ -626,7 +627,7 @@ impl ServerHandler for PaintServer {
             .with_server_info(Implementation::new("paint-helper", env!("CARGO_PKG_VERSION")))
             .with_instructions(
                 "Keeps the user's miniature paints, finds mixing recipes from them, plans paints for a \
-                 miniature from reference pictures, saves plans as projects with their progress, and measures \
+                 miniature from reference pictures, shows 3D models of miniatures from STL files, saves plans as projects with their progress, and measures \
                  paint colours in photos of swatches. The shelf is the only reliable list of what the user owns, \
                  and the projects are the only reliable record of a saved plan, so do not rely on memory for \
                  them. Show the user the returned images.",

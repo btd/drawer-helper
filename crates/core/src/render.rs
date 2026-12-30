@@ -10,11 +10,13 @@ use crate::{
     colour::{Colour, Lab, fits_screen, linear_rgb, screen_hex},
     measure::{Measurement, Outcome, Tile},
     mix::{Compared, Mix},
+    model::{Side, View},
     outline::drawn_lines,
     photo::{Area, Picture},
     plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface},
     point::PointPicture,
     reference::{Outline, each_pixel},
+    stl::Model,
 };
 
 const CELL: usize = 260;
@@ -378,6 +380,54 @@ pub fn view_picture(picture: &Picture) -> Result<Vec<u8>, RenderError> {
         scaled(height),
         filter,
     ))
+}
+
+// Views of a model
+
+/// The view of a model as it will be saved, not larger than needed to look at it. JPEG.
+pub fn model_view(model: &Model, view: &View) -> Result<Vec<u8>, RenderError> {
+    to_jpeg(&model.draw(view, VIEW_SIDE))
+}
+
+/// The model from all four sides, each with its name. JPEG.
+pub fn model_sides(model: &Model, view: &View) -> Result<Vec<u8>, RenderError> {
+    const SIDE: u32 = (VIEW_SIDE - GAP) / 2;
+    let views = Side::AROUND.map(|side| {
+        let turned = View {
+            turn: side.turn(),
+            ..view.clone()
+        };
+        model.draw(&turned, SIDE)
+    });
+    let height = |row: usize| views[2 * row].height().max(views[2 * row + 1].height());
+    let (first, second) = (height(0), height(1));
+    let size = (2 * SIDE + GAP, first + GAP + second);
+    let mut all = RgbImage::from_pixel(size.0, size.1, image::Rgb([212; 3]));
+    let mut svg = Svg::default();
+    for (index, (side, view)) in Side::AROUND.into_iter().zip(&views).enumerate() {
+        let left = (index as u32 % 2) * (SIDE + GAP);
+        let (top, height) = if index < 2 {
+            (0, first)
+        } else {
+            (first + GAP, second)
+        };
+        let ground = RgbImage::from_pixel(SIDE, height, *view.get_pixel(0, 0));
+        imageops::replace(&mut all, &ground, i64::from(left), i64::from(top));
+        let x = left + (SIDE - view.width()) / 2;
+        let y = top + (height - view.height()) / 2;
+        imageops::replace(&mut all, view, i64::from(x), i64::from(y));
+        let width = (14 + 11 * side.name().len()) as f64;
+        svg.name(
+            [f64::from(left), f64::from(top), width],
+            side.name(),
+            "#FFF",
+            None,
+        );
+    }
+    to_jpeg(&draw_over(
+        &all,
+        &svg.finish_on(size.0 as usize, size.1 as usize, ""),
+    )?)
 }
 
 // Pictures of a measured photo

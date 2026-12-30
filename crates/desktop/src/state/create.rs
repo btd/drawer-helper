@@ -124,7 +124,8 @@ impl Create {
         }
         let pictures = self.pictures.iter().map(|p| PictureInput {
             label: p.label.clone(),
-            file: p.file.clone(),
+            file: Some(p.file.clone()),
+            model: None,
             kind: PictureKind::Reference,
         });
         Some(NewProject {

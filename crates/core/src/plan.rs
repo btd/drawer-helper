@@ -18,10 +18,12 @@ use crate::{
     colour::{Colour, Lab, delta_e, fits_screen},
     message::PictureProblem,
     mixer::PigmentMixer,
+    model::{Drawn, ModelInput, ModelView},
     photo::Picture,
     point::{ColourOrPoint, PointPicture, read_points},
     reference::{Outline, Reading, STEP_LIMIT, read_areas},
     solver::{self, Choice, Verdict},
+    stl::Model,
 };
 
 /// Areas with a smaller share of the miniature are small.
@@ -35,6 +37,7 @@ const ALIKE_LIGHTNESS: f64 = 5.0;
 /// Rounding of shares that were given as decimal fractions.
 const ROUNDING: f64 = 1e-9;
 
+const NO_COLOURS: &str = "it is outlined in a view of a 3D model, which has no colours. Give paint, or colours.base as a value or as a point in another picture";
 const EXAMPLE: &str = r#"{"name": "cloak", "outlines": [[[0.2, 0.3], [0.4, 0.3], [0.4, 0.8]]]}"#;
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -54,14 +57,19 @@ pub struct PlanRequest {
     pub areas: Vec<PlanArea>,
 }
 
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
+/// Give either file or model.
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PictureInput {
     /// A short name of your choice, for example "back".
     #[serde(default)]
     pub label: String,
     /// Full path of a JPEG, PNG or WebP file on the user's computer.
-    pub file: PathBuf,
+    #[serde(default)]
+    pub file: Option<PathBuf>,
+    /// A view of a 3D model. Give its side or turn. Look at it with model_view first.
+    #[serde(default)]
+    pub model: Option<ModelInput>,
     #[serde(default)]
     pub kind: PictureKind,
 }
@@ -304,7 +312,20 @@ pub struct Labelled {
     pub kind: PictureKind,
     pub id: String,
     pub picture: Result<Picture, PictureProblem>,
+    /// Only for a picture of a model.
+    pub model: Option<OfModel>,
 }
+
+/// The view of a model that a picture shows.
+#[derive(Clone, Debug)]
+pub struct OfModel {
+    pub view: ModelView,
+    /// The content of the shape file, if it is new.
+    pub shape: Option<Vec<u8>>,
+}
+
+/// Folder and files of a model, and what is in them.
+type OpenModel = ((Option<PathBuf>, Option<Vec<String>>), Model);
 
 /// The pictures that areas can be measured in, each file once.
 #[derive(Clone, Debug, Default)]
@@ -342,6 +363,7 @@ impl Pictures {
     }
 
     pub fn add_all(&mut self, inputs: &[PictureInput]) -> Result<(), String> {
+        let mut last = None;
         for (index, input) in inputs.iter().enumerate() {
             let mut others = inputs[..index].iter();
             if others.any(|other| same_name(&other.label, &input.label)) {
@@ -350,21 +372,84 @@ impl Pictures {
                     input.label.trim()
                 ));
             }
-            self.add(&input.label, &input.file, input.kind)?;
+            check_label(&input.label)?;
+            let problem = |text: String| format!("picture \"{}\": {text}", input.label.trim());
+            match (&input.file, &input.model) {
+                (Some(file), None) => self.add(&input.label, file, input.kind)?,
+                (None, Some(model)) => {
+                    let drawn = self.draw(model, &mut last).map_err(problem)?;
+                    self.add_drawn(&input.label, input.kind, drawn)?;
+                }
+                (Some(_), Some(_)) => {
+                    return Err(problem("give file or model, not both".into()));
+                }
+                (None, None) => {
+                    return Err(problem(
+                        "give the path of a file, or a view of a model".into(),
+                    ));
+                }
+            }
         }
         Ok(())
     }
 
+    /// The view of the newest picture of a model.
+    pub fn newest_model(&self) -> Option<&ModelView> {
+        let mut newest = self.list.iter().rev();
+        newest.find_map(|p| Some(&p.model.as_ref()?.view))
+    }
+
+    /// `last` keeps the model for the next view of it.
+    fn draw(&self, input: &ModelInput, last: &mut Option<OpenModel>) -> Result<Drawn, String> {
+        if input.side.is_none() && input.turn.is_none() {
+            return Err("the view of a model needs side or turn".into());
+        }
+        let input = match input.folder {
+            Some(_) => input.clone(),
+            None => input.with_known(self.newest_model()),
+        };
+        let files = (input.folder.clone(), input.files.clone());
+        let model = match last.take() {
+            Some((known, model)) if known == files => model,
+            _ => input.open()?,
+        };
+        let view = input.view(&model)?;
+        Ok(last.insert((files, model)).1.picture(&view))
+    }
+
     fn add(&mut self, label: &str, file: &Path, kind: PictureKind) -> Result<(), String> {
+        self.add_opened(label, kind, Picture::open(file)?, None)
+    }
+
+    pub fn add_drawn(
+        &mut self,
+        label: &str,
+        kind: PictureKind,
+        drawn: Drawn,
+    ) -> Result<(), String> {
+        let model = OfModel {
+            view: drawn.view,
+            shape: Some(drawn.shape),
+        };
+        self.add_opened(label, kind, drawn.picture, Some(model))
+    }
+
+    fn add_opened(
+        &mut self,
+        label: &str,
+        kind: PictureKind,
+        picture: Picture,
+        model: Option<OfModel>,
+    ) -> Result<(), String> {
         check_label(label)?;
         let label = label.trim();
-        let picture = Picture::open(file)?;
         if let Some(known) = self.list.iter_mut().find(|p| p.id == picture.id) {
             self.same.push(SamePicture {
                 label: label.to_owned(),
                 kept_as: known.label.clone(),
             });
             known.picture = Ok(picture);
+            known.model = model.or(known.model.take());
             return Ok(());
         }
         if self.list.iter().any(|p| same_name(&p.label, label)) {
@@ -377,6 +462,7 @@ impl Pictures {
             kind,
             id: picture.id.clone(),
             picture: Ok(picture),
+            model,
         });
         Ok(())
     }
@@ -639,8 +725,9 @@ pub(crate) fn solve_areas<M: PigmentMixer>(
     let drafts: Vec<Result<Draft, String>> = all
         .map(|((area, placed), share)| {
             let reading = placed.as_ref().map(|p| p.reading.clone());
-            let mut draft = Draft::new(area, reading, *share, paints)?;
             let index = placed.as_ref().and_then(|p| p.picture);
+            let has_colours = index.is_none_or(|i| pictures.list[i].model.is_none());
+            let mut draft = Draft::new(area, reading, has_colours, *share, paints)?;
             draft.picture = index.map(|i| pictures.list[i].label.clone());
             Ok(draft)
         })
@@ -817,9 +904,11 @@ struct Draft {
 }
 
 impl Draft {
+    /// A picture of a model has no colours. An outline in it only tells how large the area is.
     fn new(
         area: &PlanArea,
         reading: Option<Result<Reading, String>>,
+        has_colours: bool,
         share: Share,
         paints: &[ResolvedPaint],
     ) -> Result<Self, String> {
@@ -832,6 +921,10 @@ impl Draft {
             Some(paint) => Some(find_paint(paints, paint)?.clone()),
             None => None,
         };
+        if !has_colours && paint.is_none() && colours[1].is_none() {
+            return Err(NO_COLOURS.into());
+        }
+        let reading = reading.filter(|_| has_colours);
         if reading.is_none() && paint.is_none() && colours[1].is_none() {
             return Err(format!(
                 "it needs outlines, a base colour or a paint. For example {EXAMPLE}"

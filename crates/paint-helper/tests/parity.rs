@@ -359,7 +359,8 @@ async fn starting_a_project_is_the_same() {
 
     // The same project without areas on both sides.
     let picture = |file: &Path, label: &str| PictureInput {
-        file: file.to_owned(),
+        file: Some(file.to_owned()),
+        model: None,
         label: label.into(),
         kind: PictureKind::Reference,
     };
@@ -651,7 +652,8 @@ async fn looking_after_a_project_is_the_same() {
         kind,
     };
     let side = PictureInput {
-        file: side,
+        file: Some(side),
+        model: None,
         label: "side".into(),
         kind: PictureKind::Reference,
     };
@@ -956,7 +958,8 @@ async fn a_project_goes_on_from_one_side_to_the_other() {
     let dir = tempfile::tempdir().unwrap();
     let app = App { work, dir };
     let picture = PictureInput {
-        file: front,
+        file: Some(front),
+        model: None,
         label: "knight".into(),
         kind: PictureKind::Reference,
     };

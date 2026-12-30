@@ -33,7 +33,7 @@ fn from(side: Side) -> ModelInput {
 fn seen_parts(model: &Model, mut view: View) -> Vec<String> {
     view.part_colours = true;
     let image = model.draw(&view, 400);
-    let colours = model.part_colours();
+    let colours: Vec<_> = model.part_colours().iter().map(|c| c.rgb).collect();
     let share = |pixel: [u8; 3], colour: [u8; 3]| {
         let of = |axis: usize| f64::from(pixel[axis]) / f64::from(colour[axis]);
         (0..3).all(|axis| (of(axis) - of(0)).abs() < 0.03)
@@ -308,6 +308,22 @@ fn light_comes_from_the_upper_left_of_the_viewer() {
 }
 
 #[test]
+fn a_raised_detail_that_faces_the_viewer_is_seen() {
+    let model = open(&box_with_belt());
+    let image = model.draw(&view(&model, &from(Side::Front)), 1000);
+    // From the plate up through the belt to the button.
+    let column: Vec<u8> = (0..image.height())
+        .map(|y| image.get_pixel(500, y)[0])
+        .collect();
+    let bright = *column.iter().max().unwrap();
+    let edges = column
+        .windows(2)
+        .filter(|p| p[0] == bright && p[1] < bright - 40)
+        .count();
+    assert!(edges >= 4, "{edges}");
+}
+
+#[test]
 fn parts_that_touch_have_clearly_different_colours() {
     let row: Vec<(String, Shape)> = (0..30)
         .map(|n| {
@@ -319,7 +335,7 @@ fn parts_that_touch_have_clearly_different_colours() {
         })
         .collect();
     let row: Vec<(&str, Shape)> = row.iter().map(|(n, s)| (n.as_str(), s.clone())).collect();
-    let colours = open(&row).part_colours();
+    let colours: Vec<_> = open(&row).part_colours().iter().map(|c| c.rgb).collect();
     for pair in colours.windows(2) {
         let [a, b] = [pair[0], pair[1]].map(|c| Colour::Rgb(c).lab());
         assert!(delta_e(a, b) > 15.0, "{pair:?}");

@@ -19,6 +19,7 @@ async fn completes_the_handshake_and_lists_the_tools() {
         names,
         [
             "mix_try",
+            "model_view",
             "paint_search",
             "project_delete",
             "project_list",
