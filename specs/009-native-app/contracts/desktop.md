@@ -15,6 +15,7 @@ There is one program. The word after its name decides what it does:
 - The two do not start, need or stop each other. Each is a process of its own, and an agent starts its own one.
 - Both can run at the same time. They share the files in the data folder, so each sees what the other saved.
 - `--data-dir <folder>` works with all of them and must be the same for both.
+- On Windows, the app leaves the projects at the icon as they are when it runs with `--data-dir`, because the icon always starts with the usual folder. A Mac shows those of the open folder, in the Dock and the menu bar, only while the app runs.
 - Packages and icons change only the first and the third way. `paint-helper mcp` stays as it is.
 
 ## Dropped or pasted files
@@ -52,6 +53,7 @@ Pasting shows no message where there is no use.
 | :---- | :---- | :---- | :---- |
 | Window buttons | the system's, left, 84 points of room; none in full screen | ours, right, 46 × 60 points | the system's bar |
 | Moves the window | every free place | the name of the place | the system's bar |
+| Closing | asks about unsaved measurements, except "Quit" in the Dock's menu | asks | asks |
 | Double-click | as set in the system | maximise, restore | the system's bar |
 
 The window buttons on Windows have names for screen readers. As usual there, Tab does not stop at them.
@@ -82,4 +84,4 @@ Undo and Paste go to the text field if the cursor is in one, as their keys do. A
 | On | Entries |
 | :---- | :---- |
 | Project in the list | Open, Show in folder |
-| Area in the list | Change colour or shape, Remove |
+| Area in the list | Change colour or shape |

@@ -27,6 +27,7 @@ packaging/windows.sh    # target/package/windows, needs mingw-w64
 | Step | Expected |
 | :---- | :---- |
 | Open `Paint Helper.app` | Icon in the Dock, menu bar, one bar with the round buttons in it |
+| Move the window by the bar, double-click it, full screen and back, close with the red button | As in other apps. In full screen the bar uses the room of the round buttons |
 | Drag a render over the projects, the shelf, a project | The message fits the place |
 | Drop the render on the projects | New project with it, asks for a name |
 | Drop a folder "STL" on the projects | The name is that of the folder above |
@@ -34,6 +35,7 @@ packaging/windows.sh    # target/package/windows, needs mingw-w64
 | Copy text, paste it in the name | The text is in the name |
 | Right-click the Dock icon, choose a project | It opens |
 | Change the language to Russian | The menu bar is Russian |
+| With the app open on a project, let an agent use the `paint-helper mcp` inside the `.app` to add a picture to it | The app shows the picture |
 | Edit a project, "Show in folder" | Finder shows `project.json` and `pictures` |
 
 ## On Windows

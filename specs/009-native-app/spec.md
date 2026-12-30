@@ -118,7 +118,7 @@ The user wants a picture of a project outside of the app, for example to send it
 
 ### User Story 7 - Right-click (Priority: P3)
 
-The user right-clicks a project or an area and finds there what they can do with it.
+The user right-clicks a project or an area and finds there what they can do with it. Removing an area stays inside the area, where the user sees what is removed.
 
 **Why this priority**: Every action is there without it. It is built last, and left out if it turns out not to be small.
 
@@ -127,7 +127,7 @@ The user right-clicks a project or an area and finds there what they can do with
 **Acceptance Scenarios**:
 
 1. **Given** the list of projects, **When** the user right-clicks one, **Then** the system's own menu offers "Open" and "Show in folder".
-2. **Given** the list of areas, **When** the user right-clicks one, **Then** the menu offers "Change colour or shape" and "Remove", with the same result as the buttons.
+2. **Given** the list of areas, **When** the user right-clicks one, **Then** the menu offers "Change colour or shape", with the same result as the button.
 
 ### Edge Cases
 
@@ -138,15 +138,18 @@ The user right-clicks a project or an area and finds there what they can do with
 - A copied picture has a text with it, such as its address: outside of a text field the picture is used, inside it the text.
 - A pasted picture has no file name: it is called "Pasted picture", with a number if needed.
 - The files are dragged out again without dropping: nothing changes, and the message disappears.
+- "Quit" in the Dock's menu of a Mac, or logging out: the system closes the app without a question, as today. Measurements that are not saved are lost.
 - Windows before 11 24H2: a console window can still show for a moment.
 - Linux keeps the system's own title bar. Dropping files works there where the system supports it.
 
 ## UX
 
 - While files are dragged, a frame and one sentence with an icon cover the window. The sentence names the result, such as "Drop to open the 3D model".
+- While a pasted picture is read, the same waiting message is shown as for a chosen file. If it cannot be read, the same message appears as for a damaged file.
+- The Windows installer says in one line that the app is installed and where, or what went wrong and what to do. It is in English only, because it runs before a language is chosen.
 - The icon is a drop of paint in shadow, base and highlight, on the dark ground of the app.
 - Colours, sizes and buttons inside the window stay as they are. Window buttons are at least 44 points in both directions.
-- New texts are in English and Russian.
+- New texts in the app are in English and Russian.
 
 ### Parity
 
@@ -176,12 +179,12 @@ The user right-clicks a project or an area and finds there what they can do with
 - **FR-008**: Dropping MUST NOT discard anything that is not saved.
 - **FR-009**: The original files MUST only be read.
 - **FR-010**: On Windows and Mac, the top bar MUST take the place of the title bar, with the system's usual window buttons and behaviour.
-- **FR-011**: Closing in any way MUST keep today's question about measurements that are not saved.
-- **FR-012**: The system's menu at the icon MUST offer up to 8 projects, unfinished ones first and then the newest change first. The name shown MUST be the project that opens.
+- **FR-011**: Closing with the window buttons, the app's menu or its keys MUST keep today's question about measurements that are not saved.
+- **FR-012**: The system's menu at the icon MUST offer up to 8 projects, unfinished ones first and then the newest change first. The name shown MUST be the project that opens. On Windows, which keeps the list while the app is closed, a start with another data folder MUST NOT change it.
 - **FR-013**: On a Mac, the menu bar MUST offer the app's main actions and the usual text actions, and follow a change of language.
 - **FR-014**: Everything MUST stay reachable with the keyboard.
 - **FR-015**: Pasting a picture or files MUST do the same as dropping them at this place. In a text field, text MUST go first.
-- **FR-016**: A pasted picture MUST be kept with the project like any other. If it is not used, nothing of it MUST stay after the app is closed.
+- **FR-016**: A pasted picture MUST be kept with the project like any other. If it is not used, nothing of it MUST stay after the app is closed. After a crash it can stay in the system's temporary folder.
 - **FR-017**: The app MUST show the folder of a project in the system's file window.
 - **FR-018**: Right-click menus MUST only repeat actions that are also buttons.
 

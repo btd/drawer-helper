@@ -30,12 +30,15 @@
 - **Alternative**: GPUI's list of recent folders has an English title and the icon of Explorer **[code]**.
 - One window per start, as today. Finding a running window and handing over to it is a feature of its own **[choice]**.
 
+- The icon belongs to the program, the remembered list to a data folder. On Windows, where the list stays after closing, the app therefore does not change it when it runs with `--data-dir`. A Mac shows the list only while the app runs.
+
 ## 5. Bar
 
 - **Decision**: our bar stays 60 points high and takes over the title bar. GPUI offers the parts: areas for dragging and for the three buttons, which Windows then handles itself, with its window layouts **[code]**.
 - **Windows**: only the name in the bar moves the window. Buttons inside such an area would lose their clicks to the system **[code]**.
 - **Mac**: every free place in the bar moves it.
 - **Alternative**: the `TitleBar` of the library is fixed at 34 points with buttons of 34 points, less than our 44 **[code]**.
+- **Closing on a Mac**: GPUI is not asked before "Quit" in the Dock's menu or logging out **[code]**, so the app cannot ask there either.
 - **Linux**: the system's bar stays. Whether the window or the system draws it differs from desktop to desktop.
 
 ## 6. Dropping
@@ -46,14 +49,15 @@
 
 ## 7. Pasting
 
-- **Decision**: a picture from the clipboard is written as a PNG into a temporary folder that lives as long as the app, and then takes the way of a file. The project gets its own copy, as always.
+- **Decision**: a picture from the clipboard is written as a PNG into a temporary folder that lives as long as the app, and then takes the way of a file. The project gets its own copy, as always. The folder is removed in the app's own handler for quitting, because a Mac ends the program without cleaning up values **[code]**.
 - The clipboard of Windows often has only a bitmap, that of a Mac a TIFF **[code]**. The core reads JPEG, PNG and WebP, so the app converts them. The core does not change.
 - The same picture gives the same PNG, so it is recognised as there already.
 - **Text fields**: the library's field takes "Paste" for itself and ignores pictures **[code]**. The app looks first: with text the field gets it, otherwise the picture is used. This matters in "New project", where the name has the focus.
 
 ## 8. Right-click menus
 
-- **Decision**: the library's `NativeMenu` shows the system's own menu from actions **[code]**. Two lists, four entries, no new ability: small enough to include as the last step.
+- **Left out**: removing an area. Its button is only inside the area, so the list would need a new way.
+- **Decision**: the library's `NativeMenu` shows the system's own menu from actions **[code]**. Two lists, three entries, no new ability: small enough to include as the last step.
 
 ## 9. Left out
 
