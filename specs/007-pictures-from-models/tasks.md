@@ -108,7 +108,7 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Implementation for User Story 2
 
-- [ ] T029 [US2] Make a `Canvas` from a shape in `crates/core/src/outline.rs`, following `data-model.md`, "Canvas", and research.md section 4, with the shape file read in `crates/core/src/model.rs`. All tests in `crates/core/tests/outline.rs` pass unchanged
+- [ ] T029 [US2] Make a `Canvas` from a shape in `crates/core/src/outline.rs`, following `data-model.md`, "Canvas", and research.md section 4 (FR-019), with the shape file read in `crates/core/src/model.rs`. All tests in `crates/core/tests/outline.rs` pass unchanged
 - [ ] T030 [US2] Tune the values with T025, careful and careless strokes together, until SC-010 holds, and record values and results in `specs/007-pictures-from-models/research.md`, section 4
 - [ ] T031 [US2] Turn places into outlines in `crates/core/src/outline.rs`, `crates/core/src/plan.rs` and `crates/core/src/replan.rs`, following `data-model.md`, "Places", and add the input in `crates/paint-helper/src/mcp.rs`, `crates/paint-helper/src/mcp/projects.rs` and `crates/paint-helper/src/text/projects.rs`
 - [ ] T032 [US2] Use the shape for outlining in `crates/desktop/src/work/sketch.rs` and `crates/desktop/src/state/outline.rs`, and show a lost shape in `crates/desktop/src/views/outline.rs`
@@ -166,7 +166,7 @@ implementation and see them fail first. Add empty functions or types where neede
 - [ ] T045 Go through the tables in the spec, "Agent interface", and in contracts/mcp-tools.md, "Parity", and add what no test in `crates/paint-helper/tests/parity.rs` covers (SC-008)
 - [ ] T046 [P] Update `plugin/skills/plan-miniature/SKILL.md` and `plugin/skills/paint-project/SKILL.md`: looking at a model, pictures from it, places, and that a model has no colours
 - [ ] T047 [P] Update `README.md`: pictures from models, the new tool, and that the programs on Windows and in WSL are rebuilt before they use the same data folder
-- [ ] T048 Compare views of the test model from three sides with the renders supplied with it, in the scratch folder (SC-004)
+- [ ] T048 Compare views of the test model from three sides with the renders supplied with it, in the scratch folder (SC-004), and correct `crates/core/src/model.rs` where they differ in shape
 - [ ] T049 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
 - [ ] T050 Compare today's shelf, recipes and projects of the real data folder (`~/paint-helper`) with T001, reading only; explain each difference
 - [ ] T051 Go through `specs/007-pictures-from-models/quickstart.md`, "By hand in the app" and "With an agent", with the test model and a copy of the data in a separate folder, in English and Russian, and correct what is found (SC-007)

@@ -44,7 +44,7 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | VII. The App and the Agent Can Do the Same | ✅ | ✅ | Tool first, then the place in the app. A test for each line of the [parity list](./contracts/mcp-tools.md#parity) |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | In the spec, keys and sizes in the [app contract](./contracts/desktop.md). Nothing needs dragging |
 
-**To be confirmed by the project owner before code is written**: the files in [data-model.md](./data-model.md) and the tools in [contracts/mcp-tools.md](./contracts/mcp-tools.md).
+**Confirmed by the project owner on 2026-12-30**: the files in [data-model.md](./data-model.md) and the tools in [contracts/mcp-tools.md](./contracts/mcp-tools.md).
 
 ## Project Structure
 
@@ -82,7 +82,7 @@ crates/
 │   ├── src/state/model.rs, src/views/model.rs
 │   ├── src/state/outline.rs, src/views/outline.rs   # colour required, lost shape
 │   └── texts/en.ftl, ru.ftl
-└── paint-helper/src/      # mcp/model.rs, mcp/projects.rs, mcp.rs, text.rs
+└── paint-helper/src/      # mcp/models.rs, mcp/projects.rs, text/models.rs, text/projects.rs, mcp.rs, text.rs
 plugin/skills/             # plan-miniature, paint-project: models, places
 ```
 
