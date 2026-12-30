@@ -5,5 +5,7 @@
 - **Linux and WSL** (Ubuntu 24.04 or newer), `paint-helper-linux-x64.tar.gz`: the window needs `libfontconfig1
   libxkbcommon-x11-0 mesa-vulkan-drivers`.
 
+`licences.txt` has the licences of everything in the program.
+
 Your paints and projects are not touched. Use the same version everywhere: an older program cannot read what a newer
 one saved.

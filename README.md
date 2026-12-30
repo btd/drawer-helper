@@ -198,7 +198,9 @@ Everything in this repository is under the [MIT licence](LICENSE), except these 
 | `.specify` without `memory`, and `.claude/skills/speckit-*` | [Spec Kit](https://github.com/github/spec-kit) | [MIT](.specify/LICENSE-spec-kit) |
 
 The finished program also contains Rust libraries, each under its own licence. The window uses GPUI and gpui-kit (Apache 2.0)
-and the Lucide icons (ISC). `cargo metadata` lists the licence of every library.
+and the Lucide icons (ISC). `licences.txt` in each release has all
+their texts. `packaging/licences.sh` makes it, with [cargo-about](https://github.com/EmbarkStudios/cargo-about). It stops the
+build if a library brings a licence that is not in `packaging/licences.toml`.
 
 Your own paints, projects and pictures are not part of this repository. Vallejo and the names of its paints are trademarks
 of their owner. This project has no connection to it.
