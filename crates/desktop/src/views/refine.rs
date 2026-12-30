@@ -106,10 +106,15 @@ impl Desk {
     }
 
     fn no_photo(&self, refine: &Refine, cx: &mut Context<Self>) -> Div {
-        let choose = look::main_button("choose-photo", self.words.get("choose-photo"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| {
-                desk.choose_files(Files::Photo, window, cx);
-            }));
+        let choose = look::main_button(
+            "choose-photo",
+            IconName::Image,
+            self.words.get("choose-photo"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| {
+            desk.choose_files(Files::Photo, window, cx);
+        }));
         let how = look::text(self.words.get("refine-how"));
         let loading = refine
             .is_opening
@@ -170,7 +175,7 @@ impl Desk {
 
     fn question(&self, refine: &Refine, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        let save = look::main_button("save-changes", words.get("save"), cx)
+        let save = look::main_button("save-changes", IconName::Save, words.get("save"), cx)
             .on_click(cx.listener(|desk, _, _, cx| desk.save_photo(cx)));
         let discard = look::button("discard", words.get("discard"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.discard(window, cx)));
@@ -277,8 +282,13 @@ impl Desk {
             RefineProblem::IsNeutral => words.get("spot-is-reference").into(),
         };
         let load = refine.is_changed_elsewhere().then(|| {
-            let load = look::button("load-saved", words.get("load-saved"), cx)
-                .on_click(cx.listener(|desk, _, _, cx| desk.load_saved(cx)));
+            let load = look::icon_button(
+                "load-saved",
+                IconName::RefreshCw,
+                words.get("load-saved"),
+                cx,
+            )
+            .on_click(cx.listener(|desk, _, _, cx| desk.load_saved(cx)));
             row().pt_2().child(load)
         });
         Some(warning(told(text).children(load)))
@@ -459,7 +469,7 @@ impl Desk {
         };
         let can_save = refine.is_unsaved() && (photo.ready() > 0 || paints.is_empty());
         let save = can_save.then(|| {
-            let save = look::main_button("save-photo", label, cx)
+            let save = look::main_button("save-photo", IconName::Save, label, cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.save_photo(cx)));
             row().child(save)
         });

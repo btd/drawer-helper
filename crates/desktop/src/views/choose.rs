@@ -5,7 +5,9 @@ use paint_core::catalogue::ResolvedPaint;
 
 use super::{column, row};
 use crate::{
-    Desk, look,
+    Desk,
+    icons::IconName,
+    look,
     state::{Named, Place, Unfit, colour_of},
     work::PaintId,
 };
@@ -34,7 +36,7 @@ impl Desk {
             }
             Named::One(paint) => {
                 let ok = is_asked.then(|| {
-                    let ok = look::main_button("take", words.get("ok"), cx)
+                    let ok = look::main_button("take", IconName::Check, words.get("ok"), cx)
                         .on_click(cx.listener(|desk, _, window, cx| desk.take_named(window, cx)));
                     row().child(ok)
                 });

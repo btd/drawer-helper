@@ -133,13 +133,15 @@ impl Desk {
                 }))
         });
         let buttons: Vec<_> = buttons.collect();
-        let add = look::main_button("add-area", self.words.get("add-area"), cx)
+        let add = look::main_button("add-area", IconName::Brush, self.words.get("add-area"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.outline(None, window, cx)));
+        let how = look::dim(self.words.get("add-area-how"));
         let list = div()
             .flex()
             .gap_1()
             .p_2()
-            .child(row().pb_2().child(add))
+            .child(row().child(add))
+            .child(div().w_full().px_1().pb_2().child(how))
             .children(buttons);
         let list = if is_narrow {
             list.flex_wrap()
@@ -392,7 +394,7 @@ impl Desk {
         };
         let label = words.get("note-title");
         let field = look::text_field("area-note", label.clone(), &self.area_note, window, cx);
-        let save = look::button("save-area-note", words.get("save"), cx)
+        let save = look::icon_button("save-area-note", IconName::Save, words.get("save"), cx)
             .on_click(cx.listener(move |desk, _, window, cx| desk.save_text(&text, window, cx)));
         let cancel = look::button("cancel-note", words.get("cancel"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.cancel_note(window, cx)));

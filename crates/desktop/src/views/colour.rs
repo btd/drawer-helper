@@ -107,8 +107,13 @@ impl Desk {
         let typed = read_code(&self.colour_code.read(cx).value());
         let typed = typed.map(|c| look::sample(words, Some(c.lab()), look::CONTROL));
         let field = look::field("colour-code", label.clone(), &self.colour_code, window, cx);
-        let show = look::button("show-recipes", words.get("show-recipes"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.want_code(window, cx)));
+        let show = look::icon_button(
+            "show-recipes",
+            IconName::Droplets,
+            words.get("show-mixes"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.want_code(window, cx)));
         let is_invalid = matches!(any.problem, Some(ColourProblem::InvalidCode));
         let field = row()
             .flex_wrap()
@@ -175,7 +180,7 @@ impl Desk {
             let title = look::text(words.get("recipes-ready"));
             column().gap_2().child(title).child(cards)
         });
-        let mix = look::button(MIX_OWN, words.get("mix-any"), cx)
+        let mix = look::icon_button(MIX_OWN, IconName::Droplets, words.get("mix-any"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.mix_any(None, window, cx)));
         Some(
             part.children(none)

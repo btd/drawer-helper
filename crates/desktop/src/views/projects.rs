@@ -34,8 +34,13 @@ impl Desk {
                     cx,
                 )
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)));
-                let new = look::main_button("new-project", self.words.get("new-project"), cx)
-                    .on_click(cx.listener(|desk, _, window, cx| desk.start_project(window, cx)));
+                let new = look::main_button(
+                    "new-project",
+                    IconName::Plus,
+                    self.words.get("new-project"),
+                    cx,
+                )
+                .on_click(cx.listener(|desk, _, window, cx| desk.start_project(window, cx)));
                 let new = row().child(new);
                 let (new, new_first) = if is_empty {
                     (None, Some(new))

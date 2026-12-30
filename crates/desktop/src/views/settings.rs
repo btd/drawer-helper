@@ -64,7 +64,7 @@ impl Desk {
         let draft = self.state.draft(&text);
         let is_touched = draft.is_some_and(|d| self.is_touched(d, cx));
         let save = is_touched.then(|| {
-            let save = look::button(id, self.words.get("save"), cx).on_click(
+            let save = look::icon_button(id, IconName::Save, self.words.get("save"), cx).on_click(
                 cx.listener(move |desk, _, window, cx| desk.save_text(&text, window, cx)),
             );
             row().child(save)
@@ -89,11 +89,13 @@ impl Desk {
         let words = &self.words;
         let last = areas.len() - 1;
         let lines = areas.iter().enumerate().map(|(index, area)| {
-            let button = |key: &'static str, earlier: bool| {
+            let button = |key: &'static str, icon: IconName, earlier: bool| {
                 let name = area.name().to_owned();
-                look::button(format!("{key}-{name}"), words.get(key), cx).on_click(cx.listener(
-                    move |desk, _, window, cx| desk.move_area(&name, earlier, window, cx),
-                ))
+                look::icon_button(format!("{key}-{name}"), icon, words.get(key), cx).on_click(
+                    cx.listener(move |desk, _, window, cx| {
+                        desk.move_area(&name, earlier, window, cx)
+                    }),
+                )
             };
             row()
                 .gap_2()
@@ -101,8 +103,8 @@ impl Desk {
                 .border_b_1()
                 .border_color(grey(look::LINE))
                 .child(look::text(area.name().to_owned()).flex_1())
-                .children((index > 0).then(|| button("earlier", true)))
-                .children((index < last).then(|| button("later", false)))
+                .children((index > 0).then(|| button("earlier", IconName::ArrowUp, true)))
+                .children((index < last).then(|| button("later", IconName::ArrowDown, false)))
         });
         let lines: Vec<_> = lines.collect();
         let label = words.get("areas");
@@ -211,12 +213,12 @@ impl Desk {
                 window,
                 cx,
             );
-            let save = look::button("save-picture-name", words.get("save"), cx).on_click(
-                cx.listener(move |desk, _, window, cx| {
-                    desk.save_text(&text, window, cx);
-                    desk.picture_named(&text, window, cx);
-                }),
-            );
+            let save =
+                look::icon_button("save-picture-name", IconName::Save, words.get("save"), cx)
+                    .on_click(cx.listener(move |desk, _, window, cx| {
+                        desk.save_text(&text, window, cx);
+                        desk.picture_named(&text, window, cx);
+                    }));
             let cancel = look::button("cancel-picture-name", words.get("cancel"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.cancel_picture_name(window, cx)));
             return column()

@@ -159,7 +159,7 @@ impl Desk {
         });
         let none =
             (used.is_none() && !waits_for_paint(step)).then(|| look::text(words.get("no-recipe")));
-        let mix = look::button(MIX_OWN, words.get("mix-own"), cx)
+        let mix = look::icon_button(MIX_OWN, IconName::Droplets, words.get("mix-own"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.start_mixing(window, cx)));
         page.children(wanted)
             .children(none)

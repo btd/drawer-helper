@@ -149,13 +149,19 @@ impl Desk {
             .child(field)
             .children(only)
             .child(
-                look::button("mix-colour", self.words.get("mix-colour"), cx)
-                    .on_click(cx.listener(|desk, _, window, cx| desk.mix_colour(window, cx))),
+                look::icon_button(
+                    "mix-colour",
+                    IconName::Droplets,
+                    self.words.get("mix-colour"),
+                    cx,
+                )
+                .on_click(cx.listener(|desk, _, window, cx| desk.mix_colour(window, cx))),
             )
             .child(
-                look::button("refine", self.words.get("refine"), cx).on_click(
-                    cx.listener(|desk, _, window, cx| desk.start_refining(None, window, cx)),
-                ),
+                look::icon_button("refine", IconName::Image, self.words.get("refine"), cx)
+                    .on_click(
+                        cx.listener(|desk, _, window, cx| desk.start_refining(None, window, cx)),
+                    ),
             )
     }
 

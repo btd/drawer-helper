@@ -9,6 +9,7 @@ use super::{column, row, warning};
 use crate::{
     Desk,
     buying::{KEEP, TAKE},
+    icons::IconName,
     look,
     state::{Open, waits_for_paint},
 };
@@ -24,7 +25,7 @@ impl Desk {
         let steps = offers.iter().map(|change| self.offer(change));
         let answers = row().flex_wrap().gap_2().min_h(px(look::CONTROL));
         let answers = if open.is_compared() {
-            let take = look::main_button(TAKE, words.get("take-offers"), cx)
+            let take = look::main_button(TAKE, IconName::RefreshCw, words.get("take-offers"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.answer_offers(false, cx)));
             let keep = look::button(KEEP, words.get("keep-offers"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.answer_offers(true, cx)));

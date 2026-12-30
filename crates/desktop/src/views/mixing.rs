@@ -110,12 +110,17 @@ impl Desk {
         let saving = is_saving.then(|| look::text(words.get("working-out")));
         let can_use = !is_saving && !self.state.is_free_mix();
         let own = mix.filter(|_| can_use).map(|_| {
-            look::main_button("use-mix", words.get("use-mix"), cx)
+            look::main_button("use-mix", IconName::Check, words.get("use-mix"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.use_mix(window, cx)))
         });
         let again = (mixing.is_changed() && !is_saving).then(|| {
-            look::button("start-again", words.get("start-again"), cx)
-                .on_click(cx.listener(|desk, _, window, cx| desk.start_mix_again(window, cx)))
+            look::icon_button(
+                "start-again",
+                IconName::RotateCcw,
+                words.get("start-again"),
+                cx,
+            )
+            .on_click(cx.listener(|desk, _, window, cx| desk.start_mix_again(window, cx)))
         });
         let buttons = row().flex_wrap().gap_2().children(own).children(again);
         let about = column()

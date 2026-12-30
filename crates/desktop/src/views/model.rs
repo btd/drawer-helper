@@ -55,8 +55,9 @@ impl Desk {
                 let buttons = below.iter().map(|(name, count)| {
                     let args = [("name", name.as_str().into()), ("count", (*count).into())];
                     let path = std::path::Path::new(folder).join(name);
-                    look::button(
+                    look::icon_button(
                         format!("below-{name}"),
+                        IconName::Folder,
                         words.with("folder-below", args),
                         cx,
                     )
@@ -77,8 +78,8 @@ impl Desk {
                 },
             }))
         });
-        let button = |key: &'static str, what: ModelFiles| {
-            look::button(key, words.get(key), cx).on_click(
+        let button = |key: &'static str, icon: IconName, what: ModelFiles| {
+            look::icon_button(key, icon, words.get(key), cx).on_click(
                 cx.listener(move |desk, _, window, cx| desk.choose_model(what, window, cx)),
             )
         };
@@ -90,8 +91,12 @@ impl Desk {
                 row()
                     .flex_wrap()
                     .gap_2()
-                    .child(button("choose-folder", ModelFiles::Folder))
-                    .child(button("choose-stl", ModelFiles::Files)),
+                    .child(button(
+                        "choose-folder",
+                        IconName::Folder,
+                        ModelFiles::Folder,
+                    ))
+                    .child(button("choose-stl", IconName::File, ModelFiles::Files)),
             )
     }
 
@@ -178,13 +183,18 @@ impl Desk {
             Some(look::dim(words.get("taking-picture")).into_any_element())
         } else {
             (opened.shown() > 0).then(|| {
-                look::main_button("take-picture", words.get("take-picture"), cx)
-                    .on_click(cx.listener(|desk, _, window, cx| desk.take_view(window, cx)))
-                    .into_any_element()
+                look::main_button(
+                    "take-picture",
+                    IconName::Camera,
+                    words.get("take-picture"),
+                    cx,
+                )
+                .on_click(cx.listener(|desk, _, window, cx| desk.take_view(window, cx)))
+                .into_any_element()
             })
         };
         let done = (!model.taken.is_empty()).then(|| {
-            look::button("model-done", words.get("model-done"), cx)
+            look::icon_button("model-done", IconName::Check, words.get("model-done"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.go_back(window, cx)))
         });
         row()
@@ -219,8 +229,13 @@ impl Desk {
                 )
                 .into_any_element(),
         ];
-        let other = look::button("other-files", words.get("other-files"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.other_model(window, cx)));
+        let other = look::icon_button(
+            "other-files",
+            IconName::Folder,
+            words.get("other-files"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.other_model(window, cx)));
         column()
             .gap_5()
             .p_4()

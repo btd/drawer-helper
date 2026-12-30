@@ -27,17 +27,21 @@ impl Desk {
                 remove.on_click(cx.listener(move |desk, _, _, cx| desk.own(id.clone(), false, cx))),
             )
         } else {
-            let add = look::main_button("add", self.words.get("add-to-shelf"), cx);
+            let add = look::main_button("add", IconName::Plus, self.words.get("add-to-shelf"), cx);
             row().flex_wrap().gap_3().child(
                 add.on_click(cx.listener(move |desk, _, window, cx| desk.add(&id, window, cx))),
             )
         };
         let own = PaintId::of(paint);
-        let refine = look::button("refine-paint", self.words.get("refine-paint"), cx).on_click(
-            cx.listener(move |desk, _, window, cx| {
-                desk.start_refining(Some(own.clone()), window, cx);
-            }),
-        );
+        let refine = look::icon_button(
+            "refine-paint",
+            IconName::Image,
+            self.words.get("refine-paint"),
+            cx,
+        )
+        .on_click(cx.listener(move |desk, _, window, cx| {
+            desk.start_refining(Some(own.clone()), window, cx);
+        }));
         let correct = look::icon_button(CORRECT, IconName::Pencil, self.words.get("correct"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.correct_paint(window, cx)));
         column()
@@ -223,7 +227,7 @@ impl Desk {
             }
             _ => None,
         };
-        let add = look::main_button("add-new", words.get("add-to-shelf"), cx)
+        let add = look::main_button("add-new", IconName::Plus, words.get("add-to-shelf"), cx)
             .on_click(cx.listener(|desk, _, _, cx| desk.add_new(cx)));
         column()
             .gap_4()
@@ -311,7 +315,7 @@ impl Desk {
             }
             _ => None,
         };
-        let save = look::main_button("save-paint", words.get("save"), cx)
+        let save = look::main_button("save-paint", IconName::Save, words.get("save"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.save_correction(window, cx)));
         let cancel = look::button("cancel", words.get("cancel"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.cancel_correction(window, cx)));

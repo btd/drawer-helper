@@ -31,6 +31,7 @@ creating = Creating the project…
 
 # Outlining an area
 add-area = Paint an area
+add-area-how = Creates a new area: choose a colour and brush it on.
 area-name = Area
 area-name-field = Name, if you like
 new-area = New area
@@ -282,6 +283,7 @@ choose-picture = Choose a picture
 another-picture = Another picture
 colour-point-how = Click the colour you want in the picture.
 colour-code = Or its code
+show-mixes = Show recipes
 recipe-mix = Mix { $paints }
 mix-any = Mix it yourself
 

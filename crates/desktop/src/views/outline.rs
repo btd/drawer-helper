@@ -198,7 +198,7 @@ impl Desk {
         let needs_colour = own.needs_colour(self.open_pictures());
         let save = (!needs_colour).then(|| {
             let save = words.get(if is_new { "show-recipes" } else { "save" });
-            look::main_button("save-area", save, cx)
+            look::main_button("save-area", IconName::Save, save, cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.save_area(window, cx)))
         });
         let top = row().flex_wrap().gap_2().child(title).children(save);
@@ -317,7 +317,7 @@ impl Desk {
                 .on_click(cx.listener(|desk, _, _, cx| desk.undo_mark(cx)))
         });
         let close = own.can_close().then(|| {
-            look::button("close-shape", words.get("close-shape"), cx)
+            look::icon_button("close-shape", IconName::Check, words.get("close-shape"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.close_shape(cx)))
         });
         let failed = sheet.and_then(|s| s.opened.as_ref()?.as_ref().err());
@@ -406,8 +406,13 @@ impl Desk {
         ));
         let is_outlined = own.colour == AreaColour::Outlined || own.is_in_model(pictures);
         let outlined = (!is_outlined).then(|| {
-            look::button("colour-from-outline", words.get("colour-from-outline"), cx)
-                .on_click(cx.listener(|desk, _, _, cx| desk.take_outlined_colour(cx)))
+            look::icon_button(
+                "colour-from-outline",
+                IconName::Image,
+                words.get("colour-from-outline"),
+                cx,
+            )
+            .on_click(cx.listener(|desk, _, _, cx| desk.take_outlined_colour(cx)))
         });
         column()
             .gap_3()
@@ -482,7 +487,7 @@ impl Desk {
         };
         let mix = self.area_mix(own);
         let take = mix.as_ref().filter(|_| !mixing.is_choosing).map(|_| {
-            look::main_button("use-mix", words.get("use-mix"), cx)
+            look::main_button("use-mix", IconName::Check, words.get("use-mix"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.use_mix(window, cx)))
         });
         let has_own_cancel = mixing.is_choosing && !mixing.parts.is_empty();

@@ -7,7 +7,8 @@ use std::{
 
 use gpui_kit::{
     AnyElement, App, Bounds, Div, Entity, FocusHandle, Focusable as _, FontWeight, PathBuilder,
-    Pixels, Rgba, Role, ScrollHandle, SharedString, Stateful, TestSupportExt as _, Window, canvas,
+    Pixels, Rgba, Role, ScrollHandle, SharedString, Stateful, Svg, TestSupportExt as _, Window,
+    canvas,
     component::{
         input::{Input, InputState, Textarea, TextareaState},
         scroll::{Scrollbar, ScrollbarMode},
@@ -244,7 +245,7 @@ pub fn icon_face(name: IconName, label: impl Into<SharedString>) -> Div {
         .child(div().min_w_0().child(label.into()))
 }
 
-pub fn icon(name: IconName) -> impl IntoElement {
+pub fn icon(name: IconName) -> Svg {
     svg()
         .flex_none()
         .size(px(ICON))
@@ -255,20 +256,22 @@ pub fn icon(name: IconName) -> impl IntoElement {
 /// The one button for what is most likely wanted. At most one per place.
 pub fn main_button<I: Into<SharedString>, L: Into<SharedString>>(
     id: I,
+    name: IconName,
     label: L,
     cx: &App,
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L>
 {
     let label = label.into();
     let face = framed()
+        .gap_2()
         .px_3()
         .justify_center()
         .bg(grey(TEXT))
         .text_color(grey(GROUND))
-        .font_weight(FontWeight::SEMIBOLD);
-    control(id, label.clone(), cx)
-        .flex()
-        .child(face.child(label))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(icon(name).text_color(grey(GROUND)))
+        .child(div().min_w_0().child(label.clone()));
+    control(id, label, cx).flex().child(face)
 }
 
 /// The values of one setting, in one common frame, so that they do not look like buttons.

@@ -6,6 +6,7 @@ use paint_core::projects::{ProjectShopping, ProjectWant};
 use super::{column, row, told, warning};
 use crate::{
     Desk,
+    icons::IconName,
     look::{self, grey},
     state::{Shopping, needed_for},
     work::ListFor,
@@ -109,7 +110,7 @@ impl Desk {
     }
 
     fn copy_row(&self, shopping: &Shopping, cx: &mut Context<Self>) -> Div {
-        let copy = look::main_button("copy-list", self.words.get("copy-list"), cx)
+        let copy = look::main_button("copy-list", IconName::Copy, self.words.get("copy-list"), cx)
             .on_click(cx.listener(|desk, _, _, cx| desk.copy_list(cx)));
         let copied = shopping
             .is_copied

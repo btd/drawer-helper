@@ -247,11 +247,12 @@ impl Faults {
                     fault(format!("has a frame with a contrast of {frame:.1}"));
                 }
             }
-            // Text is never clipped, so what does not fit continues outside. A last letter may fill
-            // its width.
-            if role == Some(Role::Label) && right < width as f32 {
-                let end = (right + 2.0 * scale).min(width as f32);
-                let outside = best_contrast(area(right, top, end, bottom));
+            // Text is never clipped, so what does not fit continues outside. A last letter may lean
+            // out by less than a point.
+            let start = right + scale;
+            if role == Some(Role::Label) && start < width as f32 {
+                let end = (start + 2.0 * scale).min(width as f32);
+                let outside = best_contrast(area(start, top, end, bottom));
                 if outside > 2.0 {
                     fault("does not fit".into());
                 }

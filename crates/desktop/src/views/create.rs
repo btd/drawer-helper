@@ -103,8 +103,13 @@ impl Desk {
         if create.saving.is_some() {
             return row().child(look::dim(self.words.get("creating")));
         }
-        let button = look::main_button("create-project", self.words.get("create-project"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.create_project(window, cx)));
+        let button = look::main_button(
+            "create-project",
+            IconName::Check,
+            self.words.get("create-project"),
+            cx,
+        )
+        .on_click(cx.listener(|desk, _, window, cx| desk.create_project(window, cx)));
         row().child(button)
     }
 
