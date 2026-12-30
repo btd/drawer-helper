@@ -52,6 +52,13 @@ cargo build --release -p paint-helper --target x86_64-pc-windows-gnu
 One program does both: opened from its icon, or as `paint-helper`, it shows the window. An agent starts it as
 `paint-helper mcp`, without a window. They can run at the same time.
 
+Finished programs are in the [releases](https://github.com/btd/drawer-helper/releases), with a note on how to install each:
+
+- **Stable**: the newest version with a number.
+- **Nightly**: the newest commit on `main` that passed the tests. Each one replaces the one before.
+
+Or build them yourself:
+
 - **Mac**: `packaging/mac.sh` makes `target/package/Paint Helper.app`. Move it to Applications.
 - **Windows**: `packaging/windows.sh`, on macOS after `brew install mingw-w64`, makes the folder
   `target/package/windows`. Copy it to Windows and run `install.cmd`. It adds "Paint Helper" to the Start menu, for you only.
@@ -151,6 +158,15 @@ the place of the window. `--data-dir <folder>` uses another folder. Nothing is s
 anywhere by the program itself.
 
 ## Development
+
+`.github/workflows/release.yml` tests and builds every push to `main`, except when only notes changed, and publishes it as
+"Nightly". For a stable release, set `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock` follows, commit, and
+push a tag with the same number:
+
+```bash
+git tag v0.1.0
+git push origin main v0.1.0
+```
 
 Checks and a walk-through are in
 the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),

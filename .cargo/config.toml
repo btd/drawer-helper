@@ -4,3 +4,7 @@ GPUI_SHADERS_DIR = { value = "crates/desktop/shaders", relative = true }
 
 [target.x86_64-unknown-linux-musl]
 linker = "rust-lld"
+
+# The program then runs without Microsoft's redistributable package.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
