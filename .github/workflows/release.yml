@@ -82,7 +82,7 @@ jobs:
         with:
           key: ${{ matrix.system }}
           cache-on-failure: true
-      - run: packaging/${{ matrix.system }}.sh
+      - run: rm -rf target/package && packaging/${{ matrix.system }}.sh
       - name: Pack
         env:
           SYSTEM: ${{ matrix.system }}
@@ -151,7 +151,7 @@ jobs:
         with:
           key: mac
           cache-on-failure: true
-      - run: packaging/mac.sh
+      - run: rm -rf target/package && packaging/mac.sh
       - name: Pack
         working-directory: target/package
         run: |
