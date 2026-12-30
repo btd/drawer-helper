@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::{cell::RefCell, fs, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, fs, path::PathBuf, rc::Rc, thread, time::Duration};
 
 use common::{
     core::{Card, cell, knight::Knight},
@@ -365,6 +365,8 @@ fn the_newest_projects_are_offered(cx: &mut TestAppContext) {
 
     // The agent changes the one that is not offered.
     let last = &list[8];
+    // Projects keep the second of their last change.
+    thread::sleep(Duration::from_millis(1100));
     change(&knight, last, |p| p.note = Some("Bigger".into()));
     screen.wait_until(cx, "the new order", |screen, cx| {
         offered(screen, cx)[0] == last.project.name

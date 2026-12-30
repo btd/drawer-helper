@@ -211,7 +211,7 @@ impl Faults {
             let role = element.role();
             let is_control = role == Some(Role::Button);
             let small = bounds.size.width.min(bounds.size.height).as_f32();
-            if is_control && small < 44.0 {
+            if is_control && small < CONTROL {
                 fault(format!("is only {small} points"));
             }
             // What is scrolled away has no pixels.
@@ -251,14 +251,13 @@ impl Faults {
                     fault(format!("has a frame with a contrast of {frame:.1}"));
                 }
             }
-            // One digit fills its width, and a wrapped path with a random name sometimes does.
-            let is_random = label.contains(&*std::env::temp_dir().to_string_lossy());
-            // In some fonts, an f leans over its width.
-            let may_touch = is_random || label.ends_with('f') || label.chars().count() <= 2;
-            if role == Some(Role::Label) && !may_touch {
-                let edge = best_contrast(area(right - 1.0, top, right, bottom));
-                if edge > 2.0 {
-                    fault("is cut off at the right".into());
+            // Text is never clipped, so what does not fit continues outside. A last letter may fill
+            // its width.
+            if role == Some(Role::Label) && right < width as f32 {
+                let end = (right + 2.0 * scale).min(width as f32);
+                let outside = best_contrast(area(right, top, end, bottom));
+                if outside > 2.0 {
+                    fault("does not fit".into());
                 }
             }
             // From outside to inside: middle grey, a light edge, a dark edge, the colour.

@@ -31,10 +31,10 @@ both leave open.
 | :---- | :---- |
 | Colour in recipes and on the page of a paint | 120 or higher |
 | Colour in lists and comparisons | 80 or higher |
-| Area above its recipes, step, drops, name of a paint | Text of 26 or larger |
-| Names in the list of areas, name of the place, other headings | Text of 19 |
-| All other text | 16 or larger |
-| Control | 44 × 44 or larger |
+| Area above its recipes, step, drops, paints of a recipe | Text of 18 |
+| Names in the list of areas and of paints in lists, name of the place, other headings | Text of 16 |
+| All other text | 14 |
+| Control | 36 × 36 or larger, with the ring for the focus |
 
 **Width of the window**: from 1100 points, areas, picture and recipes are side by side. Below, the picture moves under the recipes. Below 700, the list of areas
 moves above them. Smallest window: 480 × 480.

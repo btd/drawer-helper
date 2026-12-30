@@ -6,8 +6,8 @@ use std::{
 };
 
 use gpui_kit::{
-    App, Bounds, Div, Entity, FocusHandle, Focusable as _, FontWeight, PathBuilder, Pixels, Rgba,
-    Role, ScrollHandle, SharedString, Stateful, TestSupportExt as _, Window, canvas,
+    AnyElement, App, Bounds, Div, Entity, FocusHandle, Focusable as _, FontWeight, PathBuilder,
+    Pixels, Rgba, Role, ScrollHandle, SharedString, Stateful, TestSupportExt as _, Window, canvas,
     component::{
         input::{Input, InputState, Textarea, TextareaState},
         scroll::{Scrollbar, ScrollbarMode},
@@ -40,15 +40,16 @@ pub const TILE: u32 = 0x777777;
 pub const EDGE_DARK: u32 = 0x111111;
 pub const EDGE_LIGHT: u32 = 0xffffff;
 
-pub const SMALL_TEXT: f32 = 16.0;
-/// Names of places and areas, and headings: read close to the screen.
-pub const TITLE_TEXT: f32 = 19.0;
-/// What is read while painting, from an arm's length.
-pub const BIG_TEXT: f32 = 26.0;
-const ICON: f32 = 18.0;
-pub const CONTROL: f32 = 44.0;
+pub const SMALL_TEXT: f32 = 14.0;
+/// Names of places and areas, and headings.
+pub const TITLE_TEXT: f32 = 16.0;
+/// What is read while painting: the steps of a recipe with its drops and paints.
+pub const BIG_TEXT: f32 = 18.0;
+const ICON: f32 = 16.0;
+/// With the ring for the focus around it.
+pub const CONTROL: f32 = 36.0;
 /// Width of the number of drops, so that the names of all paints of a mix start in one line.
-const DROPS: f32 = 64.0;
+const DROPS: f32 = 56.0;
 /// Height of a field for several lines.
 const TEXT_FIELD: f32 = 120.0;
 pub const SAMPLE_BIG: f32 = 120.0;
@@ -366,7 +367,7 @@ pub fn field(
         .id(id)
         .aria_label(label)
         .appearance(false)
-        .text_size(px(SMALL_TEXT + 2.0));
+        .text_size(px(SMALL_TEXT));
     ringed(state.focus_handle(cx), input, window)
 }
 
@@ -382,7 +383,7 @@ pub fn text_field(
         .aria_label(label)
         .appearance(false)
         .h(px(TEXT_FIELD))
-        .text_size(px(SMALL_TEXT + 2.0));
+        .text_size(px(SMALL_TEXT));
     let input = div().id(id).test_support().w_full().child(input);
     ringed(state.focus_handle(cx), input, window)
 }
@@ -417,7 +418,7 @@ pub fn current_bar() -> Div {
     div()
         .flex_none()
         .w(px(4.0))
-        .h(px(26.0))
+        .h(px(18.0))
         .rounded(px(2.0))
         .bg(grey(ACCENT))
 }
@@ -481,7 +482,7 @@ fn cross() -> impl IntoElement {
 pub fn spot(colour: Option<Lab>) -> Div {
     div()
         .flex_none()
-        .size(px(22.0))
+        .size(px(18.0))
         .rounded(px(4.0))
         .border_1()
         .border_color(grey(FRAME))
@@ -503,7 +504,11 @@ pub fn mark(content: impl Into<SharedString>) -> impl IntoElement {
 
 /// Drops, name, code, manufacturer, range and type of a paint.
 pub fn paint_line(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Div {
-    let about = about_paint(words, paint, !paint.owned);
+    let name = match drops {
+        Some(_) => big(paint.name.clone()).into_any_element(),
+        None => title(paint.name.clone()).into_any_element(),
+    };
+    let about = about_paint(words, paint, name, !paint.owned);
     let amount = drops.map(|n| {
         div()
             .flex_none()
@@ -516,10 +521,11 @@ pub fn paint_line(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Di
 
 /// A paint in a list where none is owned, so it is not marked.
 pub fn paint_to_buy(words: &Words, paint: &ResolvedPaint) -> Div {
-    about_paint(words, paint, false)
+    let name = title(paint.name.clone()).into_any_element();
+    about_paint(words, paint, name, false)
 }
 
-fn about_paint(words: &Words, paint: &ResolvedPaint, is_missing: bool) -> Div {
+fn about_paint(words: &Words, paint: &ResolvedPaint, name: AnyElement, is_missing: bool) -> Div {
     let marks = [(is_missing, "not-owned"), (paint.rough, "rough")];
     let marks: Vec<_> = marks.into_iter().filter(|(applies, _)| *applies).collect();
     div()
@@ -527,7 +533,7 @@ fn about_paint(words: &Words, paint: &ResolvedPaint, is_missing: bool) -> Div {
         .min_w_0()
         .flex()
         .flex_col()
-        .child(big(paint.name.clone()))
+        .child(name)
         .child(text(paint.code.clone()))
         .child(dim(words.origin(paint)))
         .when(!marks.is_empty(), |d| {

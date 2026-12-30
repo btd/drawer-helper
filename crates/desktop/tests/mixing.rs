@@ -283,7 +283,7 @@ fn a_mix_is_put_together_and_used(cx: &mut TestAppContext) {
     let plus = format!("plus-Vallejo-{FIRST}");
     let minus = format!("minus-Vallejo-{FIRST}");
     for id in [&plus, &minus] {
-        is_large(cx, &screen, id, 56.0);
+        is_large(cx, &screen, id, 44.0);
     }
     is_large(cx, &screen, &format!("one-more-Vallejo-{FIRST}"), 80.0);
     screen.reach_and_press(cx, &minus);

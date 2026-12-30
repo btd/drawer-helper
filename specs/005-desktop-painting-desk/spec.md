@@ -338,11 +338,11 @@ change what is on screen.
 - **FR-044**: Every colour sample MUST lie on the same middle grey, and MUST NOT be tinted, dimmed or made transparent to show a state.
 - **FR-045**: Colour samples MUST be at least 120 points high in recipes and on the page of a paint, and at least 80 points in lists and comparisons.
   Only the list of measurements on the page of a paint may use smaller ones.
-- **FR-046**: Area, step, drops and names of paints MUST be readable from 1 metre on a 24 inch screen at normal scaling. No text MUST be smaller than the
-  system's normal text size.
+- **FR-046**: Text MUST be as large as in the Zed editor: 14 points, headings 16. The steps of a recipe with its drops and paints MUST be larger than the rest (18 points).
+  No text MUST be smaller than 14 points.
 - **FR-047**: Everything MUST be usable with the keyboard alone, including choosing places in a photo, with a visible focus. The focus MUST move only as a
   result of what the user does.
-- **FR-048**: Controls MUST be at least 44 by 44 points. Nothing MUST need hovering, double-clicking, dragging or a held key.
+- **FR-048**: Controls MUST be at least 36 by 36 points, including the ring for the focus. Nothing MUST need hovering, double-clicking, dragging or a held key.
 - **FR-049**: No message MUST cover a recipe or disappear before it can be read. Errors stay until solved or closed.
 
 **Language**

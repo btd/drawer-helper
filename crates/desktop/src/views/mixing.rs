@@ -19,9 +19,9 @@ use crate::{
 };
 
 const WIDE: f32 = 1100.0;
-const PANEL: f32 = 480.0;
+const PANEL: f32 = 420.0;
 /// Plus and minus are pressed often, also with paint on the hands.
-const DROP: f32 = 56.0;
+const DROP: f32 = 44.0;
 /// A name has at least this space before the buttons go below it.
 const NAME: f32 = 200.0;
 
@@ -245,7 +245,7 @@ impl Desk {
             .child(look::dim(words.count("drops", part.drops.into())));
         let about = match paint {
             Some(paint) => look::paint_line(words, paint, None),
-            None => column().child(look::big(name.clone())),
+            None => column().child(look::title(name.clone())),
         };
         let sample = look::sample(words, paint.and_then(|p| p.lab()), look::SAMPLE_SMALL);
         row()

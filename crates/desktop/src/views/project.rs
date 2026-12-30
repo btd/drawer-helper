@@ -28,8 +28,8 @@ use crate::{
 
 const WIDE: f32 = 1100.0;
 pub(super) const NARROW: f32 = 700.0;
-const AREAS: f32 = 240.0;
-const RECIPES: f32 = 480.0;
+const AREAS: f32 = 220.0;
+const RECIPES: f32 = 420.0;
 /// Height of the picture when it is above or below something.
 const PICTURE: f32 = 420.0;
 

@@ -184,7 +184,7 @@ fn an_area_gets_a_note(cx: &mut TestAppContext) {
     screen.settle(cx);
     assert_eq!(note("armour").as_deref(), Some("Shiny"));
 
-    screen.click(cx, "write-note");
+    screen.reach_and_press(cx, "write-note");
     screen.replace(cx, " ");
     screen.click(cx, "save-area-note");
     screen.wait_for(cx, "The note is removed.");

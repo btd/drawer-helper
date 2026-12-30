@@ -60,9 +60,7 @@ fn everything_but_the_accent_is_grey() {
 #[test]
 fn sizes_are_those_of_the_contract() {
     const {
-        assert!(
-            SMALL_TEXT >= 16.0 && TITLE_TEXT > SMALL_TEXT && BIG_TEXT >= 26.0 && CONTROL >= 44.0
-        );
+        assert!(SMALL_TEXT == 14.0 && TITLE_TEXT == 16.0 && BIG_TEXT == 18.0 && CONTROL == 36.0);
         assert!(SAMPLE_BIG >= 120.0 && SAMPLE_SMALL >= 80.0);
         assert!(BRUSH == 16.0);
     }

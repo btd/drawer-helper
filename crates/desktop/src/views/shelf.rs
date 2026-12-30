@@ -14,8 +14,8 @@ use crate::{
 
 /// From this width on, an opened paint is beside the list instead of in its place.
 const WIDE: f32 = 1000.0;
-const SIDE: f32 = 430.0;
-const CARD: f32 = 330.0;
+const SIDE: f32 = 380.0;
+const CARD: f32 = 290.0;
 /// More would not be looked through. Another word finds the paint sooner.
 const MOST: usize = 24;
 

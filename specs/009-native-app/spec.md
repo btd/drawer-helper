@@ -148,7 +148,7 @@ The user right-clicks a project or an area and finds there what they can do with
 - While a pasted picture is read, the same waiting message is shown as for a chosen file. If it cannot be read, the same message appears as for a damaged file.
 - The Windows installer says in one line that the app is installed and where, or what went wrong and what to do. It is in English only, because it runs before a language is chosen.
 - The icon is a drop of paint in shadow, base and highlight, on the dark ground of the app.
-- Colours, sizes and buttons inside the window stay as they are. Window buttons are at least 44 points in both directions.
+- Colours, sizes and buttons inside the window stay as they are. Window buttons are at least 36 points in both directions.
 - New texts in the app are in English and Russian.
 
 ### Parity

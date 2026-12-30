@@ -58,8 +58,8 @@ An area without done steps is removed at once, with "Undo".
 | :---- | :---- |
 | Colour of a recipe to choose, "Your mix", "Wanted" | 120 or higher |
 | Colour of a paint while mixing, "One more drop", before and after, shopping list | 80 or higher |
-| Plus and minus | 56 × 56 |
-| Drops while mixing | Text of 26 or larger |
+| Plus and minus | 44 × 44 |
+| Drops while mixing | Text of 18 |
 
 Below 1100 points, the panel moves under the picture while outlining, and "Your mix" and "Wanted" stay above the paints while mixing.
 

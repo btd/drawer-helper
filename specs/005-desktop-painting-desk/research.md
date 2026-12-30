@@ -148,8 +148,7 @@ A photo that was never saved needs none.
 ## 11. Look
 
 - **Font**: that of the system, as in the test screen. It has Latin and Cyrillic on all three systems **[docs]**; other characters come from further system fonts.
-- **Sizes**: what is read while painting (the area above its recipes, steps, paints and drops) is 26 points or larger. Capital letters are then about 18 points high: 5 mm on a 24 inch screen
-  with 1920 × 1080 pixels, or 17 arc minutes at 1 metre. 16 is a usual minimum for reading. The list of areas, the name of the place
-  and other headings are 19. Everything else is at least 16 points.
+- **Sizes**: as in Zed, by the owner's decision: 14 points for text and 16 for headings, the default and the large size of Zed's `typography.rs` **[code]**. The steps, paints and drops
+  of a recipe are 18. On a 24 inch screen with 1920 × 1080 pixels their capital letters are about 3.5 mm high, or 12 arc minutes at 1 metre.
 - **Animations**: none, and GPUI's switch for reduced motion is on, so that the kit has none either.
 - **Contrast**: greys are named values. A test calculates all pairs that FR-042 names, and another reads them from pictures of the screens.

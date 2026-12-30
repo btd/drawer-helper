@@ -34,10 +34,10 @@
 
 ## 5. Bar
 
-- **Decision**: our bar stays 60 points high and takes over the title bar. GPUI offers the parts: areas for dragging and for the three buttons, which Windows then handles itself, with its window layouts **[code]**.
+- **Decision**: our bar is 52 points high and takes over the title bar. GPUI offers the parts: areas for dragging and for the three buttons, which Windows then handles itself, with its window layouts **[code]**.
 - **Windows**: only the name in the bar moves the window. Buttons inside such an area would lose their clicks to the system **[code]**.
 - **Mac**: every free place in the bar moves it.
-- **Alternative**: the `TitleBar` of the library is fixed at 34 points with buttons of 34 points, less than our 44 **[code]**.
+- **Alternative**: the `TitleBar` of the library is fixed at 34 points with buttons of 34 points, less than our 36 **[code]**.
 - **Closing on a Mac**: GPUI is not asked before "Quit" in the Dock's menu or logging out **[code]**, so the app cannot ask there either.
 - **Linux**: the system's bar stays. Whether the window or the system draws it differs from desktop to desktop.
 
