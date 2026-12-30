@@ -1,6 +1,6 @@
 //! Texts of the app, and the texts for values of the core. Knows no window.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, path::Path};
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use paint_core::{
@@ -19,6 +19,9 @@ use paint_core::{
     stl::{MOST_BYTES, MOST_TRIANGLES},
 };
 use unic_langid::LanguageIdentifier;
+
+/// How the folder for copied pictures begins.
+pub(crate) const PASTED: &str = "paint-helper-pasted-";
 
 /// A language of the app. To add one, add its file here.
 #[derive(Debug, PartialEq, Eq)]
@@ -333,6 +336,10 @@ impl Words {
     }
 
     fn file(&self, key: &str, file: &str, detail: Option<&str>) -> Told {
+        // The place of a copied picture says nothing to the user.
+        let copied = file.contains(PASTED).then(|| Path::new(file).file_name());
+        let name = copied.flatten().map(|name| name.to_string_lossy());
+        let file = name.as_deref().unwrap_or(file);
         Told {
             text: self.with(key, [("file", file.into())]),
             detail: detail.map(str::to_owned),

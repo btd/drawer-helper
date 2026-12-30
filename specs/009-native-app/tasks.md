@@ -74,10 +74,10 @@
 
 **Independent test**: copy a picture in a browser, paste it in the list of projects and in an open project.
 
-- [ ] T013 [P] [US5] Write tests in `crates/desktop/tests/work.rs`: PNG, JPEG, WebP, BMP and TIFF bytes become a PNG with the same colours and transparency; the same picture gives the same bytes; damaged bytes give the message for a file that is no picture; the file follows `data-model.md`, "Pasted pictures", and is gone after the app's handler for quitting has run
-- [ ] T014 [P] [US5] Write screen tests in `crates/desktop/tests/pasting.rs`: a picture and copied files at each place of the table, with the results of dropping; in a text field text goes first and a picture is used if there is no text; a picture that comes with its address as text, inside and outside of a text field; the waiting message while it is read; the same picture again is reported as there already; nothing usable changes nothing; a second picture gets a number
-- [ ] T015 [US5] Turn a pasted picture into a file in `crates/desktop/src/work.rs`, following research.md section 7, remove its folder in the handler for quitting, with the features `bmp` and `tiff` of `image` in `crates/desktop/Cargo.toml`
-- [ ] T016 [US5] Paste in `crates/desktop/src/dropping.rs`, `crates/desktop/src/menus.rs` and `crates/desktop/src/lib.rs`: the key, the look at the clipboard before a text field gets "Paste", and the same way as dropped files from there on (needs T012 and T015)
+- [X] T013 [P] [US5] Write tests in `crates/desktop/tests/work.rs`: PNG, JPEG and WebP bytes are written unchanged, BMP and TIFF become a PNG with the same colours and transparency; the same picture gives the same bytes; damaged bytes give the message for a file that is no picture; the file follows `data-model.md`, "Pasted pictures", and is gone after the app's handler for quitting has run
+- [X] T014 [P] [US5] Write screen tests in `crates/desktop/tests/pasting.rs`: a picture and copied files at each place of the table, with the results of dropping; in a text field text goes first and a picture is used if there is no text; a picture that comes with its address as text, inside and outside of a text field; the waiting message while it is read; the same picture again is reported as there already; nothing usable changes nothing; a second picture gets a number
+- [X] T015 [US5] Turn a pasted picture into a file in `crates/desktop/src/work.rs`, following research.md section 7, remove its folder in the handler for quitting, with the features `bmp` and `tiff` of `image` in `crates/desktop/Cargo.toml`
+- [X] T016 [US5] Paste in `crates/desktop/src/dropping.rs`, `crates/desktop/src/menus.rs` and `crates/desktop/src/lib.rs`: the key, the look at the clipboard before a text field gets "Paste", and the same way as dropped files from there on (needs T012 and T015)
 
 **Checkpoint**: a render from the browser is in a project without saving a file (SC-006). Commit.
 

@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    App, Context, DispatchPhase, Div, ExternalPaths, MouseUpEvent, Window, canvas, div, prelude::*,
-    px,
+    App, ClipboardEntry, ClipboardItem, Context, DispatchPhase, Div, ExternalPaths, Image,
+    ImageFormat, MouseUpEvent, Window, canvas, component::input, div, prelude::*, px,
 };
 use paint_core::project::LONGEST_NAME;
 
@@ -15,6 +15,8 @@ use crate::{
     outlining::Files,
     state::{NameProblem, Place},
     turning::MODEL,
+    words::PASTED,
+    work::Ask,
 };
 
 /// What the files are used for if they are dropped.
@@ -66,6 +68,11 @@ fn model_name(folder: &Path, files: Option<&[String]>) -> String {
     above
         .filter(|name| is_kind && !name.is_empty())
         .unwrap_or(own)
+}
+
+/// Whether the cursor is in a text field.
+pub(crate) fn is_writing(window: &Window) -> bool {
+    window.context_stack().iter().any(|c| c.contains("Input"))
 }
 
 impl Desk {
@@ -145,6 +152,61 @@ impl Desk {
                 self.take_pictures(paths, cx);
             }
             Landing::Model => self.model_dropped(paths, window, cx),
+        }
+    }
+
+    /// Uses a copied picture or copied files like dropped ones.
+    pub(crate) fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let entries = cx.read_from_clipboard().map(ClipboardItem::into_entries);
+        for entry in entries.into_iter().flatten() {
+            match entry {
+                ClipboardEntry::ExternalPaths(paths) => {
+                    return self.dropped(paths.paths(), window, cx);
+                }
+                ClipboardEntry::Image(picture) => return self.paste_picture(picture, window, cx),
+                ClipboardEntry::String(_) => {}
+            }
+        }
+    }
+
+    fn paste_picture(&mut self, picture: Image, window: &mut Window, cx: &mut Context<Self>) {
+        let kind = match picture.format {
+            ImageFormat::Jpeg => "jpg",
+            ImageFormat::Webp => "webp",
+            _ => "png",
+        };
+        let name = format!("{}.{kind}", self.words.get("pasted-picture"));
+        let number = self.state.next_number().to_string();
+        let folder = match &self.pasted {
+            Some(folder) => folder.path().join(number),
+            None => match tempfile::Builder::new().prefix(PASTED).tempdir() {
+                Ok(folder) => self.pasted.insert(folder).path().join(number),
+                // Using the file says that it cannot be opened.
+                Err(_) => PathBuf::from(number),
+            },
+        };
+        let file = folder.join(name);
+        if self.landing(std::slice::from_ref(&file)) != Landing::Nothing {
+            self.work.ask(Ask::Paste(file.clone(), picture.bytes));
+            self.dropped(&[file], window, cx);
+        }
+    }
+
+    /// From the key or the menu bar. In a text field, text goes first.
+    pub(crate) fn paste_anywhere(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if is_writing(window) {
+            window.dispatch_action(Box::new(input::Paste), cx);
+        } else {
+            self.paste(window, cx);
+        }
+    }
+
+    /// Before a text field pastes, which only knows text.
+    pub(crate) fn before_paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = cx.read_from_clipboard().and_then(|item| item.text());
+        if text.is_none_or(|text| text.is_empty()) {
+            cx.stop_propagation();
+            self.paste(window, cx);
         }
     }
 

@@ -4,6 +4,8 @@
 
 use std::{
     collections::VecDeque,
+    fs,
+    io::Cursor,
     path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex,
@@ -13,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use image::RgbImage;
+use image::{ImageFormat, RgbImage};
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer, find_paint},
     catalogue::{PaintRef, ResolvedPaint, built_in},
@@ -71,6 +73,8 @@ pub enum Ask {
     Delete(u64, Arc<Stored>),
     /// Saves a project without areas.
     Create(u64, NewProject),
+    /// Writes a copied picture to this new file, so that it can be used like any other.
+    Paste(PathBuf, Vec<u8>),
     /// A picture for a project that is not created yet.
     Preview(PathBuf),
     /// Also reads it again after every change.
@@ -447,6 +451,18 @@ impl Answers {
     }
 }
 
+/// A copied picture as PNG, if it has a format that files cannot have here.
+fn as_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let format = image::guess_format(bytes).ok()?;
+    if !matches!(format, ImageFormat::Bmp | ImageFormat::Tiff) {
+        return None;
+    }
+    let picture = image::load_from_memory_with_format(bytes, format).ok()?;
+    let mut png = Cursor::new(Vec::new());
+    picture.write_to(&mut png, ImageFormat::Png).ok()?;
+    Some(png.into_inner())
+}
+
 fn open_pictures(waiting: &Waiting, answers: &Answers) {
     // While the user paints, the same picture is drawn again and again.
     let mut last: Option<(String, RgbImage)> = None;
@@ -584,6 +600,12 @@ impl Core {
                 let created = self.create(&new).map(Arc::new).map_err(Arc::new);
                 self.answers.send(Told::Created(number, created));
                 self.again();
+            }
+            Ask::Paste(file, bytes) => {
+                let bytes = as_png(&bytes).unwrap_or(bytes);
+                // If this fails, using the file says that it cannot be opened.
+                let _ = file.parent().map_or(Ok(()), fs::create_dir_all);
+                let _ = fs::write(&file, bytes);
             }
             Ask::Preview(file) => {
                 let picture = Picture::open(&file);

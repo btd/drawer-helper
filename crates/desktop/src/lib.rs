@@ -57,7 +57,7 @@ pub use dropping::Landing;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
 use menus::{
     CloseWindow, Enlarge, FullScreen, HideApp, HideOthers, Minimise, NewProject, OpenProject,
-    Recent, ShowProjects, ShowShelf, ShowShopping,
+    Paste, Recent, ShowProjects, ShowShelf, ShowShopping,
 };
 pub(crate) use outlining::ADD_PICTURE;
 pub use outlining::CANVAS;
@@ -155,6 +155,8 @@ pub struct Desk {
     remembered: Vec<String>,
     /// What is dragged over the window, and is not dropped yet.
     dropping: Option<(Landing, Vec<PathBuf>)>,
+    /// Copied pictures, until the app is closed.
+    pasted: Option<tempfile::TempDir>,
 }
 
 /// A paint that is not in the catalogue, or one that is corrected.
@@ -391,6 +393,7 @@ impl Desk {
             recent: Vec::new(),
             remembered: memory.recent,
             dropping: None,
+            pasted: None,
         };
         desk.show_menus(cx);
         desk
@@ -404,6 +407,8 @@ impl Desk {
             self.work.ask(Ask::Remember(Remember::Window(frame)));
         }
         self.work.finish();
+        // Now, because a Mac ends the program without dropping its values.
+        self.pasted = None;
     }
 
     /// Takes over everything that the background threads have finished.
@@ -776,7 +781,7 @@ impl Desk {
     /// Ctrl+Z or Cmd+Z: while outlining, first the marks.
     fn undo_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // From the menu bar. The key goes to the text itself.
-        if window.context_stack().iter().any(|c| c.contains("Input")) {
+        if dropping::is_writing(window) {
             return window.dispatch_action(Box::new(component::input::Undo), cx);
         }
         if self.state.place == Place::Model {
@@ -1083,6 +1088,11 @@ impl Render for Desk {
             .size_full()
             .flex()
             .flex_col()
+            .capture_action(
+                cx.listener(|desk, _: &component::input::Paste, window, cx| {
+                    desk.before_paste(window, cx);
+                }),
+            )
             .on_drag_move(
                 cx.listener(|desk, event: &DragMoveEvent<ExternalPaths>, _, cx| {
                     let paths = event.drag(cx).clone();
@@ -1204,6 +1214,9 @@ fn listen(window: &Window, cx: &mut Context<Desk>) {
         if desk.may_leave(Goal::Close, window, cx) {
             cx.quit();
         }
+    });
+    on(window, cx, |desk, _: &Paste, window, cx| {
+        desk.paste_anywhere(window, cx)
     });
     on(window, cx, |desk, _: &NewProject, window, cx| {
         desk.start_project(window, cx)

@@ -20,6 +20,7 @@ gpui_kit::actions!(
     desk,
     [
         NewProject,
+        Paste,
         ShowProjects,
         ShowShelf,
         ShowShopping,
@@ -46,12 +47,15 @@ pub struct Recent {
 }
 
 pub(crate) fn bind_keys(cx: &mut App) {
-    let new = if cfg!(target_os = "macos") {
-        "cmd-n"
+    let [new, paste] = if cfg!(target_os = "macos") {
+        ["cmd-n", "cmd-v"]
     } else {
-        "ctrl-n"
+        ["ctrl-n", "ctrl-v"]
     };
-    cx.bind_keys([KeyBinding::new(new, NewProject, None)]);
+    cx.bind_keys([
+        KeyBinding::new(new, NewProject, None),
+        KeyBinding::new(paste, Paste, None),
+    ]);
     if cfg!(target_os = "macos") {
         cx.bind_keys([
             KeyBinding::new("cmd-w", CloseWindow, None),
@@ -97,7 +101,7 @@ fn menus(words: &Words, recent: &[Recent]) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::os_action(text("cut"), input::Cut, OsAction::Cut),
             MenuItem::os_action(text("copy-text"), input::Copy, OsAction::Copy),
-            MenuItem::os_action(text("paste"), input::Paste, OsAction::Paste),
+            MenuItem::os_action(text("paste"), Paste, OsAction::Paste),
             MenuItem::os_action(text("select-all"), input::SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
             MenuItem::action(text("find"), Find),

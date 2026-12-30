@@ -49,9 +49,9 @@
 
 ## 7. Pasting
 
-- **Decision**: a picture from the clipboard is written as a PNG into a temporary folder that lives as long as the app, and then takes the way of a file. The project gets its own copy, as always. The folder is removed in the app's own handler for quitting, because a Mac ends the program without cleaning up values **[code]**.
-- The clipboard of Windows often has only a bitmap, that of a Mac a TIFF **[code]**. The core reads JPEG, PNG and WebP, so the app converts them. The core does not change.
-- The same picture gives the same PNG, so it is recognised as there already.
+- **Decision**: a picture from the clipboard is written into a temporary folder that lives as long as the app, and then takes the way of a file. The project gets its own copy, as always. The folder is removed in the app's own handler for quitting, because a Mac ends the program without cleaning up values **[code]**.
+- The clipboard of Windows often has only a bitmap, that of a Mac a TIFF **[code]**. The core reads JPEG, PNG and WebP. The app writes these as they are, which is quick and keeps their colours, and converts the others to PNG. The core does not change.
+- The same picture gives the same file, so it is recognised as there already.
 - **Text fields**: the library's field takes "Paste" for itself and ignores pictures **[code]**. The app looks first: with text the field gets it, otherwise the picture is used. This matters in "New project", where the name has the focus.
 
 ## 8. Right-click menus

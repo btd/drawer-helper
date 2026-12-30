@@ -14,7 +14,8 @@ sys-locale.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-image.workspace = true
+# Copied pictures can have other formats than files.
+image = { workspace = true, features = ["bmp", "tiff"] }
 tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

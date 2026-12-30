@@ -479,3 +479,48 @@ fn a_closed_model_is_released() {
     };
     assert!(matches!(problem, ModelProblem::Folder { .. }));
 }
+
+#[test]
+fn a_copied_picture_becomes_a_file() {
+    use image::{ImageFormat, Rgba, RgbaImage};
+    let knight = knight();
+    let folder = tempfile::tempdir().unwrap();
+    let (mut work, _) = begin(&data(&knight));
+    let bytes = |picture: image::DynamicImage, format| {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        picture.write_to(&mut bytes, format).unwrap();
+        bytes.into_inner()
+    };
+    let half_clear = RgbaImage::from_fn(8, 8, |x, y| Rgba([x as u8 * 30, y as u8 * 30, 99, 128]));
+    let picture = image::DynamicImage::from(half_clear);
+    let opaque = image::DynamicImage::from(picture.to_rgb8());
+    let file = |name: &str| folder.path().join(name).join("Pasted picture.png");
+    let mut kept = Vec::new();
+    for (name, picture, format) in [
+        ("png", &picture, ImageFormat::Png),
+        ("webp", &picture, ImageFormat::WebP),
+        ("jpeg", &opaque, ImageFormat::Jpeg),
+        ("tiff", &picture, ImageFormat::Tiff),
+        ("bmp", &opaque, ImageFormat::Bmp),
+    ] {
+        let bytes = bytes(picture.clone(), format);
+        work.ask(Ask::Paste(file(name), bytes.clone()));
+        work.ask(Ask::Paste(file(&format!("{name}-again")), bytes.clone()));
+        kept.push((name, bytes));
+    }
+    work.ask(Ask::Paste(file("damaged"), b"BM no picture".to_vec()));
+    work.finish();
+    for (name, bytes) in kept {
+        let written = fs::read(file(name)).unwrap();
+        assert_eq!(written, fs::read(file(&format!("{name}-again"))).unwrap());
+        if ["tiff", "bmp"].contains(&name) {
+            assert_eq!(image::guess_format(&written).unwrap(), ImageFormat::Png);
+            let read = image::load_from_memory(&written).unwrap();
+            let same = if name == "tiff" { &picture } else { &opaque };
+            assert_eq!(read.to_rgba8(), same.to_rgba8(), "{name}");
+        } else {
+            assert_eq!(written, bytes, "{name}");
+        }
+    }
+    assert_eq!(fs::read(file("damaged")).unwrap(), b"BM no picture");
+}

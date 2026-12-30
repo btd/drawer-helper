@@ -21,7 +21,7 @@ No change to the shelf, projects or measurements.
 
 ## Pasted pictures
 
-`<temporary folder>/<number>/Pasted picture.png`, in the language of the app. The app removes the folder itself when it quits; after a crash it stays until the system clears it. A project copies what it uses.
+`<temporary folder>/<number>/Pasted picture.png`, or `.jpg` and `.webp`, in the language of the app. The app removes the folder itself when it quits; after a crash it stays until the system clears it. A project copies what it uses.
 
 ## Installed files
 
