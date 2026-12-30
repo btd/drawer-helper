@@ -209,8 +209,6 @@ impl Desk {
             .children(empty)
             .children(groups)
             .children(other)
-            .child(div().flex_1())
-            .child(self.languages(cx))
     }
 
     fn group(

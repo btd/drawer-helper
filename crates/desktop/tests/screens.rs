@@ -187,16 +187,13 @@ impl Faults {
     ) -> usize {
         let (width, height) = picture.dimensions();
         let mut checked = 0;
-        // The reminder ends 4 points above the bottom. What is scrolled behind it is hidden.
+        // What is scrolled behind the bar at the bottom is hidden.
         let end = px(height as f32 / scale);
-        let is_last = |e: &&ElementSnapshot| {
-            let space = end - e.bounds().bottom();
-            e.role() == Some(Role::Label) && (space - px(4.0)).abs() < px(1.0)
-        };
-        let last = elements.iter().filter(is_last);
+        let language = elements.iter().find(|e| e.label() == Some("English"));
+        let middle = language.map_or(end, |e| e.bounds().center().y);
+        let footer = middle - (end - middle);
         // What is scrolled partly behind the top bar.
         let bar = px(CONTROL + 16.0);
-        let footer = last.map(|e| e.bounds().top()).fold(end, Pixels::min);
         for element in elements {
             let bounds = element.bounds();
             let label = element.label().unwrap_or_default();
@@ -215,10 +212,9 @@ impl Faults {
                 fault(format!("is only {small} points"));
             }
             // What is scrolled away has no pixels.
+            let is_below = bounds.top() >= footer && (bounds.center().y - middle).abs() < px(1.0);
             let is_hidden = bounds.top() < bar && bounds.bottom() > bar + px(1.0)
-                || bounds.top() < footer - px(5.0) && bounds.bottom() > footer - px(12.0)
-                || bounds.bottom() > footer && bounds.bottom() < end - px(4.5)
-                || bounds.top() > footer;
+                || !is_below && bounds.bottom() > footer - px(7.0);
             if is_hidden
                 || !element.visible()
                 || bottom > height as f32

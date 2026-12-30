@@ -1126,7 +1126,7 @@ impl Render for Desk {
             .child(self.top_bar(window, cx))
             .children(self.notices(cx))
             .child(place)
-            .child(self.reminder())
+            .child(self.bottom_bar(cx))
             .children(cover)
     }
 }

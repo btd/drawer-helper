@@ -318,6 +318,22 @@ pub fn choice<I: Into<SharedString>, L: Into<SharedString>>(
 ) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L>
 {
     let label = label.into();
+    choice_shown_as(id, label.clone(), label, is_chosen, cx)
+}
+
+/// A choice that shows something shorter than what screen readers hear.
+pub fn choice_shown_as<I, L, S>(
+    id: I,
+    label: L,
+    shown: S,
+    is_chosen: bool,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + FluentBuilder + use<I, L, S>
+where
+    I: Into<SharedString>,
+    L: Into<SharedString>,
+    S: Into<SharedString>,
+{
     let face = framed()
         .gap_2()
         .px_3()
@@ -328,7 +344,7 @@ pub fn choice<I: Into<SharedString>, L: Into<SharedString>>(
                 d.border_color(grey(FRAME).alpha(0.0))
             }
         })
-        .child(div().min_w_0().child(label.clone()));
+        .child(div().min_w_0().child(shown.into()));
     control(id, label, cx)
         .aria_selected(is_chosen)
         .max_w_full()

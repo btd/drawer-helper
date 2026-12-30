@@ -41,8 +41,8 @@ moves above them. Smallest window: 480 × 480.
 
 ## Languages
 
-`texts/<language>.ftl`, with English as the reference. A new language needs its file and one line in the list of languages. Its own name is shown in the choice of
-languages, which is on the page of projects and on the shelf.
+`texts/<language>.ftl`, with English as the reference. A new language needs its file and one line in the list of languages. The choice of
+languages is at the right end of the bar at the bottom of every page. It shows the codes, such as "EN" and "RU"; screen readers hear the own names.
 
 Rules checked by tests: same keys and variables as English; every plural has the forms its language needs; no text in the code of the views;
 the artificial test language (every text marked, 40 % longer) leaves no English text on any screen except those in FR-053.

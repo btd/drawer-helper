@@ -55,7 +55,6 @@ impl Desk {
                     .child(div().flex().flex_wrap().gap_4().children(cards))
             }
         };
-        let page = page.child(div().flex_1()).child(self.languages(cx));
         look::scroller("projects", &self.project_list, page).flex_1()
     }
 

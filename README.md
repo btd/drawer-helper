@@ -96,7 +96,7 @@ Everything works with the keyboard alone, and nothing needs dragging: Tab, Enter
 undo and Ctrl+F to search the shelf (Cmd on macOS). In a picture, the arrow keys, Page Up, Page Down, Home and End move a cross,
 Space marks the place, and A, T and D choose between adding, taking away and drawing.
 
-The window is in English or Russian. The choice is at the bottom of the projects and the shelf. To add a language, copy
+The window is in English or Russian. "EN" and "RU" at the bottom right of every page switch it. To add a language, copy
 `crates/desktop/texts/en.ftl` to `<code>.ftl`, translate it, and add it to `LANGUAGES` in `crates/desktop/src/words.rs`.
 `cargo test -p paint-desktop` then finds missing texts and texts that do not fit.
 

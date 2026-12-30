@@ -246,26 +246,34 @@ impl Desk {
         }
     }
 
-    /// Languages under their own names, so they can be found from any language.
-    fn languages(&self, cx: &mut Context<Self>) -> Div {
+    /// The codes of the languages. Screen readers hear their own names.
+    fn languages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let buttons = LANGUAGES.iter().map(|language| {
             let is_current = *language == *self.words.language;
             let id = format!("language-{}", language.code);
-            look::choice(id, language.name, is_current, cx).on_click(
+            let code = language.code.to_uppercase();
+            look::choice_shown_as(id, language.name, code, is_current, cx).on_click(
                 cx.listener(move |desk, _, window, cx| desk.choose_language(language, window, cx)),
             )
         });
         let buttons: Vec<_> = buttons.collect();
-        look::named_choices(self.words.get("language"), buttons)
+        look::choices(self.words.get("language"), buttons)
+            .flex_none()
+            .border_0()
+            .bg(grey(look::GROUND))
     }
 
-    pub(crate) fn reminder(&self) -> Div {
+    /// The bar at the bottom of every page.
+    pub(crate) fn bottom_bar(&self, cx: &mut Context<Self>) -> Div {
         row()
             .flex_none()
-            .px_4()
-            .py_1()
+            .gap_3()
+            .pl_4()
+            .pr_1()
             .border_t_1()
             .border_color(grey(look::LINE))
             .child(look::dim(self.words.get("screen-colours")))
+            .child(div().flex_1())
+            .child(self.languages(cx))
     }
 }

@@ -106,4 +106,9 @@ fn the_language_changes_at_once_and_is_remembered(cx: &mut TestAppContext) {
     });
     let next = start(cx, &data(&knight));
     next.wait_for(cx, "Проектов пока нет");
+    // The choice is on every page.
+    next.click(cx, "shelf");
+    next.sees(cx, &["Полка"]);
+    next.reach_and_press(cx, "language-en");
+    next.sees(cx, &["Shelf"]);
 }
