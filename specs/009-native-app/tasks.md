@@ -141,10 +141,11 @@
 - [X] T026 [P] Write a screen test in `crates/desktop/tests/keyboard.rs` that reaches everything new without the mouse (FR-014), and check that every drop has a button beside it
 - [X] T027 [P] Add to `crates/desktop/tests/performance.rs`: the message in the first frame after files enter, and a pasted picture of 3840 × 2160 accepted within 1 second while the window keeps answering
 - [X] T028 [P] Update `README.md`: both packages, installing and updating, the two ways to start, `claude mcp add` for an installed program, the warning of Windows about an unknown publisher, and rebuilding everywhere, because an older program resets the language and the window size
-- [ ] T029 Try the `driver` of `gpui-kit` as a feature that is off by default in `crates/desktop/Cargo.toml`, following research.md section 10. Leave it out if it does not fit; it is never in a release
-- [ ] T030 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
+- [X] T029 Try the `driver` of `gpui-kit` as a feature that is off by default in `crates/desktop/Cargo.toml`, following research.md section 10. Leave it out if it does not fit; it is never in a release
+- [X] T030 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
 - [ ] T031 Build both packages and go through quickstart.md, "On the Mac", with a copy of the data in a separate folder, in English and Russian, with the agent's step, and correct what is found
-- [ ] T032 Build `target/release/paint-helper` with `cargo build --release`, and check that the agent's tools answer as before (SC-007)
+  Done in the real window: start, areas, right-click menu, both languages, a picture from the agent. Open, by hand: moving and full screen, real dragging and pasting, Dock, Finder
+- [X] T032 Build `target/release/paint-helper` with `cargo build --release`, and check that the agent's tools answer as before (SC-007)
 - [ ] T033 (owner) Go through quickstart.md, "On Windows", with the package in `target/package/windows/`: first the agent's access from Windows and WSL
 
 ---

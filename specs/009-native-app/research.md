@@ -71,4 +71,4 @@
 ## 10. Checking the real window
 
 - **Decision**: the library's `driver` can press, type and take pictures in the running app. It is tried on the Mac as an optional part of test builds, never of a release: with it, other programs could control the app **[code]**.
-- If it does not fit how the app opens its window, the check is done by hand as before.
+- **Result**: it works, with `cargo build -p paint-helper --features paint-desktop/driver` and `GPUI_KIT_DRIVER=stdin`. It cannot press in the menus of the system, the Dock or Finder, or drag files in from them.
