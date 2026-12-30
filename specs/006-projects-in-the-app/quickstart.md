@@ -6,7 +6,7 @@ Use a separate data folder, never the real shelf.
 
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
-D=$(mktemp -d); cp ~/paint-helper/shelf.json ~/paint-helper/swatches.json "$D"/
+D=$(mktemp -d); cp ~/.paint-helper/shelf.json ~/.paint-helper/swatches.json "$D"/
 cargo build --release
 ```
 

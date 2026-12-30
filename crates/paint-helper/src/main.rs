@@ -10,7 +10,7 @@ use rmcp::{ServiceExt, transport::stdio};
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
-    /// Folder with your shelf and projects. Default: paint-helper in your home folder.
+    /// Folder with your shelf and projects. Default: .paint-helper in your home folder.
     #[arg(long, global = true)]
     data_dir: Option<PathBuf>,
     /// Windows starts the program with this when a project is chosen at its icon.
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .with_ansi(false)
         .init();
     let cli = Cli::parse();
-    let usual = std::env::home_dir().map(|home| home.join("paint-helper"));
+    let usual = std::env::home_dir().map(|home| home.join(".paint-helper"));
     let data_dir = match cli.data_dir {
         Some(dir) => dir,
         None => usual

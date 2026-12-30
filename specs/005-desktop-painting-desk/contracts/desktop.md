@@ -9,7 +9,7 @@ both leave open.
 | :---- | :---- |
 | `paint-helper` | Opens the app |
 | `paint-helper mcp` | Serves the agent, as before |
-| `--data-dir <folder>` | Before or after `mcp`: another data folder. Default: `paint-helper` in the home folder |
+| `--data-dir <folder>` | Before or after `mcp`: another data folder. Default: `.paint-helper` in the home folder |
 | `paint-helper` in a build without app | Error: this build has no app, use `mcp` |
 | `paint-helper` without a screen | Error with the cause; `mcp` works |
 

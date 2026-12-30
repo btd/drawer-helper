@@ -6,7 +6,7 @@ Use a separate data folder, never the real shelf. The files of a model are only 
 
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
-D=$(mktemp -d); cp ~/paint-helper/shelf.json ~/paint-helper/swatches.json "$D"/
+D=$(mktemp -d); cp ~/.paint-helper/shelf.json ~/.paint-helper/swatches.json "$D"/
 cargo build --release
 export PAINT_HELPER_MODEL="/full/path/to/the/test/model/STL"   # the owner's Vader model; tests that need it are skipped without it
 ```

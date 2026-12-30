@@ -30,4 +30,4 @@ No change to the shelf, projects or measurements.
 | Windows | `%LOCALAPPDATA%\Programs\Paint Helper\paint-helper.exe` | Start menu, "Paint Helper" |
 | Mac | `Paint Helper.app/Contents/MacOS/paint-helper` | Applications, moved there by the user |
 
-An agent on Windows or WSL can use the installed program, added with `claude mcp add` as `README.md` says. The plugin always starts `target/release/paint-helper`.
+An agent on Windows can use the installed program, added with `claude mcp add` as `README.md` says. The plugin always starts `target/release/paint-helper`.

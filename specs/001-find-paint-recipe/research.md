@@ -131,7 +131,7 @@ more manual drawing). An SVG is also easy to compare in tests.
 
 ## 8. Storing the shelf
 
-**Decision**: one readable file, `shelf.json`, in `~/paint-helper/` by default, changeable with
+**Decision**: one readable file, `shelf.json`, in `~/.paint-helper/` by default, changeable with
 `--data-dir`. The catalogue is separate and never edited by the tool.
 
 - Each edit takes a lock file, rereads the shelf, applies the change, writes a temporary file and

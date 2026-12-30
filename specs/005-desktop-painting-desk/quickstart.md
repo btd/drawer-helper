@@ -20,7 +20,7 @@ Expected: all pass. The performance tests cover SC-001 and SC-004. The tests sav
 
 ## 2. Walk through
 
-Use a copy of the data folder: `cp -R ~/paint-helper /tmp/desk && target/release/paint-helper --data-dir /tmp/desk`. Connect an agent to the same folder.
+Use a copy of the data folder: `cp -R ~/.paint-helper /tmp/desk && target/release/paint-helper --data-dir /tmp/desk`. Connect an agent to the same folder.
 
 | Do | Expect |
 | :---- | :---- |

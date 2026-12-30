@@ -55,7 +55,7 @@ Expected: all pass. The last command covers SC-002 and SC-010.
 | "72.021 dries as #1F4E9A" | Both colours kept; recipes now use the measured one |
 | "72.005 is used up" | No longer used in recipes |
 
-Edit `~/paint-helper/shelf.json` by hand between two requests: the next answer uses the change.
+Edit `~/.paint-helper/shelf.json` by hand between two requests: the next answer uses the change.
 
 ## 3. Check on Windows and WSL
 
@@ -68,7 +68,7 @@ For a separate agent on Windows. Copy the whole repository folder to the Windows
 | Linux | `target/x86_64-unknown-linux-musl/release/paint-helper` |
 
 Both were built on macOS and have not been started on Windows or Linux yet. Never use the real shelf in
-`paint-helper` in the home folder for these checks. Always pass an empty test folder with `--data-dir`.
+`.paint-helper` in the home folder for these checks. Always pass an empty test folder with `--data-dir`.
 
 1. **Program starts.** Run `paint-helper.exe --version` in PowerShell and `./paint-helper --version` in WSL
    (after `chmod +x paint-helper`). Expected: `paint-helper 0.1.0`.

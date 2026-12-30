@@ -58,11 +58,11 @@ One program does both: opened from its icon, or as `paint-helper`, it shows the 
   Windows may warn about an unknown publisher, because the program is not signed: "More info", then "Run anyway".
 - **Updating**: do the same again. An open window or agent goes on with the old program until it is started again.
 
-It does not matter where the program is. The app and the agent use the same data folder, `paint-helper` in your home folder.
-Only WSL has its own home folder, so an agent there needs the Windows program to see the same paints:
+It does not matter where the program is. The app and the agent use the same data folder, `.paint-helper` in your home folder.
+WSL has its own home folder, and so its own paints. For an agent on Windows, add the installed program:
 
 ```bash
-claude mcp add --scope user paint-helper -- "/mnt/c/Users/<name>/AppData/Local/Programs/Paint Helper/paint-helper.exe" mcp
+claude mcp add --scope user paint-helper -- "C:/Users/<name>/AppData/Local/Programs/Paint Helper/paint-helper.exe" mcp
 ```
 
 ## The window
@@ -143,7 +143,7 @@ The colours include the light in the picture. The plan stays in the conversation
 
 ## Your data
 
-Your paints are in `paint-helper/shelf.json` in your home folder, and readings from photos in
+Your paints are in `.paint-helper/shelf.json` in your home folder, and readings from photos in
 `swatches.json` next to it. Swatch photos are not copied. Each project has a folder in `paint-helper/projects`, with
 `project.json` and copies of its pictures. Copy the whole `paint-helper` folder to back everything up. You can edit the
 JSON files by hand; the next request uses the change. `desktop.json` only remembers the language, the last project and

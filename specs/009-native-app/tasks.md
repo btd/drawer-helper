@@ -146,7 +146,7 @@
 - [ ] T031 Build both packages and go through quickstart.md, "On the Mac", with a copy of the data in a separate folder, in English and Russian, with the agent's step, and correct what is found
   Done in the real window: start, areas, right-click menu, both languages, a picture from the agent. Open, by hand: moving and full screen, real dragging and pasting, Dock, Finder
 - [X] T032 Build `target/release/paint-helper` with `cargo build --release`, and check that the agent's tools answer as before (SC-007)
-- [ ] T033 (owner) Go through quickstart.md, "On Windows", with the package in `target/package/windows/`: first the agent's access from Windows and WSL
+- [ ] T033 (owner) Go through quickstart.md, "On Windows", with the package in `target/package/windows/`: first the agent's access from Windows
 
 ---
 

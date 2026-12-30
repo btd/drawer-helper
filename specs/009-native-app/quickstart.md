@@ -45,7 +45,7 @@ Only the owner can do this. In this order:
 | Step | Expected |
 | :---- | :---- |
 | Run `install.cmd` | "Paint Helper" is in the Start menu |
-| Add the installed program with `claude mcp add`, as `README.md` says, in WSL and on Windows, start Claude, ask for the shelf | The agent answers. If not: tell which one failed |
+| Add the installed program with `claude mcp add`, as `README.md` says, on Windows, start Claude, ask for the shelf | The agent answers |
 | Start it from the Start menu | Icon, one bar, no console (Windows 11 24H2 or later) |
 | Drag the bar by the name; minimise, maximise, close | As in other apps. Close is red under the mouse |
 | Press the buttons in the bar, such as "Shelf" | They work, and the window does not move |

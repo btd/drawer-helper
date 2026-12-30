@@ -41,7 +41,7 @@ fn the_data_folder_is_given_before_or_after_the_command() {
     let calls: [(&[&str], _); 3] = [
         (&["mcp", "--data-dir", folder], &other),
         (&["--data-dir", folder, "mcp"], &other),
-        (&["mcp"], &home.path().join("paint-helper")),
+        (&["mcp"], &home.path().join(".paint-helper")),
     ];
     for (args, expected) in calls {
         let done = run(args, home.path(), HELLO);
@@ -69,7 +69,7 @@ fn serving_an_agent_ends_with_its_input() {
     let home = tempfile::tempdir().unwrap();
     let done = run(&["mcp"], home.path(), "");
     assert!(done.stdout.is_empty(), "{done:?}");
-    let remembered = home.path().join("paint-helper/desktop.json");
+    let remembered = home.path().join(".paint-helper/desktop.json");
     assert!(!remembered.exists(), "the app has started");
 }
 

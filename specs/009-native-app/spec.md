@@ -172,7 +172,7 @@ The user right-clicks a project or an area and finds there what they can do with
 - **FR-001**: The app MUST have its own icon wherever the system shows it: file, window, taskbar, Start menu, Dock and app switcher.
 - **FR-002**: There MUST be a Windows package whose installer adds the app to the Start menu for the current user, and a Mac app that can be moved to Applications.
 - **FR-003**: Starting the app from the system MUST NOT show a console window on Windows 11 24H2 or later.
-- **FR-004**: The installed program MUST still serve an agent, from Windows and from WSL. There MUST be one program for both.
+- **FR-004**: The installed program MUST still serve an agent on Windows. There MUST be one program for both.
 - **FR-005**: Installing or updating MUST NOT change paints, projects or measurements.
 - **FR-006**: Every place that takes files through a dialog MUST also take them by dropping, with the same result and the same messages.
 - **FR-007**: While files are over the window, it MUST say what dropping them does at this place, or that they cannot be used.
