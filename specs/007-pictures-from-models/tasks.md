@@ -145,13 +145,13 @@ implementation and see them fail first. Add empty functions or types where neede
 
 ### Tests for User Story 4
 
-- [ ] T037 [P] [US4] Write screen tests in `crates/desktop/tests/model.rs`: "Choose a colour for it" in place of "Show recipes"; a paint, and a point in another picture; no picture of a model is offered, and "Add picture" if there is no other; the outline stays while a picture is added; editing such an area, and changing the colour of its steps
-- [ ] T038 [P] [US4] Write parity tests in `crates/paint-helper/tests/parity.rs`: both sides refuse without a colour, and both give the same recipes with a paint and with a point in another picture
+- [X] T037 [P] [US4] Write screen tests in `crates/desktop/tests/model.rs`: "Choose a colour for it" in place of "Show recipes"; a paint, and a point in another picture; no picture of a model is offered, and "Add picture" if there is no other; the outline stays while a picture is added; editing such an area, and changing the colour of its steps
+- [X] T038 [P] [US4] Write parity tests in `crates/paint-helper/tests/parity.rs`: both sides refuse without a colour, and both give the same recipes with a paint and with a point in another picture
 
 ### Implementation for User Story 4
 
-- [ ] T039 [US4] Ask for the colour in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/views/outline.rs`, following contracts/desktop.md, "Outlining in a picture of a model"
-- [ ] T040 [US4] Leave out pictures of models wherever a colour is pointed at, in `crates/desktop/src/state/step.rs`, `crates/desktop/src/views/choose.rs` and `crates/desktop/src/choosing.rs` (FR-021)
+- [X] T039 [US4] Ask for the colour in `crates/desktop/src/state/outline.rs` and `crates/desktop/src/views/outline.rs`, following contracts/desktop.md, "Outlining in a picture of a model"
+- [X] T040 [US4] Leave out pictures of models wherever a colour is pointed at, in `crates/desktop/src/state/step.rs`, `crates/desktop/src/views/choose.rs` and `crates/desktop/src/choosing.rs` (FR-021)
 
 **Checkpoint**: all stories work in the app and for the agent.
 

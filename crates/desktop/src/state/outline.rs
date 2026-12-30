@@ -436,6 +436,17 @@ impl Outlining {
         of(&self.picture).or_else(|| of(self.marked.as_ref()?))
     }
 
+    /// Whether it is outlined in a picture of a model, whose grey is not the colour of anything.
+    pub fn is_in_model(&self, pictures: &[ProjectPicture]) -> bool {
+        let id = self.used().map_or(&self.picture, |(id, _)| id);
+        pictures.iter().any(|p| p.id == *id && p.model.is_some())
+    }
+
+    /// Whether a colour has to be chosen before there can be recipes.
+    pub fn needs_colour(&self, pictures: &[ProjectPicture]) -> bool {
+        self.colour == AreaColour::Outlined && self.is_in_model(pictures)
+    }
+
     /// Nothing was saved. `is_outdated` if someone else changed the area.
     pub fn refused(&mut self, error: Arc<DataError>, is_outdated: bool) {
         self.saving = None;
@@ -476,12 +487,7 @@ impl Outlining {
         let used = self.used().map(|(id, o)| (id.clone(), o.clone()));
         if used.is_none() && self.colour == AreaColour::Outlined {
             self.problem = Some(OutlineProblem::NothingOutlined);
-        }
-        let mut of_models = project.pictures.iter().filter(|p| p.model.is_some());
-        if self.colour == AreaColour::Outlined
-            && let Some((id, _)) = &used
-            && of_models.any(|p| p.id == *id)
-        {
+        } else if self.needs_colour(&project.pictures) {
             self.problem = Some(OutlineProblem::NoColour);
         }
         if self.name_problem.is_some() || self.problem.is_some() || self.saving.is_some() {

@@ -5,7 +5,7 @@ use paint_core::{plan::Step, project::StepAt};
 use serde_json::Value;
 
 use crate::{
-    CANVAS, Desk, look,
+    Desk, look,
     state::{
         Choosing, Mixing, Part, Place, StepProblem, StepView, Unfit, colour_at, colour_change,
         colour_of, is_in_use, parts_of, ready_recipes, recipe_change, waits_for_paint,
@@ -73,7 +73,8 @@ impl Desk {
     pub(crate) fn point_for_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.state.open.as_ref();
         let picture = open.and_then(|o| o.picture().or(o.pictures().first()));
-        let id = picture.map(|p| p.id.clone()).unwrap_or_default();
+        let id = self.colour_picture(picture.map(|p| p.id.as_str()));
+        let id = id.unwrap_or_default();
         self.choose_step_colour(Some(Choosing::Point(id)), window, cx);
     }
 
@@ -90,7 +91,7 @@ impl Desk {
             Some(Choosing::Paint) => self.ask_paint(window, cx),
             Some(Choosing::Point(_)) => {
                 self.view.reset();
-                look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+                self.focus_pointing(window, cx);
             }
             None => look::focus_of(&POINT.into(), cx).focus(window, cx),
         }

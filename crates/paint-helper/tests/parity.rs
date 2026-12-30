@@ -802,6 +802,59 @@ async fn outlining_a_detail_is_the_same() {
     );
 }
 
+/// Without a colour nobody plans an area in a view of a model.
+#[tokio::test]
+async fn a_colour_for_an_area_of_a_model_is_the_same() {
+    let session = with_paints(&SHELF).await;
+    let model = shapes::folder_with(&shapes::box_with_belt());
+    let input = json!({ "name": "Vader", "areas": [], "pictures": [
+        { "label": "front", "model": { "folder": model.path(), "side": "front" } },
+        { "label": "knight", "file": knight(&session) },
+    ] });
+    let first = session.call("project_save", input).await;
+    let app = App::beside(&session);
+    let mut now = app.project(&only_folder(&session)).stored;
+    let mut revision = first.data["revision"].clone();
+    let [front, other] = [0, 1].map(|i| now.project.pictures[i].clone());
+
+    for (index, name) in ["belt", "chest"].into_iter().enumerate() {
+        let mut own = Outlining::new(index as u64 + 1, &front.id);
+        let ask = own.show(&now, &front);
+        app.sketch(&mut own, ask);
+        let ask = own.mark(vec![[0.5, 0.54]], PLACES_BRUSH);
+        app.sketch(&mut own, ask);
+        own.name = name.into();
+        assert!(own.needs_colour(&now.project.pictures));
+        assert!(matches!(own.ready(&now), Ready::No));
+        let mut area = json!({
+            "name": name, "picture": "front", "places": { "on": [[[0.5, 0.54]]] },
+        });
+        let replan =
+            |area: &Value| json!({ "project": "Vader", "revision": revision, "areas": [area] });
+        let problem = session.fails("project_replan", replan(&area)).await;
+        assert!(problem.contains("which has no colours"), "{problem}");
+
+        if index == 0 {
+            own.take_paint(id("72.021"), true);
+            area["paint"] = vallejo("72.021");
+        } else {
+            let ask = own.point(&now, &other, [0.2, 0.3]);
+            app.sketch(&mut own, Some(ask));
+            area["colours"] = json!({ "base": place("knight", [0.2, 0.3]) });
+        }
+        assert!(!own.needs_colour(&now.project.pictures));
+        let theirs = session.call("project_replan", replan(&area)).await;
+        let loaded = app.save_area(&mut own, &now);
+        app.saved_the_same_as(&session);
+        let opened = session
+            .call("project_open", json!({ "project": "Vader" }))
+            .await;
+        same_project(&loaded.view, &opened.data);
+        revision = theirs.data["revision"].clone();
+        now = loaded.stored;
+    }
+}
+
 /// Name, end, pictures and deleting.
 #[tokio::test]
 async fn looking_after_a_project_is_the_same() {

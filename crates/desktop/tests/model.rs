@@ -115,12 +115,8 @@ fn a_project_starts_with_the_sides_of_a_model(cx: &mut TestAppContext) {
     screen.click(cx, "area-name");
     screen.input(cx, "chest");
     screen.settle(cx);
-    screen.click(cx, "save-area");
-    assert!(
-        screen.mentions(cx, "has no colours"),
-        "{:#?}",
-        screen.labels(cx)
-    );
+    screen.sees(cx, &["Choose a colour for it"]);
+    screen.sees_not(cx, &["Show recipes"]);
     screen.click(cx, "colour-from-paint");
     screen.input(cx, "72.021");
     screen.press(cx, "enter");
@@ -640,4 +636,79 @@ fn without_its_shape_a_picture_is_drawn_in(cx: &mut TestAppContext) {
     screen.click_in(cx, "canvas", 0.2, 0.2);
     screen.settle(cx);
     assert_eq!(outlined(&screen, cx), Some(drawn));
+}
+
+fn draw(screen: &Screen, cx: &mut TestAppContext) {
+    screen.click(cx, "tool-draw");
+    for (x, y) in [(0.4, 0.4), (0.6, 0.4), (0.6, 0.6)] {
+        screen.click_in(cx, "canvas", x, y);
+    }
+    screen.click(cx, "close-shape");
+    screen.settle(cx);
+}
+
+fn sources(knight: &Knight) -> Vec<String> {
+    let area = &saved(knight)[0].project.areas[0];
+    let sources = area.steps.iter().map(|s| format!("{:?}", s.source));
+    sources.collect()
+}
+
+#[gpui_kit::test]
+fn the_colour_comes_from_another_picture(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = outlining(cx, &knight);
+    draw(&screen, cx);
+    let drawn = outlined(&screen, cx);
+    screen.click(cx, "area-name");
+    screen.input(cx, "cloak");
+    screen.sees(
+        cx,
+        &["Choose a colour for it", "From another picture", "A paint"],
+    );
+    screen.sees_not(cx, &["Show recipes", "It comes from the outlined part."]);
+    screen.press(cx, "enter");
+    assert_eq!(place(&screen, cx), Place::Outline);
+
+    // There is only the model, so a picture is added first.
+    screen.reach_and_press(cx, "colour-from-picture");
+    assert!(
+        screen.mentions(cx, "which has no colours"),
+        "{:#?}",
+        screen.labels(cx)
+    );
+    screen.sees_not(cx, &["Front", "From a 3D model"]);
+    screen.choose_files(cx, "add-picture", &[knight.file("front.png")]);
+    screen.settle(cx);
+    screen.sees(cx, &["front 2"]);
+    screen.sees_not(cx, &["Front"]);
+    screen.click_in(cx, "canvas", 0.2, 0.3);
+    screen.settle(cx);
+
+    // Back in the picture of the model, with the outline.
+    assert_eq!(outlined(&screen, cx), drawn);
+    screen.sees_not(
+        cx,
+        &["Choose a colour for it", "Take it from the outlined part"],
+    );
+    screen.click(cx, "save-area");
+    screen.wait_until(cx, "the recipes", |s, cx| place(s, cx) == Place::Project);
+    screen.settle(cx);
+    let stored = saved(&knight).remove(0);
+    let input = &stored.project.areas[0].input;
+    assert_eq!(input.picture.as_deref(), Some("Front"));
+    assert!(input.colours.base.is_some());
+    assert!(sources(&knight).iter().all(|s| s != "Measured"));
+
+    // The colour of a step is not pointed at in the model either.
+    screen.update(cx, |window, cx| {
+        let base = paint_core::plan::Step::Base;
+        screen
+            .desk
+            .update(cx, |desk, cx| desk.open_step("cloak", base, window, cx));
+    });
+    screen.settle(cx);
+    screen.click(cx, "step-point");
+    screen.settle(cx);
+    screen.sees(cx, &["front 2"]);
+    screen.sees_not(cx, &["Front"]);
 }

@@ -27,6 +27,7 @@ use crate::{
 
 /// The picture that is outlined in.
 pub const CANVAS: &str = "canvas";
+pub(crate) const ADD_PICTURE: &str = "add-picture";
 
 /// What files are chosen for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -345,6 +346,25 @@ impl Desk {
         open.pictures().iter().find(|p| p.id == *id)
     }
 
+    /// The picture to start pointing at a colour in: this one, unless it is of a model. `None` if
+    /// there are only pictures of models.
+    pub(crate) fn colour_picture(&self, wanted: Option<&str>) -> Option<String> {
+        let pictures = self.state.open.as_ref()?.pictures();
+        let mut coloured = pictures.iter().filter(|p| p.model.is_none());
+        let first = coloured.clone().next()?;
+        let wanted = coloured.find(|p| Some(p.id.as_str()) == wanted);
+        Some(wanted.unwrap_or(first).id.clone())
+    }
+
+    /// The picture, or the button that adds one if there is none to point in.
+    pub(crate) fn focus_pointing(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = match self.outline_picture() {
+            Some(_) => CANVAS,
+            None => ADD_PICTURE,
+        };
+        look::focus_of(&target.into(), cx).focus(window, cx);
+    }
+
     /// Outlines in this picture, or points at a colour in it.
     pub fn show_picture(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(stored) = self.stored() else { return };
@@ -480,7 +500,7 @@ impl Desk {
             self.naming.focus_handle(cx).focus(window, cx);
         } else {
             self.view.reset();
-            look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+            self.focus_pointing(window, cx);
         }
         self.outline_panel.set_offset(Default::default());
         self.ask_pictures();

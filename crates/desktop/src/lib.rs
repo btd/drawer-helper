@@ -49,6 +49,7 @@ use choosing::{MIX_OWN, POINT};
 use correcting::NOTE_BUTTON;
 use drawing::View;
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
+pub(crate) use outlining::ADD_PICTURE;
 pub use outlining::CANVAS;
 use outlining::Files;
 use state::{FormProblem, Goal, Notice, PaintForm, Place, Side, State, Text, read_code};
