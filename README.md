@@ -168,6 +168,10 @@ git tag v0.1.0
 git push origin main v0.1.0
 ```
 
+On Mondays [Renovate](https://docs.renovatebot.com) opens pull requests with new versions of the libraries, and merges them if
+the tests pass. If they fail, the pull request stays open. New versions of libraries that are named in `Cargo.toml` wait 14 days
+first. The window library is left out and updated by hand, because it needs new shaders and a look at the window.
+
 Checks and a walk-through are in
 the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 [swatches](specs/002-measure-swatch-colours/quickstart.md),

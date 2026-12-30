@@ -1,11 +1,12 @@
 name: Release
 
-# main: replaces the "nightly" pre-release. Tag v1.2.3: a stable release of its own.
+# Pull request: only the tests. main: replaces the "nightly" pre-release. Tag v1.2.3: a stable release of its own.
 on:
+  pull_request:
   push:
     branches: [main]
     tags: ["v*"]
-    paths-ignore: ["specs/**", ".specify/**", ".claude/**", "**/*.md", "**/LICENSE*"]
+    paths-ignore: ["specs/**", ".specify/**", ".claude/**", "**/*.md", "**/LICENSE*", "renovate.json"]
 
 # A running build finishes, so that a release is never left half replaced. Of the waiting ones only the newest runs.
 concurrency:
@@ -46,6 +47,7 @@ jobs:
 
   build:
     needs: test
+    if: github.event_name == 'push'
     strategy:
       matrix:
         include:

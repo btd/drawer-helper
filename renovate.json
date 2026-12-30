@@ -1,0 +1,52 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":disableRateLimiting"
+  ],
+  "timezone": "Europe/Berlin",
+  "minimumReleaseAge": "14 days",
+  "internalChecksFilter": "strict",
+  "automerge": true,
+  "platformAutomerge": false,
+  "rebaseWhen": "conflicted",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true,
+    "schedule": [
+      "* * * * 1"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "One pull request for everything, instead of one per library",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "all updates"
+    },
+    {
+      "description": "Large steps apart, so that one that fails does not hold up the rest",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "all major updates"
+    },
+    {
+      "description": "The window needs new shaders and a look at it, so it is updated by hand",
+      "matchPackageNames": [
+        "gpui-kit",
+        "gpui_platform"
+      ],
+      "enabled": false
+    }
+  ],
+  "schedule": [
+    "* * * * 1"
+  ],
+  "dependencyDashboard": false
+}
