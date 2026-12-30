@@ -88,6 +88,8 @@ Show all pictures, then in this order, short:
 When the user seems happy with the plan, offer once to save it as a project, so that they can go on in another conversation. Save
 only after a yes, with the paint-project skill.
 
+After saving, show the colours on the miniature: `project_picture` with `painted: true`.
+
 If the user would rather outline the areas themselves, save a project with only the pictures. They outline it in the
 app, and you can go on from there.
 

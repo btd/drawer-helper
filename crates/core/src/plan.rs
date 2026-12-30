@@ -262,6 +262,35 @@ impl AreaPlan {
         let base = self.steps.iter().find(|s| s.step == Step::Base);
         base.or(self.steps.first())?.planned_colour
     }
+
+    /// The colours it is painted with. `None` if that of the base is not known.
+    pub fn tones(&self) -> Option<Tones> {
+        let of = |step| self.steps.iter().find(|s| s.step == step)?.planned_colour;
+        Some(Tones {
+            shadow: of(Step::Shadow),
+            base: self.base_colour()?,
+            highlight: of(Step::Highlight),
+        })
+    }
+}
+
+/// The colours of an area on the miniature.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tones {
+    pub shadow: Option<Lab>,
+    pub base: Lab,
+    pub highlight: Option<Lab>,
+}
+
+impl Tones {
+    /// Only one colour, whose light and shadow come from its shape.
+    pub fn plain(base: Lab) -> Self {
+        Self {
+            shadow: None,
+            base,
+            highlight: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

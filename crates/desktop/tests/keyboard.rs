@@ -230,7 +230,15 @@ fn news_never_move_the_focus(cx: &mut TestAppContext) {
     assert_eq!(focus(&screen, cx), before);
     own(&knight, &["72.002"]);
     mark(&knight, &changed, "cloak");
-    screen.wait_until(cx, "the mark", |s, cx| s.mentions(cx, "Done"));
+    screen.wait_until(cx, "the mark", |s, cx| {
+        s.desk.read_with(cx, |desk, _| {
+            let open = desk.state.open.as_ref().unwrap();
+            open.loaded.as_ref().unwrap().stored.project.areas[0]
+                .steps
+                .iter()
+                .all(|s| s.done)
+        })
+    });
     assert_eq!(focus(&screen, cx), before);
 
     screen.press(cx, FIND);
@@ -421,9 +429,6 @@ fn steps_notes_and_questions(cx: &mut TestAppContext) {
     let knight = knight();
     let screen = open(cx, &knight, &knight.save());
     screen.settle(cx);
-    let is_done = || saved(&knight).project.areas[0].steps.iter().all(|s| s.done);
-    use_it(&screen, cx, "done-all", "space");
-    assert!(is_done());
     use_it(&screen, cx, "write-note", "enter");
     screen.input(cx, "Thin layers");
     use_it(&screen, cx, "save-area-note", "enter");
@@ -434,13 +439,12 @@ fn steps_notes_and_questions(cx: &mut TestAppContext) {
 
     use_it(&screen, cx, "edit-area", "enter");
     use_it(&screen, cx, "remove-area", "enter");
-    use_it(&screen, cx, "remove-anyway", "enter");
     screen.wait_for(cx, "cloak is removed.");
     screen.settle(cx);
     assert_eq!(saved(&knight).project.areas.len(), 3);
     screen.press(cx, UNDO);
     screen.settle(cx);
-    assert!(is_done());
+    assert_eq!(saved(&knight).project.areas.len(), 4);
 
     use_it(&screen, cx, "edit-project", "enter");
     use_it(&screen, cx, "later-cloak", "enter");

@@ -9,7 +9,7 @@ use gpui_kit::{
 use paint_core::{
     advice::Wanted,
     plan::{AreaPlan, PlanStep, Size, Step},
-    project::{ProjectArea, ShelfChange},
+    project::ShelfChange,
 };
 
 use super::{column, row, told, warning};
@@ -26,7 +26,7 @@ use crate::{
 };
 
 const WIDE: f32 = 1100.0;
-const NARROW: f32 = 700.0;
+pub(super) const NARROW: f32 = 700.0;
 const AREAS: f32 = 240.0;
 const RECIPES: f32 = 480.0;
 /// Height of the picture when it is above or below something.
@@ -36,25 +36,12 @@ fn area_id(index: usize) -> SharedString {
     format!("area-{index}").into()
 }
 
-fn done_id(step: Step) -> &'static str {
-    match step {
-        Step::Shadow => "done-shadow",
-        Step::Base => "done-base",
-        Step::Highlight => "done-highlight",
-    }
-}
-
 fn more_id(step: Step) -> &'static str {
     match step {
         Step::Shadow => "step-shadow",
         Step::Base => "step-base",
         Step::Highlight => "step-highlight",
     }
-}
-
-fn is_done(area: &ProjectArea) -> bool {
-    let mut steps = area.steps.iter();
-    steps.clone().any(|s| s.done) && steps.all(|s| s.done || s.optional)
 }
 
 impl Desk {
@@ -112,12 +99,8 @@ impl Desk {
         let areas = open.areas().iter().enumerate();
         let buttons = areas.map(|(index, area)| {
             let is_current = index == chosen;
-            let done = is_done(area).then(|| self.words.get("done"));
-            let label = match &done {
-                Some(done) => format!("{}. {done}", area.name()),
-                None => area.name().to_owned(),
-            };
-            look::control(area_id(index), label, cx)
+            let colour = self.plan_of(area.name()).and_then(AreaPlan::base_colour);
+            look::control(area_id(index), area.name().to_owned(), cx)
                 .aria_selected(is_current)
                 .when(is_current, |d| d.bg(grey(look::RAISED)))
                 .flex()
@@ -129,6 +112,7 @@ impl Desk {
                     let bar = if is_current { look::current_bar() } else { bar };
                     d.child(bar)
                 })
+                .child(look::spot(colour))
                 .child(
                     div()
                         .flex_1()
@@ -137,18 +121,19 @@ impl Desk {
                         .line_height(px(look::TITLE_TEXT + 6.0))
                         .child(area.name().to_owned()),
                 )
-                .children(done.map(|done| {
-                    let mark = div().flex_none().flex().items_center().gap_1();
-                    mark.child(look::icon(IconName::Check)).child(done)
-                }))
                 .on_click(cx.listener(move |desk, _, window, cx| {
                     desk.choose_area(index, window, cx);
                 }))
         });
         let buttons: Vec<_> = buttons.collect();
-        let add = look::icon_button("add-area", IconName::Plus, self.words.get("add-area"), cx)
+        let add = look::main_button("add-area", self.words.get("add-area"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.outline(None, window, cx)));
-        let list = div().flex().gap_1().p_2().children(buttons).child(add);
+        let list = div()
+            .flex()
+            .gap_1()
+            .p_2()
+            .child(row().pb_2().child(add))
+            .children(buttons);
         let list = if is_narrow {
             list.flex_wrap()
         } else {
@@ -208,7 +193,7 @@ impl Desk {
             space.flex().items_center().justify_center().child(content)
         };
         let shown = key.map(|key| self.pictures.get(&key));
-        let picture = match self.shown_grey().or(shown) {
+        let picture = match self.shown_drawn().or(shown) {
             None => middle(look::dim(self.words.get("no-picture")).into_any_element()),
             Some(Some(Shown::Ready(image))) => self.picture(open, image, cx),
             Some(Some(Shown::Failed(problem))) => {
@@ -254,17 +239,21 @@ impl Desk {
         Some(warning(told(self.file_told(problem))))
     }
 
-    /// Black and white, for the picture and for the planned colours.
+    /// Painted or not, in colour or in black and white.
     pub(super) fn shades(&self, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
         let open = self.state.open.as_ref();
         let has_areas = open.is_some_and(|o| !o.areas().is_empty());
-        let shades = [("grey-picture", Shade::Grey), ("grey-plan", Shade::Planned)];
-        let shades = shades
-            .into_iter()
-            .filter(|(_, s)| has_areas || *s == Shade::Grey);
+        let shades = [
+            ("painted-picture", Shade::Painted),
+            ("original-picture", Shade::Original),
+            ("grey-picture", Shade::Grey),
+            ("grey-plan", Shade::Planned),
+        ];
+        let shades = shades.into_iter();
+        let shades = shades.filter(|(_, s)| has_areas || *s != Shade::Planned);
         let buttons = shades.map(|(key, shade)| {
-            look::toggle(key, words.get(key), self.state.shade == shade, cx)
+            look::choice(key, words.get(key), self.state.shade == shade, cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.choose_shade(shade, cx)))
         });
         let buttons: Vec<_> = buttons.collect();
@@ -281,7 +270,7 @@ impl Desk {
             .w_full()
             .items_center()
             .gap_2()
-            .child(row().flex_wrap().justify_center().gap_2().children(buttons))
+            .child(look::named_choices(words.get("shade"), buttons).justify_center())
             .children(alike)
     }
 
@@ -425,16 +414,7 @@ impl Desk {
         let is_open = self.state.draft(&Text::AreaNote(area.name.clone()));
         let has_note = is_open.is_some() || area.note.is_some();
         let note = (!has_note).then(|| self.note_button("add-note", area, cx));
-        let all = (area.steps.len() > 1).then(|| {
-            let is_done = area.steps.iter().all(|s| s.done);
-            let key = if is_done { "all-done" } else { "mark-all" };
-            let name = area.name.clone();
-            look::toggle("done-all", self.words.get(key), is_done, cx)
-                .on_click(cx.listener(move |desk, _, _, cx| desk.mark(&name, None, !is_done, cx)))
-        });
-        let is_empty = note.is_none() && all.is_none();
-        let buttons = row().flex_wrap().gap_2().pt_3();
-        (!is_empty).then(|| buttons.children(all).children(note))
+        note.map(|note| row().pt_3().child(note))
     }
 
     /// Which steps the area does not have, and why. Nothing if the user chose its steps.
@@ -487,18 +467,13 @@ impl Desk {
     ) -> Div {
         let words = &self.words;
         let optional = step.optional.then(|| look::mark(words.get("optional")));
-        let (name, own, is_done) = (area.name.clone(), step.step, step.done);
-        let key = if is_done { "done" } else { "mark-done" };
-        let done = look::toggle(done_id(own), words.get(key), is_done, cx)
-            .on_click(cx.listener(move |desk, _, _, cx| desk.mark(&name, Some(own), !is_done, cx)));
         let title = row()
             .gap_3()
             .pb_2()
             .when(!is_only, |d| {
                 d.child(look::big(words.step(step.step)).flex_1())
             })
-            .children(optional)
-            .child(done);
+            .children(optional);
 
         let changes = &loaded.view.shelf_changes;
         let own = changes
@@ -511,8 +486,7 @@ impl Desk {
         let changes =
             own.map(|(_, change)| look::text(words.shelf_change(change, is_used(change))));
         let alternatives = step.result.alternatives.len();
-        let alternatives = (alternatives > 0 || !step.done)
-            .then(|| look::dim(words.count("alternatives", alternatives)));
+        let alternatives = look::dim(words.count("alternatives", alternatives));
 
         column()
             .gap_3()
@@ -520,7 +494,7 @@ impl Desk {
             .child(title)
             .child(self.how(&area.name, step, is_only, cx))
             .children(changes)
-            .children(alternatives)
+            .child(alternatives)
     }
 
     /// The colour of a step, and what it is painted with. The colour leads to other ones.

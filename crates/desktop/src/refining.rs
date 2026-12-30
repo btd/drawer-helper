@@ -216,13 +216,13 @@ impl Desk {
     /// This paint is at the opened place, or gives its colour to the area or step, or is
     /// mixed in.
     pub fn take(&mut self, paint: PaintId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.place == Place::Outline {
+        if self.state.place == Place::Outline && self.state.mixing().is_none() {
             return self.take_area_paint(paint, window, cx);
         }
         if self.state.place == Place::Step {
             return self.take_step_paint(&paint, cx);
         }
-        if self.state.place == Place::Mixing {
+        if matches!(self.state.place, Place::Mixing | Place::Outline) {
             return self.more_of(&paint, window, cx);
         }
         if self.state.place == Place::Colour {

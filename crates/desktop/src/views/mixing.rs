@@ -158,7 +158,7 @@ impl Desk {
         self.words.with(key, [("paint", paint.as_str().into())])
     }
 
-    fn mix_parts(
+    pub(super) fn mix_parts(
         &self,
         mixing: &Mixing,
         mix: Option<&Mix>,

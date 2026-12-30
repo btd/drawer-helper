@@ -21,10 +21,11 @@ use crate::{
     photo::Picture,
     plan::{
         AreaPlan, Labelled, Outlined, PaintPlan, PictureKind, Pictures, PlanArea, PlanPicture,
-        PlanStep, PlanWarning, RecipeFrom, Size, Source, Step, check_label, same_name, steps_alike,
-        used_paints,
+        PlanStep, PlanWarning, RecipeFrom, Size, Source, Step, Tones, check_label, same_name,
+        steps_alike, used_paints,
     },
     projects::OpenedPicture,
+    reference::Outline,
     shelf::{key, no_match},
     solver::{MAX_DROPS, MAX_PAINTS, Verdict},
 };
@@ -33,6 +34,14 @@ const VERSION: u64 = 1;
 pub const LONGEST_NAME: usize = 80;
 /// A recipe whose predicted colour moved at least this far looks different. Provisional.
 pub const MOVED_LIMIT: f64 = 2.0;
+
+/// An area as it is painted in a picture.
+#[derive(Clone, Copy, Debug)]
+pub struct Coat<'a> {
+    pub area: &'a str,
+    pub tones: Tones,
+    pub outlines: &'a [Outline],
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1275,6 +1284,27 @@ impl Project {
             }
         }
         wants
+    }
+
+    /// The areas in this picture with their planned colours, the later ones on top, and the names of
+    /// those whose colour is not known.
+    pub fn coats(&self, plans: &[AreaPlan], label: &str) -> (Vec<Coat<'_>>, Vec<String>) {
+        let here = self.areas_in(label);
+        let mut coats = Vec::new();
+        let mut unknown = Vec::new();
+        for area in self.areas.iter().filter(|a| here.contains(&a.input.name)) {
+            let name = &area.input.name;
+            let plan = plans.iter().find(|p| p.name == *name);
+            match plan.and_then(AreaPlan::tones) {
+                Some(tones) => coats.push(Coat {
+                    area: name,
+                    tones,
+                    outlines: &area.input.outlines,
+                }),
+                None => unknown.push(name.clone()),
+            }
+        }
+        (coats, unknown)
     }
 
     /// The project with today's shelf. `pictures` has the opened copies.

@@ -353,8 +353,6 @@ fn a_done_step_records_what_was_used(cx: &mut TestAppContext) {
     mark(&knight, &stored, "cloak");
     let screen = open(cx, &knight, &saved(&knight));
     screen.reach_and_press(cx, "step-base");
-    screen.sees_not(cx, &["Another colour"]);
-    assert!(screen.mentions(cx, "This step is done, so its colour stays."));
     start_with(cx, &screen, FIRST);
     screen.reach_and_press(cx, "use-mix");
     screen.settle(cx);

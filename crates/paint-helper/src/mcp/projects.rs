@@ -159,6 +159,10 @@ pub struct PictureViewInput {
     project: String,
     /// Label of the picture.
     picture: String,
+    /// Show the areas in it with their planned colours, as if painted, with light and shadow kept. Everything else is
+    /// grey like primer.
+    #[serde(default)]
+    painted: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -266,14 +270,14 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Look at a picture of a project by its label.",
+        description = "Look at a picture of a project by its label. With painted, its areas have their planned colours, so that the user sees the whole scheme on the miniature. Show it after a plan is saved or changed.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn project_picture(
         &self,
         Parameters(input): Parameters<PictureViewInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run_project(move |_, projects| picture(projects, &input))
+        self.run_project(move |shelf, projects| picture(shelf, projects, &input))
             .await
     }
 
@@ -622,21 +626,39 @@ fn changed(view: &View, revision: &str, did: &[Did]) -> (String, Value) {
     (text::updated(view, revision, &lines, &not_owned), data)
 }
 
-fn picture(projects: &ProjectStore, input: &PictureViewInput) -> Result<Answer, String> {
+fn picture(
+    shelf: &ShelfStore,
+    projects: &ProjectStore,
+    input: &PictureViewInput,
+) -> Result<Answer, String> {
     let stored = projects.find(&input.project).map_err(|e| e.to_string())?;
-    let own = stored.project.find_picture(&input.picture)?;
+    let project = &stored.project;
+    let own = project.find_picture(&input.picture)?;
     let picture = stored.open_picture(own)?;
-    let jpeg = render::view_picture(&picture).map_err(|e| e.to_string())?;
     let name = text::picture_name(&own.label, own.kind);
+    let mut text = format!("{}: {name}, added {}", project.name, own.added);
+    let mut data = json!({
+        "project": project.name,
+        "label": own.label,
+        "kind": own.kind,
+        "added": own.added,
+    });
+    let jpeg = if input.painted {
+        let paints = shelf.paints().map_err(|e| e.to_string())?;
+        let view = project.view(&KubelkaMunk, &Shelf::new(&paints), &[]);
+        let (coats, unknown) = project.coats(&view.plan.areas, &own.label);
+        text += &text::painted(coats.len(), &unknown);
+        data["painted"] = json!(coats.iter().map(|c| &c.area).collect::<Vec<_>>());
+        data["colour_not_known"] = json!(unknown);
+        let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
+        render::painted_view(&picture, &coats)
+    } else {
+        render::view_picture(&picture)
+    };
     Ok(Answer {
-        text: format!("{}: {name}, added {}", stored.project.name, own.added),
-        data: json!({
-            "project": stored.project.name,
-            "label": own.label,
-            "kind": own.kind,
-            "added": own.added,
-        }),
-        images: vec![(jpeg, JPEG)],
+        text,
+        data,
+        images: vec![(jpeg.map_err(|e| e.to_string())?, JPEG)],
     })
 }
 

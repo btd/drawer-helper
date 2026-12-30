@@ -280,6 +280,23 @@ fn kind_name(kind: PictureKind) -> &'static str {
     }
 }
 
+/// What is painted in a picture, after its name.
+pub fn painted(count: usize, unknown: &[String]) -> String {
+    let mut text = match count {
+        0 => ", with nothing to paint in it: no area here has a colour".to_owned(),
+        1 => ", with 1 area in its planned colours".to_owned(),
+        _ => format!(", with {count} areas in their planned colours"),
+    };
+    text += ". Screen colours are approximate.";
+    if !unknown.is_empty() {
+        text += &format!(
+            " Not painted, because the colour is not known: {}.",
+            unknown.join(", ")
+        );
+    }
+    text
+}
+
 /// For example `day 1 (progress photo)`.
 pub fn picture_name(label: &str, kind: PictureKind) -> String {
     format!("{} ({})", label.trim(), kind_name(kind))

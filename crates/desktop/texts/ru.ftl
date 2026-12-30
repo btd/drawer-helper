@@ -9,7 +9,6 @@ screen-colours = Цвета на экране приблизительны. Ре
 close = Закрыть
 
 # Проекты
-steps-done = Готово шагов: { $done } из { $total }
 finished = Закончен
 project-picture = Изображение проекта { $project }
 no-projects = Проектов пока нет
@@ -31,7 +30,9 @@ create-project = Создать проект
 creating = Проект создаётся…
 
 # Обводка участка
-add-area = Добавить участок
+add-area = Покрасить участок
+area-name = Участок
+area-name-field = Название, если нужно
 new-area = Новый участок
 outline-how = Проведите кистью по части, которую хотите покрасить.
 take-away-how = Проведите кистью по тому, что сюда не относится.
@@ -49,17 +50,27 @@ canvas-point = { $picture }. Нажмите на цвет или двигайт�
 no-picture-yet = В этом проекте нет изображений. Добавьте одно или выберите краску для цвета.
 nothing-outlined = Пока ничего не обведено. Проведите кистью по нужной части или задайте цвет.
 area-colour = Цвет
-colour-outlined = Он берётся из обведённой части.
-colour-from-picture = Указать на изображении
-colour-from-paint = Выбрать краску
-colour-from-outline = Взять из обведённой части
+colour-outlined = Он берётся с изображения. Можно выбрать другой.
+colour-from-picture = С изображения
+colour-from-paint = Одна из моих красок
+colour-from-mix = Своя смесь
+used-colours = Уже используемые цвета
+colour-of = Цвет участка { $area }
+recolour = Изменить
+recolour-all = { $count ->
+    [one] Все участки этого цвета ({ $count })
+    [few] Все участки этого цвета ({ $count })
+   *[many] Все участки этого цвета ({ $count })
+}
+recolour-one = Только этот участок
+colour-from-outline = Как на изображении
 colour-not-read = Здесь цвет прочитать нельзя. Выберите другое место.
 point-title = Укажите цвет
 point-how = Нажмите на нужный цвет. Можно добавить и другое изображение, где он есть.
 empty-shelf-recipes = Ваша полка пуста, поэтому рецептов пока нет.
-show-recipes = Показать рецепты
+show-recipes = Сохранить и показать рецепт
 working-out = Подбираем рецепты…
-edit-area = Изменить участок
+edit-area = Изменить цвет или форму
 surface = Поверхность
 flat = Гладкая
 textured = С фактурой
@@ -68,7 +79,6 @@ colours-auto = Автоматически
 colours-one = Один
 colours-three = Тень, основа, свет
 remove-area = Удалить участок
-remove-area-asks = Готово в участке { $area }: { $steps }. Если удалить участок, это тоже пропадёт.
 keep-it = Оставить
 
 # Проект
@@ -78,10 +88,6 @@ picture = { $picture }
 step-shadow = Тень
 step-base = Основа
 step-highlight = Свет
-done = Готово
-mark-done = Отметить готовым
-mark-all = Отметить всё готовым
-all-done = Всё готово
 add-note = Добавить заметку
 change-note = Изменить заметку
 note-title = Заметка
@@ -123,9 +129,9 @@ picture-failed = Это изображение нельзя показать.
 
 # После изменения полки
 shelf-changed = Ваша полка изменилась. { $count ->
-    [one] Изменился бы { $count } шаг, который ещё не готов.
-    [few] Изменились бы { $count } шага, которые ещё не готовы.
-   *[many] Изменились бы { $count } шагов, которые ещё не готовы.
+    [one] Изменился бы { $count } рецепт.
+    [few] Изменились бы { $count } рецепта.
+   *[many] Изменились бы { $count } рецептов.
 }
 area-step = { $area } – { $step }
 before = До
@@ -155,8 +161,7 @@ in-use = Используется
 recipe-use = Использовать { $paints }
 recipe-used = Используется: { $paints }
 another-colour = Другой цвет
-step-is-done = Этот шаг готов, поэтому его цвет остаётся. Но можно сохранить, чем вы красили.
-only-whole-area = { $paint } не смешивается, поэтому подходит только для участка целиком. Выберите её в «Изменить участок».
+only-whole-area = { $paint } не смешивается, поэтому подходит только для участка целиком. Выберите её в «Изменить цвет или форму».
 no-paint-colour = Цвет краски { $paint } неизвестен. Выберите другую краску.
 
 # Своя смесь
@@ -199,11 +204,7 @@ mark-finished = Отметить как завершённый
 is-finished = Завершён
 finished-how = Завершённый проект стоит в конце списка, и его красок нет в списке покупок.
 delete-project = Удалить проект
-delete-asks = Если удалить { $project }, пропадут рецепты и заметки, а с ними { $done ->
-    [one] { $done } готовый шаг
-    [few] { $done } готовых шага
-   *[other] { $done } готовых шагов
-} и { $pictures ->
+delete-asks = Если удалить { $project }, пропадут рецепты и заметки, а с ними { $pictures ->
     [one] { $pictures } изображение
     [few] { $pictures } изображения
    *[other] { $pictures } изображений
@@ -213,6 +214,9 @@ project-deleted = Проект { $project } удалён.
 files-left = Эти файлы созданы не этим приложением, поэтому они остались: { $files }
 
 # Чёрно-белое
+shade = Вид
+painted-picture = В красках
+original-picture = Оригинал
 grey-picture = Чёрно-белое
 grey-plan = План в чёрно-белом
 areas-alike = В чёрно-белом трудно различить: { $areas }.
@@ -237,7 +241,7 @@ did-finished = Проект закончен.
 did-reopened = Проект снова открыт.
 did-area-added = Участок { $name } добавлен.
 did-area-removed = Участок { $name } удалён.
-did-area-changed = Участок { $name } изменён. Готовые шаги и другие участки сохранили свои рецепты.
+did-area-changed = Участок { $name } изменён.
 did-area-renamed = Участок { $former } теперь называется { $name }.
 did-order = Порядок участков изменён.
 
@@ -572,9 +576,7 @@ all-hidden = Все детали скрыты. Покажите хотя бы о
 shows-model = Из 3D-модели: { $side }
 shows-model-without = Из 3D-модели: { $side }, без { $parts }
 only-model-pictures = В этом проекте есть только снимки 3D-модели, а на них нет цветов. Добавьте изображение, где виден цвет, или выберите краску.
-choose-a-colour = Выберите цвет для этой части
-from-other-picture = На другом изображении
-from-a-paint = Краска
+choose-a-colour = Выберите цвет и нанесите его кистью.
 model-no-colour = На снимке 3D-модели нет цветов. Выберите цвет на другом изображении или краску.
 model-folder = Не удаётся открыть папку { $folder }. Выберите, где модель находится сейчас.
 model-no-stl = В папке { $folder } нет файлов STL. Выберите другую папку.

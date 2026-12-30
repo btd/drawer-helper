@@ -53,6 +53,8 @@ const DROPS: f32 = 64.0;
 const TEXT_FIELD: f32 = 120.0;
 pub const SAMPLE_BIG: f32 = 120.0;
 pub const SAMPLE_SMALL: f32 = 80.0;
+/// Of a colour that is used already, among several.
+pub const SAMPLE_USED: f32 = 44.0;
 /// Width of the ring that shows the keyboard focus.
 const RING: f32 = 3.0;
 
@@ -429,7 +431,7 @@ pub fn sample(words: &Words, colour: Option<Lab>, side: f32) -> Stateful<Div> {
     };
     let number = TEXTS.replace(TEXTS.get() + 1);
     let fill = match &hex {
-        Some(hex) => u32::from_str_radix(&hex[1..], 16).expect("always #RRGGBB"),
+        Some(hex) => number_of(hex),
         None => EDGE_LIGHT,
     };
     let inside = div()
@@ -459,6 +461,10 @@ pub fn sample(words: &Words, colour: Option<Lab>, side: f32) -> Stateful<Div> {
         .child(square)
 }
 
+fn number_of(hex: &str) -> u32 {
+    u32::from_str_radix(&hex[1..], 16).expect("always #RRGGBB")
+}
+
 fn cross() -> impl IntoElement {
     let paint = |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
         let mut line = PathBuilder::stroke(px(3.0));
@@ -469,6 +475,19 @@ fn cross() -> impl IntoElement {
         }
     };
     canvas(|_, _, _| (), paint).size_full()
+}
+
+/// A small square in a colour, beside a name.
+pub fn spot(colour: Option<Lab>) -> Div {
+    div()
+        .flex_none()
+        .size(px(22.0))
+        .rounded(px(4.0))
+        .border_1()
+        .border_color(grey(FRAME))
+        .when_some(colour, |d, colour| {
+            d.bg(rgb(number_of(&screen_hex(colour))))
+        })
 }
 
 /// A mark such as "Not owned": a text in a frame, so it does not depend on colour.

@@ -70,19 +70,16 @@ fn a_single_step_has_no_name(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = save_areas(&knight, "One", json!([colour("cloak", "#2F6F73")]));
     let screen = open(cx, &knight, &stored);
-    screen.sees_not(cx, &["Base", "Shadow", "Highlight", "Done", "Optional"]);
+    screen.sees_not(cx, &["Base", "Shadow", "Highlight", "Optional"]);
 }
 
 #[gpui_kit::test]
-fn marks_done_and_optional_steps(cx: &mut TestAppContext) {
+fn marks_optional_steps_only(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = mark(&knight, &knight.save(), "cloak");
     change(&knight, &stored, |p| p.areas[1].steps[0].optional = true);
     let screen = open(cx, &knight, &stored);
-    let labels = screen.labels(cx);
-    let done = labels.iter().filter(|l| *l == "Done").count();
-    assert_eq!(done, stored.project.areas[0].steps.len());
-    assert!(labels.iter().any(|l| l == "cloak. Done"));
+    assert!(!screen.mentions(cx, "Done"), "the mini shows it");
     screen.click(cx, "area-1");
     screen.sees(cx, &["Optional"]);
 }
@@ -223,9 +220,7 @@ fn arrows_move_through_the_areas(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = knight.save();
     let screen = open(cx, &knight, &stored);
-    for _ in ["back", "shopping-list", "edit-project", "shelf", "area-0"] {
-        screen.press(cx, "tab");
-    }
+    screen.reach(cx, "area-0");
     assert_eq!(screen.find(cx, "area-0").focused(), Some(true));
     screen.press(cx, "down");
     screen.press(cx, "down");

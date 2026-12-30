@@ -243,7 +243,7 @@ fn a_grey_render_gets_its_colours_from_paints(cx: &mut TestAppContext) {
     screen.brush(cx, [0.1, 0.2], [0.3, 0.8]);
     screen.click(cx, "colour-from-paint");
     // The paints of the user are there to choose from.
-    screen.sees(cx, &["Choose a paint"]);
+    screen.sees(cx, &["One of your paints"]);
     assert!(screen.labels(cx).iter().any(|l| l.contains("72.021")));
     screen.input(cx, "72.021");
     screen.press(cx, "enter");
@@ -383,10 +383,7 @@ fn what_is_wrong_is_told_where_it_is_wrong(cx: &mut TestAppContext) {
     screen.click(cx, "save-area");
     screen.sees(
         cx,
-        &[
-            "Give it a name.",
-            "Nothing is outlined yet. Brush over the part, or give it a colour.",
-        ],
+        &["Nothing is outlined yet. Brush over the part, or give it a colour."],
     );
     screen.choose_files(cx, "add-picture", &[front]);
     screen.sees(cx, &["This picture is there already. It is called front."]);

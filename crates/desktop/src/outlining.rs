@@ -9,18 +9,21 @@ use gpui_kit::{Context, Focusable as _, PathPromptOptions, Window};
 use paint_core::{
     edit::{Did, ProjectEdit},
     message::PictureProblem,
-    plan::{PictureInput, PictureKind},
+    mix::Mix,
+    plan::{PictureInput, PictureKind, RecipeFrom, Step},
     project::ProjectPicture,
     projects::Stored,
 };
 
 use crate::{
     Desk, Shown,
+    choosing::ADD_TO_MIX,
     drawing::{CORNER, Press},
     look, on_screen,
     state::{
-        Choosing, ColourProblem, Create, FileProblem, NameProblem, OutlineProblem, Outlining,
-        Place, Ready, RefineProblem, StepProblem, TakeProblem, Tool, label_of,
+        AreaColour, Around, Choosing, ColourProblem, Create, FileProblem, Mixing, NameProblem,
+        OutlineProblem, Outlining, Part, Place, Ready, RefineProblem, StepProblem, TakeProblem,
+        Tool, Unfit, label_of, parts_of,
     },
     work::{Ask, Change, Outcome, PaintId, PictureSize, Preview, ProjectChange, Sketch},
 };
@@ -333,7 +336,7 @@ impl Desk {
         let id = if let Some(step) = &self.state.step {
             match step.choosing.as_ref()? {
                 Choosing::Point(id) => id,
-                Choosing::Paint => return None,
+                Choosing::Paint | Choosing::Mix => return None,
             }
         } else {
             let own = self.state.outlining()?;
@@ -494,17 +497,102 @@ impl Desk {
         };
         own.problem = None;
         own.choosing = choosing;
-        if own.choosing == Some(Choosing::Paint) {
-            self.naming
-                .update(cx, |input, cx| input.set_value("", window, cx));
-            self.naming.focus_handle(cx).focus(window, cx);
-        } else {
-            self.view.reset();
-            self.focus_pointing(window, cx);
+        own.mixing = None;
+        match own.choosing {
+            Some(Choosing::Paint) => self.ask_paint(window, cx),
+            Some(Choosing::Mix) => {
+                let mixing = self.start_of_mix();
+                let is_choosing = mixing.is_choosing;
+                if let Some(own) = self.state.outlining_mut() {
+                    own.mixing = Some(mixing);
+                }
+                if is_choosing {
+                    self.ask_paint(window, cx);
+                } else {
+                    look::focus_of(&ADD_TO_MIX.into(), cx).focus(window, cx);
+                }
+            }
+            Some(Choosing::Point(_)) | None => {
+                self.view.reset();
+                self.focus_pointing(window, cx);
+            }
         }
         self.outline_panel.set_offset(Default::default());
         self.ask_pictures();
         cx.notify();
+    }
+
+    /// An own mix starts from what the area is painted with now.
+    fn start_of_mix(&self) -> Mixing {
+        let Some(own) = self.state.outlining() else {
+            return Mixing::new(Vec::new());
+        };
+        let of_area = |area: &str| {
+            let base = self
+                .plan_of(area)?
+                .steps
+                .iter()
+                .find(|s| s.step == Step::Base)?;
+            Some(Mixing::from(&base.result))
+        };
+        let mixing = match &own.colour {
+            AreaColour::Mix(parts, _) => Some(Mixing::new(parts.clone())),
+            AreaColour::Same(area) => of_area(area),
+            AreaColour::Paint(paint) => {
+                let known = self.state.paint(paint);
+                let is_fit = known.is_some_and(|p| Unfit::of(p).is_none());
+                let part = Part {
+                    paint: paint.clone(),
+                    drops: 1,
+                };
+                is_fit.then(|| Mixing::new(vec![part]))
+            }
+            AreaColour::Saved => own.opened.as_ref().and_then(|o| of_area(o.area.name())),
+            AreaColour::Outlined | AreaColour::Point(_) => None,
+        };
+        mixing.unwrap_or_else(|| Mixing::new(Vec::new()))
+    }
+
+    /// The colour of the mix that is put together for the area.
+    pub(crate) fn area_mix(&self, own: &Outlining) -> Option<Mix> {
+        let Some(Ok(paints)) = &self.state.shelf.paints else {
+            return None;
+        };
+        own.mixing.as_ref()?.result(paints, None)
+    }
+
+    pub(crate) fn take_area_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let own = self.state.outlining();
+        let predicted = own.and_then(|o| self.area_mix(o)).map(|m| m.predicted);
+        let own = self.state.outlining_mut();
+        if own.is_some_and(|o| o.take_mix(predicted)) {
+            self.colour_taken(window, cx);
+        }
+    }
+
+    /// The picture shows the new colour, and the user can go on with the brush.
+    fn colour_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.outline_panel.set_offset(Default::default());
+        look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+        self.ask_pictures();
+        cx.notify();
+    }
+
+    /// The same colour as another area.
+    pub fn take_colour_of(&mut self, area: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(own) = self.state.outlining_mut() {
+            own.take_same(area);
+            self.colour_taken(window, cx);
+        }
+    }
+
+    /// Whether other areas with the same colour keep it when this one gets another.
+    pub fn recolour_only_here(&mut self, is_only_here: bool, cx: &mut Context<Self>) {
+        if let Some(own) = self.state.outlining_mut() {
+            own.is_only_here = is_only_here;
+            self.ask_pictures();
+            cx.notify();
+        }
     }
 
     fn point_at(&mut self, at: [f64; 2], window: &mut Window, cx: &mut Context<Self>) {
@@ -530,24 +618,52 @@ impl Desk {
         let is_mixable = self.state.paint(&paint).is_none_or(|p| p.mixable);
         if let Some(own) = self.state.outlining_mut() {
             own.take_paint(paint, is_mixable);
-            look::focus_of(&CANVAS.into(), cx).focus(window, cx);
-            cx.notify();
+            self.colour_taken(window, cx);
         }
     }
 
     pub(crate) fn take_outlined_colour(&mut self, cx: &mut Context<Self>) {
         if let Some(own) = self.state.outlining_mut() {
             own.take_outlined();
+            self.ask_pictures();
             cx.notify();
         }
     }
 
     // Saving and leaving
 
+    fn around(&self) -> Around {
+        let Some(own) = self.state.outlining() else {
+            return Around::default();
+        };
+        let paint_name = |paint| self.state.paint(paint).map(|p| p.name.clone());
+        let (name, recipes) = match &own.colour {
+            AreaColour::Paint(paint) => (paint_name(paint), Vec::new()),
+            AreaColour::Mix(parts, _) => (None, vec![(Step::Base, parts.clone())]),
+            AreaColour::Same(area) => {
+                let steps = self.plan_of(area).into_iter().flat_map(|p| &p.steps);
+                let chosen = steps.filter(|s| s.recipe_from != RecipeFrom::Tool);
+                let recipes = chosen.filter_map(|s| {
+                    let recipe = s.result.recommended.as_ref()?;
+                    Some((s.step, parts_of(recipe)))
+                });
+                (Some(area.clone()), recipes.collect())
+            }
+            _ => (None, Vec::new()),
+        };
+        let area = own.opened.as_ref().map(|o| o.area.name());
+        Around {
+            name: name.unwrap_or_else(|| self.words.get("area-name")),
+            recipes,
+            alike: area.map(|a| self.state.alike(a)).unwrap_or_default(),
+        }
+    }
+
     /// Saves the area, as soon as its last mark is worked out.
     pub fn save_area(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
         let Some(stored) = self.stored() else { return };
+        let around = self.around();
         let Some(own) = self.state.outlining_mut() else {
             return;
         };
@@ -555,7 +671,7 @@ impl Desk {
         if own.wants_save {
             return;
         }
-        match own.ready(&stored) {
+        match own.ready(&stored, &around) {
             Ready::No => {
                 if own.name_problem.is_some() {
                     self.area_name.focus_handle(cx).focus(window, cx);
@@ -588,8 +704,9 @@ impl Desk {
     /// Escape: closes the choice of a colour, or leads back.
     pub(crate) fn leave_outline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let own = self.state.outlining();
-        if own.is_some_and(|o| o.asks_removal) {
-            self.keep_area(window, cx);
+        let mixing = own.and_then(|o| o.mixing.as_ref());
+        if mixing.is_some_and(|m| m.is_choosing && !m.parts.is_empty()) {
+            self.keep_mix(window, cx);
         } else if own.is_some_and(|o| o.choosing.is_some()) {
             self.choose_colour(None, window, cx);
         } else if let Some(back) = self.state.back() {

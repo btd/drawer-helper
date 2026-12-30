@@ -1,4 +1,4 @@
-//! Looking after a project: its pictures, whether it is finished, deleting it, black and white.
+//! Looking after a project: its pictures, whether it is finished, deleting it, how it is shown.
 
 use std::sync::Arc;
 
@@ -7,14 +7,15 @@ use image::RgbImage;
 use paint_core::{
     edit::{Did, PictureChange, ProjectEdit},
     message::PictureProblem,
-    plan::PictureKind,
+    plan::{AreaPlan, PictureKind, Tones},
     project::ProjectPicture,
+    reference::Outline,
 };
 
 use crate::{
     Desk, Shown, look, on_screen,
-    state::{Place, Shade, Text},
-    work::{Ask, Change, GreyKey, ProjectChange, Touched},
+    state::{AreaColour, Choosing, Outlining, Place, Shade, Text},
+    work::{Ask, Change, DrawnKey, ProjectChange, Touched},
 };
 
 pub(crate) const DELETE: &str = "delete-project";
@@ -198,90 +199,152 @@ impl Desk {
         cx.notify();
     }
 
-    // Black and white
+    // How the picture is shown
 
-    /// Shows the picture in this way, or in colour if it is shown so already.
     pub fn choose_shade(&mut self, shade: Shade, cx: &mut Context<Self>) {
-        self.state.shade = if self.state.shade == shade {
-            Shade::Colour
-        } else {
-            shade
-        };
+        self.state.shade = shade;
         self.ask_pictures();
         cx.notify();
     }
 
-    /// The picture to show in black and white.
-    fn grey_picture(&self) -> Option<&ProjectPicture> {
-        if self.state.shade == Shade::Colour {
-            return None;
-        }
+    /// The picture that may be shown in another way than it is.
+    fn drawn_picture(&self) -> Option<&ProjectPicture> {
         match self.state.place {
             Place::Project => self.state.open.as_ref()?.picture(),
             // Colours are pointed at in a picture that shows them.
-            Place::Outline if self.state.outlining()?.choosing.is_none() => self.outline_picture(),
+            Place::Outline => {
+                let own = self.state.outlining()?;
+                self.outline_picture().filter(|_| !own.is_pointing())
+            }
             _ => None,
         }
     }
 
-    pub(crate) fn grey_key(&self) -> Option<GreyKey> {
-        let picture = self.grey_picture()?;
-        let loaded = self.state.open.as_ref()?.loaded.as_ref()?;
-        let mut planned = Vec::new();
-        if self.state.shade == Shade::Planned {
-            let plans = &loaded.view.plan.areas;
-            for area in &loaded.stored.project.areas {
-                let is_here = area.input.picture.as_ref() == Some(&picture.label);
-                let plan = plans.iter().find(|a| a.name == area.name());
-                if let Some(colour) = plan.and_then(|p| p.base_colour()).filter(|_| is_here) {
-                    planned.push((colour, area.input.outlines.clone()));
-                }
+    pub(crate) fn plans(&self) -> &[AreaPlan] {
+        let loaded = self.state.open.as_ref().and_then(|o| o.loaded.as_ref());
+        loaded.map_or(&[], |l| l.view.plan.areas.as_slice())
+    }
+
+    pub(crate) fn plan_of(&self, area: &str) -> Option<&AreaPlan> {
+        self.plans().iter().find(|p| p.name == area)
+    }
+
+    /// What the part that is being painted looks like. `None` as long as it has no colour.
+    pub(crate) fn own_tones(&self, own: &Outlining) -> Option<Tones> {
+        let area = own.opened.as_ref().map(|o| o.area.name());
+        let saved = || self.plan_of(area?)?.tones();
+        if own.choosing == Some(Choosing::Mix)
+            && let Some(mix) = self.area_mix(own)
+        {
+            return Some(Tones::plain(mix.predicted));
+        }
+        match &own.colour {
+            AreaColour::Outlined if own.is_recoloured() => None,
+            AreaColour::Saved | AreaColour::Outlined => saved(),
+            AreaColour::Point(point) => point.colour.map(Tones::plain),
+            AreaColour::Paint(paint) => self.state.paint(paint)?.lab().map(Tones::plain),
+            AreaColour::Same(area) => self.plan_of(area)?.tones(),
+            AreaColour::Mix(_, colour) => Some(Tones::plain(*colour)),
+        }
+    }
+
+    /// The areas in a picture with their colours, also while one of them is being painted.
+    fn coats(&self, picture: &ProjectPicture) -> Vec<(Tones, Vec<Outline>)> {
+        let Some(stored) = self.stored() else {
+            return Vec::new();
+        };
+        let (saved, _) = stored.project.coats(self.plans(), &picture.label);
+        let own = self.state.outlining();
+        let Some(own) = own.filter(|_| self.state.place == Place::Outline) else {
+            let coats = saved.into_iter().map(|c| (c.tones, c.outlines.to_vec()));
+            return coats.collect();
+        };
+        let tones = self.own_tones(own);
+        let is_new = own.is_recoloured() || own.choosing == Some(Choosing::Mix);
+        let area = own.opened.as_ref().map(|o| o.area.name());
+        let alike = area.filter(|_| is_new && !own.is_only_here);
+        let alike = alike.map(|a| self.state.alike(a)).unwrap_or_default();
+        let mut coats = Vec::new();
+        let mut own_outlines = own.outlines_in(&picture.id).cloned();
+        for coat in saved {
+            if Some(coat.area) != area {
+                let is_alike = alike.iter().any(|a| a == coat.area);
+                let new = tones.filter(|_| is_alike);
+                coats.push((new.unwrap_or(coat.tones), coat.outlines.to_vec()));
+            } else if let Some(tones) = tones {
+                let now = own_outlines.take();
+                coats.push((tones, now.unwrap_or_else(|| coat.outlines.to_vec())));
+            } else {
+                own_outlines = None;
             }
         }
-        Some(GreyKey {
+        let own = tones.zip(own_outlines.filter(|o| !o.is_empty()));
+        coats.extend(own);
+        coats
+    }
+
+    /// The colours on the shown picture, and where they are. The later ones are on top.
+    pub fn painted(&self) -> Vec<(Tones, Vec<Outline>)> {
+        self.drawn_key().map(|key| key.coats).unwrap_or_default()
+    }
+
+    pub(crate) fn drawn_key(&self) -> Option<DrawnKey> {
+        let picture = self.drawn_picture()?;
+        let coats = match self.state.shade {
+            Shade::Original => return None,
+            Shade::Grey => Vec::new(),
+            Shade::Painted | Shade::Planned => self.coats(picture),
+        };
+        let is_grey = self.state.shade != Shade::Painted;
+        (is_grey || !coats.is_empty()).then(|| DrawnKey {
             picture: picture.id.clone(),
-            planned,
+            is_grey,
+            coats,
         })
     }
 
-    pub(crate) fn ask_grey(&mut self) {
-        let Some(key) = self.grey_key() else { return };
-        if self.grey_asked.as_ref() == Some(&key) {
+    pub(crate) fn ask_drawn(&mut self) {
+        let Some(key) = self.drawn_key() else { return };
+        if self.drawn_asked.as_ref() == Some(&key) {
             return;
         }
-        if let (Some(stored), Some(picture)) = (self.stored(), self.grey_picture()) {
-            self.work.ask_grey(&stored, picture, key.clone());
-            self.grey_asked = Some(key);
+        if let (Some(stored), Some(picture)) = (self.stored(), self.drawn_picture()) {
+            self.work.ask_drawn(&stored, picture, key.clone());
+            self.drawn_asked = Some(key);
         }
     }
 
-    pub(crate) fn grey_drawn(
+    pub(crate) fn picture_drawn(
         &mut self,
-        key: GreyKey,
+        key: DrawnKey,
         picture: Result<RgbImage, PictureProblem>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.grey_asked.as_ref() != Some(&key) {
+        if self.drawn_asked.as_ref() != Some(&key) {
             return;
         }
         let shown = match picture {
             Ok(picture) => Shown::Ready(Arc::new(on_screen(&picture))),
             Err(problem) => Shown::Failed(problem),
         };
-        if let Some((_, Shown::Ready(old))) = self.grey.replace((key, shown)) {
+        if let Some((_, Shown::Ready(old))) = self.drawn.replace((key, shown)) {
             cx.drop_image(old, Some(window));
         }
     }
 
-    /// What is shown in place of the picture in colour. `Some(None)` while it is drawn.
-    pub(crate) fn shown_grey(&self) -> Option<Option<&Shown>> {
-        let key = self.grey_key()?;
-        let own = self.grey.as_ref().filter(|(drawn, _)| *drawn == key);
-        Some(own.map(|(_, shown)| shown))
+    /// What is shown in place of the picture as it is. `Some(None)` while its black and white copy is
+    /// drawn for the first time. Until a new stroke is drawn, the one before stays.
+    pub(crate) fn shown_drawn(&self) -> Option<Option<&Shown>> {
+        let key = self.drawn_key()?;
+        let is_same = |old: &DrawnKey| old.picture == key.picture && old.is_grey == key.is_grey;
+        let own = self.drawn.as_ref().filter(|(old, _)| is_same(old));
+        let shown = own.map(|(_, shown)| shown);
+        (key.is_grey || shown.is_some()).then_some(shown)
     }
 
-    pub(crate) fn is_drawing_grey(&self) -> bool {
-        matches!(self.shown_grey(), Some(None))
+    pub(crate) fn is_drawing(&self) -> bool {
+        let key = self.drawn_key();
+        key.is_some_and(|key| self.drawn.as_ref().is_none_or(|(drawn, _)| *drawn != key))
     }
 }

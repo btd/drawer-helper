@@ -16,6 +16,9 @@
 - Q: How is an area outlined in a picture of a model? → A: With the same brush as in other pictures, but it follows the grooves and edges of the shape instead of
   colours. Parts are only for showing and hiding.
 
+> **Changed by feature 008**: the app shows the colours on the miniature and no longer shows or marks what is done. Where this
+> document says otherwise, [feature 008](../008-paint-in-the-app/spec.md) applies.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Turn a model and take a picture of it (Priority: P1)

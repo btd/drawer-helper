@@ -4,15 +4,16 @@ use common::{cell, paints_with, tile};
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
     catalogue::ResolvedPaint,
-    colour::{Colour, Lab, screen_hex},
+    colour::{Colour, Lab, delta_e, screen_hex},
     measure::Measurement,
     mixer::KubelkaMunk,
     photo::Picture,
-    plan::{PaintPlan, plan},
+    plan::{PaintPlan, Tones, plan},
     point::{Point, PointPicture},
     render::{
         area_outlines_svg, area_picture, check_picture, colour_sheet_svg, comparison_svg,
-        grey_copy, outlines_svg, overview_svg, plan_svg, point_picture, points_svg, to_png,
+        grey_copy, outlines_svg, overview_svg, painted, plan_svg, point_picture, points_svg,
+        to_png,
     },
 };
 
@@ -564,4 +565,92 @@ fn a_grey_copy_shows_the_lightness_of_the_planned_colours() {
         assert!((at(x).l - l).abs() < 0.5, "{x}: {:?}", at(x));
         assert!(at(x).a.abs() < 0.1 && at(x).b.abs() < 0.1);
     }
+}
+
+fn everything() -> Vec<Vec<Vec<f64>>> {
+    vec![
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+            .map(|c| c.to_vec())
+            .to_vec(),
+    ]
+}
+
+#[test]
+fn a_painted_area_has_the_planned_colours_with_its_light_and_shadow() {
+    let ramp = image::RgbImage::from_fn(200, 10, |x, _| image::Rgb([(30 + x) as u8; 3]));
+    let tones = Tones {
+        shadow: Some(hex("#200808")),
+        base: hex("#A02020"),
+        highlight: Some(hex("#F09070")),
+    };
+    let area = everything();
+    let copy = painted(&ramp, &[(tones, &area)]);
+    let at = |x: u32| common::lab(copy.get_pixel(x, 5).0);
+    let near = |x: u32, wanted: Lab| {
+        let off = delta_e(at(x), wanted);
+        assert!(off < 1.5, "{x}: {off}");
+    };
+    near(0, tones.shadow.unwrap());
+    near(100, tones.base);
+    near(199, tones.highlight.unwrap());
+    for x in 1..200 {
+        assert!(at(x).l + 0.6 >= at(x - 1).l, "lighter to the right: {x}");
+    }
+}
+
+#[test]
+fn one_colour_keeps_the_shape_and_a_flat_area_stays_flat() {
+    let area = everything();
+    let blue = Tones::plain(hex("#2040A0"));
+    let ramp = image::RgbImage::from_fn(200, 10, |x, _| image::Rgb([(30 + x) as u8; 3]));
+    let copy = painted(&ramp, &[(blue, &area)]);
+    let at = |x: u32| common::lab(copy.get_pixel(x, 5).0);
+    assert!(at(0).l + 10.0 < at(100).l && at(100).l + 5.0 < at(199).l);
+
+    let flat = image::RgbImage::from_fn(20, 20, |x, y| image::Rgb([128 + ((x + y) % 2) as u8; 3]));
+    let copy = painted(&flat, &[(blue, &area)]);
+    for pixel in copy.pixels() {
+        assert!(delta_e(common::lab(pixel.0), blue.base) < 1.0, "{pixel:?}");
+    }
+
+    let black = painted(&ramp, &[(Tones::plain(hex("#101010")), &area)]);
+    assert!(
+        common::lab(black.get_pixel(199, 5).0).l < 15.0,
+        "black stays black"
+    );
+
+    let white = painted(&ramp, &[(Tones::plain(hex("#FFFFFF")), &area)]);
+    let at = |x: u32| common::lab(white.get_pixel(x, 5).0).l;
+    assert!(at(100) + 5.0 < at(195), "white shows its shape");
+    assert!(at(195) > 98.0);
+}
+
+#[test]
+fn only_the_areas_are_painted_and_the_later_one_lies_on_top() {
+    let picture = image::RgbImage::from_pixel(100, 10, image::Rgb([128; 3]));
+    let part = |x0: f64, x1: f64| {
+        let corners = [[x0, 0.0], [x1, 0.0], [x1, 1.0], [x0, 1.0]];
+        vec![corners.map(|c| c.to_vec()).to_vec()]
+    };
+    let (left, middle) = (part(0.0, 0.5), part(0.4, 0.7));
+    let (red, green) = (Tones::plain(hex("#A02020")), Tones::plain(hex("#208020")));
+    let copy = painted(&picture, &[(red, &left), (green, &middle)]);
+    let near = |x: u32, wanted: Lab| {
+        assert!(
+            delta_e(common::lab(copy.get_pixel(x, 5).0), wanted) < 1.0,
+            "{x}"
+        );
+    };
+    near(10, red.base);
+    near(45, green.base);
+    near(65, green.base);
+    assert_eq!(copy.get_pixel(90, 5).0, [128; 3]);
+    assert_eq!(painted(&picture, &[(red, &[])]), picture);
+    // What has no paint yet is grey, like primer.
+    let render = image::RgbImage::from_pixel(100, 10, image::Rgb([180, 40, 30]));
+    let copy = painted(&render, &[(green, &middle)]);
+    assert_eq!(
+        copy.get_pixel(90, 5),
+        grey_copy(&render, &[]).get_pixel(90, 5)
+    );
 }

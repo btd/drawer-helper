@@ -18,7 +18,7 @@ fn without_projects_it_says_how_to_start(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn lists_projects_with_progress_and_finished_ones_last(cx: &mut TestAppContext) {
+fn lists_projects_and_finished_ones_last(cx: &mut TestAppContext) {
     let knight = knight();
     let done = knight.save_simple("Dragon");
     mark(&knight, &done, "cloak");
@@ -31,11 +31,10 @@ fn lists_projects_with_progress_and_finished_ones_last(cx: &mut TestAppContext) 
     let screen = start(cx, &data(&knight));
     screen.wait_for(cx, "Picture of Knight");
     screen.wait_for(cx, "Picture of Dragon");
-    let progress = knight.store.find("Knight").unwrap().project.progress();
     let labels = screen.labels(cx);
     let at = |text: String| labels.iter().position(|l| *l == text).expect(&text);
-    let state = format!("{} of {} steps done", progress.done, progress.total);
-    assert!(at(format!("Knight. {state}")) < at("Dragon. Finished".into()));
+    assert!(at("Knight".into()) < at("Dragon. Finished".into()));
+    assert!(!screen.mentions(cx, "done"), "the mini shows it");
 }
 
 #[gpui_kit::test]

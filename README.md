@@ -54,13 +54,15 @@ cargo build --release -p paint-helper --target x86_64-pc-windows-gnu
 
 `paint-helper` opens it. On Windows and macOS, a double-click does the same.
 
-- **New project**: a name and one or more pictures. Then brush over a part, or click it, and give it a name. Its recipes
-  appear at once, from dark to light. If the picture is a grey render, point at the colour in another picture, or choose a
-  paint.
+- **New project**: a name and one or more pictures. Then paint in them.
+- **Paint an area**: choose a colour, which is one of your paints, an own mix or a point in a picture, and brush it on. The part
+  takes the colour at once and keeps its light and shadow. Unpainted parts are grey like primer. Without a colour, the area
+  takes the one in the picture. A name is optional. Saving shows the recipes, from dark to light.
+- **Change a colour**: all areas that have it change together, or only this one. "Original" shows the picture as it is.
 - **From a 3D model**: choose the folder with the STL files, turn the model, hide parts that are in the way, and take
   pictures of it. In these pictures the brush follows grooves and edges. The model has no colours, so give each area a paint
   or a colour from another picture. The files of the model are only read, and the pictures stay without them.
-- **Projects**: choose one, then an area in the list or on the picture. Mark steps as done, write notes, change areas. To
+- **Projects**: choose one, then an area in the list or on the picture. Write notes, change areas. To
   change a recipe, press the colour of a step: take another recipe, or put drops together yourself and see the
   result before you mix.
 - **Undo** takes back the last change of a project. Nothing needs saving. Only deleting a project cannot be taken back.
@@ -117,6 +119,7 @@ The colours include the light in the picture. The plan stays in the conversation
   steps that are not done.
 - "I used 2 drops of 72.015 instead" records your own recipe. Notes work the same way.
 - "What would 3 drops of 72.015 and 1 of white give?" shows the colour, and saves nothing.
+- "Show me the scheme on the mini" shows the picture with all planned colours.
 - "Use the red at this place of that picture for the cloak" takes a colour from any picture.
 - "Take that back" undoes the last change.
 - Add photos of your model or of your progress at any time. They do not change the plan.

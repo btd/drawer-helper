@@ -35,8 +35,8 @@ use paint_core::{
 use paint_desktop::{
     memory::Remember,
     state::{
-        AreaColour, Draft as TextDraft, Mixing, Outlining, PaintForm, Part as MixPart, Ready,
-        State, Text, Tool, colour_at, colour_change, colour_of, offer_change, parts_of,
+        AreaColour, Around, Draft as TextDraft, Mixing, Outlining, PaintForm, Part as MixPart,
+        Ready, State, Text, Tool, colour_at, colour_change, colour_of, offer_change, parts_of,
         recipe_change,
     },
     work::{
@@ -169,7 +169,7 @@ impl App {
     }
 
     fn save_area(&self, own: &mut Outlining, now: &Arc<Stored>) -> Loaded {
-        let Ready::Save(change) = own.ready(now) else {
+        let Ready::Save(change) = own.ready(now, &Around::default()) else {
             panic!("{own:?}");
         };
         self.change(*change)
@@ -629,17 +629,17 @@ async fn correcting_a_project_is_the_same() {
     };
     for number in 1..=10 {
         let (change, tool, input) = match number {
-            1 => {
+            2 => {
                 let steps = json!([{ "area": "armour", "step": "shadow" }]);
                 let input = json!({ "done": steps });
                 (marks(&now, &input), "project_update", input)
             }
-            2 => {
+            1 => {
                 let mut own = opened(&app, number, &now, "armour");
                 own.surface = Some(Surface::Textured);
                 own.steps = Some(Step::ALL.to_vec());
                 own.take_paint(id("72.021"), true);
-                let Ready::Save(change) = own.ready(&now) else {
+                let Ready::Save(change) = own.ready(&now, &Around::default()) else {
                     panic!("{own:?}");
                 };
                 let input = json!({ "areas": [{
@@ -651,7 +651,7 @@ async fn correcting_a_project_is_the_same() {
             3 => {
                 let mut own = opened(&app, number, &now, "armour");
                 own.name = "plate".into();
-                let Ready::Save(change) = own.ready(&now) else {
+                let Ready::Save(change) = own.ready(&now, &Around::default()) else {
                     panic!("{own:?}");
                 };
                 let renamed = json!([{ "name": "armour", "new_name": "plate" }]);
@@ -688,7 +688,7 @@ async fn correcting_a_project_is_the_same() {
                 (marks(&now, &input), "project_update", input)
             }
             _ => {
-                let change = opened(&app, number, &now, "plate").removal(true).unwrap();
+                let change = opened(&app, number, &now, "plate").removal().unwrap();
                 let input = json!({ "remove_areas": ["plate"], "lose_done": true });
                 (change, "project_replan", input)
             }
@@ -746,7 +746,7 @@ async fn correcting_an_outline_and_removing_the_last_area_are_the_same() {
     app.saved_the_same_as(&session);
 
     let now = loaded.stored;
-    let change = opened(&app, 2, &now, "cloak").removal(false).unwrap();
+    let change = opened(&app, 2, &now, "cloak").removal().unwrap();
     let loaded = app.change(change);
     let input = json!({
         "project": "Knight", "revision": theirs.data["revision"], "remove_areas": ["cloak"],
@@ -828,7 +828,7 @@ async fn a_colour_for_an_area_of_a_model_is_the_same() {
         app.sketch(&mut own, ask);
         own.name = name.into();
         assert!(own.needs_colour(&now.project.pictures));
-        assert!(matches!(own.ready(&now), Ready::No));
+        assert!(matches!(own.ready(&now, &Around::default()), Ready::No));
         let mut area = json!({
             "name": name, "picture": "front", "places": { "on": [[[0.5, 0.54]]] },
         });

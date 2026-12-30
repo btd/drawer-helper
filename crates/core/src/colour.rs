@@ -138,10 +138,16 @@ pub fn delta_e(a: Lab, b: Lab) -> f64 {
     a.difference(b)
 }
 
+/// The nearest colour a screen can show.
+pub(crate) fn screen_rgb(lab: Lab) -> [u8; 3] {
+    let rgb: Srgb<u8> = Srgb::<f64>::from_linear(LinSrgb::from_color(lab)).into_format();
+    [rgb.red, rgb.green, rgb.blue]
+}
+
 /// The nearest colour a screen can show, as `#RRGGBB`.
 pub fn screen_hex(lab: Lab) -> String {
-    let rgb: Srgb<u8> = Srgb::<f64>::from_linear(LinSrgb::from_color(lab)).into_format();
-    format!("#{:02X}{:02X}{:02X}", rgb.red, rgb.green, rgb.blue)
+    let [r, g, b] = screen_rgb(lab);
+    format!("#{r:02X}{g:02X}{b:02X}")
 }
 
 /// Linear sRGB without limiting it to what a screen can show.

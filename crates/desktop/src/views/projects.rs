@@ -59,18 +59,16 @@ impl Desk {
 
     fn project_card(&self, stored: &Stored, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let project = &stored.project;
-        let progress = project.progress();
         let state = if project.areas.is_empty() {
-            self.words.get("no-areas")
-        } else if project.finished {
-            self.words.get("finished")
+            Some(self.words.get("no-areas"))
         } else {
-            let done = progress.done.into();
-            let args = [("done", done), ("total", progress.total.into())];
-            self.words.with("steps-done", args)
+            project.finished.then(|| self.words.get("finished"))
         };
         let folder = stored.folder();
-        let label = format!("{}. {state}", project.name);
+        let label = match &state {
+            Some(state) => format!("{}. {state}", project.name),
+            None => project.name.clone(),
+        };
         let first = project.pictures.first();
         let key = first.map(|p| (p.id.clone(), PictureSize::Small));
         let picture = match key.and_then(|key| self.pictures.get(&key)) {
@@ -113,7 +111,7 @@ impl Desk {
                             .flex_1()
                             .gap_1()
                             .child(look::title(project.name.clone()))
-                            .child(look::dim(state)),
+                            .children(state.map(look::dim)),
                     ),
             )
             .on_click(cx.listener(move |desk, _, window, cx| {

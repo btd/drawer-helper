@@ -9,7 +9,6 @@ screen-colours = Colours on a screen are estimates. A dry swatch decides.
 close = Close
 
 # Projects
-steps-done = { $done } of { $total } steps done
 finished = Finished
 project-picture = Picture of { $project }
 no-projects = No projects yet
@@ -31,7 +30,9 @@ create-project = Create project
 creating = Creating the project…
 
 # Outlining an area
-add-area = Add area
+add-area = Paint an area
+area-name = Area
+area-name-field = Name, if you like
 new-area = New area
 outline-how = Brush over the part you want to paint.
 take-away-how = Brush over what does not belong to it.
@@ -49,17 +50,26 @@ canvas-point = { $picture }. Click a colour, or move the cross with the arrow ke
 no-picture-yet = This project has no picture. Add one, or choose a paint for the colour.
 nothing-outlined = Nothing is outlined yet. Brush over the part, or give it a colour.
 area-colour = Colour
-colour-outlined = It comes from the outlined part.
-colour-from-picture = Point at it in a picture
-colour-from-paint = Choose a paint
-colour-from-outline = Take it from the outlined part
+colour-outlined = It comes from the picture. You can choose another one.
+colour-from-picture = From a picture
+colour-from-paint = One of your paints
+colour-from-mix = Own mix
+used-colours = Colours you use already
+colour-of = Colour of { $area }
+recolour = Change
+recolour-all = { $count ->
+    [one] All areas with this colour ({ $count })
+   *[other] All areas with this colour ({ $count })
+}
+recolour-one = Only this area
+colour-from-outline = As in the picture
 colour-not-read = The colour cannot be read at this place. Choose another one.
 point-title = Point at the colour
 point-how = Click the colour you want. You can also add a picture that shows it.
 empty-shelf-recipes = Your shelf is empty, so there are no recipes yet.
-show-recipes = Show recipes
+show-recipes = Save and show recipe
 working-out = Working out the recipes…
-edit-area = Edit area
+edit-area = Change colour or shape
 surface = Surface
 flat = Flat
 textured = Textured
@@ -68,7 +78,6 @@ colours-auto = Automatic
 colours-one = One
 colours-three = Shadow, base, highlight
 remove-area = Remove area
-remove-area-asks = Done in { $area }: { $steps }. If you remove the area, this is lost too.
 keep-it = Keep it
 
 # A project
@@ -78,10 +87,6 @@ picture = { $picture }
 step-shadow = Shadow
 step-base = Base
 step-highlight = Highlight
-done = Done
-mark-done = Mark as done
-mark-all = Mark all as done
-all-done = All done
 add-note = Add note
 change-note = Change note
 note-title = Note
@@ -121,8 +126,8 @@ picture-failed = This picture cannot be shown.
 
 # After a change of the shelf
 shelf-changed = Your shelf has changed. { $count ->
-    [one] { $count } step that is not done would change.
-   *[other] { $count } steps that are not done would change.
+    [one] { $count } recipe would change.
+   *[other] { $count } recipes would change.
 }
 area-step = { $area } – { $step }
 before = Before
@@ -152,8 +157,7 @@ in-use = In use
 recipe-use = Use { $paints }
 recipe-used = In use: { $paints }
 another-colour = Another colour
-step-is-done = This step is done, so its colour stays. You can still save what you used.
-only-whole-area = { $paint } cannot be mixed, so it can only be used for a whole area. Choose it under “Edit area”.
+only-whole-area = { $paint } cannot be mixed, so it can only be used for a whole area. Choose it under “Change colour or shape”.
 no-paint-colour = The colour of { $paint } is not known. Choose another paint.
 
 # An own mix
@@ -196,10 +200,7 @@ mark-finished = Mark as finished
 is-finished = Finished
 finished-how = A finished project is listed last, and its paints are not on the shopping list.
 delete-project = Delete project
-delete-asks = If you delete { $project }, its recipes and notes are lost, with { $done ->
-    [one] { $done } done step
-   *[other] { $done } done steps
-} and { $pictures ->
+delete-asks = If you delete { $project }, its recipes and notes are lost, with { $pictures ->
     [one] { $pictures } picture
    *[other] { $pictures } pictures
 }. This cannot be taken back. The files that the pictures came from stay.
@@ -208,6 +209,9 @@ project-deleted = { $project } is deleted.
 files-left = These files are not from this app, so they are still there: { $files }
 
 # Black and white
+shade = View
+painted-picture = Painted
+original-picture = Original
 grey-picture = Black and white
 grey-plan = Plan in black and white
 areas-alike = Hard to tell apart in black and white: { $areas }.
@@ -232,7 +236,7 @@ did-finished = The project is finished.
 did-reopened = The project is open again.
 did-area-added = { $name } is added.
 did-area-removed = { $name } is removed.
-did-area-changed = { $name } is changed. Done steps and other areas keep their recipes.
+did-area-changed = { $name } is changed.
 did-area-renamed = { $former } is called { $name } now.
 did-order = The areas have another order.
 
@@ -563,9 +567,7 @@ all-hidden = All parts are hidden. Show at least one.
 shows-model = From a 3D model: { $side }
 shows-model-without = From a 3D model: { $side }, without { $parts }
 only-model-pictures = The pictures in this project are of a 3D model, which has no colours. Add a picture that shows the colour, or choose a paint.
-choose-a-colour = Choose a colour for it
-from-other-picture = From another picture
-from-a-paint = A paint
+choose-a-colour = Choose a colour, then brush it on.
 model-no-colour = A picture of a 3D model has no colours. Choose the colour from another picture or a paint.
 model-folder = The folder { $folder } cannot be opened. Choose where the model is now.
 model-no-stl = There are no STL files in { $folder }. Choose another folder.

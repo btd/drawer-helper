@@ -17,6 +17,9 @@
 - Q: How is a colour mixed by hand? → A: Drops are added and taken away one by one, with the resulting colour next to the wanted one.
 - Q: Does the app now say what to paint next? → A: No. As in feature 005, it shows what is done and what is not.
 
+> **Changed by feature 008**: the app shows the colours on the miniature and no longer shows or marks what is done. Where this
+> document says otherwise, [feature 008](../008-paint-in-the-app/spec.md) applies.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Start a project from a picture (Priority: P1)

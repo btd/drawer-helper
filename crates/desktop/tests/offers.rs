@@ -52,7 +52,10 @@ fn each_step_is_shown_before_and_after_and_updated(cx: &mut TestAppContext) {
     let screen = without_two(cx, &knight);
     let steps = offered(&screen, cx);
     assert!(steps.len() > 1, "{steps:?}");
-    assert!(screen.mentions(cx, &format!("{CHANGED} {} steps", steps.len())));
+    assert!(screen.mentions(
+        cx,
+        &format!("{CHANGED} {} recipes would change", steps.len())
+    ));
     let count = |cx: &mut TestAppContext, text: &str| {
         let labels = screen.labels(cx);
         labels.iter().filter(|l| *l == text).count()
@@ -129,22 +132,15 @@ fn done_steps_are_left_alone(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_step_can_be_marked_while_the_shelf_is_compared(cx: &mut TestAppContext) {
+fn the_agent_can_mark_a_step_while_the_shelf_is_compared(cx: &mut TestAppContext) {
     let knight = knight();
     knight.save();
     let screen = without_two(cx, &knight);
     let steps = offered(&screen, cx);
     let own = |s: &String| s.starts_with("cloak");
     assert!(steps.iter().any(own), "{steps:?}");
-    screen
-        .desk
-        .update(cx, |desk, cx| desk.mark("cloak", None, true, cx));
-    // The project is saved, but not compared again yet.
-    screen.wait_until(cx, "marking", |s, cx| {
-        s.desk.read_with(cx, |desk, _| !desk.state.is_saving())
-    });
-    assert!(saved(&knight).project.areas[0].steps.iter().all(|s| s.done));
-    assert!(!offered(&screen, cx).iter().any(own));
+    mark(&knight, &saved(&knight), "cloak");
+    screen.wait_until(cx, "marking", |s, cx| !offered(s, cx).iter().any(own));
     screen.settle(cx);
     let left: Vec<_> = steps.iter().filter(|s| !own(s)).cloned().collect();
     assert_eq!(offered(&screen, cx), left);

@@ -79,7 +79,7 @@ impl Desk {
     fn fits(&self, paint: &ResolvedPaint) -> bool {
         match self.state.place {
             Place::Step | Place::Colour => colour_of(paint).is_ok(),
-            Place::Mixing => {
+            Place::Mixing | Place::Outline if self.state.mixing().is_some() => {
                 let is_new = self.state.mixing().is_none_or(|m| !m.has(paint));
                 is_new && Unfit::of(paint).is_none()
             }

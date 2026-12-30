@@ -317,14 +317,13 @@ fn main() {
             camera.save(&shot, &name("project"));
             camera.update(&shot, |desk, window, cx| desk.choose_area(1, window, cx));
             camera.save(&shot, &name("project-other-area"));
+            paint(&mut camera, &shot, name);
             if let Some(marked) = &marked {
-                for (area, what) in [(0, "steps-done"), (1, "steps-optional")] {
-                    camera.update(&shot, |desk, window, cx| {
-                        desk.open_project(marked, window, cx);
-                        desk.choose_area(area, window, cx);
-                    });
-                    camera.save(&shot, &name(what));
-                }
+                camera.update(&shot, |desk, window, cx| {
+                    desk.open_project(marked, window, cx);
+                    desk.choose_area(1, window, cx);
+                });
+                camera.save(&shot, &name("steps-optional"));
                 camera.update(&shot, |desk, window, cx| {
                     desk.open_project(&folder, window, cx)
                 });
@@ -433,6 +432,34 @@ fn first_project(camera: &mut Camera, shot: &Shot) -> String {
         let list = desk.read(cx).state.list.as_ref().unwrap();
         list.as_ref().unwrap().projects[0].folder()
     })
+}
+
+/// Changes the colour of the chosen area, without saving it.
+fn paint(camera: &mut Camera, shot: &Shot, name: impl Fn(&str) -> String) {
+    camera.update(shot, |desk, window, cx| {
+        let open = desk.state.open.as_ref().unwrap();
+        let area = open.areas()[open.chosen()].name().to_owned();
+        desk.outline(Some(&area), window, cx);
+    });
+    camera.settle(shot);
+    camera.save(shot, &name("paint"));
+    camera.update(shot, |desk, window, cx| {
+        let vendor = "Vallejo".into();
+        let code = "72.021".into();
+        desk.take(PaintId { vendor, code }, window, cx);
+    });
+    camera.settle(shot);
+    camera.save(shot, &name("paint-new-colour"));
+    camera.update(shot, |desk, window, cx| {
+        desk.choose_colour(Some(Choosing::Mix), window, cx);
+    });
+    camera.settle(shot);
+    camera.save(shot, &name("paint-mix"));
+    camera.update(shot, |desk, window, cx| {
+        desk.choose_colour(None, window, cx);
+        desk.go_back(window, cx);
+    });
+    camera.settle(shot);
 }
 
 /// Starts a project, and outlines its first areas.
@@ -564,7 +591,6 @@ fn correct(camera: &mut Camera, language: &str, width: f32) {
     });
     camera.settle(&shot);
     camera.update(&shot, |desk, window, cx| {
-        desk.mark("cloak", Some(Step::Shadow), true, cx);
         desk.write_note("cloak", window, cx);
     });
     camera.settle(&shot);
@@ -574,14 +600,13 @@ fn correct(camera: &mut Camera, language: &str, width: f32) {
     });
     camera.settle(&shot);
     camera.save(&shot, &name("edit-area"));
-    camera.update(&shot, |desk, window, cx| {
-        desk.remove_area(false, window, cx);
-    });
-    camera.save(&shot, &name("edit-area-question"));
-    camera.update(&shot, Desk::keep_area);
-    camera.save(&shot, &name("edit-area-end"));
     camera.update(&shot, |desk, window, cx| desk.go_back(window, cx));
-    for (shade, what) in [(Shade::Grey, "grey-picture"), (Shade::Planned, "grey-plan")] {
+    for (shade, what) in [
+        (Shade::Painted, "painted-picture"),
+        (Shade::Original, "original-picture"),
+        (Shade::Grey, "grey-picture"),
+        (Shade::Planned, "grey-plan"),
+    ] {
         camera.update(&shot, |desk, _, cx| desk.choose_shade(shade, cx));
         camera.settle(&shot);
         camera.save(&shot, &name(what));

@@ -10,9 +10,10 @@ use paint_core::{
     catalogue::{
         Lookup, PaintRef, ProductType, ResolvedPaint, by_last_digits, look_up, search_with,
     },
+    colour::delta_e,
     edit::Did,
     message::{Missing, Problem},
-    plan::{PlanStep, Step},
+    plan::{AreaPlan, PlanStep, Step},
     project::{ProjectArea, ProjectPicture, StepAt},
     projects::{DataError, Deleted, Listing, Stored},
     shelf::{AddOutcome, Updated},
@@ -215,8 +216,11 @@ pub struct Open {
 /// How the picture of a project is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shade {
+    /// In grey like a primed miniature, with paint on the areas. As it is as long as nothing is
+    /// painted in it.
     #[default]
-    Colour,
+    Painted,
+    Original,
     /// In black and white.
     Grey,
     /// In black and white, with the planned colours in the areas.
@@ -436,6 +440,9 @@ fn changed_steps(before: &Loaded, after: &Loaded, area: &str) -> Vec<Step> {
     changed
 }
 
+/// Colours that differ less than this are one colour to the eye.
+pub const SAME_COLOUR: f64 = 0.5;
+
 impl State {
     /// Starts in the project that was opened last.
     pub fn new(last_project: Option<String>) -> Self {
@@ -497,14 +504,26 @@ impl State {
         self.any.as_ref().is_some_and(|a| a.mixing.is_some())
     }
 
+    /// The area whose colour is being mixed.
+    fn mixes_for_area(&self) -> Option<&Outlining> {
+        let own = self.outlining().filter(|_| self.place == Place::Outline);
+        own.filter(|o| o.choosing == Some(Choosing::Mix))
+    }
+
     /// The mix that is put together.
     pub fn mixing(&self) -> Option<&Mixing> {
+        if let Some(own) = self.mixes_for_area() {
+            return own.mixing.as_ref();
+        }
         let free = self.any.as_ref().and_then(|a| a.mixing.as_ref());
         free.or_else(|| self.step.as_ref()?.mixing.as_ref())
     }
 
     /// Not while it is being saved.
     pub fn mixing_mut(&mut self) -> Option<&mut Mixing> {
+        if self.mixes_for_area().is_some() {
+            return self.outlining_mut()?.mixing.as_mut();
+        }
         if self.is_free_mix() {
             return self.any.as_mut()?.mixing.as_mut();
         }
@@ -598,6 +617,23 @@ impl State {
         self.outlinings.get_mut(self.outlined.as_ref()?)
     }
 
+    /// Other areas of the open project with the same base colour as this one.
+    pub fn alike(&self, area: &str) -> Vec<String> {
+        let loaded = self.open.as_ref().and_then(|o| o.loaded.as_ref());
+        let plans = loaded.map(|l| l.view.plan.areas.as_slice());
+        let plans = plans.unwrap_or_default();
+        let own = plans.iter().find(|p| p.name == area);
+        let Some(own) = own.and_then(AreaPlan::base_colour) else {
+            return Vec::new();
+        };
+        let is_alike = |p: &&AreaPlan| {
+            let colour = p.base_colour().filter(|_| p.name != area);
+            colour.is_some_and(|c| delta_e(c, own) < SAME_COLOUR)
+        };
+        let alike = plans.iter().filter(is_alike);
+        alike.map(|p| p.name.clone()).collect()
+    }
+
     pub fn outlining_with(&mut self, id: u64) -> Option<&mut Outlining> {
         self.outlinings.values_mut().find(|o| o.id == id)
     }
@@ -675,7 +711,7 @@ impl State {
             own.refused(error.clone(), is_outdated);
             return (true, None);
         }
-        let (id, name) = (own.id, own.name.trim().to_owned());
+        let (id, name) = (own.id, own.name.clone());
         self.outlinings.remove(&key);
         if let Some(open) = self.open.as_mut().filter(|o| o.folder == key.0) {
             open.area = Some(name);

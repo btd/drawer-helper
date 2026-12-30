@@ -1,12 +1,7 @@
-//! What the user changes in a saved project: marks, notes, the order of areas.
+//! What the user changes in a saved project: notes, the order of areas.
 
 use gpui_kit::{Context, Focusable as _, Window};
-use paint_core::{
-    edit::ProjectEdit,
-    plan::Step,
-    project::{StepAt, StepRef},
-    replan::Replan,
-};
+use paint_core::replan::Replan;
 
 use crate::{
     Desk, look,
@@ -15,45 +10,6 @@ use crate::{
 };
 
 impl Desk {
-    /// Marks one step of an area, or all of them.
-    pub fn mark(&mut self, area: &str, step: Option<Step>, done: bool, cx: &mut Context<Self>) {
-        let Some(seen) = self.stored() else { return };
-        let mut areas = seen.project.areas.iter();
-        let Some(own) = areas.find(|a| a.name() == area) else {
-            return;
-        };
-        let steps = own.steps.iter().map(|s| s.step);
-        let touches = steps.filter(|s| step.is_none_or(|own| own == *s)).map(|s| {
-            Touched::Step(StepAt {
-                area: area.to_owned(),
-                step: s,
-            })
-        });
-        let touches = touches.collect();
-        let steps = vec![StepRef {
-            area: area.to_owned(),
-            step,
-        }];
-        let (done, not_done) = if done {
-            (steps, vec![])
-        } else {
-            (vec![], steps)
-        };
-        let edit = ProjectEdit {
-            done,
-            not_done,
-            ..Default::default()
-        };
-        self.change_project(
-            ProjectChange {
-                seen,
-                touches,
-                change: Change::Edit(Box::new(edit)),
-            },
-            cx,
-        );
-    }
-
     // Texts
 
     fn typed(&self, text: &Text, cx: &Context<Self>) -> String {
@@ -238,38 +194,22 @@ impl Desk {
 
     // Removing an area
 
-    /// Removes the area that is outlined. Asks first if something in it is done.
-    pub fn remove_area(&mut self, is_sure: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Removes the area that is outlined. This can be undone.
+    pub fn remove_area(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         let Some(stored) = self.stored() else { return };
         let Some(own) = self.state.outlining_mut() else {
             return;
         };
         own.refresh(&stored);
-        own.asks_removal = !is_sure && !own.done().is_empty();
-        if own.asks_removal {
-            self.outline_panel.set_offset(Default::default());
-            look::focus_of(&KEEP_AREA.into(), cx).focus(window, cx);
-        } else if own.saving.is_none()
-            && let Some(change) = own.removal(is_sure)
-        {
+        let change = own.removal().filter(|_| own.saving.is_none());
+        if let Some(change) = change {
             let number = self.change_project(change, cx);
             if let Some(own) = self.state.outlining_mut() {
                 own.saving = number;
             }
         }
     }
-
-    pub fn keep_area(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(own) = self.state.outlining_mut() {
-            own.asks_removal = false;
-            look::focus_of(&REMOVE_AREA.into(), cx).focus(window, cx);
-            look::follow_focus();
-            cx.notify();
-        }
-    }
 }
 
 pub(crate) const NOTE_BUTTON: &str = "write-note";
-pub(crate) const REMOVE_AREA: &str = "remove-area";
-pub(crate) const KEEP_AREA: &str = "keep-area";

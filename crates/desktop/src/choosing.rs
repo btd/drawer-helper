@@ -88,7 +88,7 @@ impl Desk {
         step.problem = None;
         step.choosing.clone_from(&choosing);
         match choosing {
-            Some(Choosing::Paint) => self.ask_paint(window, cx),
+            Some(Choosing::Paint | Choosing::Mix) => self.ask_paint(window, cx),
             Some(Choosing::Point(_)) => {
                 self.view.reset();
                 self.focus_pointing(window, cx);
@@ -204,6 +204,7 @@ impl Desk {
             look::focus_of(&plus_id(paint).into(), cx).focus(window, cx);
             look::follow_focus();
         }
+        self.ask_pictures();
         cx.notify();
     }
 
@@ -222,6 +223,7 @@ impl Desk {
             look::focus_of(&ADD_TO_MIX.into(), cx).focus(window, cx);
             look::follow_focus();
         }
+        self.ask_pictures();
         cx.notify();
     }
 
@@ -231,11 +233,15 @@ impl Desk {
             if mixing.is_choosing {
                 self.ask_paint(window, cx);
             }
+            self.ask_pictures();
             cx.notify();
         }
     }
 
     pub fn use_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.place == Place::Outline {
+            return self.take_area_mix(window, cx);
+        }
         if self.state.is_free_mix() {
             return;
         }

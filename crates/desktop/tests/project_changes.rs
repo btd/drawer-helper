@@ -25,13 +25,19 @@ fn place(screen: &Screen, cx: &TestAppContext) -> Place {
 }
 
 #[gpui_kit::test]
-fn a_step_marked_by_the_agent_appears(cx: &mut TestAppContext) {
+fn a_step_marked_by_the_agent_changes_nothing_on_screen(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = knight.save();
     let screen = open(cx, &knight, &stored);
     screen.click(cx, "area-1");
     mark(&knight, &stored, "armour");
-    soon(&screen, cx, "armour. Done");
+    screen.wait_until(cx, "the mark", |s, cx| {
+        s.desk.read_with(cx, |desk, _| {
+            let loaded = desk.state.open.as_ref().unwrap().loaded.as_ref();
+            let area = &loaded.unwrap().stored.project.areas[1];
+            area.steps.iter().all(|s| s.done)
+        })
+    });
     assert!(screen.is_current(cx, "area-1"));
     screen.sees_not(cx, &["was changed"]);
 }

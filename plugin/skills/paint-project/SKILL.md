@@ -21,6 +21,7 @@ Save only when the user asks for it or agrees. Send the same complete request as
 name. If the user chose an alternative or another recipe while planning, give it in `recipes`.
 
 - Compare the saved recipes in the result with the ones you showed. Name every difference; the shelf may have changed.
+- Show the scheme on the miniature, see below.
 - Then a few lines: the name, areas and steps, and what is still to buy.
 - If the name is taken, say how far that project is and ask: another name, or replace it. Replacing loses its notes,
   progress and added pictures. Use `replace` only after a yes, and `lose_done` only if the user agreed to lose the done
@@ -67,11 +68,21 @@ alternative: an alternative counts as the user's own choice, and later updates k
 
 Done steps always stay as they are.
 
+## Show the scheme on the miniature
+
+`project_picture` with `painted: true` shows all areas of a picture in their planned colours, over grey like primer. Many users
+cannot imagine a scheme from colour squares, so show it after a plan is saved and after each change of a colour. Take the picture
+in which the most areas are outlined. An area is painted only in the picture it is outlined in. Colours on a screen are estimates.
+
 ## Change the plan
 
 Use `project_replan` with only the areas that change, and in them only the fields that change. `null` removes a field.
 All other areas keep their recipes. The words of the user mean the same fields as in the plan-miniature skill, for example
-"the armour is flat" is `areas: [{ "name": "armour", "surface": "flat" }]`. Show the changed steps, before and after.
+"the armour is flat" is `areas: [{ "name": "armour", "surface": "flat" }]`. Show the changed steps, before and after, and the scheme if a colour changed.
+If several areas have the colour that changes, ask whether all of them change, and send them in one call.
+
+**A new colour for something that is done**: done steps keep their recipe, so the new colour would not reach them. If the user
+wants to paint them again, mark them as `not_done` first, then change the colour. The app does both at once.
 
 - **A new area**: a new name with its outlines, and `picture` if the project has several pictures.
 - **Take an area from another picture**: `picture` with new `outlines`; outlines belong to one picture. A new picture

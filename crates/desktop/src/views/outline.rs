@@ -3,19 +3,19 @@
 use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
 use paint_core::{
     advice::Wanted,
-    plan::{Step, Surface},
+    colour::{Lab, delta_e},
+    plan::{AreaPlan, Step, Surface},
     project::ProjectPicture,
 };
 
-use super::{beside, column, row, told, warning};
+use super::{beside, column, project::NARROW, row, told, warning};
 use crate::{
     ADD_PICTURE, CANVAS, Desk, Shown,
-    correcting::{KEEP_AREA, REMOVE_AREA},
     drawing::{Drawing, paint_corners, paint_mark, paint_outline},
     icons::IconName,
     look,
     outlining::Files,
-    state::{AreaColour, Choosing, OutlineProblem, Outlining, Tool},
+    state::{AreaColour, Choosing, OutlineProblem, Outlining, SAME_COLOUR, Tool},
     words::Told,
     work::PictureSize,
 };
@@ -25,16 +25,25 @@ impl Desk {
         let Some(own) = self.state.outlining() else {
             return div().into_any_element();
         };
+        // The picture needs the height of a narrow window.
+        let is_narrow = f32::from(window.viewport_size().width) < NARROW;
+        let shades = (!own.is_pointing()).then(|| self.shades(cx));
+        let (beside_picture, in_panel) = if is_narrow {
+            (None, shades.map(|s| s.px_4().pb_4()))
+        } else {
+            (shades, None)
+        };
         let picture = column()
             .gap_3()
             .p_4()
             .child(self.canvas(Some(own), window, cx))
             .child(self.canvas_pictures(cx))
-            .children(own.choosing.is_none().then(|| self.shades(cx)));
+            .children(beside_picture);
         let panel = match &own.choosing {
             None => self.outline_panel(own, window, cx),
             Some(choosing) => self.colour_panel(own, choosing, window, cx),
         };
+        let panel = panel.children(in_panel);
         let panel = look::scroller("outlining", &self.outline_panel, panel);
         beside(picture, panel, window).into_any_element()
     }
@@ -61,7 +70,7 @@ impl Desk {
             return middle(look::dim(words.get(text)).into_any_element());
         };
         let key = (picture.id.clone(), PictureSize::Large);
-        let image = match self.shown_grey().unwrap_or(self.pictures.get(&key)) {
+        let image = match self.shown_drawn().unwrap_or(self.pictures.get(&key)) {
             Some(Shown::Ready(image)) => image.clone(),
             Some(Shown::Failed(problem)) => {
                 let problem = told(words.picture_problem(problem));
@@ -69,7 +78,7 @@ impl Desk {
             }
             _ => return middle(look::dim(words.get("loading")).into_any_element()),
         };
-        let tool = own.filter(|o| o.choosing.is_none()).map(|o| o.tool);
+        let tool = own.filter(|o| !o.is_pointing()).map(|o| o.tool);
         let sheet = own.filter(|o| o.picture == picture.id);
         let sheet = sheet.and_then(Outlining::sheet);
         let outlines = sheet.map(|s| s.outlines.clone()).unwrap_or_default();
@@ -117,7 +126,7 @@ impl Desk {
         let open = self.state.open.as_ref();
         let pictures = open.map(|o| o.pictures()).unwrap_or_default();
         let own = self.state.outlining();
-        let is_outlining = own.is_some_and(|o| o.choosing.is_none());
+        let is_outlining = own.is_some_and(|o| !o.is_pointing());
         // A colour is not in a picture of a model.
         let offered = pictures.iter();
         let offered = offered.filter(|p| is_outlining || p.model.is_none());
@@ -174,14 +183,12 @@ impl Desk {
         let open = self.state.open.as_ref();
         let last = open.and_then(|open| self.last_change(open, cx));
         let panel = column().gap_5().p_4().children(last);
-        let panel = panel.child(look::title(title));
+        let title = look::title(title).flex_1();
         if own.saving.is_some() || own.wants_save {
-            return panel.child(look::text(words.get("working-out")));
+            let working = look::text(words.get("working-out"));
+            return panel.child(title).child(working);
         }
-        if own.asks_removal {
-            return panel.child(self.removal(own, cx));
-        }
-        let label = words.get("name");
+        let label = words.get("area-name-field");
         let field = look::field("area-name", label.clone(), &self.area_name, window, cx);
         let name = column()
             .gap_1()
@@ -189,55 +196,27 @@ impl Desk {
             .child(field)
             .children(own.name_problem.map(|p| self.name_problem(p)));
         let needs_colour = own.needs_colour(self.open_pictures());
-        let save = if needs_colour {
-            self.colour_needed(own, cx)
-        } else {
+        let save = (!needs_colour).then(|| {
             let save = words.get(if is_new { "show-recipes" } else { "save" });
-            let save = look::main_button("save-area", save, cx)
-                .on_click(cx.listener(|desk, _, window, cx| desk.save_area(window, cx)));
-            row().child(save)
-        };
+            look::main_button("save-area", save, cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.save_area(window, cx)))
+        });
+        let top = row().flex_wrap().gap_2().child(title).children(save);
         panel
+            .child(top)
+            .child(self.area_colour(own, cx))
             .child(self.tools(own, cx))
             .children(self.outline_problem(own))
             .child(name)
-            .children((!needs_colour).then(|| self.area_colour(own, cx)))
             .children((!is_new).then(|| self.surface(own, cx)))
             .children((!is_new && !self.is_special(own)).then(|| self.colours(own, cx)))
             .children(self.no_paints(cx))
-            .child(save)
             .children((!is_new).then(|| {
                 let remove =
-                    look::icon_button(REMOVE_AREA, IconName::Trash, words.get("remove-area"), cx)
-                        .on_click(
-                            cx.listener(|desk, _, window, cx| desk.remove_area(false, window, cx)),
-                        );
+                    look::icon_button("remove-area", IconName::Trash, words.get("remove-area"), cx)
+                        .on_click(cx.listener(|desk, _, _, cx| desk.remove_area(cx)));
                 row().pt_4().child(remove)
             }))
-    }
-
-    /// Asks before done steps are lost.
-    fn removal(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
-        let words = &self.words;
-        let area = own.opened.as_ref().map_or("", |o| o.area.name());
-        let steps = own.done().into_iter().map(|s| words.step(s));
-        let steps = words.list(&steps.collect::<Vec<_>>());
-        let args = [("area", area.into()), ("steps", steps.into())];
-        let remove = look::icon_button(
-            "remove-anyway",
-            IconName::Trash,
-            words.get("remove-place"),
-            cx,
-        )
-        .on_click(cx.listener(|desk, _, window, cx| desk.remove_area(true, window, cx)));
-        let keep = look::button(KEEP_AREA, words.get("keep-it"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.keep_area(window, cx)));
-        warning(
-            column()
-                .gap_3()
-                .child(look::text(words.with("remove-area-asks", args)))
-                .child(row().gap_2().child(remove).child(keep)),
-        )
     }
 
     fn surface(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
@@ -266,10 +245,8 @@ impl Desk {
             AreaColour::Paint(id) => self.state.paint(id).is_some_and(|p| !p.mixable),
             AreaColour::Saved => {
                 let area = own.opened.as_ref().map(|o| o.area.name());
-                let loaded = self.state.open.as_ref().and_then(|o| o.loaded.as_ref());
-                let mut areas = loaded.into_iter().flat_map(|l| &l.view.plan.areas);
-                let area = areas.find(|a| Some(a.name.as_str()) == area);
-                let mut steps = area.into_iter().flat_map(|a| &a.steps);
+                let plan = area.and_then(|a| self.plan_of(a));
+                let mut steps = plan.into_iter().flat_map(|a| &a.steps);
                 steps.any(|s| matches!(&s.result.target.wanted, Wanted::Paint(p) if !p.mixable))
             }
             _ => false,
@@ -358,91 +335,173 @@ impl Desk {
         open.map(|o| o.pictures()).unwrap_or_default()
     }
 
-    fn colour_buttons(
-        &self,
-        own: &Outlining,
-        [picture, paint]: [String; 2],
-        cx: &mut Context<Self>,
-    ) -> [AnyElement; 2] {
-        let shown = own.picture.clone();
-        let picture = look::icon_button("colour-from-picture", IconName::Pipette, picture, cx)
-            .on_click(cx.listener(move |desk, _, window, cx| {
-                let start = desk.colour_picture(Some(&shown)).unwrap_or_default();
-                desk.choose_colour(Some(Choosing::Point(start)), window, cx);
-            }));
-        let paint = look::icon_button("colour-from-paint", IconName::Palette, paint, cx).on_click(
-            cx.listener(|desk, _, window, cx| {
-                desk.choose_colour(Some(Choosing::Paint), window, cx);
-            }),
-        );
-        [picture.into_any_element(), paint.into_any_element()]
+    /// What an area is painted with, and its colour.
+    fn colour_of_plan(&self, area: &str) -> Div {
+        let words = &self.words;
+        let plan = self.plan_of(area);
+        let mut steps = plan.into_iter().flat_map(|a| &a.steps);
+        let base = steps.find(|s| s.step == Step::Base);
+        let paints = base.and_then(|s| match &s.result.target.wanted {
+            Wanted::Paint(paint) => Some(look::paint_line(words, paint, None)),
+            Wanted::Colour(_) => {
+                let recipe = s.result.recommended.as_ref();
+                recipe.map(|recipe| look::paints(words, recipe))
+            }
+        });
+        self.coloured(plan.and_then(AreaPlan::base_colour), paints)
     }
 
-    /// Stands where the recipes are asked for, until there is a colour.
-    fn colour_needed(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
-        let words = &self.words;
-        let names = [words.get("from-other-picture"), words.get("from-a-paint")];
-        let buttons = self.colour_buttons(own, names, cx);
-        column()
-            .gap_2()
-            .child(look::text(words.get("choose-a-colour")))
-            .child(row().flex_wrap().gap_2().children(buttons))
+    fn coloured(&self, colour: Option<Lab>, about: Option<Div>) -> Div {
+        let sample = look::sample(&self.words, colour, look::SAMPLE_BIG);
+        let about = about.map(|about| about.flex_1());
+        div().flex().gap_4().child(sample).children(about)
     }
 
     fn area_colour(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        let sample = |colour| look::sample(words, colour, look::SAMPLE_SMALL);
+        let pictures = self.open_pictures();
         let now = match &own.colour {
+            AreaColour::Outlined if own.needs_colour(pictures) => {
+                column().child(look::text(words.get("choose-a-colour")))
+            }
             AreaColour::Outlined => column().child(look::dim(words.get("colour-outlined"))),
             AreaColour::Saved => {
                 let area = own.opened.as_ref().map(|o| o.area.name());
-                let loaded = self.state.open.as_ref().and_then(|o| o.loaded.as_ref());
-                let mut areas = loaded.into_iter().flat_map(|l| &l.view.plan.areas);
-                let steps = areas.find(|a| Some(a.name.as_str()) == area);
-                let mut steps = steps.into_iter().flat_map(|a| &a.steps);
-                let base = steps.find(|s| s.step == Step::Base);
-                column().child(sample(base.and_then(|s| s.original_colour)))
+                self.colour_of_plan(area.unwrap_or_default())
             }
+            AreaColour::Same(area) => self.colour_of_plan(area),
             AreaColour::Point(point) => match point.colour {
-                Some(colour) => column().child(sample(Some(colour))),
+                Some(colour) => self.coloured(Some(colour), None),
                 None => column().child(look::dim(words.get("measuring"))),
             },
             AreaColour::Paint(id) => match self.state.paint(id) {
-                Some(paint) => column().child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .child(sample(paint.lab()))
-                        .child(look::paint_line(words, paint, None).flex_1()),
-                ),
+                Some(paint) => {
+                    self.coloured(paint.lab(), Some(look::paint_line(words, paint, None)))
+                }
                 None => column(),
             },
+            AreaColour::Mix(parts, colour) => {
+                let known = parts.iter();
+                let known = known.filter_map(|p| Some((self.state.paint(&p.paint)?, p.drops)));
+                let lines = known.map(|(paint, drops)| look::paint_line(words, paint, Some(drops)));
+                self.coloured(Some(*colour), Some(column().gap_4().children(lines)))
+            }
         };
-        let [point, paint] = self.colour_buttons(
-            own,
-            [
-                words.get("colour-from-picture"),
-                words.get("colour-from-paint"),
-            ],
-            cx,
+        let shown = own.picture.clone();
+        let button = |id: &'static str, icon, cx: &mut Context<Self>| {
+            look::icon_button(id, icon, words.get(id), cx)
+        };
+        let paint =
+            button("colour-from-paint", IconName::Palette, cx).on_click(cx.listener(
+                |desk, _, window, cx| desk.choose_colour(Some(Choosing::Paint), window, cx),
+            ));
+        let mix = button("colour-from-mix", IconName::Plus, cx).on_click(
+            cx.listener(|desk, _, window, cx| desk.choose_colour(Some(Choosing::Mix), window, cx)),
         );
-        let is_in_model = own.is_in_model(self.open_pictures());
-        let outlined = (own.colour != AreaColour::Outlined && !is_in_model).then(|| {
+        let point = button("colour-from-picture", IconName::Pipette, cx).on_click(cx.listener(
+            move |desk, _, window, cx| {
+                let start = desk.colour_picture(Some(&shown)).unwrap_or_default();
+                desk.choose_colour(Some(Choosing::Point(start)), window, cx);
+            },
+        ));
+        let is_outlined = own.colour == AreaColour::Outlined || own.is_in_model(pictures);
+        let outlined = (!is_outlined).then(|| {
             look::button("colour-from-outline", words.get("colour-from-outline"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.take_outlined_colour(cx)))
         });
         column()
-            .gap_2()
+            .gap_3()
             .child(look::text(words.get("area-colour")))
             .child(now)
+            .children(self.recoloured(own, cx))
+            .children(self.used_colours(own, cx))
             .child(
                 row()
                     .flex_wrap()
                     .gap_2()
-                    .child(point)
                     .child(paint)
+                    .child(mix)
+                    .child(point)
                     .children(outlined),
             )
+    }
+
+    /// Whether other areas with the same colour change too.
+    fn recoloured(&self, own: &Outlining, cx: &mut Context<Self>) -> Option<Div> {
+        let area = own.opened.as_ref().filter(|_| own.is_recoloured())?;
+        let count = self.state.alike(area.area.name()).len();
+        let choices = [("recolour-all", false), ("recolour-one", true)];
+        let choices = choices.map(|(key, is_only_here)| {
+            let label = self.words.count(key, count + 1);
+            look::choice(key, label, own.is_only_here == is_only_here, cx).on_click(
+                cx.listener(move |desk, _, _, cx| desk.recolour_only_here(is_only_here, cx)),
+            )
+        });
+        let label = self.words.get("recolour");
+        (count > 0).then(|| row().child(look::named_choices(label, choices)))
+    }
+
+    /// The colours of the project, to use one again.
+    fn used_colours(&self, own: &Outlining, cx: &mut Context<Self>) -> Option<Div> {
+        let mut used: Vec<(&str, Lab)> = Vec::new();
+        for plan in self.plans() {
+            if let Some(colour) = plan.base_colour()
+                && used.iter().all(|(_, c)| delta_e(*c, colour) >= SAME_COLOUR)
+            {
+                used.push((&plan.name, colour));
+            }
+        }
+        let words = &self.words;
+        let squares = used.iter().map(|(area, colour)| {
+            let label = words.with("colour-of", [("area", (*area).into())]);
+            let is_chosen = matches!(&own.colour, AreaColour::Same(own) if own == area);
+            let area = (*area).to_owned();
+            look::control(format!("colour-of-{area}"), label, cx)
+                .aria_selected(is_chosen)
+                .flex_none()
+                .child(look::sample(words, Some(*colour), look::SAMPLE_USED))
+                .on_click(cx.listener(move |desk, _, window, cx| {
+                    desk.take_colour_of(&area, window, cx);
+                }))
+        });
+        let squares: Vec<_> = squares.collect();
+        (!squares.is_empty()).then(|| {
+            column()
+                .gap_1()
+                .child(look::dim(words.get("used-colours")))
+                .child(div().flex().flex_wrap().gap_1().children(squares))
+        })
+    }
+
+    /// The mix for the area. Its colour is on the miniature at once.
+    fn area_mixing(&self, own: &Outlining, window: &Window, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let panel = column().gap_5().p_4();
+        let Some(mixing) = &own.mixing else {
+            return panel;
+        };
+        let mix = self.area_mix(own);
+        let take = mix.as_ref().filter(|_| !mixing.is_choosing).map(|_| {
+            look::main_button("use-mix", words.get("use-mix"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.use_mix(window, cx)))
+        });
+        let has_own_cancel = mixing.is_choosing && !mixing.parts.is_empty();
+        let cancel = (!has_own_cancel).then(|| {
+            look::button("cancel", words.get("cancel"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.choose_colour(None, window, cx)))
+        });
+        let sample = mix.as_ref().map(|m| {
+            column()
+                .gap_1()
+                .child(look::sample(words, Some(m.predicted), look::SAMPLE_BIG))
+                .child(look::text(words.get("your-mix")))
+        });
+        let buttons = row().flex_wrap().gap_2().children(take).children(cancel);
+        panel
+            .child(look::title(words.get("colour-from-mix")))
+            .children(sample)
+            .child(buttons)
+            .child(self.mix_parts(mixing, mix.as_ref(), window, cx).p_0())
     }
 
     fn colour_panel(
@@ -471,6 +530,7 @@ impl Desk {
                 .children(problem)
                 .child(row().child(cancel))
                 .child(self.paint_chooser(window, cx)),
+            Choosing::Mix => self.area_mixing(own, window, cx),
         }
     }
 }

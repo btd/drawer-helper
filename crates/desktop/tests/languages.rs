@@ -243,11 +243,6 @@ fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
         let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
         let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
         screen.settle(cx);
-        screen.reach_and_press(cx, "done-all");
-        screen.settle(cx);
-        check(cx);
-        screen.press(cx, "enter");
-        screen.settle(cx);
         screen.reach_and_press(cx, "write-note");
         check(cx);
         screen.input(cx, "Thin");
@@ -259,9 +254,6 @@ fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.settle(cx);
         check(cx);
         screen.reach_and_press(cx, "textured");
-        screen.reach_and_press(cx, "remove-area");
-        check(cx);
-        screen.press(cx, "enter");
         screen.reach_and_press(cx, "save-area");
         screen.settle(cx);
         check(cx);
@@ -343,8 +335,6 @@ fn mixing_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.settle(cx);
         check(cx);
         screen.click(cx, "back");
-        screen.reach_and_press(cx, "done-base");
-        screen.settle(cx);
         screen.reach_and_press(cx, "step-base");
         check(cx);
     }

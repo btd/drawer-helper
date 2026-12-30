@@ -867,6 +867,18 @@ async fn pictures_are_added_shown_changed_and_removed() {
         (&shown.data["label"], &shown.data["kind"]),
         (&json!("day 1"), &json!("progress"))
     );
+    assert!(shown.data.get("painted").is_none());
+    let paint = |label: &str| json!({ "project": "Knight", "picture": label, "painted": true });
+    let painted = session.call("project_picture", paint("reference")).await;
+    let names = opened.data["areas"].as_array().unwrap().iter();
+    let names: Vec<_> = names.map(|a| a["name"].clone()).collect();
+    assert_eq!(painted.data["painted"], json!(names));
+    assert_eq!(painted.data["colour_not_known"], json!([]));
+    has(&painted.text, &["in their planned colours"]);
+    let plain = session.call("project_picture", look("reference")).await;
+    assert_ne!(painted.files[0], plain.files[0]);
+    let empty = session.call("project_picture", paint("Day 1")).await;
+    has(&empty.text, &["nothing to paint"]);
     has(
         &session.fails("project_picture", look("top")).await,
         &["reference, day 1"],

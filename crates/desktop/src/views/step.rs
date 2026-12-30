@@ -60,7 +60,7 @@ impl Desk {
                 let panel = page(self.step_colour(own, true, window, cx));
                 beside(picture, panel, window).into_any_element()
             }
-            Some(Choosing::Paint) => page(self.step_colour(own, false, window, cx))
+            Some(Choosing::Paint | Choosing::Mix) => page(self.step_colour(own, false, window, cx))
                 .flex_1()
                 .into_any_element(),
             None => page(self.step_recipes(own, step, cx))
@@ -127,7 +127,7 @@ impl Desk {
         let page = page
             .children(self.step_told(own))
             .children(self.no_paints(cx));
-        let colour = self.another_colour(step, cx);
+        let colour = self.another_colour(cx);
         if let Wanted::Paint(paint) = &step.result.target.wanted {
             let sample = look::sample(words, step.planned_colour, look::SAMPLE_BIG);
             let line = look::paint_line(words, paint, None);
@@ -210,12 +210,8 @@ impl Desk {
             )
     }
 
-    /// The colour of a done step stays, because it is on the miniature.
-    fn another_colour(&self, step: &PlanStep, cx: &mut Context<Self>) -> Div {
+    fn another_colour(&self, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        if step.done {
-            return column().child(look::text(words.get("step-is-done")));
-        }
         let point = look::icon_button(
             POINT,
             IconName::Pipette,

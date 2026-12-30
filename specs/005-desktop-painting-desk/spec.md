@@ -26,6 +26,9 @@
 - Q: Should the app show delta E next to every recipe? → A: No. It uses words, and only when the difference matters. The agent always gives the number.
 - Q: Are colours measured with a guessed grey used in recipes? → A: Yes, marked as rough, until the same paint is measured with a known grey.
 
+> **Changed by feature 008**: the app shows the colours on the miniature and no longer shows or marks what is done. Where this
+> document says otherwise, [feature 008](../008-paint-in-the-app/spec.md) applies.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Paint an area from its recipe (Priority: P1)

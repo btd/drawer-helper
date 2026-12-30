@@ -198,22 +198,16 @@ fn a_lost_picture_is_given_again(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn deleting_asks_once(cx: &mut TestAppContext) {
     let knight = knight();
-    let stored = knight.save();
-    mark(&knight, &stored, "belt");
-    let done = saved(&knight).project;
-    let steps = done.areas.iter().flat_map(|a| &a.steps);
-    let done = steps.filter(|s| s.done).count();
+    knight.save();
     let screen = settings(cx, &knight);
     screen.reach_and_press(cx, "delete-project");
-    let steps = if done == 1 { "step" } else { "steps" };
-    let asked =
-        format!("Knight, its recipes and notes are lost, with {done} done {steps} and 2 pictures");
-    assert!(screen.mentions(cx, &asked), "{:#?}", screen.labels(cx));
+    let asked = "Knight, its recipes and notes are lost, with 2 pictures";
+    assert!(screen.mentions(cx, asked), "{:#?}", screen.labels(cx));
     // The focus is on what loses nothing.
     screen.press(cx, "enter");
     screen.sees_not(cx, &["are lost"]);
     screen.press(cx, "enter");
-    assert!(screen.mentions(cx, &asked));
+    assert!(screen.mentions(cx, asked));
     screen.press(cx, "escape");
     screen.sees_not(cx, &["are lost"]);
     assert_eq!(place(&screen, cx), Place::Settings);
@@ -289,7 +283,7 @@ fn black_and_white_names_what_is_too_alike(cx: &mut TestAppContext) {
     screen.reach_and_press(cx, "colour-from-picture");
     screen.sees_not(cx, &["Hard to tell apart", "lack and white"]);
     screen.press(cx, "escape");
-    screen.reach_and_press(cx, "grey-plan");
+    screen.reach_and_press(cx, "painted-picture");
     screen.settle(cx);
     assert!(!screen.is_current(cx, "grey-plan"));
 }

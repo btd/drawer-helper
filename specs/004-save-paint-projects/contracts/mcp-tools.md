@@ -118,6 +118,9 @@ owned; the result names them. A picture that is already there is named and not a
 
 `project` and `picture` (label). **Result**: the picture, with label, kind and date.
 
+`painted`: optional. With `true`, the areas in the picture have their planned colours over a grey copy of it, so that light and shadow stay. **Result**: also
+`painted`, the areas that are shown, and `colour_not_known`, those without a known colour.
+
 ## `project_shopping`
 
 `projects`: optional names. Without it: all unfinished ones. **Result**: `needed` and `optional`; `not_read` for damaged projects. The text says when nothing is needed.

@@ -115,7 +115,7 @@ fn a_project_starts_with_the_sides_of_a_model(cx: &mut TestAppContext) {
     screen.click(cx, "area-name");
     screen.input(cx, "chest");
     screen.settle(cx);
-    screen.sees(cx, &["Choose a colour for it"]);
+    screen.sees(cx, &["Choose a colour, then brush it on."]);
     screen.sees_not(cx, &["Show recipes"]);
     screen.click(cx, "colour-from-paint");
     screen.input(cx, "72.021");
@@ -663,7 +663,11 @@ fn the_colour_comes_from_another_picture(cx: &mut TestAppContext) {
     screen.input(cx, "cloak");
     screen.sees(
         cx,
-        &["Choose a colour for it", "From another picture", "A paint"],
+        &[
+            "Choose a colour, then brush it on.",
+            "From a picture",
+            "One of your paints",
+        ],
     );
     screen.sees_not(cx, &["Show recipes", "It comes from the outlined part."]);
     screen.press(cx, "enter");

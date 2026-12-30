@@ -8,7 +8,7 @@ use paint_core::{
     message::Problem,
     mixer::KubelkaMunk,
     plan::Pictures,
-    project::{Project, Shelf, StepAt},
+    project::{OwnRecipe, Project, Shelf, StepAt, StepRef},
     projects::{DataError, Deleted, Stored},
     replan::{Replan, replan},
 };
@@ -57,6 +57,13 @@ impl Touched {
 pub enum Change {
     Edit(Box<ProjectEdit>),
     Plan(Box<Replan>),
+    /// A plan, and recipes for steps that it has afterwards.
+    Paint {
+        plan: Box<Replan>,
+        /// Steps that get other colours, so they are not done any more.
+        repainted: Vec<StepRef>,
+        recipes: Vec<OwnRecipe>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +107,40 @@ impl Change {
                 Ready {
                     did: compare(&now.project, &new.project, &shelf),
                     project: new.project,
+                    pictures: new.pictures,
+                }
+            }
+            Self::Paint {
+                plan,
+                repainted,
+                recipes,
+            } => {
+                let mut start = now.clone();
+                for area in &mut start.project.areas {
+                    let name = area.input.name.clone();
+                    for step in &mut area.steps {
+                        let is_repainted = |r: &StepRef| {
+                            r.area == name && r.step.is_none_or(|own| own == step.step)
+                        };
+                        step.done &= !repainted.iter().any(is_repainted);
+                    }
+                }
+                let new = replan(&KubelkaMunk, paints, &start, plan)?;
+                let has = |recipe: &&OwnRecipe| {
+                    let mut areas = new.project.areas.iter();
+                    let area = areas.find(|a| a.name() == recipe.area);
+                    area.is_some_and(|a| a.steps.iter().any(|s| s.step == recipe.step))
+                };
+                let edit = ProjectEdit {
+                    recipes: recipes.iter().filter(has).cloned().collect(),
+                    ..Default::default()
+                };
+                let mut planned = now.clone();
+                planned.project = new.project;
+                let edited = edit.apply(&KubelkaMunk, &shelf, &planned)?;
+                Ready {
+                    did: compare(&start.project, &edited.project, &shelf),
+                    project: edited.project,
                     pictures: new.pictures,
                 }
             }

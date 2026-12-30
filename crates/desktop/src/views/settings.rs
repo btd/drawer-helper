@@ -270,10 +270,8 @@ impl Desk {
                     );
             return part.child(row().pt_4().child(delete));
         }
-        let steps = project.areas.iter().flat_map(|a| &a.steps);
         let args = [
             ("project", project.name.as_str().into()),
-            ("done", steps.filter(|s| s.done).count().into()),
             ("pictures", project.pictures.len().into()),
         ];
         let delete = look::icon_button("delete-anyway", IconName::Trash, words.get("delete"), cx)

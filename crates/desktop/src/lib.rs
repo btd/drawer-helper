@@ -57,7 +57,7 @@ pub use turning::MODEL;
 use turning::Turning;
 use words::{Language, Words, choose};
 use work::{
-    Ask, GreyKey, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work,
+    Ask, DrawnKey, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work,
 };
 
 /// Not translated, because it is a name.
@@ -89,8 +89,8 @@ pub struct Desk {
     work: Work,
     pictures: HashMap<PictureKey, Shown>,
     /// The picture that was shown last in black and white, and the one that was asked for last.
-    grey: Option<(GreyKey, Shown)>,
-    grey_asked: Option<GreyKey>,
+    drawn: Option<(DrawnKey, Shown)>,
+    drawn_asked: Option<DrawnKey>,
     recipes: ScrollHandle,
     area_list: ScrollHandle,
     project_list: ScrollHandle,
@@ -323,8 +323,8 @@ impl Desk {
             words,
             work,
             pictures: HashMap::new(),
-            grey: None,
-            grey_asked: None,
+            drawn: None,
+            drawn_asked: None,
             recipes: ScrollHandle::new(),
             area_list: ScrollHandle::new(),
             project_list: ScrollHandle::new(),
@@ -437,7 +437,7 @@ impl Desk {
                 Told::PhotoLoaded(outcome) => self.photo_loaded(outcome, window, cx),
                 Told::Restored(outcome) => self.state.restored(outcome),
                 Told::Owned(outcome) => self.state.owned(outcome),
-                Told::Grey(key, picture) => self.grey_drawn(key, picture, window, cx),
+                Told::Drawn(key, picture) => self.picture_drawn(key, picture, window, cx),
                 Told::Created(number, outcome) => {
                     self.project_created(number, outcome, window, cx);
                 }
@@ -553,16 +553,16 @@ impl Desk {
             || self.state.is_saving()
             || self.is_taking_view()
             || !self.previewing.is_empty()
-            || self.is_drawing_grey()
+            || self.is_drawing()
             || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
 
     /// Pictures that failed are tried again after a change.
     fn forget_failed(&mut self) {
         self.pictures.retain(|_, p| !matches!(p, Shown::Failed(_)));
-        if matches!(self.grey, Some((_, Shown::Failed(_)))) {
-            self.grey = None;
-            self.grey_asked = None;
+        if matches!(self.drawn, Some((_, Shown::Failed(_)))) {
+            self.drawn = None;
+            self.drawn_asked = None;
         }
     }
 
@@ -604,7 +604,7 @@ impl Desk {
     /// The pictures of the shown place that are not there yet. Of a project, one at a time and the
     /// shown one first.
     fn ask_pictures(&mut self) {
-        self.ask_grey();
+        self.ask_drawn();
         let asked =
             |p: &HashMap<PictureKey, Shown>, id: &str, size| p.contains_key(&(id.to_owned(), size));
         let mut needed = Vec::new();

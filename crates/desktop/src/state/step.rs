@@ -7,7 +7,7 @@ use paint_core::{
     catalogue::ResolvedPaint,
     edit::ProjectEdit,
     plan::{PlanStep, RecipeFrom, Step, StepColours},
-    project::{OwnRecipe, ProjectPicture, StepAt},
+    project::{OwnRecipe, ProjectPicture, StepAt, StepRef},
     projects::{DataError, Stored},
     replan::Replan,
 };
@@ -154,7 +154,14 @@ pub fn colour_change(now: &Arc<Stored>, at: &StepAt, colour: Value) -> Option<Pr
     Some(ProjectChange {
         seen: now.clone(),
         touches: vec![Touched::Area(at.area.clone()), Touched::Step(at.clone())],
-        change: Change::Plan(Box::new(plan)),
+        change: Change::Paint {
+            plan: Box::new(plan),
+            repainted: vec![StepRef {
+                area: at.area.clone(),
+                step: Some(at.step),
+            }],
+            recipes: Vec::new(),
+        },
     })
 }
 
@@ -211,7 +218,7 @@ mod tests {
             [Touched::Area("cloak".into()), Touched::Step(at(step))]
         );
         match change.change {
-            Change::Plan(plan) => format!("{:?}", plan.areas),
+            Change::Paint { plan, .. } => format!("{:?}", plan.areas),
             other => panic!("{other:?}"),
         }
     }

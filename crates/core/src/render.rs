@@ -3,17 +3,18 @@
 use std::{fmt::Write as _, sync::LazyLock};
 
 use image::{RgbImage, codecs::jpeg::JpegEncoder, imageops};
+use palette::{LinSrgb, Mix as _, convert::FromColorUnclamped as _};
 use resvg::{tiny_skia, usvg};
 
 use crate::{
     advice::{Advice, Ingredient, Recipe, TargetResult, Wanted},
-    colour::{Colour, Lab, fits_screen, linear_rgb, screen_hex},
+    colour::{Colour, Lab, fits_screen, linear_rgb, screen_hex, screen_rgb},
     measure::{Measurement, Outcome, Tile},
     mix::{Compared, Mix},
     model::{Side, View},
     outline::drawn_lines,
     photo::{Area, Picture},
-    plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface},
+    plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface, Tones},
     point::PointPicture,
     reference::{Outline, each_pixel},
     stl::Model,
@@ -364,6 +365,14 @@ fn tree(svg: &str) -> Result<usvg::Tree, RenderError> {
 
 /// Longest side of a picture that is only shown.
 const VIEW_SIDE: u32 = 1600;
+
+/// A picture with its areas painted, not larger than needed to look at it. JPEG.
+pub fn painted_view(
+    picture: &Picture,
+    coats: &[(Tones, &[Outline])],
+) -> Result<Vec<u8>, RenderError> {
+    to_jpeg(&painted(&picture.reduced(VIEW_SIDE), coats))
+}
 
 /// A picture as it is, upright and not larger than needed to look at it. JPEG.
 pub fn view_picture(picture: &Picture) -> Result<Vec<u8>, RenderError> {
@@ -946,6 +955,90 @@ pub fn grey_copy(picture: &RgbImage, planned: &[(Lab, &[Outline])]) -> RgbImage 
     }
     copy
 }
+
+/// A picture in grey, like a primed miniature, whose areas are painted: the grey shines through the
+/// paint and gives it light and shadow. Where areas overlap, the later one lies on top.
+pub fn painted(picture: &RgbImage, coats: &[(Tones, &[Outline])]) -> RgbImage {
+    let primed = grey_copy(picture, &[]);
+    let mut copy = primed.clone();
+    let size = copy.dimensions();
+    let level = |at: u32| usize::from(primed[(at % size.0, at / size.0)].0[0]);
+    for (tones, outlines) in coats {
+        let mut levels = [0_usize; 256];
+        each_pixel(outlines, size, |at| levels[level(at as u32)] += 1);
+        let shades = shades(tones, &levels);
+        each_pixel(outlines, size, |at| {
+            let at = at as u32;
+            copy.put_pixel(at % size.0, at / size.0, image::Rgb(shades[level(at)]));
+        });
+    }
+    copy
+}
+
+/// The darkest and the lightest part of an area, as shares of its pixels.
+const DARKEST: f64 = 0.05;
+const LIGHTEST: f64 = 0.95;
+/// An area whose lightness differs less than this from its middle is flat, and stays so.
+const LEAST_DEPTH: f64 = 18.0;
+/// Anything further from the middle is as dark or light as it gets, so that a few black lines do not
+/// flatten the rest.
+const MOST_DEPTH: f64 = 28.0;
+/// The highlight has to be this much lighter than the base to show a shape. A light colour such as
+/// white cannot get lighter, so its shape shows only in the shadow.
+const LEAST_LIGHT: f64 = 12.0;
+/// The most light that the grey gives a colour whose highlight is not planned.
+const MOST_LIGHT: f64 = 1.7;
+
+/// The colour for each grey level of an area with this many pixels of each level.
+fn shades(tones: &Tones, levels: &[usize; 256]) -> [[u8; 3]; 256] {
+    let all: usize = levels.iter().sum();
+    let at = |share: f64| {
+        let mut left = share * all as f64;
+        let found = levels.iter().position(|n| {
+            left -= *n as f64;
+            left <= 0.0
+        });
+        LIGHTNESS[found.unwrap_or(255)]
+    };
+    let lit = |colour: Lab, by: f64| {
+        let [r, g, b] = linear_rgb(colour).map(|v| v * by);
+        Lab::from_color_unclamped(LinSrgb::new(r, g, b))
+    };
+    let brightness = |lightness: f64| linear_rgb(Lab::new(lightness, 0.0, 0.0))[0];
+    let highlight = tones
+        .highlight
+        .unwrap_or_else(|| lit(tones.base, MOST_LIGHT));
+    let brightest = highlight.l.min(100.0) - tones.base.l;
+    let lack = (1.0 - brightest / LEAST_LIGHT).clamp(0.0, 1.0);
+    let middle = at(0.5) + lack * (at(LIGHTEST) - at(0.5));
+    let dark = (middle - at(DARKEST)).clamp(LEAST_DEPTH, MOST_DEPTH);
+    let light = (at(LIGHTEST) - middle).clamp(LEAST_DEPTH, MOST_DEPTH);
+    std::array::from_fn(|level| {
+        let from_middle = LIGHTNESS[level] - middle;
+        let by = LINEAR[level] / brightness(middle).max(LINEAR[1]);
+        let through = lit(tones.base, by.min(MOST_LIGHT));
+        let planned = |end: Lab, depth: f64| {
+            let share = (from_middle.abs() / depth).min(1.0);
+            tones.base.mix(end, share)
+        };
+        screen_rgb(if from_middle < 0.0 {
+            match tones.shadow {
+                // The planned shadow of a light colour alone hardly shows a shape.
+                Some(shadow) => {
+                    let planned = planned(shadow, dark);
+                    planned.mix(through, if through.l < planned.l { lack } else { 0.0 })
+                }
+                None => through,
+            }
+        } else {
+            tones.highlight.map_or(through, |end| planned(end, light))
+        })
+    })
+}
+
+/// The lightness of each grey level.
+static LIGHTNESS: LazyLock<[f64; 256]> =
+    LazyLock::new(|| std::array::from_fn(|v| Colour::Rgb([v as u8; 3]).lab().l));
 
 /// Turns a colour into the one that is drawn.
 type Shade = fn(Lab) -> Lab;

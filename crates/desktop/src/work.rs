@@ -24,12 +24,12 @@ use paint_core::{
     mixer::KubelkaMunk,
     model::Drawn,
     photo::Picture,
-    plan::{DrawnInput, PictureInput, Pictures},
+    plan::{DrawnInput, PictureInput, Pictures, Tones},
     point::read_colour,
     project::{OwnIngredient, Project, ProjectPicture, Shelf, View},
     projects::{DataError, Deleted, Listing, ProjectShopping, ProjectStore, Stored},
     reference::Outline,
-    render::grey_copy,
+    render::{grey_copy, painted},
     replan::StepChange,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     stl::Model,
@@ -256,7 +256,7 @@ pub enum Told {
     Outlined(SheetKey, u64, Vec<Outline>),
     PointRead(u64, Result<Lab, String>),
     Picture(PictureKey, Result<RgbImage, PictureProblem>),
-    Grey(GreyKey, Result<RgbImage, PictureProblem>),
+    Drawn(DrawnKey, Result<RgbImage, PictureProblem>),
     /// Every known paint, also those that the user does not have.
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
     Added(Outcome<Box<AddOutcome>>),
@@ -287,18 +287,30 @@ pub enum Told {
     NotRemembered(MemoryProblem),
 }
 
-/// A picture in black and white.
+/// A picture that is not shown as it is.
 #[derive(Clone, Debug, PartialEq)]
-pub struct GreyKey {
+pub struct DrawnKey {
     /// Id of the picture.
     pub picture: String,
+    pub is_grey: bool,
     /// The areas that are shown in their planned colours, the later ones on top.
-    pub planned: Vec<(Lab, Vec<Outline>)>,
+    pub coats: Vec<(Tones, Vec<Outline>)>,
+}
+
+impl DrawnKey {
+    fn draw(&self, picture: &RgbImage) -> RgbImage {
+        if self.is_grey {
+            let planned = self.coats.iter().map(|(t, o)| (t.base, o.as_slice()));
+            return grey_copy(picture, &planned.collect::<Vec<_>>());
+        }
+        let coats = self.coats.iter().map(|(t, o)| (*t, o.as_slice()));
+        painted(picture, &coats.collect::<Vec<_>>())
+    }
 }
 
 enum Kind {
     Colour(PictureSize),
-    Grey(GreyKey),
+    Drawn(DrawnKey),
 }
 
 struct PictureAsk {
@@ -382,8 +394,9 @@ impl Work {
         self.ask_kind(stored, picture, Kind::Colour(size));
     }
 
-    pub fn ask_grey(&self, stored: &Arc<Stored>, picture: &ProjectPicture, key: GreyKey) {
-        self.ask_kind(stored, picture, Kind::Grey(key));
+    /// Only the last one that was asked for is drawn.
+    pub fn ask_drawn(&self, stored: &Arc<Stored>, picture: &ProjectPicture, key: DrawnKey) {
+        self.ask_kind(stored, picture, Kind::Drawn(key));
     }
 
     fn ask_kind(&self, stored: &Arc<Stored>, picture: &ProjectPicture, kind: Kind) {
@@ -394,6 +407,9 @@ impl Work {
             kind,
         };
         let mut asks = self.pictures.asks.lock().expect("no thread panics with it");
+        if matches!(ask.kind, Kind::Drawn(_)) {
+            asks.0.retain(|a| !matches!(a.kind, Kind::Drawn(_)));
+        }
         if is_last {
             asks.0.push_back(ask);
         } else {
@@ -432,6 +448,8 @@ impl Answers {
 }
 
 fn open_pictures(waiting: &Waiting, answers: &Answers) {
+    // While the user paints, the same picture is drawn again and again.
+    let mut last: Option<(String, RgbImage)> = None;
     loop {
         let mut asks = waiting.asks.lock().expect("no thread panics with it");
         let ask = loop {
@@ -447,21 +465,30 @@ fn open_pictures(waiting: &Waiting, answers: &Answers) {
                 .expect("no thread panics with it");
         };
         drop(asks);
-        let opened = ask.stored.open_picture(&ask.picture);
+        let open = || ask.stored.open_picture(&ask.picture);
         answers.send(match ask.kind {
             Kind::Colour(size) => {
                 let longest = match size {
                     PictureSize::Large => LARGE,
                     PictureSize::Small => SMALL,
                 };
-                let key = (ask.picture.id, size);
-                Told::Picture(key, opened.map(|p| p.reduced(longest)))
+                let key = (ask.picture.id.clone(), size);
+                Told::Picture(key, open().map(|p| p.reduced(longest)))
             }
-            Kind::Grey(key) => {
-                let planned = key.planned.iter().map(|(c, o)| (*c, o.as_slice()));
-                let planned: Vec<_> = planned.collect();
-                let copy = opened.map(|p| grey_copy(&p.reduced(LARGE), &planned));
-                Told::Grey(key, copy)
+            Kind::Drawn(key) => {
+                if last.as_ref().is_none_or(|(id, _)| *id != key.picture) {
+                    last = None;
+                }
+                let picture = match last.take() {
+                    Some((_, picture)) => Ok(picture),
+                    None => open().map(|p| p.reduced(LARGE)),
+                };
+                let copy = picture.map(|picture| {
+                    let copy = key.draw(&picture);
+                    last = Some((key.picture.clone(), picture));
+                    copy
+                });
+                Told::Drawn(key, copy)
             }
         });
     }

@@ -1,4 +1,4 @@
-//! Correcting a saved plan, and marking what is done.
+//! Correcting a saved plan.
 
 mod common;
 
@@ -6,7 +6,7 @@ use common::{
     core::knight::{Knight, area, on, step},
     *,
 };
-use gpui_kit::{TestAppContext, test::TestWindowExt as _};
+use gpui_kit::TestAppContext;
 use paint_core::{
     plan::{Step, Surface},
     project::Project,
@@ -16,11 +16,6 @@ use paint_desktop::state::Place;
 use serde_json::json;
 
 const ARMOUR: usize = 1;
-const UNDO: &str = if cfg!(target_os = "macos") {
-    "cmd-z"
-} else {
-    "ctrl-z"
-};
 
 fn place(screen: &Screen, cx: &TestAppContext) -> Place {
     cx.read(|cx| screen.desk.read(cx).state.place)
@@ -74,11 +69,7 @@ fn an_area_is_changed_and_the_others_stay(cx: &mut TestAppContext) {
     screen.reach_and_press(cx, "textured");
     assert!(screen.is_current(cx, "textured"));
     screen.reach_and_press(cx, "colours-one");
-    save(
-        cx,
-        &screen,
-        "armour is called plate now. plate is changed. Done steps and other areas keep their recipes.",
-    );
+    save(cx, &screen, "armour is called plate now. plate is changed.");
     let after = saved(&knight).project;
     assert_eq!(names(&after), ["cloak", "plate", "belt", "pack"]);
     let plate = area(&after, "plate");
@@ -95,85 +86,32 @@ fn an_area_is_changed_and_the_others_stay(cx: &mut TestAppContext) {
     screen.reach_and_press(cx, "textured");
     assert!(!screen.is_current(cx, "textured"));
     screen.reach_and_press(cx, "colours-three");
-    save(
-        cx,
-        &screen,
-        "plate is changed. Done steps and other areas keep their recipes.",
-    );
+    save(cx, &screen, "plate is changed.");
     let after = saved(&knight).project;
     assert_eq!(area(&after, "plate").input.surface, None);
     assert_eq!(area(&after, "plate").steps.len(), 3);
 }
 
 #[gpui_kit::test]
-fn done_steps_keep_their_recipes(cx: &mut TestAppContext) {
+fn a_new_colour_is_painted_again(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = knight.save();
-    let screen = open(cx, &knight, &stored);
-    screen.click(cx, "done-shadow");
-    screen.settle(cx);
-    let before = saved(&knight).project;
+    let stored = mark(&knight, &stored, "cloak");
+    let before = mark(&knight, &stored, "armour").project;
+    let screen = open(cx, &knight, &saved(&knight));
     edit(cx, &screen, 0);
     screen.reach_and_press(cx, "colour-from-paint");
     screen.input(cx, "72.021");
     screen.press(cx, "enter");
-    save(
-        cx,
-        &screen,
-        "cloak is changed. Done steps and other areas keep their recipes.",
-    );
+    save(cx, &screen, "cloak is changed.");
     let after = saved(&knight).project;
     let of = |project: &Project, own| step(project, "cloak", own).recipe.clone();
-    assert_eq!(of(&after, Step::Shadow), of(&before, Step::Shadow));
     assert_ne!(of(&after, Step::Base), of(&before, Step::Base));
-    assert_eq!(done(&knight, "cloak"), [Step::Shadow]);
-}
-
-#[gpui_kit::test]
-fn steps_and_areas_are_marked(cx: &mut TestAppContext) {
-    let knight = knight();
-    let stored = knight.save();
-    let screen = open(cx, &knight, &stored);
-    assert!(!screen.is_current(cx, "done-base"));
-    screen.click(cx, "done-base");
-    screen.settle(cx);
-    assert!(screen.is_current(cx, "done-base"));
-    assert_eq!(done(&knight, "cloak"), [Step::Base]);
-    screen.sees(cx, &["Done", "Undo"]);
+    assert!(done(&knight, "cloak").is_empty());
+    assert_eq!(done(&knight, "armour"), Step::ALL);
     screen.click(cx, "undo");
     screen.settle(cx);
-    assert!(done(&knight, "cloak").is_empty());
-
-    screen.reach_and_press(cx, "done-all");
-    screen.settle(cx);
-    assert_eq!(done(&knight, "cloak"), Step::ALL);
-    assert!(screen.is_current(cx, "done-all"));
-    screen.click(cx, "done-highlight");
-    screen.settle(cx);
-    assert_eq!(done(&knight, "cloak"), [Step::Shadow, Step::Base]);
-    assert!(!screen.is_current(cx, "done-all"));
-    screen.press(cx, UNDO);
-    screen.settle(cx);
-    assert_eq!(done(&knight, "cloak"), Step::ALL);
-    screen.reach_and_press(cx, "done-all");
-    screen.settle(cx);
-    assert!(done(&knight, "cloak").is_empty());
-}
-
-#[gpui_kit::test]
-fn two_presses_at_once_change_a_step_once(cx: &mut TestAppContext) {
-    let knight = knight();
-    let stored = knight.save();
-    let screen = open(cx, &knight, &stored);
-    screen.update(cx, |window, cx| {
-        window.click("done-base", cx);
-        window.click("done-base", cx);
-        window.click("done-shadow", cx);
-    });
-    screen.settle(cx);
-    assert_eq!(done(&knight, "cloak"), [Step::Shadow, Step::Base]);
-    let told = |s: &Screen, cx: &mut TestAppContext| s.mentions(cx, "changed elsewhere");
-    assert!(!told(&screen, cx), "{:?}", screen.labels(cx));
+    assert_eq!(saved(&knight).project.areas, before.areas);
 }
 
 #[gpui_kit::test]
@@ -194,35 +132,6 @@ fn an_area_is_removed_and_comes_back(cx: &mut TestAppContext) {
     screen.click(cx, "undo");
     screen.settle(cx);
     assert_eq!(saved(&knight).project.areas, stored.project.areas);
-}
-
-#[gpui_kit::test]
-fn done_steps_are_not_lost_without_a_question(cx: &mut TestAppContext) {
-    let knight = knight();
-    let stored = knight.save();
-    mark(&knight, &stored, "armour");
-    let screen = open(cx, &knight, &saved(&knight));
-    let question =
-        "Done in armour: Shadow, Base and Highlight. If you remove the area, this is lost too.";
-    edit(cx, &screen, ARMOUR);
-    screen.reach_and_press(cx, "remove-area");
-    screen.sees(cx, &[question]);
-    // Enter keeps it, because that is what has the focus.
-    screen.press(cx, "enter");
-    screen.sees_not(cx, &[question]);
-    screen.reach_and_press(cx, "remove-area");
-    screen.press(cx, "escape");
-    screen.sees_not(cx, &[question]);
-    assert_eq!(place(&screen, cx), Place::Outline);
-    assert_eq!(names(&saved(&knight).project).len(), 4);
-    screen.reach_and_press(cx, "remove-area");
-    screen.click(cx, "remove-anyway");
-    screen.wait_for(cx, "armour is removed.");
-    screen.settle(cx);
-    assert_eq!(names(&saved(&knight).project), ["cloak", "belt", "pack"]);
-    screen.click(cx, "undo");
-    screen.settle(cx);
-    assert_eq!(done(&knight, "armour"), Step::ALL);
 }
 
 #[gpui_kit::test]
