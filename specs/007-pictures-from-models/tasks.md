@@ -161,16 +161,16 @@ implementation and see them fail first. Add empty functions or types where neede
 
 - [X] T041 [P] Extend `crates/desktop/tests/words.rs`, `crates/desktop/tests/languages.rs` and `crates/desktop/tests/look.rs` to the new place: no text cut off or left in English, contrast, sizes from contracts/desktop.md, "Sizes", and the outline visible on the grey of a model
 - [X] T042 [P] Write a screen test in `crates/desktop/tests/keyboard.rs` that does every action of contracts/desktop.md without the mouse, and check that no action needs dragging (SC-009)
-- [ ] T043 [P] Add pictures of the new place, wide and narrow, English and Russian, to `crates/desktop/tests/screens.rs`, with a model of T002, and look at them
+- [X] T043 [P] Add pictures of the new place, wide and narrow, English and Russian, to `crates/desktop/tests/screens.rs`, with a model of T002, and look at them
 - [X] T044 [P] Add to `crates/core/tests/performance.rs` with the test model, ignored by default: on screen within 3 seconds (SC-002), a turn within 0.1 seconds, also with one thread (SC-003), and opening a made model of 10 million triangles (FR-006) with the memory it needs. Add to `crates/desktop/tests/performance.rs` the same times from pressing to the picture on screen, and sharp within 0.3 seconds after a turn
-- [ ] T045 Go through the tables in the spec, "Agent interface", and in contracts/mcp-tools.md, "Parity", and add what no test in `crates/paint-helper/tests/parity.rs` covers (SC-008)
-- [ ] T046 [P] Update `plugin/skills/plan-miniature/SKILL.md` and `plugin/skills/paint-project/SKILL.md`: looking at a model, pictures from it, places, that a model has no colours, and that a file of such a picture is not given to `recipe_find`
-- [ ] T047 [P] Update `README.md`: pictures from models, the new tool, and that the programs on Windows and in WSL are rebuilt before they use the same data folder
-- [ ] T048 Compare views of the test model from three sides with the renders supplied with it, in the scratch folder (SC-004), and correct `crates/core/src/model.rs` where they differ in shape
-- [ ] T049 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
-- [ ] T050 Compare today's shelf, recipes and projects of the real data folder (`~/paint-helper`) with T001, reading only; explain each difference
-- [ ] T051 Go through `specs/007-pictures-from-models/quickstart.md`, "By hand in the app" and "With an agent", with the test model and a copy of the data in a separate folder, in English and Russian, and correct what is found (SC-007)
-- [ ] T052 Build `target/release/paint-helper` with `cargo build --release`, so that the plugin has the new tool
+- [X] T045 Go through the tables in the spec, "Agent interface", and in contracts/mcp-tools.md, "Parity", and add what no test in `crates/paint-helper/tests/parity.rs` covers (SC-008)
+- [X] T046 [P] Update `plugin/skills/plan-miniature/SKILL.md` and `plugin/skills/paint-project/SKILL.md`: looking at a model, pictures from it, places, that a model has no colours, and that a file of such a picture is not given to `recipe_find`
+- [X] T047 [P] Update `README.md`: pictures from models, the new tool, and that the programs on Windows and in WSL are rebuilt before they use the same data folder
+- [X] T048 Compare views of the test model from three sides with the renders supplied with it, in the scratch folder (SC-004), and correct `crates/core/src/model.rs` where they differ in shape
+- [X] T049 Run all checks of quickstart.md, "Automatic checks", and the Linux and Windows builds as `README.md` describes them
+- [X] T050 Compare today's shelf, recipes and projects of the real data folder (`~/paint-helper`) with T001, reading only; explain each difference
+- [X] T051 Go through `specs/007-pictures-from-models/quickstart.md`, "By hand in the app" and "With an agent", with the test model and a copy of the data in a separate folder, in English and Russian, and correct what is found (SC-007)
+- [X] T052 Build `target/release/paint-helper` with `cargo build --release`, so that the plugin has the new tool
 - [ ] T053 (owner) Take the first picture of a model within 1 minute (SC-001), and plan one miniature with a side that no supplied render shows (SC-012), as in `specs/007-pictures-from-models/quickstart.md`
 - [ ] T054 (owner) Rebuild on Windows and check the app there, with turning a model, together with T072 of `specs/006-projects-in-the-app/tasks.md`
 

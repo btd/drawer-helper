@@ -85,6 +85,9 @@ All other areas keep their recipes. The words of the user mean the same fields a
   of a picture of this project. Use it when the outline is in a grey render, or when the user points at a colour in another
   picture.
 
+- **A detail by places**: `places` in place of `outlines`, see "3D models" in the plan-miniature skill. Use `preview: true` first,
+  and look at the outline. Only the outline is saved.
+
 Look at the outlines in the returned picture. If one is off its area, correct it before you answer.
 
 ## Take a change back
@@ -104,6 +107,11 @@ deleted project cannot be brought back.
 Add them with `add_pictures` in `project_update`. They change no recipe. Give each a short label, such as "back" or "day 2".
 If the kind is unclear, assume it and say so. Look at one with `project_picture`; do that before you answer a question about
 it. Measure areas in references, unless the user names another picture.
+
+**From a 3D model**: `model_view` with `project` shows the model that the project already has a picture of, from any side; nothing
+is saved. `add_pictures: [{ "label": "back", "model": { "side": "back" } }]` adds the view. Give `folder` if the project has no such
+picture yet, or if the files were moved. Saved pictures stay when the files are gone, and can still be outlined in. An area in
+such a picture needs a paint or a colour from elsewhere, because the model is grey.
 
 Ask before you remove a picture. One that areas are measured in cannot be removed; take those areas from another picture
 first.

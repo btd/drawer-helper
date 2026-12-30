@@ -15,7 +15,7 @@ without a measurement.
   | 15 threads | 20 ms | 34 ms | 67 ms |
 
   Reading the 22 different files took 65 ms **[measured]**.
-- **While turning**: at most 700 pixels on the longer side, on every computer. The full size follows when the model rests. So even one thread stays within 0.1 seconds here.
+- **While turning**: at most 700 pixels on the longer side, on every computer. The full size follows when the model rests. With 4 threads the slowest of 8 turns took 31 ms, and in the app 27 ms from pressing to the picture on screen; with one thread only 111 ms.
 - **Same result everywhere**: where two surfaces lie at the same depth, the one that comes first in the files wins, so the number of threads does not matter.
 - **Light**: fixed to the viewer, from the upper left. Surfaces that face the wrong way are drawn like the others, so holes in a part do not look like gaps.
 - **Smooth edges**: the saved picture is drawn at twice its size and reduced **[choice]**. Its longer side has 2400 pixels.

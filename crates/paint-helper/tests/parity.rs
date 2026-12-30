@@ -493,6 +493,7 @@ async fn pictures_from_a_model_are_the_same() {
     let app = App::beside(&session);
     let model = shapes::folder_with(&shapes::box_with_belt());
     let folder = model.path();
+    fs::write(folder.join("broken.stl"), "nothing").unwrap();
 
     // Looking at it: the same parts, and the same position.
     let (own, mut view) = app.open_model(folder);
@@ -502,6 +503,8 @@ async fn pictures_from_a_model_are_the_same() {
     let parts = theirs.data["parts"].as_array().unwrap();
     let named: Vec<_> = parts.iter().map(|p| p["name"].as_str().unwrap()).collect();
     assert_eq!(names, named);
+    assert_eq!(own.unread[0].file, "broken.stl");
+    assert_eq!(theirs.data["unread"][0]["file"], "broken.stl");
     assert_eq!(theirs.data["for_printing"], own.for_printing);
 
     // The first picture creates the project.

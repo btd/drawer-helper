@@ -1,6 +1,6 @@
 ---
 name: plan-miniature
-description: Plan which paints to use for a miniature from a reference picture, such as a render, box art or a photo of a painted model, and correct that plan. Use when the user sends a picture of a miniature and says "I want to paint this", asks which paints or recipes it needs, or changes a plan that is not saved. For saved projects, use paint-project. Not for photos of paint pots or painted swatch cards.
+description: Plan which paints to use for a miniature from a reference picture, such as a render, box art or a photo of a painted model, and correct that plan. Also looks at 3D models (STL files) and uses views of them as pictures. Use when the user sends a picture or the STL files of a miniature and says "I want to paint this", asks which paints or recipes it needs, or changes a plan that is not saved. For saved projects, use paint-project. Not for photos of paint pots or painted swatch cards.
 ---
 
 # Plan a miniature from a picture
@@ -50,7 +50,27 @@ its colour from elsewhere:
   `at` is the place as fractions of its width and height. Choose a place in even light, not on an edge or a reflection.
 - **From a paint**: `paint`, or the colour of a paint as a value in `colours`.
 
-For one colour without a plan, `recipe_find` takes a picture and a point too.
+For one colour without a plan, `recipe_find` takes a picture and a point too. Do not give it a picture that was made from a
+3D model: its grey is not the colour of anything.
+
+## 3D models
+
+If the user has the STL files, any side can be a picture, also one that no render shows.
+
+- **Look first** with `model_view` and `folder`, the full path of the folder with the STL files. Without a side it shows front,
+  left, back and right, and lists the parts. Nothing is saved. Show the picture.
+- If the model lies on its side, give `up`, such as `y`. If another side is the front, give `front` in degrees.
+- `side` or `turn` chooses the view, `zoom` and `centre` enlarge a place, `hide` and `only` take parts by their names. Hide what is in
+  the way, such as a cape or an advertisement. `part_colours` makes parts easy to tell apart.
+- If the files seem to be for printing, with supports, ask for the folder without them.
+- **Use a view** in `pictures`: `{ "label": "back", "model": { "folder": "…", "side": "back", "hide": ["cape"] } }`.
+- **Outline by places** in place of `outlines`: `"places": { "on": [[[0.34, 0.46], [0.48, 0.42]]], "beside": [[[0.40, 0.52]]] }`. Put strokes
+  through the middle of the detail; the outline follows its grooves and edges. A belt of several pieces needs a stroke across
+  all of them. In a view of a whole diorama small details are hard to hit: use a view that is enlarged or shows `only` the part.
+  If a neighbour was taken too, put a stroke on it in `beside`. Places work in other pictures too, where they follow
+  colours. A piece without a groove in it cannot be divided this way; use `outlines` for that.
+- **A model has no colours.** Every area in such a picture needs `paint`, or `colours.base` from another picture or a value. If the
+  user has not said which, ask; do not choose one yourself.
 
 ## Show it
 

@@ -10,6 +10,7 @@ data at the same time.
 - "Measure these", with a photo of painted swatches, saves the real colours of your paints after you confirm.
 - "I want to paint this", with a picture of a miniature, gives shadow, base and highlight recipes for each area,
   one shopping list and a black-and-white contrast check.
+- "Show me this model from behind", with the folder of its STL files, shows any side, and uses it as a picture.
 - "Save this as Knight", and days later "what's next on the knight?", keeps the plan and your progress.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
@@ -56,6 +57,9 @@ cargo build --release -p paint-helper --target x86_64-pc-windows-gnu
 - **New project**: a name and one or more pictures. Then brush over a part, or click it, and give it a name. Its recipes
   appear at once, from dark to light. If the picture is a grey render, point at the colour in another picture, or choose a
   paint.
+- **From a 3D model**: choose the folder with the STL files, turn the model, hide parts that are in the way, and take
+  pictures of it. In these pictures the brush follows grooves and edges. The model has no colours, so give each area a paint
+  or a colour from another picture. The files of the model are only read, and the pictures stay without them.
 - **Projects**: choose one, then an area in the list or on the picture. Mark steps as done, write notes, change areas. To
   change a recipe, press the colour of a step: take another recipe, or put drops together yourself and see the
   result before you mix.
@@ -95,6 +99,7 @@ go away with more photos. If a code or a reference was wrong, say so, and the sa
 
 - Send a picture of the look you want, as a file. A render, a photo or box art works.
 - Send more pictures if one does not show every side or detail. Each area is measured in the picture that shows it best.
+- If you have the STL files of the model, name their folder. Any side can be a picture then, also one that no render shows.
 - Check the outlined areas, then correct the plan in words: "the armour is flat", "the belt has a clear texture",
   "make the cloak the colour of 72.024", "leave out the stand".
 - Textured areas always get a highlight. Small areas get one colour otherwise. On flat areas, shadow and highlight
@@ -133,8 +138,9 @@ the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 [swatches](specs/002-measure-swatch-colours/quickstart.md),
 [plans](specs/003-plan-from-reference/quickstart.md),
 [projects](specs/004-save-paint-projects/quickstart.md),
-the [window](specs/005-desktop-painting-desk/quickstart.md) and
-[projects in it](specs/006-projects-in-the-app/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
+the [window](specs/005-desktop-painting-desk/quickstart.md),
+[projects in it](specs/006-projects-in-the-app/quickstart.md) and
+[3D models](specs/007-pictures-from-models/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
 `crates/paint-helper` the program and the agent's access. After an update of `gpui-kit`, run
 `crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.
