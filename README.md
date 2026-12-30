@@ -160,7 +160,7 @@ anywhere by the program itself.
 ## Development
 
 `.github/workflows/release.yml` tests and builds every push to `main`, except when only notes changed, and publishes it as
-"Nightly". For a stable release, set `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock` follows, commit, and
+"Nightly". The Mac file is added afterwards, and is missing when GitHub has no Mac free. For a stable release, set `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock` follows, commit, and
 push a tag with the same number:
 
 ```bash

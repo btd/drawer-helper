@@ -66,7 +66,6 @@ jobs:
     strategy:
       matrix:
         include:
-          - { system: mac, runner: macos-26 }
           - { system: windows, runner: windows-2025 }
           - { system: linux, runner: ubuntu-24.04 }
     runs-on: ${{ matrix.runner }}
@@ -90,9 +89,6 @@ jobs:
         working-directory: target/package
         run: |
           case "$SYSTEM" in
-            mac)
-              "Paint Helper.app/Contents/MacOS/paint-helper" --version
-              ditto -c -k --keepParent "Paint Helper.app" paint-helper-mac-arm64.zip ;;
             windows)
               windows/paint-helper.exe --version
               mv windows paint-helper
@@ -137,3 +133,38 @@ jobs:
           if gh release view nightly > /dev/null 2>&1; then gh release delete nightly --cleanup-tag --yes; fi
           gh release create nightly files/* --prerelease --target "$GITHUB_SHA" \
             --title "Nightly $(git log -1 --format='%cs %h')" --notes-file notes.md
+
+  # GitHub is often short of Macs, so the release does not wait for this file.
+  mac:
+    needs: release
+    runs-on: macos-26
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mac
+          cache-on-failure: true
+      - run: packaging/mac.sh
+      - name: Pack
+        working-directory: target/package
+        run: |
+          "Paint Helper.app/Contents/MacOS/paint-helper" --version
+          ditto -c -k --keepParent "Paint Helper.app" paint-helper-mac-arm64.zip
+      - name: Add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'nightly' }}
+        run: |
+          if [ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "$TAG is now another commit, so this file does not belong to it."
+            exit 1
+          fi
+          gh release upload "$TAG" target/package/paint-helper-mac-arm64.zip --clobber
