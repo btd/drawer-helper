@@ -218,7 +218,7 @@ choose it.
 **Pictures**
 
 - **FR-014**: The user MUST be able to take any number of pictures of a model, for a new project and for an existing one.
-- **FR-015**: A picture MUST show what the screen shows, without its controls, and at least 2000 points on its longer side.
+- **FR-015**: A picture MUST show what the screen shows, without its controls and without empty borders, and at least 2000 pixels on its longer side.
 - **FR-016**: A picture of a model MUST work like every other picture of a project: outlining, renaming, black and white, removing, undoing.
 - **FR-017**: A project MUST work completely without the files of the model. Only taking further pictures needs them.
 - **FR-018**: The project MUST remember where the model is, and for each picture the side and the parts shown. If the model is not there, the app MUST ask for its place.
