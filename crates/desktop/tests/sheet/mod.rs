@@ -22,7 +22,8 @@ use paint_desktop::{
     look::{
         colours::{
             Picture, card, colour, colour_button, dot, needs_edge, paint, paint_card, paint_to_buy,
-            pair, preview, preview_row, project_card, row, thumbnail, tones, wide_colour,
+            pair, preview, preview_row, project_card, row, thumbnail, tick_card, tones,
+            wide_colour,
         },
         elements::*,
         foundation::*,
@@ -53,7 +54,7 @@ impl Part {
         match self {
             Self::Foundation => 1460.0,
             Self::Elements => 1800.0,
-            Self::Colours => 2400.0,
+            Self::Colours => 2700.0,
         }
     }
 }
@@ -264,6 +265,7 @@ fn foundation() -> Div {
         ("Colour", COLOUR_LARGE),
         ("Tall field", TALL_FIELD),
         ("Thumbnail", THUMBNAIL),
+        ("Card to tick", TICK_CARD),
         ("Card", CARD_PICTURE),
     ];
     let sizes = sizes.map(|(name, size)| {
@@ -770,6 +772,42 @@ impl Sheet {
             let id = format!("recipe-{is_used}");
             card(id, "Recipe", is_used, content, cx).w(SIDE_WIDE)
         }));
+        let tick = |state: State, title: &'static str, about: Option<&'static str>, picture, is| {
+            let id = format!("tick-{title}-{state:?}-{is}");
+            posed(state, || {
+                tick_card(id, title, about.map(Into::into), picture, is, cx)
+            })
+        };
+        let hidden = "Will not show on this colour";
+        let ticks = across()
+            .items_start()
+            .gap(AROUND)
+            .child(tick(State::Rest, "Layers", None, self.picture(0), false))
+            .child(tick(State::Hovered, "Layers", None, self.picture(0), false))
+            .child(tick(State::Pressed, "Layers", None, self.picture(0), false))
+            .child(tick(State::Focused, "Layers", None, self.picture(0), false))
+            .child(tick(
+                State::Rest,
+                "Dry brush",
+                Some("Suggested"),
+                self.picture(1),
+                true,
+            ))
+            .child(tick(
+                State::Focused,
+                "Dry brush",
+                Some("Suggested"),
+                self.picture(1),
+                true,
+            ))
+            .child(tick(
+                State::Rest,
+                "Edges",
+                Some(hidden),
+                self.picture(2),
+                false,
+            ))
+            .child(tick(State::Rest, "Edges", None, Picture::Waiting, false));
         let inside = across()
             .gap(APART)
             .child(value("Colours to press", "One is chosen", used))
@@ -798,6 +836,7 @@ impl Sheet {
                     .child(row_of)
                     .child(previews("Picture", &|| self.picture(0))),
             ))
+            .child(group("Highlights to switch on or off", ticks))
             .child(group("Paints on the shelf", shelf).bg(GROUND))
             .child(group("Projects", projects).bg(GROUND))
     }

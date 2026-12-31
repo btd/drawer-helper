@@ -5,13 +5,13 @@ mod shapes;
 use common::{SHELF, paints_with, picture};
 use paint_core::{
     colour::{Lab, delta_e},
-    highlights::{self, Choices, Found, Reason, Suggestion},
+    highlights::{self, Choices, Found, Reason, Suggestion, share_in},
     mixer::KubelkaMunk,
     plan::{
         AreaPlan, PictureKind, Pictures, PlanArea, PlanWarning, Size, Source, Step, Surface, Tones,
         plan, plan_in,
     },
-    reference::STEP_LIMIT,
+    reference::{Outline, STEP_LIMIT},
 };
 use serde_json::{Value, json};
 use shapes::{Seen, everything, slanted};
@@ -280,6 +280,17 @@ fn suggestions_follow_the_table() {
     let said = |surface| Suggestion::of(false, None, Some(surface), of(Surface::Round, false));
     assert_eq!(said(Surface::Textured).suggested, [dry]);
     assert_eq!(said(Surface::Flat).suggested, [edges]);
+}
+
+#[test]
+fn an_area_is_compared_with_the_others_in_its_picture() {
+    let square = |a: f64, b: f64| vec![vec![vec![a, a], vec![b, a], vec![b, b], vec![a, b]]];
+    let share = |own: &[Outline], others: &[Vec<Outline>]| share_in((100, 100), own, others);
+    assert_eq!(share(&square(0.0, 0.2), &[]), Some(1.0));
+    let others = [square(0.2, 0.6), square(0.4, 0.6)];
+    let own = share(&square(0.0, 0.2), &others).unwrap();
+    assert!((own - 0.2).abs() < 1e-9, "each place counts once: {own}");
+    assert_eq!(share(&[], &others), None);
 }
 
 /// Areas in a picture of a model get what suits them, also if a small one is outlined first.

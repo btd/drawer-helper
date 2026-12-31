@@ -265,7 +265,7 @@ fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.reach_and_press(cx, "edit-area");
         screen.settle(cx);
         check(cx);
-        screen.reach_and_press(cx, "textured");
+        screen.reach_and_press(cx, "edges");
         screen.reach_and_press(cx, "save-area");
         screen.settle(cx);
         check(cx);

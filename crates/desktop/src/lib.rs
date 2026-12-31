@@ -36,6 +36,7 @@ mod colouring;
 mod correcting;
 pub mod drawing;
 mod dropping;
+mod highlighting;
 pub mod icons;
 mod keeping;
 pub mod look;
@@ -55,6 +56,7 @@ use chrome::{Chrome, FIRST_SIZE};
 use correcting::NOTE_BUTTON;
 use drawing::View;
 pub use dropping::Landing;
+use highlighting::Highlights;
 use look::foundation::{GROUND, SMALLEST, Style, TEXT};
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
 use menus::{
@@ -103,6 +105,7 @@ pub struct Desk {
     /// The picture that was shown last in black and white, and the one that was asked for last.
     drawn: Vec<(DrawnKey, Shown)>,
     drawn_asked: Vec<DrawnKey>,
+    highlights: Highlights,
     recipes: ScrollHandle,
     area_list: ScrollHandle,
     overview: ScrollHandle,
@@ -365,6 +368,7 @@ impl Desk {
             pictures: HashMap::new(),
             drawn: Vec::new(),
             drawn_asked: Vec::new(),
+            highlights: Highlights::default(),
             recipes: ScrollHandle::new(),
             area_list: ScrollHandle::new(),
             overview: ScrollHandle::new(),
@@ -512,6 +516,10 @@ impl Desk {
                         own.point_read(number, colour);
                     }
                 }
+                Told::Suggested(number, suggestion, tones) => {
+                    self.suggested(number, suggestion, tones);
+                }
+                Told::HighlightsDrawn(number, drawn) => self.highlights_drawn(number, drawn),
                 Told::Picture(key, picture) => {
                     let has = |key| self.pictures.get(&(key, PictureSize::Small));
                     let is_small = key.1 == PictureSize::Small;
@@ -621,6 +629,7 @@ impl Desk {
             || self.is_taking_view()
             || !self.previewing.is_empty()
             || self.is_drawing()
+            || self.is_looking_at_highlights()
             || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
 
@@ -647,6 +656,7 @@ impl Desk {
         }
         self.follow_drafts(window, cx);
         self.ask_pictures();
+        self.release_highlights(window, cx);
         window.set_window_title(&self.title());
         cx.notify();
     }
@@ -672,6 +682,7 @@ impl Desk {
     /// The pictures of the shown place that are not there yet. Of a project, one at a time and the
     /// shown one first.
     fn ask_pictures(&mut self) {
+        self.ask_highlights();
         self.ask_drawn();
         let asked =
             |p: &HashMap<PictureKey, Shown>, id: &str, size| p.contains_key(&(id.to_owned(), size));

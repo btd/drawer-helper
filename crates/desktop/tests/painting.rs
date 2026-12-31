@@ -106,12 +106,12 @@ fn a_part_takes_its_colour_while_it_is_brushed(cx: &mut TestAppContext) {
     screen.settle(cx);
     let first = painted(&screen, cx);
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].0, Tones::plain(of_paint(&knight, "72.021")));
+    assert_eq!(first[0].0.base, of_paint(&knight, "72.021"));
 
     // The part keeps its shape when it gets another colour.
     choose_paint(cx, &screen, MAGENTA);
     let second = painted(&screen, cx);
-    assert_eq!(second[0].0, Tones::plain(of_paint(&knight, MAGENTA)));
+    assert_eq!(second[0].0.base, of_paint(&knight, MAGENTA));
     assert_eq!(second[0].1, first[0].1);
 
     // Without a name it is called like its paint.

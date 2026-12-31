@@ -8,7 +8,7 @@ A small picture to switch on or off. It joins the sheet of all elements.
 
 | Part | Look |
 | :---- | :---- |
-| Picture | Square, 120 or larger, three beside each other in the wide panel; they wrap in a narrow one |
+| Picture | Square, 112, three beside each other in the wide panel; they wrap in a narrow one |
 | Tick box | On the picture, upper left, on a `PANEL` ground so that it can be seen on every colour |
 | Name | Below, normal text |
 | Second line | Small, quiet: "Suggested", or "Will not show on this colour" |
@@ -27,6 +27,7 @@ Order: name and "Save", colour, **"Highlight"**, name field, "Remove area". "Sur
 | :---- | :---- | :---- | :---- |
 | No outline | Brush over the part first. | – | – |
 | No colour | Choose a colour first. | – | – |
+| Suggestion not ready | Measuring… | – | – |
 | Offered ones | You can combine them. | offered | "Show the others", if any |
 | All off | This area gets one colour. | offered | as above |
 | Small, not textured | One colour is enough for such a small area. | – | "Show highlights" |
@@ -35,7 +36,7 @@ Order: name and "Save", colour, **"Highlight"**, name field, "Remove area". "Sur
 - After "Show the others" or "Show highlights" all three stay visible until the page is left. A highlight that is on is always visible.
 - The first press turns the suggestion into the user's choice.
 - The large picture and the cards follow each press, each new colour and each new outline. The old ones stay until the new ones are ready.
-- Help text of the group: "The picture shows a direction, not the exact brush strokes." In pictures without a shape also: "It is guessed from light and dark."
+- Help text of the group: "The picture shows a direction, not the exact brush strokes." In pictures without a shape, or whose shape is lost, also: "It is guessed from light and dark."
 
 ## Project page
 

@@ -187,6 +187,8 @@ pub const CARD_PICTURE: Pixels = px(200.0);
 pub const PREVIEW: Pixels = px(64.0);
 /// Side of a small picture beside a text.
 pub const THUMBNAIL: Pixels = px(120.0);
+/// Side of a small picture that is switched on or off. Three lie side by side in a panel.
+pub const TICK_CARD: Pixels = px(112.0);
 /// Height of a picture that is above or below something.
 pub const PICTURE_LOW: Pixels = px(420.0);
 /// Plus and minus, which are pressed often, also with paint on the hands.

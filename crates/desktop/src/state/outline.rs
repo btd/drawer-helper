@@ -6,7 +6,7 @@ use paint_core::{
     colour::{Colour, Lab},
     message::{PictureProblem, Problem},
     outline::Mark,
-    plan::{PlanArea, Step, Surface},
+    plan::{PlanArea, Step},
     project::{OwnRecipe, ProjectArea, ProjectPicture, StepAt, StepRef},
     projects::{DataError, Stored},
     reference::Outline,
@@ -157,8 +157,10 @@ pub struct Outlining {
     sheets: HashMap<String, Sheet>,
     pub tool: Tool,
     pub name: String,
-    pub surface: Option<Surface>,
+    /// `None` as long as the user leaves the highlights to what suits the area.
     pub steps: Option<Vec<Step>>,
+    /// Also highlights that do not suit it.
+    pub shows_all: bool,
     pub colour: AreaColour,
     pub choosing: Option<Choosing>,
     /// The mix that its colour is made of.
@@ -190,8 +192,8 @@ impl Outlining {
             sheets: HashMap::new(),
             tool: Tool::Add,
             name: String::new(),
-            surface: None,
             steps: None,
+            shows_all: false,
             colour: AreaColour::Outlined,
             choosing: None,
             mixing: None,
@@ -210,7 +212,6 @@ impl Outlining {
         let input = &area.input;
         Self {
             name: area.name().to_owned(),
-            surface: input.surface,
             steps: input.steps.clone(),
             colour: if has_colour(input) {
                 AreaColour::Saved
@@ -235,10 +236,7 @@ impl Outlining {
                     AreaColour::Outlined => !has_colour(&area.input),
                     _ => false,
                 };
-                colour
-                    && self.name.trim() == area.name()
-                    && self.surface == area.input.surface
-                    && self.steps == area.input.steps
+                colour && self.name.trim() == area.name() && self.steps == area.input.steps
             }
         };
         !as_opened || self.sheets.values().any(Sheet::can_undo)
@@ -483,7 +481,7 @@ impl Outlining {
 
     /// The picture and the outlines that the area gets: from the shown picture, unless only another
     /// one has some.
-    fn used(&self) -> Option<(&String, &Vec<Outline>)> {
+    pub(crate) fn used(&self) -> Option<(&String, &Vec<Outline>)> {
         let of = |id: &String| {
             let (id, sheet) = self.sheets.get_key_value(id)?;
             (!sheet.outlines.is_empty()).then_some((id, &sheet.outlines))
@@ -491,10 +489,28 @@ impl Outlining {
         of(&self.picture).or_else(|| of(self.marked.as_ref()?))
     }
 
+    /// Whether it still is where it was when it was opened.
+    pub(crate) fn has_saved_place(&self) -> bool {
+        let Some(opened) = &self.opened else {
+            return false;
+        };
+        match (self.used(), opened.picture()) {
+            (Some((id, outlines)), Some(saved)) => {
+                id == saved && *outlines == opened.area.input.outlines
+            }
+            (used, saved) => used.is_none() && saved.is_none(),
+        }
+    }
+
     /// Whether it is outlined in a picture of a model, whose grey is not the colour of anything.
     pub fn is_in_model(&self, pictures: &[ProjectPicture]) -> bool {
         let id = self.used().map_or(&self.picture, |(id, _)| id);
         pictures.iter().any(|p| p.id == *id && p.model.is_some())
+    }
+
+    /// Why the picture that is outlined in, or the shape in it, cannot be read.
+    pub fn lost_shape(&self) -> Option<&PictureProblem> {
+        self.sheet()?.opened.as_ref()?.as_ref().err()
     }
 
     /// Whether a colour has to be chosen before there can be recipes.
@@ -582,9 +598,6 @@ impl Outlining {
                 set("outlines", Value::Null);
             }
             None => {}
-        }
-        if self.surface != old.and_then(|o| o.surface) {
-            set("surface", json!(self.surface));
         }
         if self.steps.as_ref() != old.and_then(|o| o.steps.as_ref()) {
             set("steps", json!(self.steps));
@@ -1002,14 +1015,19 @@ mod tests {
         own.show(&stored, &picture("back"));
         assert!(matches!(own.ready(&stored, &around()), Ready::Unchanged));
         own.name = "cape".into();
-        own.surface = Some(Surface::Textured);
+        own.steps = Some(vec![Step::Base]);
         assert!(own.is_touched());
         let (touches, plan) = change(own.ready(&stored, &around()));
         let areas = ["cloak", "cape"].map(|a| Touched::Area(a.into()));
         assert_eq!(touches, areas);
         assert_eq!(plan.rename_areas[0].new_name, "cape");
         let text = fields(&plan);
-        assert!(text.contains("textured") && !text.contains("outlines") && !text.contains("paint"));
+        assert!(
+            text.contains("steps")
+                && !text.contains("surface")
+                && !text.contains("outlines")
+                && !text.contains("paint")
+        );
         own.point(&stored, &picture("back"), [0.5, 0.5]);
         let (_, plan) = change(own.ready(&stored, &around()));
         assert!(fields(&plan).contains("\"paint\": Null"));
@@ -1020,7 +1038,7 @@ mod tests {
         let before = stored(vec![cloak()]);
         let mut own = Outlining::of(1, "id-front", &before, &before.project.areas[0]);
         own.show(&before, &picture("front"));
-        own.surface = Some(Surface::Flat);
+        own.steps = Some(vec![Step::Base]);
         assert!(matches!(own.ready(&before, &around()), Ready::Save(_)));
         own.saving = Some(5);
         assert!(
@@ -1029,9 +1047,9 @@ mod tests {
         );
         let error = DataError::Request(Problem::ProjectChanged("Knight".into()));
         own.refused(Arc::new(error), true);
-        assert_eq!(own.surface, Some(Surface::Flat), "what was entered stays");
+        assert!(own.steps.is_some(), "what was entered stays");
         let mut newer = cloak();
-        newer.input.surface = Some(Surface::Flat);
+        newer.input.steps = Some(vec![Step::Base]);
         let after = stored(vec![newer]);
         assert!(matches!(own.ready(&after, &around()), Ready::Unchanged));
     }

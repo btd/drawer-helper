@@ -62,18 +62,18 @@ fn an_area_is_changed_and_the_others_stay(cx: &mut TestAppContext) {
     let screen = open(cx, &knight, &saved(&knight));
 
     edit(cx, &screen, ARMOUR);
-    screen.sees(cx, &["armour", "Surface", "Colours"]);
+    screen.sees(cx, &["armour", "Highlight", "You can combine them."]);
     screen.brush(cx, [0.5, 0.1], [0.5, 0.3]);
     screen.click(cx, "area-name");
     screen.replace(cx, "plate");
-    screen.reach_and_press(cx, "textured");
-    assert!(screen.is_current(cx, "textured"));
-    screen.reach_and_press(cx, "colours-one");
+    screen.settle(cx);
+    assert!(screen.is_current(cx, "layers"));
+    screen.reach_and_press(cx, "layers");
+    screen.sees(cx, &["This area gets one colour."]);
     save(cx, &screen, "armour is called plate now. plate is changed.");
     let after = saved(&knight).project;
     assert_eq!(names(&after), ["cloak", "plate", "belt", "pack"]);
     let plate = area(&after, "plate");
-    assert_eq!(plate.input.surface, Some(Surface::Textured));
     assert_eq!(plate.input.steps, Some(vec![Step::Base]));
     assert_eq!(plate.steps.len(), 1);
     assert_ne!(plate.input.outlines, area(&before, "armour").input.outlines);
@@ -81,15 +81,15 @@ fn an_area_is_changed_and_the_others_stay(cx: &mut TestAppContext) {
         assert_eq!(area(&after, name).steps, area(&before, name).steps);
     }
 
-    // Pressed again, the surface is open again.
     edit(cx, &screen, ARMOUR);
-    screen.reach_and_press(cx, "textured");
-    assert!(!screen.is_current(cx, "textured"));
-    screen.reach_and_press(cx, "colours-three");
+    assert!(!screen.is_current(cx, "layers"), "it stays chosen");
+    screen.reach_and_press(cx, "layers");
+    screen.reach_and_press(cx, "edges");
     save(cx, &screen, "plate is changed.");
     let after = saved(&knight).project;
-    assert_eq!(area(&after, "plate").input.surface, None);
-    assert_eq!(area(&after, "plate").steps.len(), 3);
+    let steps = [Step::Shadow, Step::Base, Step::Highlight, Step::Edges];
+    assert_eq!(area(&after, "plate").input.steps, Some(steps.to_vec()));
+    assert_eq!(area(&after, "plate").steps.len(), 4);
 }
 
 #[gpui_kit::test]
@@ -329,7 +329,7 @@ fn an_area_that_the_agent_removed_can_be_saved_anew(cx: &mut TestAppContext) {
     let stored = knight.save();
     let screen = open(cx, &knight, &stored);
     edit(cx, &screen, ARMOUR);
-    screen.reach_and_press(cx, "flat");
+    screen.reach_and_press(cx, "dry-brush");
     change(&knight, &saved(&knight), |project| {
         project.areas.retain(|a| a.name() != "armour");
     });
@@ -339,7 +339,8 @@ fn an_area_that_the_agent_removed_can_be_saved_anew(cx: &mut TestAppContext) {
     save(cx, &screen, "armour is added.");
     let project = saved(&knight).project;
     assert_eq!(names(&project), ["cloak", "belt", "pack", "armour"]);
-    assert_eq!(area(&project, "armour").input.surface, Some(Surface::Flat));
+    let steps = area(&project, "armour").input.steps.as_ref().unwrap();
+    assert!(steps.contains(&Step::DryBrush));
 }
 
 #[gpui_kit::test]

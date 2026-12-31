@@ -15,10 +15,12 @@ use std::{
 
 use common::*;
 use paint_core::{
+    colour::Lab,
     edit::{Did, NoteInput, ProjectEdit},
+    highlights::Reason,
     message::{ModelProblem, Problem},
     model::View,
-    plan::Step,
+    plan::{Step, Tones},
     project::{StepAt, StepRef},
     projects::{DataError, Stored},
     stl::Model,
@@ -26,7 +28,8 @@ use paint_core::{
 use paint_desktop::{
     memory::{MemoryFile, Remember},
     work::{
-        Ask, Change, Changed, ModelAsk, Outcome, PictureSize, ProjectChange, Told, Touched, Work,
+        AreaLook, Ask, Change, Changed, HighlightAsk, Known, ModelAsk, Outcome, PictureSize,
+        ProjectChange, Told, Touched, Work,
     },
 };
 use serde_json::json;
@@ -539,4 +542,70 @@ fn a_copied_picture_becomes_a_file() {
         }
     }
     assert_eq!(fs::read(file("damaged")).unwrap(), b"BM no picture");
+}
+
+fn highlights_of(stored: &Arc<Stored>, number: u64, known: Known) -> HighlightAsk {
+    HighlightAsk {
+        number,
+        stored: stored.clone(),
+        area: AreaLook {
+            picture: stored.project.pictures[0].clone(),
+            outlines: vec![core::outline([0.1, 0.1, 0.9, 0.9])],
+            others: Vec::new(),
+            known,
+            said: None,
+            share: None,
+            is_special: false,
+        },
+    }
+}
+
+/// What suits the area comes first, because its pictures take longer.
+#[test]
+fn only_the_newest_area_gets_pictures_of_its_highlights() {
+    let knight = knight();
+    let stored = Arc::new(knight.save_simple("Knight"));
+    let (work, _) = begin(&data(&knight));
+    let blue = Tones::plain(Lab::new(40.0, -5.0, -30.0));
+    for number in 0..40 {
+        work.highlights(highlights_of(&stored, number, Known::Given(blue)));
+    }
+    let mut suggested = Vec::new();
+    let drawn = loop {
+        match next(&work) {
+            Told::Suggested(number, suggestion, tones) => {
+                assert_eq!((suggestion.reason, tones), (Reason::NotKnown, Some(blue)));
+                suggested.push(number);
+            }
+            Told::HighlightsDrawn(39, drawn) => break drawn,
+            Told::HighlightsDrawn(..) => {}
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(suggested.last(), Some(&39));
+    assert!(suggested.is_sorted());
+    let (choices, pictures) = *drawn.unwrap();
+    assert!(choices.not_visible.is_empty());
+    assert!(
+        pictures
+            .iter()
+            .all(|p| p.dimensions() == pictures[0].dimensions())
+    );
+    assert!(pictures[0] != pictures[1]);
+}
+
+#[test]
+fn highlights_take_their_colour_from_the_picture_or_have_none() {
+    let knight = knight();
+    let stored = Arc::new(knight.save_simple("Knight"));
+    let (work, _) = begin(&data(&knight));
+    work.highlights(highlights_of(&stored, 1, Known::Outlined(None)));
+    let Told::Suggested(1, _, Some(read)) = next(&work) else {
+        panic!("no colour");
+    };
+    assert!(read.shadow.is_some() && read.highlight.is_some());
+    assert!(matches!(next(&work), Told::HighlightsDrawn(1, Some(_))));
+    work.highlights(highlights_of(&stored, 2, Known::Nothing));
+    assert!(matches!(next(&work), Told::Suggested(2, _, None)));
+    assert!(matches!(next(&work), Told::HighlightsDrawn(2, None)));
 }

@@ -462,6 +462,54 @@ pub fn card(
     ringed(id.into(), label.into(), is_selected, content, CORNER, cx)
 }
 
+/// A small picture to switch on or off, with its name and what is to be known about it.
+pub fn tick_card(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    about: Option<SharedString>,
+    picture: Picture,
+    is_on: bool,
+    cx: &App,
+) -> Pressable {
+    let title = title.into();
+    let label = match &about {
+        Some(about) => format!("{title}. {about}").into(),
+        None => title.clone(),
+    };
+    let tick = if is_on {
+        IconName::SquareCheck
+    } else {
+        IconName::Square
+    };
+    let tick = div()
+        .absolute()
+        .top(TIGHT)
+        .left(TIGHT)
+        .p(TIGHT)
+        .rounded(CORNER_SMALL)
+        .bg(PANEL)
+        .child(icon(tick, TEXT));
+    let picture = div()
+        .relative()
+        .size(TICK_CARD)
+        .child(filling(picture, CORNER))
+        .child(tick);
+    let below = div()
+        .p(TIGHT)
+        .child(normal(title))
+        .children(about.map(small));
+    let content = div()
+        .flex()
+        .flex_col()
+        .w(TICK_CARD)
+        .child(picture)
+        .child(below);
+    ringed(id.into(), label, is_on, content, CORNER, cx)
+        .flex_none()
+        .role(Role::CheckBox)
+        .aria_toggled(is_on.into())
+}
+
 /// Colours that can be pressed.
 pub fn colour_button(
     id: impl Into<SharedString>,

@@ -67,7 +67,22 @@ armour into "textured" at zoom 3; that is why distances follow the zoom.
 
 **Rationale**: a dry brush suggested on smooth armour looks dirty, which is the worse mistake. Adding it is one press.
 
-**Effect on SC-002**: cape, smoke, eyes, armour, troopers (one match) and lightsaber match, the fighter does not: 6 of 7, exactly the limit.
+**Effect on SC-002**: cape, smoke, eyes, armour, troopers (one match) and lightsaber match, the fighter does not: 6 of 7, exactly the limit. This looked at the surface only, not at the size.
+
+**Check with the finished program** (whole parts, four sides, without the text plate):
+
+| Area | Share of the model | Suggested | Sketch | Match |
+| :---- | :---- | :---- | :---- | :---- |
+| Armour | 13 to 26 % | edges | edges | yes |
+| Cape | 6 to 20 % | layers; edges from the right | layers | yes, 3 of 4 sides |
+| Smoke | 25 to 36 % | dry brush | dry brush | yes |
+| Fighter | 17 to 21 % | edges | dry brush and edges | no |
+| Troopers | 16 to 24 % | edges | edges and one more | yes, one is enough |
+| Lightsaber | 0.5 to 2.2 % | none, because it is small | layers | no |
+| Eyes | below 2 %, estimated | none, because they are small | none | yes |
+
+**SC-002 is not met: 5 of 7.** The surface of the lightsaber is found as round, but areas below 5 % get one colour. The eyes are about as small, so no
+limit for the size separates the two. "Show highlights" and one press give it layers.
 
 ## 4. Where a highlight lies
 

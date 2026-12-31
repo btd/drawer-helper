@@ -25,7 +25,7 @@ use paint_core::{
     model::{Drawn, Side, View as ModelView},
     photo::Area,
     places::PLACES_BRUSH,
-    plan::{DrawnInput, PictureInput, PictureKind, PlanStep, Step, Surface},
+    plan::{DrawnInput, PictureInput, PictureKind, PlanStep, Step},
     project::{Project, StepAt, View},
     projects::{ProjectWant, Stored},
     replan::{Replan, StepChange},
@@ -636,14 +636,13 @@ async fn correcting_a_project_is_the_same() {
             }
             1 => {
                 let mut own = opened(&app, number, &now, "armour");
-                own.surface = Some(Surface::Textured);
                 own.steps = Some(Step::ALL.to_vec());
                 own.take_paint(id("72.021"), true);
                 let Ready::Save(change) = own.ready(&now, &Around::default()) else {
                     panic!("{own:?}");
                 };
                 let input = json!({ "areas": [{
-                    "name": "armour", "surface": "textured", "paint": vallejo("72.021"),
+                    "name": "armour", "paint": vallejo("72.021"),
                     "steps": ["edges", "dry_brush", "highlight", "base", "shadow"],
                 }] });
                 (*change, "project_replan", input)

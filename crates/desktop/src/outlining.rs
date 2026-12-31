@@ -677,6 +677,7 @@ impl Desk {
             Ready::No => {
                 if own.name_problem.is_some() {
                     self.area_name.focus_handle(cx).focus(window, cx);
+                    look::follow_focus();
                 }
             }
             Ready::Unchanged => self.go(Place::Project, window, cx),

@@ -74,7 +74,7 @@ fn begin(cx: &mut TestAppContext, knight: &Knight, files: &[&str]) -> Screen {
 }
 
 fn name_area(cx: &mut TestAppContext, screen: &Screen, name: &str) {
-    screen.click(cx, "area-name");
+    screen.reach(cx, "area-name");
     screen.replace(cx, name);
 }
 

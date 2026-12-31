@@ -6,6 +6,7 @@ use gpui_kit::{Context, Focusable as _, Window, component::input::InputEvent};
 use image::RgbImage;
 use paint_core::{
     edit::{Did, PictureChange, ProjectEdit},
+    highlights::wanted,
     message::PictureProblem,
     plan::{AreaPlan, PictureKind, Tones},
     project::ProjectPicture,
@@ -14,7 +15,7 @@ use paint_core::{
 
 use crate::{
     Desk, Shown, look, on_screen,
-    state::{AreaColour, Choosing, Outlining, Place, Shade, Text},
+    state::{Choosing, Place, Shade, Text},
     work::{Ask, Change, DrawnKey, ProjectChange, Touched},
 };
 
@@ -239,25 +240,6 @@ impl Desk {
         self.plans().iter().find(|p| p.name == area)
     }
 
-    /// What the part that is being painted looks like. `None` as long as it has no colour.
-    pub(crate) fn own_tones(&self, own: &Outlining) -> Option<Tones> {
-        let area = own.opened.as_ref().map(|o| o.area.name());
-        let saved = || self.plan_of(area?)?.tones();
-        if own.choosing == Some(Choosing::Mix)
-            && let Some(mix) = self.area_mix(own)
-        {
-            return Some(Tones::plain(mix.predicted));
-        }
-        match &own.colour {
-            AreaColour::Outlined if own.is_recoloured() => None,
-            AreaColour::Saved | AreaColour::Outlined => saved(),
-            AreaColour::Point(point) => point.colour.map(Tones::plain),
-            AreaColour::Paint(paint) => self.state.paint(paint)?.lab().map(Tones::plain),
-            AreaColour::Same(area) => self.plan_of(area)?.tones(),
-            AreaColour::Mix(_, colour) => Some(Tones::plain(*colour)),
-        }
-    }
-
     /// The areas in a picture with their colours, also while one of them is being painted.
     fn coats(&self, picture: &ProjectPicture) -> Vec<(Tones, Vec<Outline>)> {
         let Some(stored) = self.stored() else {
@@ -270,6 +252,12 @@ impl Desk {
             return coats.collect();
         };
         let tones = self.own_tones(own);
+        // Other areas with the same colour keep their own highlights.
+        let known = self.known_tones(own);
+        let alike_tones = |old: &Tones| {
+            let steps: Vec<_> = old.all().map(|(step, _)| step).collect();
+            known.map(|known| wanted(known, &steps).0)
+        };
         let is_new = own.is_recoloured() || own.choosing == Some(Choosing::Mix);
         let area = own.opened.as_ref().map(|o| o.area.name());
         let alike = area.filter(|_| is_new && !own.is_only_here);
@@ -279,7 +267,7 @@ impl Desk {
         for coat in saved {
             if Some(coat.area) != area {
                 let is_alike = alike.iter().any(|a| a == coat.area);
-                let new = tones.filter(|_| is_alike);
+                let new = alike_tones(&coat.tones).filter(|_| is_alike);
                 coats.push((new.unwrap_or(coat.tones), coat.outlines.to_vec()));
             } else if let Some(tones) = tones {
                 let now = own_outlines.take();

@@ -4,7 +4,8 @@ use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
 use paint_core::{
     advice::Wanted,
     colour::{Lab, delta_e},
-    plan::{AreaPlan, Step, Surface as AreaSurface},
+    highlights::{Reason, Suggestion},
+    plan::{AreaPlan, Step},
     project::ProjectPicture,
 };
 
@@ -14,10 +15,10 @@ use crate::{
     drawing::{Drawing, Tools, paint_corners, paint_mark, paint_outline},
     icons::IconName,
     look::{
-        colours::{self, colour, colour_button},
+        colours::{self, Picture, colour, colour_button, tick_card},
         elements::{
-            bar, button, choice, choices, field, heading, main_button, named_choices, normal, note,
-            panel_heading, picture_panel, quiet_button, scrolled_panel,
+            Pressable, bar, button, choice, choices, field, heading, main_button, named_choices,
+            normal, note, panel_heading, picture_panel, quiet_button, scrolled_panel,
         },
         foundation::*,
     },
@@ -202,9 +203,8 @@ impl Desk {
             .child(self.area_colour(own, cx))
             .child(self.tool_how(own))
             .children(self.outline_problem(own))
+            .child(self.highlight(own, cx))
             .child(name)
-            .children((!is_new).then(|| self.surface(own, cx)))
-            .children((!is_new && !self.is_special(own)).then(|| self.colours(own, cx)))
             .children(self.no_paints(cx))
             .children((!is_new).then(|| {
                 let remove = button("remove-area", IconName::Trash, words.get("remove-area"), cx)
@@ -213,66 +213,87 @@ impl Desk {
             }))
     }
 
-    fn surface(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
+    /// Which highlights the area gets, chosen from small pictures of the area itself.
+    fn highlight(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        let values = [
-            ("flat", AreaSurface::Flat),
-            ("textured", AreaSurface::Textured),
-        ];
-        let values = values.map(|(key, surface)| {
-            let is_chosen = own.surface == Some(surface);
-            choice(key, words.get(key), is_chosen, cx).on_click(cx.listener(
-                move |desk, _, _, cx| {
-                    desk.sketch(cx, |own| {
-                        own.surface = (!is_chosen).then_some(surface);
-                        None
-                    });
-                },
-            ))
-        });
-        group()
-            .child(normal(words.get("surface")))
-            .child(row().child(choices(words.get("surface"), values)))
-    }
-
-    /// Whether the area is painted with one paint that cannot be mixed.
-    fn is_special(&self, own: &Outlining) -> bool {
-        match &own.colour {
-            AreaColour::Paint(id) => self.state.paint(id).is_some_and(|p| !p.mixable),
-            AreaColour::Saved => {
-                let area = own.opened.as_ref().map(|o| o.area.name());
-                let plan = area.and_then(|a| self.plan_of(a));
-                let mut steps = plan.into_iter().flat_map(|a| &a.steps);
-                steps.any(|s| matches!(&s.result.target.wanted, Wanted::Paint(p) if !p.mixable))
-            }
-            _ => false,
+        let page = group().child(normal(words.get("highlight")));
+        if own.used().is_none() {
+            return page.child(note(words.get("highlight-outline-first")));
         }
+        if own.needs_colour(self.open_pictures()) {
+            return page.child(note(words.get("highlight-colour-first")));
+        }
+        let Some(suggestion) = &self.highlights.suggestion else {
+            return page.child(note(words.get("measuring")));
+        };
+        let chosen = self.chosen_highlights(own);
+        let is_shown = |step: &Step| {
+            own.shows_all || suggestion.offered.contains(step) || chosen.contains(step)
+        };
+        let shown: Vec<_> = Step::HIGHLIGHTS.into_iter().filter(is_shown).collect();
+        let line = match suggestion.reason {
+            Reason::SpecialPaint if shown.is_empty() => "highlight-special",
+            _ if shown.is_empty() => "highlight-small",
+            _ if chosen.is_empty() => "highlight-one-colour",
+            _ => "highlight-combine",
+        };
+        // A highlight of a paint whose colour is not known cannot be worked out.
+        let has_more = shown.len() < Step::HIGHLIGHTS.len() && self.highlights.has_colour;
+        let more = has_more.then(|| {
+            let key = if shown.is_empty() {
+                "show-highlights"
+            } else {
+                "show-others"
+            };
+            let show = quiet_button("show-highlights", IconName::Plus, words.get(key), cx)
+                .on_click(cx.listener(|desk, _, _, cx| desk.show_all_highlights(cx)));
+            row().child(show)
+        });
+        let is_guessed = !own.is_in_model(self.open_pictures()) || own.lost_shape().is_some();
+        let help = (!shown.is_empty()).then(|| {
+            let guessed = is_guessed.then(|| note(words.get("highlight-guessed")));
+            div()
+                .child(note(words.get("highlight-help")))
+                .children(guessed)
+        });
+        let cards = shown.iter().map(|step| {
+            let is_on = chosen.contains(step);
+            self.highlight_card(*step, is_on, suggestion, cx)
+        });
+        let cards: Vec<_> = cards.collect();
+        page.child(note(words.get(line)))
+            .children(
+                (!cards.is_empty()).then(|| div().flex().flex_wrap().gap(INSIDE).children(cards)),
+            )
+            .children(more)
+            .children(help)
     }
 
-    /// How many colours the area is painted with.
-    fn colours(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
+    fn highlight_card(
+        &self,
+        step: Step,
+        is_on: bool,
+        suggestion: &Suggestion,
+        cx: &mut Context<Self>,
+    ) -> Pressable {
         let words = &self.words;
-        let values = [
-            ("colours-auto", None),
-            ("colours-one", Some(vec![Step::Base])),
-            (
-                "colours-three",
-                Some(vec![Step::Shadow, Step::Base, Step::Highlight]),
-            ),
-        ];
-        let values = values.map(|(key, steps)| {
-            choice(key, words.get(key), own.steps == steps, cx).on_click(cx.listener(
-                move |desk, _, _, cx| {
-                    desk.sketch(cx, |own| {
-                        own.steps.clone_from(&steps);
-                        None
-                    });
-                },
-            ))
-        });
-        group()
-            .child(normal(words.get("colours")))
-            .child(row().child(choices(words.get("colours"), values)))
+        let key = match step {
+            Step::DryBrush => "dry-brush",
+            Step::Edges => "edges",
+            _ => "layers",
+        };
+        let about = if self.highlights.not_visible.contains(&step) {
+            Some("highlight-not-visible")
+        } else {
+            let is_suggested = suggestion.suggested.contains(&step);
+            is_suggested.then_some("highlight-suggested")
+        };
+        let mut pictures = Step::HIGHLIGHTS.iter().zip(&self.highlights.pictures);
+        let picture = pictures.find(|(own, _)| **own == step);
+        let picture = picture.map_or(Picture::Waiting, |(_, p)| Picture::Shown(p.clone()));
+        let about = about.map(|key| words.get(key).into());
+        tick_card(key, words.get(key), about, picture, is_on, cx)
+            .on_click(cx.listener(move |desk, _, _, cx| desk.switch_highlight(step, cx)))
     }
 
     /// Without paints there are no recipes.
@@ -294,8 +315,9 @@ impl Desk {
             Tool::TakeAway => "take-away-how",
             Tool::Draw => "draw-how",
         };
-        let failed = own.sheet().and_then(|s| s.opened.as_ref()?.as_ref().err());
-        let failed = failed.map(|p| warning(words.picture_problem(p), vec![]));
+        let failed = own
+            .lost_shape()
+            .map(|p| warning(words.picture_problem(p), vec![]));
         group().child(note(words.get(how))).children(failed)
     }
 

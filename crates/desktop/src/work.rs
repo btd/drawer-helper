@@ -1,5 +1,5 @@
 //! Background threads: one reads, saves and calculates in order, one decodes pictures, one works out
-//! outlines, one reads and draws a 3D model, and one compares the open project with the shelf. The
+//! outlines, one looks at highlights, one reads and draws a 3D model, and one compares the open project with the shelf. The
 //! window never waits for any of them.
 
 use std::{
@@ -20,6 +20,7 @@ use paint_core::{
     advice::{Target, TargetResult, Wanted, answer, find_paint},
     catalogue::{PaintRef, ResolvedPaint, built_in},
     colour::{Lab, screen_hex},
+    highlights::{Choices, Suggestion},
     measure::{Measurement, ReferenceInput, TileInput},
     message::{ModelProblem, PictureProblem, Problem},
     mix::{self, Mix},
@@ -44,12 +45,14 @@ use crate::memory::{MemoryFile, MemoryProblem, Remember};
 
 mod change;
 mod correct;
+mod highlights;
 mod model;
 mod offers;
 mod sketch;
 
 pub use change::{Change, Changed, ProjectChange, Touched};
 pub use correct::{Correction, by_hand};
+pub use highlights::{AreaLook, HighlightAsk, Known, Pictures as HighlightPictures};
 pub use model::ModelAsk;
 pub use sketch::{SheetKey, Sketch};
 
@@ -260,6 +263,10 @@ pub enum Told {
     /// The outlines after the mark with this number.
     Outlined(SheetKey, u64, Vec<Outline>),
     PointRead(u64, Result<Lab, String>),
+    /// What suits the area that was asked for with this number, and its colours if they are known.
+    Suggested(u64, Suggestion, Option<Tones>),
+    /// A small picture of each highlight on it. `None` if there is nothing to draw.
+    HighlightsDrawn(u64, Option<Box<(Choices, HighlightPictures)>>),
     Picture(PictureKey, Result<RgbImage, PictureProblem>),
     Drawn(DrawnKey, Result<RgbImage, PictureProblem>),
     /// Every known paint, also those that the user does not have.
@@ -341,6 +348,7 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 pub struct Work {
     asks: Option<Sender<Ask>>,
     sketches: Sender<Sketch>,
+    highlights: Sender<HighlightAsk>,
     models: model::Models,
     core: Option<thread::JoinHandle<()>>,
     told: Receiver<Told>,
@@ -362,11 +370,15 @@ impl Work {
         let (sketches, to_draw) = channel();
         let own = answers.clone();
         thread::spawn(move || sketch::run(&to_draw, &own));
+        let (highlights, to_highlight) = channel();
+        let own = answers.clone();
+        thread::spawn(move || highlights::run(&to_highlight, &own));
         let models = model::Models::start(answers.clone());
         thread::spawn(move || open_pictures(&waiting, &answers));
         Self {
             asks: Some(asks),
             sketches,
+            highlights,
             models,
             core: Some(core),
             told,
@@ -384,6 +396,12 @@ impl Work {
     pub fn sketch(&self, ask: Sketch) {
         // Fails only if the thread panicked.
         let _ = self.sketches.send(ask);
+    }
+
+    /// Only the last one that was asked for is worked out.
+    pub fn highlights(&self, ask: HighlightAsk) {
+        // Fails only if the thread panicked.
+        let _ = self.highlights.send(ask);
     }
 
     pub fn model(&self, ask: ModelAsk) {

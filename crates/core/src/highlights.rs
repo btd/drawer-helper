@@ -162,6 +162,21 @@ impl Found {
     }
 }
 
+/// The part of all outlined areas of a picture that one of them covers. `None` if it covers nothing.
+pub fn share_in(size: (u32, u32), own: &[Outline], others: &[Vec<Outline>]) -> Option<f64> {
+    let mut covered = vec![false; size.0 as usize * size.1 as usize];
+    let mut count = |outlines: &[Outline]| {
+        let mut new = 0_u32;
+        each_pixel(outlines, size, |at| {
+            new += u32::from(!std::mem::replace(&mut covered[at], true));
+        });
+        new
+    };
+    let own = count(own);
+    let others: u32 = others.iter().map(|o| count(o)).sum();
+    (own > 0).then(|| f64::from(own) / f64::from(own + others))
+}
+
 /// Why these highlights are suggested.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
