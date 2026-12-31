@@ -1,0 +1,98 @@
+# Contract: Desktop App, Effects
+
+Contents and states are in the [spec](../spec.md#user-experience-mandatory). Values are named as in the [foundation](../../010-design-foundation/data-model.md). No new element: small pictures are the tick card of feature 011. For "how much" it has no tick box, only the ring, because exactly one is chosen. The sheet shows both.
+
+## Project page
+
+Below the areas, only if at least one area is outlined and has a colour:
+
+| When | Shown |
+| :---- | :---- |
+| No effects | Heading "Effects" with the button "Add effect" |
+| Effects | The same, and below for each: large colour squares of its steps, name, and for each step title, how, recipe. As steps of areas. A press on the name opens its page |
+| All five are there | No button |
+
+With effects, the bar at the picture gets the choice "With effects" / "Clean". It starts with "With effects" and is not saved.
+
+**"Add effect"** opens cards for the effects that are not there yet:
+
+| Card | Second line |
+| :---- | :---- |
+| Glaze | Bright colours |
+| Chipped paint | Metal, plastic, wood |
+| Rust | Metal |
+| Mud | All but light and glass |
+| Blood | All but light |
+
+An effect that suits no area of the picture has the line "Nothing here suits" and stays usable, because a material can still change. A press opens its page with "Brush on" chosen.
+
+## Page of an effect
+
+Panel, from top to bottom:
+
+| Part | Content |
+| :---- | :---- |
+| Heading | Name, "Remove", "Done" |
+| Line | "Brush over the picture where you want it." until the first stroke. After it, only if something was skipped: "Skipped: cape (cloth)." |
+| How much | Three cards: "A little", "Some", "A lot" |
+| Colour | Large square for each step, with its recipe. A press opens the choice of a colour, as for areas |
+| Made of | The areas of this picture: colour, name, material or "Not said". A press opens the ten materials and "Not said" as choices in place. Areas that do not suit are dimmed and have the reason instead of a hint |
+
+Bar at the picture: choice "Brush on" / "Erase", and the button "Undo". Pictures of the project below, as for outlines; strokes are only on the shown one.
+
+| Situation | Behaviour |
+| :---- | :---- |
+| While brushing | A light trace of the brush follows the pointer. The effect appears after the stroke ends |
+| The effect is being worked out | The trace stays until then. Brushing on is possible |
+| Leaving with changes that are not saved | Asks, as the page of an area does |
+| Saved by someone else meanwhile | As the page of an area |
+| No shape | Help text: "It is guessed from light and dark." |
+| It hardly differs | "Hardly differs from the colour below." at the colour |
+
+The brush has the size of the brush for outlines on the screen. It gets smaller on the model when the window shows it larger.
+
+| Reason | Text, at most four words |
+| :---- | :---- |
+| Material | Not here: cloth |
+| Too dark | Not here: too dark |
+
+## Page of an area
+
+The group "Highlight" becomes **"Shadow and highlight"** and starts with the card of the shadow. It is drawn alone on the base, as the others.
+
+- Shadow and highlights are switched independently. The first highlight brings the shadow with it, unless the user switched it off on this page or it is saved without one.
+- With all off, the area gets one colour.
+- A highlight that is on has below its name a quiet button with a brush and "Only in places". It turns the brush at the picture to this highlight: "Brush on" / "Erase", with "Back to the outline" beside it.
+- After strokes, the second line of the card is "In places".
+- Erased everywhere: "Shows nowhere".
+
+## Texts
+
+| Key | English | Russian |
+| :---- | :---- | :---- |
+| Effects | Effects | Эффекты |
+| Add effect | Add effect | Добавить эффект |
+| Names | Glaze, Chipped paint, Rust, Mud, Blood | Лессировка, Сколы краски, Ржавчина, Грязь, Кровь |
+| How much | How much | Сколько |
+| | A little, Some, A lot | Немного, Средне, Много |
+| Made of | Made of | Материал |
+| | Not said | Не указан |
+| Materials | Metal, Plastic, Wood, Cloth, Leather, Skin, Fur, Stone, Glass, Light | Металл, Пластик, Дерево, Ткань, Кожа (материал), Кожа, Мех, Камень, Стекло, Свет |
+| Reasons | Not here: cloth. Not here: too dark | Не здесь: ткань. Не здесь: слишком тёмное |
+| Switch | With effects, Clean | С эффектами, Чисто |
+| Brush | Brush on, Erase | Нанести, Стереть |
+| Shadow and highlight | Shadow and highlight | Тень и высветление |
+| Only in places | Only in places | Только местами |
+
+**How to put it on**, in the core for the agent and in the texts of the app, at most 12 words:
+
+| Step | English | Russian |
+| :---- | :---- | :---- |
+| Glaze | Thin the paint until almost clear. Brush over, more in the shade. | Сильно разбавьте краску. Проведите тонким слоем, в тени гуще. |
+| Chips · dark | Dab dark spots on the edges with a piece of sponge. | Кусочком губки нанесите на грани тёмные пятнышки. |
+| Chips · metal | Put smaller spots of metal inside the larger dark ones. | Внутри крупных тёмных пятен поставьте пятнышки металла поменьше. |
+| Rust · dark | Thin the paint. Pull it down from hollows and joints. | Разбавьте краску. Тяните её вниз от углублений и стыков. |
+| Rust · light | Add a few small spots where the rust is thickest. | Добавьте мелкие пятна там, где ржавчина гуще всего. |
+| Mud | Dab thick paint on with an old brush, more in hollows. | Набивайте густую краску старой кистью, в углублениях больше. |
+| Blood, gloss varnish owned | Flick drops off the brush. When dry, cover with gloss varnish. | Стряхните капли с кисти. Когда высохнут, покройте глянцевым лаком. |
+| Blood, none owned | Flick drops off the brush. They dry matt without gloss varnish. | Стряхните капли с кисти. Без глянцевого лака они высохнут матовыми. |

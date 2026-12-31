@@ -73,7 +73,7 @@ After the areas, the project lists the effects in painting order, each with its 
 **Acceptance Scenarios**:
 
 1. **Given** rust and mud, **When** the project is shown, **Then** rust comes before mud, whatever was added first.
-2. **Given** a shelf without weathering paints, **When** an effect is added, **Then** it still gets a recipe from ordinary paints.
+2. **Given** a shelf without weathering paints, **When** mud is added, **Then** it starts with an owned brown as it is, not with a mix that hits an exact colour.
 3. **Given** chipped paint on metal, **When** the shelf has a silver, **Then** a second step uses it as it is, for the bare metal inside the chips.
 4. **Given** an effect, **When** the user presses its colour, **Then** they can change it like the colour of an area, and picture and recipe follow.
 
@@ -137,7 +137,7 @@ the picture.
 - **Blood or drops on an edge of an area**: a drop continues into the next area if that suits.
 - **All effects on one place**: later ones cover earlier ones, in painting order.
 - **The effect hardly differs from what is below, such as mud on brown**: the user is told so at the effect.
-- **The shelf cannot reach the colour**: as for areas, with the best mix next to the wanted colour.
+- **The shelf has nothing near the usual colour, or cannot reach a colour the user chose**: as for areas, with the best mix next to the wanted colour.
 - **Metal without any metallic paint on the shelf**: chips get only the dark step. No purchase is suggested.
 - **An effect without strokes**: it is not kept when the user is done.
 - **The strokes in the file are damaged**: an error names file and effect, as for other damaged data.
@@ -218,9 +218,11 @@ Nothing is missing on either side.
 
 - **FR-012**: The steps of effects MUST come after all areas, in this order: glaze, chipped paint, rust, mud, blood.
 - **FR-013**: An effect MUST have one step, or two where the first alone looks flat: chipped paint has a dark one and, on metal, bare metal; rust has a dark and a light one.
-- **FR-014**: Each effect MUST start with a usual colour for it, one named value for each step. For a glaze it is worked out from the colour below. The user MUST be able to change each.
+- **FR-014**: Each step MUST have a usual colour, one named value. For a glaze it is worked out from the colour below. A new effect MUST start with the simplest recipe from owned paints that is
+  near it, fewest paints first, and the colour of that recipe is the planned one. How near is one named value, set in the plan. If none is near, the usual colour is planned like the colour of an area.
+  The user MUST be able to change each colour.
 - **FR-015**: The rules for recipes and for buying MUST hold. A metallic, wash or effect paint MUST be used only as it is, not in a mix. An effect MUST NOT need a weathering paint.
-- **FR-016**: Each step MUST say in at most 12 words how to put the paint on, in English and Russian. Blood says that it stays glossy, and a glaze that the paint is thinned.
+- **FR-016**: Each step MUST say in at most 12 words how to put the paint on, in English and Russian. A glaze says that the paint is thinned. Blood says to cover it with gloss varnish if one is owned, and otherwise that it dries matt.
 - **FR-017**: Paints of effects MUST be in the shopping list under the same rules as those of areas.
 
 **Highlights in places and shadow**
@@ -268,7 +270,7 @@ Nothing is missing on either side.
 - The picture shows a direction. Where each chip or drop lands on the miniature is up to the hand of the painter.
 - The owner's shelf has matte paints, four metallics and two washes, but no weathering or effect paint. If they own one that suits, they choose it as the paint of the step.
 - One recipe and one "how much" for each effect is enough. Heavy mud on the base and light mud on the cape differ by the strokes.
-- A trial on 2026-12-31 with the owner's model showed that chips, rust and mud follow the shape well in pictures of a 3D model. For plain renders this was not tried and has to be looked at in the plan.
+- A trial on 2026-12-31 with the owner's model showed that chips, rust and mud follow the shape well in pictures of a 3D model. In a light plain render they are usable but less exact, in a dark one chips and rust are weak.
 
 **Not included**: similar paints from other makers (the next feature), a wash over a whole area, effects that need other material than paint such as pigment powder or
 texture paste, and light that shines on neighbouring areas.
