@@ -49,7 +49,8 @@ states. They say what feels wrong before any screen is changed.
 ### User Story 2 - Every screen is calm and follows the same rules (Priority: P1)
 
 The user opens a project, the shelf, the shopping list and the settings. Each looks like part of the same app: pictures and paint colours come forward, and buttons
-step back. What they could do before, they still can, in the same places.
+step back. What they could do before, they still can. Only three things move: the views lie on the picture, the tools of the brush too while painting, and the name
+of the picture stands in the top bar.
 
 **Why this priority**: This is what the user asked for. Without it, the foundation is only a document.
 
@@ -162,6 +163,11 @@ Things that belong together are always closer to each other than to the rest.
 | Colour: large, medium, small, dot | 120, 80, 44 and 20 high |
 | Picture: card, preview | 200 and 64 high |
 | Side panel: narrow, wide | 220 and 400 wide |
+| Widest column of text or fields | 640 |
+| Card in a list, and its least width | 280 |
+| Name before other things move to the next line | 180 |
+| Number of drops, so that all names start in one line | 56 |
+| Field for several lines | 120 high |
 | Width at which the layout changes | 1100 and 700. The smallest window is 480 wide |
 
 ### Corners
@@ -182,8 +188,8 @@ Ground, panel, control, over all. A higher layer is lighter. Panels are separate
 |---|---|---|
 | Main button | Filled with the text colour, dark text, icon | At most one per place |
 | Normal button | Filled with "control", icon and text | For everything that changes something |
-| Quiet button | No fill at rest, icon and text | Only in the top bar and in the heading of a panel |
-| Choices | One dark track with the values in it; the chosen one is filled | Always with the name of the setting before it, unless the values explain themselves, such as EN and RU |
+| Quiet button | No fill at rest, icon and text | Only in the top bar, in the heading of a panel and in the bar on the picture |
+| Choices | One dark track with the values in it; the chosen one is filled | Always with the name of the setting before it, unless the values explain themselves, such as EN and RU, or lie in the bar on the picture. Screen readers always hear the name |
 | On or off | A box that is ticked or empty, and text | Never filled like a button |
 | Text field | Darker than its surroundings | An icon before it says what it is for |
 | Row | A small colour (44) and text, 56 high; the chosen one is filled | For lists such as the areas |
@@ -246,7 +252,7 @@ stay valid and no tool changes (constitution VII, presentational actions).
 - **FR-007**: A colour with less than 1.5:1 to its surroundings MUST have an edge with at least 3:1 to them.
 - **FR-008**: Selected MUST be shown by exactly one sign, the same for the same kind of element, and MUST also be told to screen readers.
 - **FR-009**: A button, a choice and something that is on or off MUST differ in shape, not only in colour.
-- **FR-010**: An icon without text MUST be used only for turning a model, closing a panel, editing what the heading names, and adding a picture. Each MUST have a name
+- **FR-010**: An icon without text MUST be used only for turning a model, closing a panel, editing what the heading names, and the previews "Overview" and "Add picture". Each MUST have a name
   for screen readers and one that appears under the pointer.
 - **FR-011**: A colour MUST NOT be tinted, dimmed or made transparent to show a state.
 
@@ -298,7 +304,7 @@ All other rules stay, among them neutral greys with one accent (005 FR-041), sta
 - Without the middle grey around it, a colour looks slightly lighter than on the old tile, because dark surroundings have that effect. Mix and wanted colour are
   affected alike, so comparing them stays right. The dry swatch still decides.
 - The typeface of the system is kept, so the app looks at home on Windows and Mac.
-- Texts, places of functions and the order of steps stay, apart from what the user stories name.
+- Texts, places of functions and the order of steps stay, apart from the three moves that user story 2 names.
 - Movement stays as it is: at most 0.2 seconds, and off when the system asks for it.
 
 ## Out of Scope

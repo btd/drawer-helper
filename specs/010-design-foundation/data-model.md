@@ -27,7 +27,11 @@ A `Surface` is what something lies on: ground, panel, control, hover, selected, 
 | `COLOUR_LARGE`, `COLOUR_MEDIUM`, `COLOUR_SMALL`, `DOT` | 120, 80, 44, 20 |
 | `CARD_PICTURE`, `PREVIEW` | 200, 64 |
 | `SIDE_NARROW`, `SIDE_WIDE` | 220, 400 |
+| `COLUMN`, `CARD`, `NAME`, `DROPS` | 640, 280, 180, 56 |
+| `TALL_FIELD` | 120 |
 | `WIDE`, `MIDDLE`, `SMALLEST` | 1100, 700, 480 |
+
+A page may use a multiple of these, such as two cards. Widths of today that are near one of them take its value.
 
 ## Corners
 
