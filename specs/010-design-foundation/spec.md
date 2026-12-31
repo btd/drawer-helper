@@ -99,7 +99,8 @@ The page with all projects shows large pictures instead of a mostly empty window
 
 - **A paint has the colour of the panel, or black on black**: its field gets a thin edge.
 - **A picture is as dark as the background**: the previews and the picture lie on a panel, so their borders stay visible.
-- **A picture has no name, or a very long one**: the preview is enough to choose it. The name is shown for the current picture and is cut in the middle, never the row.
+- **A picture has no name, or a very long one**: the preview is enough to choose it. The name of the current picture
+  stands in the top bar after the name of the project and is cut in the middle. Every preview tells its name under the pointer.
 - **A picture is missing or damaged**: its preview says so with an icon and stays selectable.
 - **The window is narrow**: panels move below each other as today. No value of the foundation changes with the width.
 - **Texts are longer in Russian**: buttons grow, and rows wrap. No text gets smaller to fit.
@@ -123,7 +124,7 @@ All sizes are in points. All greys are neutral, so that they do not tint the pai
 | Text | `#f0f0f0` | What is read first. Also the fill of the main button |
 | Quiet text | `#b4b4b4` | Everything that explains or repeats |
 | Accent | `#6cb0ff` | Keyboard focus, and the ring around the current picture or card |
-| Edge | `#7a7a7a` | The thin edge of a colour that would disappear |
+| Edge | `#929292` | The thin edge of a colour that would disappear, and the handle of a scroll bar |
 | Line | `#303030` | Between groups inside one panel, only where distance is not enough |
 
 Text and quiet text have at least 4.5:1 on every surface on which they are used.
@@ -156,6 +157,7 @@ Things that belong together are always closer to each other than to the rest.
 | Role | Value |
 |---|---|
 | Anything that can be pressed | At least 36 × 36, including the ring of the focus. The visible part is 30 high |
+| Row in a list | 56 high |
 | Icon | 16 |
 | Colour: large, medium, small, dot | 120, 80, 44 and 20 high |
 | Picture: card, preview | 200 and 64 high |
@@ -185,7 +187,7 @@ Ground, panel, control, over all. A higher layer is lighter. Panels are separate
 | On or off | A box that is ticked or empty, and text | Never filled like a button |
 | Text field | Darker than its surroundings | An icon before it says what it is for |
 | Row | A small colour (44) and text, 56 high; the chosen one is filled | For lists such as the areas |
-| Bar on the picture | One dark track that floats at the bottom of the picture's panel, in the middle | Holds the views. While something is painted, it holds the tools of the brush and "Undo" instead. Saving stays in the side panel, next to the name and the colour. At most one per picture |
+| Bar on the picture | A strip in the colour "over all", at the bottom of the picture's panel, in the middle. It holds one track of choices and, beside it, quiet buttons with icons | On the project the choices are the views. While something is painted, they are the tools of the brush, with "Undo" and the zoom beside them, and the views move to the side panel. Saving stays in the side panel, next to the name and the colour. At most one per picture |
 | Colour | The colour up to the edge, with corners of 8 | A thin edge only when it has less than 1.5:1 to what surrounds it |
 | Pair of colours | Two colours that touch, each with its name | For mix and wanted, and for chart and own colour |
 | Paint | Name, code, then manufacturer, range and type in small text | The same everywhere. Drops before it in a recipe |
@@ -204,7 +206,8 @@ chosen in a list or a setting has quiet text. **Focused** is always the accent r
 - The top bar lies on the ground: back and the name of the place on the left, quiet buttons on the right.
 - Below it lie panels. The panel with the picture or the paints takes all the room that the side panels leave.
 - What changes how a picture is shown, and the tools to paint on it, lie in the bar on the picture. The previews lie below the panel with the picture.
-- A picture that is shown whole ends above the bar. The bar covers a part of it only when the user has made the picture larger.
+- The picture reaches the edges of its panel. Shown whole, it ends above the bar. The bar covers a part of it only when the user has made the picture larger, and
+  that part can be scrolled out from under it.
 - When the bar is wider than the picture's panel, its values wrap to a second line. None is hidden.
 - Each screen has at most one main button. It stands at the top of what it adds to.
 - Explanations that are needed only once are shown where something is empty, not all the time next to a full list.
@@ -230,8 +233,8 @@ stay valid and no tool changes (constitution VII, presentational actions).
 
 **Foundation**
 
-- **FR-001**: Every colour, text style, distance, size and corner on screen MUST be one of those in "Foundation". Exempt are colours of paints and pictures, and
-  sizes that follow from the content or the window.
+- **FR-001**: Every colour, text style, distance, size and corner on screen MUST be one of those in "Foundation". Exempt are colours of paints and pictures,
+  marks drawn on a picture, which must be visible on any colour, the window buttons of Windows, and sizes that follow from the content or the window.
 - **FR-002**: Each value MUST be defined in exactly one place, under the name of its role.
 - **FR-003**: Text MUST have a contrast of at least 4.5:1 to its background in every state.
 - **FR-004**: The focus and the ring around the chosen picture or card MUST have at least 3:1 to what is around them.
@@ -254,7 +257,7 @@ stay valid and no tool changes (constitution VII, presentational actions).
 - **FR-014**: The page with all projects MUST show each as a card with a large picture.
 - **FR-015**: Mix and wanted colour, and chart and own colour, MUST touch each other.
 - **FR-016**: Everything that could be done before MUST still be possible, with the keyboard too, and with no more steps.
-- **FR-019**: The views, and the tools while painting, MUST be in one bar on the picture. A picture that is shown whole MUST NOT be covered by it.
+- **FR-019**: The views of a project, and the tools while painting, MUST be in one bar on the picture. A picture that is shown whole MUST NOT be covered by it.
 - **FR-020**: Each area in the list MUST show its colour at 44 × 44.
 
 **Sheet and checks**
@@ -283,7 +286,7 @@ All other rules stay, among them neutral greys with one accent (005 FR-041), sta
 - **SC-001**: The user looks at the sheet and at screenshots of all screens and says that they look like one modern app.
 - **SC-002**: All screens together use no more than 12 greys and accents, 4 text styles, 5 distances and 3 corners.
 - **SC-003**: No screen has a frame around a control, a card or a colour, apart from thin edges of colours that would disappear.
-- **SC-004**: On the project screen in a window of 1440 × 900, the picture gets at least 20 % more area than before.
+- **SC-004**: In a project with eleven pictures and a window of 1440 × 900, an upright picture gets at least 20 % more area than before.
 - **SC-005**: In a project with eleven pictures, the user finds a wanted side of the miniature without reading a name.
 - **SC-006**: Changing one value of the foundation changes it on all screens, with no other edit.
 - **SC-007**: In black-and-white screenshots of every screen, it can be told what is selected, and what is a button and what is a choice.
