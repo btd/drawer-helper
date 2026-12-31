@@ -30,8 +30,8 @@ create-project = Create project
 creating = Creating the project…
 
 # Outlining an area
-add-area = Paint an area
-add-area-how = Creates a new area: choose a colour and brush it on.
+add-area = Add area
+add-area-how = Choose a colour and brush it on the picture.
 area-name = Area
 area-name-field = Name, if you like
 new-area = New area

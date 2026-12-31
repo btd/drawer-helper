@@ -15,7 +15,6 @@ icon_assets!(
         ArrowDown,
         ArrowUp,
         Box,
-        Brush,
         Camera,
         Check,
         Copy,

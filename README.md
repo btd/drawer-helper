@@ -75,7 +75,7 @@ claude mcp add --scope user paint-helper -- "C:/Users/<name>/AppData/Local/Progr
 ## The window
 
 - **New project**: a name and one or more pictures. Then paint in them.
-- **Paint an area**: choose a colour, which is one of your paints, an own mix or a point in a picture, and brush it on. The part
+- **Add area**: choose a colour, which is one of your paints, an own mix or a point in a picture, and brush it on. The part
   takes the colour at once and keeps its light and shadow. Unpainted parts are grey like primer. Without a colour, the area
   takes the one in the picture. A name is optional. Saving shows the recipes, from dark to light.
 - **Change a colour**: all areas that have it change together, or only this one. "Original" shows the picture as it is.

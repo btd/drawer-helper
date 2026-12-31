@@ -150,7 +150,7 @@ impl Desk {
                 }))
         });
         let buttons: Vec<_> = buttons.collect();
-        let add = look::main_button("add-area", IconName::Brush, self.words.get("add-area"), cx)
+        let add = look::main_button("add-area", IconName::Plus, self.words.get("add-area"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.outline(None, window, cx)));
         let how = look::dim(self.words.get("add-area-how"));
         let list = div()
