@@ -156,11 +156,7 @@ fn steps_follow_surface_and_size() {
         (json!("textured"), true, vec![base, highlight]),
         (json!("textured"), false, ALL_STEPS.to_vec()),
         (json!("flat"), true, vec![base]),
-        (
-            json!("flat"),
-            false,
-            vec![(Step::Shadow, true), base, (Step::Highlight, true)],
-        ),
+        (json!("flat"), false, ALL_STEPS.to_vec()),
         (Value::Null, true, vec![base]),
         (Value::Null, false, ALL_STEPS.to_vec()),
     ];
@@ -202,7 +198,57 @@ fn an_even_textured_area_gets_a_worked_out_highlight() {
 
     let white = textured([98.0, 0.0, 0.0]);
     assert_eq!(steps(find(&white, "fur")), [(Step::Base, false)]);
-    assert!(find(&white, "fur").warnings.is_empty());
+    let not_visible = PlanWarning::StepsLeftOut(vec![Step::Highlight]);
+    assert_eq!(find(&white, "fur").warnings, [not_visible]);
+}
+
+#[test]
+fn a_colour_adds_its_step_to_the_suggested_ones() {
+    let edges = json!({ "colours": { "edges": "#ffffff" } });
+    let plan = scene().plan(&all_parts(), json!([with(area("belt", BELT), edges)]));
+    let steps: Vec<_> = plan.areas[0].steps.iter().map(|s| s.step).collect();
+    assert_eq!(steps.last(), Some(&Step::Edges));
+    assert!(steps.contains(&Step::Base) && !steps.contains(&Step::DryBrush));
+}
+
+#[test]
+fn an_area_with_a_highlight_has_a_shadow_if_it_can_get_darker() {
+    let shadow = |base: &str| {
+        let chosen = json!({ "steps": ["shadow", "base", "edges"], "colours": { "base": base } });
+        let plan = scene().plan(&all_parts(), json!([with(area("cloak", CLOAK), chosen)]));
+        plan.areas[0].steps[0].step == Step::Shadow
+    };
+    assert!(shadow("#406080"));
+    assert!(!shadow("#000000"));
+}
+
+#[test]
+fn a_paint_can_be_combined_with_colours_of_other_steps() {
+    let mut scene = scene();
+    scene.paints.push(metallic("steel"));
+    let steel = json!({ "vendor": "Test", "code": "steel" });
+    let brown = json!({ "vendor": "Vallejo", "code": "72.040" });
+    let plan = |fields: Value| {
+        let blade = with(area("blade", CLOAK), fields);
+        scene.plan(&all_parts(), json!([blade])).areas.remove(0)
+    };
+    // It shines by itself.
+    let alone = plan(json!({ "paint": steel }));
+    assert_eq!(steps(&alone), [(Step::Base, false)]);
+    for paint in [steel, brown] {
+        let blade = plan(json!({
+            "paint": paint, "steps": ["shadow", "base", "edges"], "colours": { "shadow": "#202020" }
+        }));
+        let sources: Vec<_> = blade.steps.iter().map(|s| (s.step, s.source)).collect();
+        let expected = [
+            (Step::Shadow, Source::Given),
+            (Step::Base, Source::Given),
+            (Step::Edges, Source::WorkedOut),
+        ];
+        assert_eq!(sources, expected);
+        let known = blade.steps[1].result.recommended.as_ref();
+        assert!(known.is_none_or(|r| r.ingredients.len() == 1));
+    }
 }
 
 #[test]
@@ -517,23 +563,6 @@ fn steps_share_paints_when_the_colour_stays_almost_as_close() {
     assert!(saved > 0);
 }
 
-#[test]
-fn a_flat_area_keeps_the_recommendation_of_its_base() {
-    for colour in [BLUE, BROWN, [50.0, -10.0, 12.0], [60.0, 5.0, 25.0]] {
-        let ask = |fields: Value| {
-            let areas = json!([with(area("plate", CLOAK), fields)]);
-            scene().plan(&[(CLOAK, shaded(colour))], areas)
-        };
-        let base = |plan: &PaintPlan| {
-            let base = step(&plan.areas[0], Step::Base);
-            format!("{:?}", base.result.recommended)
-        };
-        let flat = ask(json!({ "surface": "flat" }));
-        assert_eq!(flat.areas[0].steps.len(), 3);
-        assert_eq!(base(&flat), base(&ask(json!({ "steps": ["base"] }))));
-    }
-}
-
 /// Hue difference in degrees.
 fn hue_change(a: Lab, b: Lab) -> f64 {
     let hue = |c: Lab| c.b.atan2(c.a).to_degrees();
@@ -678,32 +707,6 @@ fn a_given_colour_keeps_its_vividness_and_can_need_a_paint() {
 }
 
 #[test]
-fn paints_only_for_optional_steps_are_listed_apart() {
-    let shop = [("dark", [20.0, 45.0, 30.0]), ("middle", [45.0, 45.0, 30.0])];
-    let scene = with_shop(&shop);
-    let tone = |l: f64, share: f64| (Lab::new(l, 45.0, 30.0), share);
-    let red = [(CLOAK, tones(vec![tone(20.0, 0.4), tone(45.0, 0.6)], 0.5))];
-    let flat = json!([with(area("plate", CLOAK), json!({ "surface": "flat" }))]);
-    let plan = scene.plan(&red, flat);
-    let plate = &plan.areas[0];
-    assert_eq!(steps(plate).len(), 2);
-    let needed: Vec<_> = listed(&plan.shopping_list.needed);
-    let optional: Vec<_> = listed(&plan.shopping_list.optional);
-    let base = plate
-        .steps
-        .iter()
-        .find(|s| !s.optional)
-        .unwrap()
-        .step
-        .name();
-    let other = plate.steps.iter().find(|s| s.optional).unwrap().step.name();
-    assert_eq!(needed.len(), 1);
-    assert_eq!(needed[0].1, [format!("plate {base}")]);
-    assert_eq!(optional.len(), 1);
-    assert_eq!(optional[0].1, [format!("plate {other}")]);
-}
-
-#[test]
 fn every_paint_to_buy_is_listed_once() {
     for codes in [&SHELF[..3], &SHELF[..6], &SHELF[..]] {
         let scene = Scene::new(paints_with(codes));
@@ -802,6 +805,28 @@ fn a_metallic_is_the_only_step_and_is_used_or_bought() {
     assert_eq!(taken, ["steel"]);
 }
 
+#[test]
+fn paints_of_every_highlight_are_listed_and_shared() {
+    let colours =
+        json!({ "base": lab_json([30.0, 45.0, 30.0]), "dry_brush": "#e5695b", "edges": "#e5695b" });
+    let plate = json!({ "steps": Step::ALL, "colours": colours });
+    let request = |scene: Scene| {
+        let areas = json!([with(area("plate", CLOAK), plate.clone())]);
+        scene.plan(&all_parts(), areas)
+    };
+    let missing = request(with_shop(&[("light", [58.0, 50.0, 30.0])]));
+    let needed = listed(&missing.shopping_list.needed);
+    let names: HashSet<_> = needed.iter().flat_map(|(_, names)| names).collect();
+    assert!(names.contains(&"plate dry_brush") && names.contains(&"plate edges"));
+
+    let own = request(scene());
+    let steps = &own.areas[0].steps;
+    assert_eq!(steps.len(), Step::ALL.len());
+    let parts = |s: &PlanStep| s.result.recommended.as_ref().unwrap().ingredients.len();
+    let apart: usize = steps.iter().map(parts).sum();
+    assert!(own.areas[0].paints.len() < apart);
+}
+
 // Warnings and problems
 
 #[test]
@@ -830,15 +855,18 @@ fn steps_that_come_out_alike_are_named() {
     // The only paint is used for every step.
     let scene = Scene::new(vec![owned("grey", GREY)]);
     let plan = scene.plan(&all_parts(), json!([area("armour", ARMOUR)]));
-    let warning = PlanWarning::StepsAlike(Step::ALL.to_vec());
+    let warning = PlanWarning::StepsAlike(ALL_STEPS.map(|(step, _)| step).to_vec());
     assert_eq!(plan.areas[0].warnings, [warning]);
 }
 
 #[test]
 fn a_problem_with_one_area_does_not_stop_the_others() {
     let mut scene = scene();
-    scene.paints.push(metallic("steel"));
-    let steel = json!({ "vendor": "Test", "code": "steel" });
+    scene.paints.push(ResolvedPaint {
+        chart_colour: None,
+        ..metallic("unknown")
+    });
+    let unknown = json!({ "vendor": "Test", "code": "unknown" });
     let known = json!({ "vendor": "Vallejo", "code": "72.040" });
     let problems = [
         (json!({}), "outlines"),
@@ -854,9 +882,16 @@ fn a_problem_with_one_area_does_not_stop_the_others() {
         (json!({ "colours": { "base": "reddish" } }), "reddish"),
         (
             json!({ "colours": { "base": "#FFFFFF" }, "paint": known }),
-            "colours",
+            "a base colour and a paint",
         ),
-        (json!({ "paint": steel, "steps": ["base"] }), "steps"),
+        (
+            json!({ "paint": unknown, "steps": ["base", "edges"] }),
+            "colours.edges",
+        ),
+        (
+            json!({ "colours": { "base": "#FFFFFF", "edges": "#FFFFFF" }, "steps": ["base"] }),
+            "Add edges to steps",
+        ),
         (
             json!({ "colours": { "base": "#FFFFFF" }, "steps": [] }),
             "steps",

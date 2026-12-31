@@ -255,7 +255,10 @@ impl Desk {
         let values = [
             ("colours-auto", None),
             ("colours-one", Some(vec![Step::Base])),
-            ("colours-three", Some(Step::ALL.to_vec())),
+            (
+                "colours-three",
+                Some(vec![Step::Shadow, Step::Base, Step::Highlight]),
+            ),
         ];
         let values = values.map(|(key, steps)| {
             choice(key, words.get(key), own.steps == steps, cx).on_click(cx.listener(

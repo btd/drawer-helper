@@ -6,7 +6,7 @@ use paint_core::{
     advice::{Advice, Recipe},
     catalogue::ResolvedPaint,
     edit::ProjectEdit,
-    plan::{PlanStep, RecipeFrom, Step, StepColours},
+    plan::{PlanStep, RecipeFrom, Source, Step},
     project::{OwnRecipe, ProjectPicture, StepAt, StepRef},
     projects::{DataError, Stored},
     replan::Replan,
@@ -119,32 +119,29 @@ pub fn colour_of(paint: &ResolvedPaint) -> Result<Value, StepProblem> {
     colour.ok_or_else(|| StepProblem::NoColour(paint.label()))
 }
 
-fn field(colours: &mut StepColours, step: Step) -> &mut Option<Value> {
-    match step {
-        Step::Shadow => &mut colours.shadow,
-        Step::Base => &mut colours.base,
-        Step::Highlight => &mut colours.highlight,
-    }
-}
-
 /// Gives the step another colour. The colours of the other steps stay, also where they were worked
-/// out from the base. `None` if the step is gone.
+/// out from the base or a step before them. `None` if the step is gone.
 pub fn colour_change(now: &Arc<Stored>, at: &StepAt, colour: Value) -> Option<ProjectChange> {
     let mut areas = now.project.areas.iter();
     let area = areas.find(|a| a.name() == at.area)?;
     area.steps.iter().find(|s| s.step == at.step)?;
     let input = &area.input;
     let mut colours = input.colours.clone();
-    *field(&mut colours, at.step) = Some(colour);
-    if colours.base.is_some() || input.paint.is_some() {
-        for step in &area.steps {
-            if let Some(own) = &step.original_colour {
-                field(&mut colours, step.step).get_or_insert_with(|| json!(own));
-            }
+    *colours.of_mut(at.step) = Some(colour);
+    let is_measured = colours.base.is_none() && input.paint.is_none();
+    let base_is_paint = input.paint.is_some() && at.step != Step::Base;
+    for step in &area.steps {
+        // Those in the picture stay by themselves, and a paint already is the colour of the base.
+        let stays = is_measured && step.source == Source::Measured;
+        if stays || (base_is_paint && step.step == Step::Base) {
+            continue;
+        }
+        if let Some(own) = &step.original_colour {
+            colours.of_mut(step.step).get_or_insert_with(|| json!(own));
         }
     }
     let mut fields = json!({ "name": area.name(), "colours": colours });
-    if input.paint.is_some() {
+    if input.paint.is_some() && !base_is_paint {
         fields["paint"] = Value::Null;
     }
     let plan = Replan {
@@ -233,11 +230,19 @@ mod tests {
         let text = change(&measured, Step::Base);
         assert_eq!(text.matches("lab").count(), 2, "{text}");
         assert!(!text.contains("paint"), "{text}");
-        // So does a paint, which cannot stay beside colours.
-        let painted = json!({ "name": "cloak", "paint": { "code": "72.021" } });
-        let text = change(&stored(painted), Step::Shadow);
+        // A paint of the base stays while another step changes.
+        let painted = stored(json!({ "name": "cloak", "paint": { "code": "72.021" } }));
+        let text = change(&painted, Step::Shadow);
+        assert_eq!(text.matches("lab").count(), 1, "{text}");
+        assert!(!text.contains("paint"), "{text}");
+        let text = change(&painted, Step::Base);
         assert_eq!(text.matches("lab").count(), 2, "{text}");
         assert!(text.contains("\"paint\": Null"), "{text}");
+        // One that was worked out from the step before it stays too.
+        let mut worked_out = Arc::unwrap_or_clone(measured.clone());
+        worked_out.project.areas[0].steps[2].source = Source::WorkedOut;
+        let text = change(&Arc::new(worked_out), Step::Shadow);
+        assert_eq!(text.matches("lab").count(), 1, "{text}");
         // What was given before stays as it was given.
         let given =
             json!({ "name": "cloak", "colours": { "base": light(41), "shadow": light(21) } });

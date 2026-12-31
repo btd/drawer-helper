@@ -1388,25 +1388,13 @@ async fn plans_a_miniature_from_a_picture() {
 }
 
 #[tokio::test]
-async fn a_flat_area_and_less_vivid_colours_are_explained() {
+async fn given_and_less_vivid_colours_are_explained() {
     let session = with_paints(&SHELF).await;
     let vivid = json!({ "name": "glow", "steps": ["base"], "share": 0.1,
         "colours": { "base": "#7B1FA2" } });
     let answer = session
-        .plan(json!([
-            area("cloak", CLOAK, json!({ "surface": "flat" })),
-            vivid
-        ]))
+        .plan(json!([area("cloak", CLOAK, json!({})), vivid]))
         .await;
-    let cloak = &answer.data["areas"][0];
-    let optional: Vec<_> = cloak["steps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| &s["optional"])
-        .collect();
-    assert_eq!(optional, [true, false, true]);
-    assert!(answer.text.contains("optional"), "{}", answer.text);
     let glow = &answer.data["areas"][1]["steps"][0];
     assert_eq!(glow["source"], "given");
     assert_eq!(glow["less_vivid"], false);
@@ -1427,6 +1415,109 @@ async fn a_flat_area_and_less_vivid_colours_are_explained() {
     assert_eq!(step["less_vivid"], true, "{step}");
     assert_ne!(step["aim"], step["original_colour"]);
     assert!(answer.text.contains("less vivid"), "{}", answer.text);
+}
+
+#[tokio::test]
+async fn highlights_are_steps_with_a_way_to_paint_them() {
+    let session = with_paints(&SHELF).await;
+    let steps = json!(["edges", "dry_brush", "base", "shadow"]);
+    let answer = session
+        .plan(json!([
+            area(
+                "cloak",
+                CLOAK,
+                json!({ "steps": steps, "colours": { "edges": "#C4AE88" } })
+            ),
+            area(
+                "armour",
+                ARMOUR,
+                json!({ "steps": ["base", "edges"], "colours": { "base": "#ffffff" } })
+            ),
+        ]))
+        .await;
+    let cloak = &answer.data["areas"][0];
+    assert_eq!(step_names(cloak), ["shadow", "base", "dry_brush", "edges"]);
+    let how = |area: &Value, n: usize| area["steps"][n]["how"].as_str().unwrap().to_owned();
+    assert!(how(cloak, 1).contains("Over the shadow"));
+    assert!(how(cloak, 2).contains("almost dry"));
+    assert!(how(cloak, 3).contains("edges"));
+    assert_eq!(cloak["steps"][3]["original_colour"], "#C4AE88");
+    assert_eq!(cloak["not_visible"], json!([]));
+    // No shadow is before it, and white gets no lighter.
+    let armour = &answer.data["areas"][1];
+    assert_eq!(step_names(armour), ["base"]);
+    assert!(how(armour, 0).contains("whole area"));
+    assert_eq!(armour["not_visible"], json!(["edges"]));
+    for part in [
+        "- Highlight · dry brush",
+        "- Highlight · edges",
+        "Note: edges left out",
+    ] {
+        assert!(answer.text.contains(part), "{part} in {}", answer.text);
+    }
+}
+
+#[tokio::test]
+async fn explains_highlights_it_cannot_plan() {
+    let session = with_paints(&SHELF).await;
+    let metal = vallejo("72.054");
+    let unknown = json!({ "paint": metal, "colours": { "base": "#808080" } });
+    for (fields, expected) in [
+        (json!({ "steps": [] }), "dry_brush and edges"),
+        (json!({ "steps": ["base", "glaze"] }), "dry_brush"),
+        (json!({ "surface": "wet" }), "textured"),
+        (
+            json!({ "steps": ["base"], "colours": { "edges": "#ffffff" } }),
+            "Add edges to steps",
+        ),
+        (unknown, "Remove one of them"),
+    ] {
+        let message = session
+            .plan_fails(json!([area("armour", ARMOUR, fields.clone())]))
+            .await;
+        assert!(message.contains(expected), "{fields}: {message}");
+    }
+}
+
+#[tokio::test]
+async fn shows_highlights_to_choose_from() {
+    let session = with_paints(&SHELF).await;
+    let given = json!({ "colours": { "base": "#ffffff" } });
+    let areas = json!([
+        area("cloak", CLOAK, json!({ "steps": ["base", "edges"] })),
+        area("armour", ARMOUR, given),
+        json!({ "name": "belt", "colours": { "base": "#553311" } }),
+        json!({ "name": "strap" }),
+    ]);
+    let ask = |names: Value| json!({ "picture": knight(&session), "areas": areas, "show_highlights": names });
+    let plain = session.call("reference_plan", ask(json!([]))).await;
+    let answer = session
+        .call("reference_plan", ask(json!(["Cloak", "armour"])))
+        .await;
+    assert_eq!(answer.images, plain.images + 2);
+    assert_eq!(answer.formats.last().unwrap(), "image/jpeg");
+    for part in [
+        "The last 2 images show highlights to choose from",
+        "- cloak with layers, with dry brush and with edges, in use: edges.",
+        "- armour with layers, with dry brush and with edges, none in use. Will not show on this colour: highlight, dry_brush and edges.",
+    ] {
+        assert!(answer.text.contains(part), "{part} in {}", answer.text);
+    }
+    for (names, expected) in [
+        (json!(["helmet"]), "cloak, armour, belt, strap"),
+        (json!(["belt"]), "no outlines"),
+        (
+            json!(["strap"]),
+            "it needs outlines, a base colour or a paint",
+        ),
+        (
+            json!(["cloak", "cloak", "cloak", "cloak", "cloak"]),
+            "more than 4",
+        ),
+    ] {
+        let message = session.fails("reference_plan", ask(names.clone())).await;
+        assert!(message.contains(expected), "{names}: {message}");
+    }
 }
 
 #[tokio::test]
@@ -1545,10 +1636,6 @@ async fn explains_plans_it_cannot_make() {
         (
             belt(json!({ "colours": base, "paint": vallejo("72.021") })),
             "Remove",
-        ),
-        (
-            belt(json!({ "paint": vallejo("72.054"), "steps": ["base"] })),
-            "Remove steps",
         ),
         (belt(json!({ "colours": { "base": "brown" } })), "brown"),
         (belt(json!({ "paint": { "code": "99.999" } })), "99.999"),

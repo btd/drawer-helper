@@ -15,22 +15,22 @@ use crate::{
         find_paint, mixed_result, unmixable_result,
     },
     catalogue::{PaintRef, ResolvedPaint},
-    colour::{Colour, Lab, delta_e, fits_screen},
+    colour::{Colour, Lab, delta_e},
+    highlights::{with_chroma, worked_out},
     message::PictureProblem,
     mixer::PigmentMixer,
-    model::{Drawn, ModelInput, ModelView},
+    model::{Drawn, ModelInput, ModelView, Shape},
     photo::Picture,
     places::{Placed as FromPlaces, Places, read_places},
     point::{ColourOrPoint, PointPicture, read_points},
     reference::{Outline, Reading, STEP_LIMIT, read_areas},
+    relief::Relief,
     solver::{self, Choice, Verdict},
     stl::Model,
 };
 
 /// Areas with a smaller share of the miniature are small.
 const SMALL_SHARE: f64 = 0.05;
-/// How much darker or lighter a worked-out step is than the base.
-const WORKED_OUT_LIGHTNESS: f64 = 15.0;
 /// Less vivid versions of a colour that the shelf cannot reach, as shares of its chroma.
 const LESS_VIVID: [f64; 4] = [0.85, 0.7, 0.55, 0.4];
 /// Base colours closer than this in lightness are hard to tell apart.
@@ -56,6 +56,11 @@ pub struct PlanRequest {
     #[serde(default)]
     #[schemars(length(min = 1))]
     pub areas: Vec<PlanArea>,
+    /// Names of areas whose highlights the user wants to compare. For each there is one more image:
+    /// the area with layers, with dry brush and with edges.
+    #[serde(default)]
+    #[schemars(length(max = 4))]
+    pub show_highlights: Vec<String>,
 }
 
 /// Give either file or model.
@@ -121,7 +126,7 @@ pub struct PlanArea {
     #[serde(default, skip_serializing_if = "StepColours::is_empty")]
     pub colours: StepColours,
     /// A known paint to use. A mixable one is the base colour. One that cannot be mixed, such as a
-    /// metallic, is used as it is. Not together with colours.
+    /// metallic, is used as it is. Not together with colours.base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<PaintRef>,
     /// The user's miniature here: textured (fur, folds, scales) or flat (smooth plates).
@@ -148,6 +153,12 @@ pub struct StepColours {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<ColourOrPoint>")]
     pub highlight: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<ColourOrPoint>")]
+    pub dry_brush: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<ColourOrPoint>")]
+    pub edges: Option<Value>,
 }
 
 /// In painting order.
@@ -158,17 +169,59 @@ pub struct StepColours {
 pub enum Step {
     Shadow,
     Base,
+    /// Layers: thin coats that get smaller towards the light.
     Highlight,
+    DryBrush,
+    Edges,
 }
 
+/// A value for each step, in painting order.
+pub(crate) type EachStep<T> = [T; Step::ALL.len()];
+
 impl Step {
-    pub const ALL: [Self; 3] = [Self::Shadow, Self::Base, Self::Highlight];
+    pub const ALL: [Self; 5] = [
+        Self::Shadow,
+        Self::Base,
+        Self::Highlight,
+        Self::DryBrush,
+        Self::Edges,
+    ];
+    /// The ways to put light on an area. They can be combined.
+    pub const HIGHLIGHTS: [Self; 3] = [Self::Highlight, Self::DryBrush, Self::Edges];
+
+    pub fn is_highlight(self) -> bool {
+        Self::HIGHLIGHTS.contains(&self)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Shadow => "shadow",
             Self::Base => "base",
             Self::Highlight => "highlight",
+            Self::DryBrush => "dry_brush",
+            Self::Edges => "edges",
+        }
+    }
+
+    /// For the user, as a heading.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Shadow => "Shadow",
+            Self::Base => "Base",
+            Self::Highlight => "Highlight · layers",
+            Self::DryBrush => "Highlight · dry brush",
+            Self::Edges => "Highlight · edges",
+        }
+    }
+
+    /// How to put the paint on. `is_first`: nothing in the area is painted before it.
+    pub fn how(self, is_first: bool) -> &'static str {
+        match self {
+            Self::Base if !is_first => "Over the shadow. Leave the hollows dark.",
+            Self::Shadow | Self::Base => "Cover the whole area.",
+            Self::Highlight => "Thin coats where light falls, each on a smaller place.",
+            Self::DryBrush => "Wipe the brush almost dry, then brush lightly over raised parts.",
+            Self::Edges => "Draw a thin line along the edges.",
         }
     }
 }
@@ -213,7 +266,7 @@ pub enum PlanWarning {
     SeveralColours,
     /// Neighbouring steps that cannot be told apart in the planned colours.
     StepsAlike(Vec<Step>),
-    /// Chosen steps that were left out, because they cannot be told apart from the base.
+    /// Steps that were left out, because they cannot be told apart from those before them.
     StepsLeftOut(Vec<Step>),
     ShareEstimated,
 }
@@ -251,6 +304,8 @@ pub struct AreaPlan {
     pub size: Size,
     /// In painting order.
     pub steps: Vec<PlanStep>,
+    /// Steps that were left out, because they cannot be told apart from those before them.
+    pub not_visible: Vec<Step>,
     /// Different owned paints it uses.
     pub paints: Vec<ResolvedPaint>,
     pub warnings: Vec<PlanWarning>,
@@ -263,6 +318,12 @@ impl AreaPlan {
         base.or(self.steps.first())?.planned_colour
     }
 
+    /// The highlights it is painted with.
+    pub fn highlights(&self) -> Vec<Step> {
+        let steps = self.steps.iter().map(|s| s.step);
+        steps.filter(|s| s.is_highlight()).collect()
+    }
+
     /// The colours it is painted with. `None` if that of the base is not known.
     pub fn tones(&self) -> Option<Tones> {
         let of = |step| self.steps.iter().find(|s| s.step == step)?.planned_colour;
@@ -270,6 +331,8 @@ impl AreaPlan {
             shadow: of(Step::Shadow),
             base: self.base_colour()?,
             highlight: of(Step::Highlight),
+            dry_brush: of(Step::DryBrush),
+            edges: of(Step::Edges),
         })
     }
 }
@@ -280,6 +343,8 @@ pub struct Tones {
     pub shadow: Option<Lab>,
     pub base: Lab,
     pub highlight: Option<Lab>,
+    pub dry_brush: Option<Lab>,
+    pub edges: Option<Lab>,
 }
 
 impl Tones {
@@ -290,6 +355,8 @@ impl Tones {
             shadow: self.shadow.map(grey),
             base: grey(self.base),
             highlight: self.highlight.map(grey),
+            dry_brush: self.dry_brush.map(grey),
+            edges: self.edges.map(grey),
         }
     }
 
@@ -299,7 +366,54 @@ impl Tones {
             shadow: None,
             base,
             highlight: None,
+            dry_brush: None,
+            edges: None,
         }
+    }
+
+    pub fn of(&self, step: Step) -> Option<Lab> {
+        match step {
+            Step::Shadow => self.shadow,
+            Step::Base => Some(self.base),
+            Step::Highlight => self.highlight,
+            Step::DryBrush => self.dry_brush,
+            Step::Edges => self.edges,
+        }
+    }
+
+    /// Shadow, base and at most this highlight.
+    pub(crate) fn with_only(&self, highlight: Option<Step>) -> Self {
+        let own = |step| self.of(step).filter(|_| highlight == Some(step));
+        Self {
+            shadow: self.shadow,
+            base: self.base,
+            highlight: own(Step::Highlight),
+            dry_brush: own(Step::DryBrush),
+            edges: own(Step::Edges),
+        }
+    }
+
+    pub(crate) fn set(&mut self, step: Step, colour: Option<Lab>) {
+        match (step, colour) {
+            (Step::Shadow, _) => self.shadow = colour,
+            (Step::Base, Some(colour)) => self.base = colour,
+            (Step::Base, None) => {}
+            (Step::Highlight, _) => self.highlight = colour,
+            (Step::DryBrush, _) => self.dry_brush = colour,
+            (Step::Edges, _) => self.edges = colour,
+        }
+    }
+
+    pub fn has_highlights(&self) -> bool {
+        Step::HIGHLIGHTS
+            .into_iter()
+            .any(|step| self.of(step).is_some())
+    }
+
+    /// The colours it has, in painting order.
+    pub fn all(&self) -> impl Iterator<Item = (Step, Lab)> {
+        let steps = Step::ALL.into_iter();
+        steps.filter_map(|step| Some((step, self.of(step)?)))
     }
 }
 
@@ -329,6 +443,8 @@ pub struct PlanPicture {
     pub label: String,
     pub picture: Picture,
     pub outlined: Vec<Outlined>,
+    /// Only for a new picture of a model.
+    pub model: Option<OfModel>,
 }
 
 #[derive(Clone, Debug)]
@@ -376,6 +492,14 @@ pub struct OfModel {
     pub view: ModelView,
     /// The content of the shape file, if it is new.
     pub shape: Option<Vec<u8>>,
+}
+
+impl OfModel {
+    /// Where highlights lie in a new picture. `None` if its shape is not known.
+    pub fn relief(&self) -> Option<Relief> {
+        let shape = Shape::read(self.shape.as_ref()?).ok()?;
+        Some(Relief::of_shape(&shape, self.view.zoom.unwrap_or(1.0)))
+    }
 }
 
 /// Folder and files of a model, and what is in them.
@@ -572,6 +696,29 @@ impl Pictures {
     }
 }
 
+impl PlanArea {
+    fn check_steps(&self) -> Result<(), String> {
+        let Some(steps) = &self.steps else {
+            return Ok(());
+        };
+        if steps.is_empty() {
+            return Err(format!(
+                "steps is empty. Name at least one of {}, or leave it out. [\"base\"] is one colour",
+                step_names(&Step::ALL)
+            ));
+        }
+        for step in Step::ALL {
+            if self.colours.of(step).is_some() && !steps.contains(&step) {
+                let step = step.name();
+                return Err(format!(
+                    "it has a colour for {step}, but {step} is not in steps. Add {step} to steps, or remove the colour"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 impl PlanRequest {
     pub fn open(&self) -> Result<Pictures, String> {
         match (&self.picture, self.pictures.as_slice()) {
@@ -644,6 +791,7 @@ pub fn plan_in<M: PigmentMixer>(
                 label: labelled.label.clone(),
                 picture: picture.clone(),
                 outlined,
+                model: labelled.model.clone(),
             });
         }
     }
@@ -947,7 +1095,6 @@ fn shares(
 struct Wish {
     step: Step,
     source: Source,
-    optional: bool,
     original: Option<Lab>,
     wanted: Wanted,
 }
@@ -960,6 +1107,7 @@ struct Draft {
     share: f64,
     size: Size,
     steps: Vec<Wish>,
+    not_visible: Vec<Step>,
     warnings: Vec<PlanWarning>,
     /// The colour in the picture.
     seen: Option<Lab>,
@@ -976,28 +1124,24 @@ impl Draft {
     ) -> Result<Self, String> {
         let reading = reading.transpose()?;
         let colours = area.colours.read()?;
+        let has_base = area.colours.base.is_some();
         let paint = match &area.paint {
-            Some(_) if colours.iter().any(Option::is_some) => {
-                return Err("it has both colours and a paint. Remove one of them".into());
+            Some(_) if has_base => {
+                return Err("it has both a base colour and a paint. Remove one of them".into());
             }
             Some(paint) => Some(find_paint(paints, paint)?.clone()),
             None => None,
         };
-        if !has_colours && paint.is_none() && colours[1].is_none() {
+        if !has_colours && paint.is_none() && !has_base {
             return Err(NO_COLOURS.into());
         }
         let reading = reading.filter(|_| has_colours);
-        if reading.is_none() && paint.is_none() && colours[1].is_none() {
+        if reading.is_none() && paint.is_none() && !has_base {
             return Err(format!(
                 "it needs outlines, a base colour or a paint. For example {EXAMPLE}"
             ));
         }
-        if area.steps.as_ref().is_some_and(Vec::is_empty) {
-            return Err(
-                "steps is empty. Name at least one of shadow, base and highlight, or leave it out"
-                    .into(),
-            );
-        }
+        area.check_steps()?;
         let small = share.value < SMALL_SHARE - ROUNDING && !share.estimated;
         let mut draft = Self {
             name: area.name.trim().to_owned(),
@@ -1006,27 +1150,11 @@ impl Draft {
             share: share.value,
             size: if small { Size::Small } else { Size::Normal },
             steps: Vec::new(),
+            not_visible: Vec::new(),
             warnings: Vec::new(),
             seen: reading.as_ref().map(|r| r.base.colour),
         };
-        match paint {
-            Some(paint) if !paint.mixable => {
-                if area.steps.is_some() {
-                    return Err(format!(
-                        "{} cannot be mixed, so it is the only step. Remove steps, or give a colour instead of the paint",
-                        paint.label()
-                    ));
-                }
-                draft.steps.push(Wish {
-                    step: Step::Base,
-                    source: Source::Given,
-                    optional: false,
-                    original: draft.seen,
-                    wanted: Wanted::Paint(paint),
-                });
-            }
-            paint => draft.choose_steps(area.steps.as_deref(), colours, paint, reading.as_ref())?,
-        }
+        draft.choose_steps(area.steps.as_deref(), colours, paint, reading.as_ref())?;
         if share.estimated {
             draft.warnings.push(PlanWarning::ShareEstimated);
         }
@@ -1036,51 +1164,75 @@ impl Draft {
     fn choose_steps(
         &mut self,
         chosen: Option<&[Step]>,
-        colours: [Option<Lab>; 3],
+        colours: EachStep<Option<Lab>>,
         paint: Option<ResolvedPaint>,
         reading: Option<&Reading>,
     ) -> Result<(), String> {
-        let given_base = colours[1].or(paint.as_ref().and_then(ResolvedPaint::lab));
-        let measured = reading.filter(|_| given_base.is_none());
-        let base = given_base
-            .or(measured.map(|r| r.base.colour))
-            .ok_or("it has no base colour")?;
-        let mut left_out = Vec::new();
+        let [_, own_base, ..] = colours;
+        let special = paint.as_ref().filter(|p| !p.mixable);
+        let given_base = own_base.or(paint.as_ref().and_then(ResolvedPaint::lab));
+        let measured = reading.filter(|_| given_base.is_none() && special.is_none());
+        let base = given_base.or(measured.map(|r| r.base.colour));
+        if base.is_none() && special.is_none() {
+            return Err("it has no base colour".into());
+        }
+        // Each highlight is lighter than everything before it.
+        let mut lightest = base;
         for (step, given) in Step::ALL.into_iter().zip(colours) {
             let wanted = match chosen {
                 Some(chosen) => chosen.contains(&step),
-                None => given.is_some() || self.has_by_default(step),
+                None => given.is_some() || self.has_by_default(step, special.is_some()),
             };
             if !wanted {
+                continue;
+            }
+            if step == Step::Base
+                && let Some(paint) = special
+            {
+                self.steps.push(Wish {
+                    step,
+                    source: Source::Given,
+                    original: self.seen,
+                    wanted: Wanted::Paint(paint.clone()),
+                });
                 continue;
             }
             let seen = measured.and_then(|r| match step {
                 Step::Shadow => r.shadow.map(|t| t.colour),
                 Step::Base => Some(r.base.colour),
                 Step::Highlight => r.highlight.map(|t| t.colour),
+                Step::DryBrush | Step::Edges => None,
             });
             let may_work_out = chosen.is_some()
-                || given_base.is_some()
+                || measured.is_none()
                 || (step == Step::Highlight && self.surface == Some(Surface::Textured));
             let given = given.or(given_base.filter(|_| step == Step::Base));
             let (source, original) = if let Some(colour) = given {
                 (Source::Given, colour)
             } else if let Some(colour) = seen {
                 (Source::Measured, colour)
-            } else if let Some(colour) = worked_out(base, step).filter(|_| may_work_out) {
+            } else if may_work_out {
+                let Some((base, lightest)) = base.zip(lightest) else {
+                    let paint = paint.as_ref().map(ResolvedPaint::label).unwrap_or_default();
+                    let step = step.name();
+                    return Err(format!(
+                        "the colour of {paint} is not known, so its {step} cannot be worked out. Give colours.{step}"
+                    ));
+                };
+                let Some(colour) = worked_out(base, lightest, step) else {
+                    self.not_visible.push(step);
+                    continue;
+                };
                 (Source::WorkedOut, colour)
             } else {
-                if chosen.is_some() {
-                    left_out.push(step);
-                }
                 continue;
             };
+            if step.is_highlight() && lightest.is_none_or(|l| original.l > l.l) {
+                lightest = Some(original);
+            }
             self.steps.push(Wish {
                 step,
                 source,
-                optional: chosen.is_none()
-                    && step != Step::Base
-                    && self.surface == Some(Surface::Flat),
                 original: Some(original),
                 wanted: match &paint {
                     Some(paint) if step == Step::Base => Wanted::Paint(paint.clone()),
@@ -1091,7 +1243,7 @@ impl Draft {
         if self.steps.is_empty() {
             return Err(format!(
                 "its {} cannot be told apart from the base. Add base to steps",
-                step_names(&left_out)
+                step_names(&self.not_visible)
             ));
         }
         if self.steps.iter().any(|s| s.source == Source::Measured)
@@ -1099,14 +1251,20 @@ impl Draft {
         {
             self.warnings.push(PlanWarning::SeveralColours);
         }
-        if !left_out.is_empty() {
+        if !self.not_visible.is_empty() {
+            let left_out = self.not_visible.clone();
             self.warnings.push(PlanWarning::StepsLeftOut(left_out));
         }
         Ok(())
     }
 
-    fn has_by_default(&self, step: Step) -> bool {
+    fn has_by_default(&self, step: Step, is_special: bool) -> bool {
+        // It shines by itself.
+        if is_special {
+            return step == Step::Base;
+        }
         match (step, self.size) {
+            (Step::DryBrush | Step::Edges, _) => false,
             (Step::Base, _) | (_, Size::Normal) => true,
             (Step::Shadow, Size::Small) => false,
             (Step::Highlight, Size::Small) => self.surface == Some(Surface::Textured),
@@ -1136,7 +1294,7 @@ impl Draft {
                 PlanStep {
                     step: wish.step,
                     source: wish.source,
-                    optional: wish.optional,
+                    optional: false,
                     original_colour: wish.original,
                     less_vivid: result.verdict.is_some() && aim != wish.original,
                     original_delta_e: wish.original.zip(predicted).map(|(a, b)| delta_e(a, b)),
@@ -1158,31 +1316,51 @@ impl Draft {
             size: self.size,
             paints: used_paints(steps.iter(), paints),
             steps,
+            not_visible: self.not_visible,
             warnings,
         }
     }
 }
 
 impl StepColours {
-    pub(crate) fn steps_mut(&mut self) -> [(Step, &mut Option<Value>); 3] {
+    pub(crate) fn steps_mut(&mut self) -> EachStep<(Step, &mut Option<Value>)> {
         [
             (Step::Shadow, &mut self.shadow),
             (Step::Base, &mut self.base),
             (Step::Highlight, &mut self.highlight),
+            (Step::DryBrush, &mut self.dry_brush),
+            (Step::Edges, &mut self.edges),
         ]
+    }
+
+    pub fn of(&self, step: Step) -> &Option<Value> {
+        match step {
+            Step::Shadow => &self.shadow,
+            Step::Base => &self.base,
+            Step::Highlight => &self.highlight,
+            Step::DryBrush => &self.dry_brush,
+            Step::Edges => &self.edges,
+        }
+    }
+
+    pub fn of_mut(&mut self, step: Step) -> &mut Option<Value> {
+        match step {
+            Step::Shadow => &mut self.shadow,
+            Step::Base => &mut self.base,
+            Step::Highlight => &mut self.highlight,
+            Step::DryBrush => &mut self.dry_brush,
+            Step::Edges => &mut self.edges,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
 
-    fn read(&self) -> Result<[Option<Lab>; 3], String> {
-        let mut read = [None; 3];
-        for (read, value) in read
-            .iter_mut()
-            .zip([&self.shadow, &self.base, &self.highlight])
-        {
-            if let Some(value) = value {
+    fn read(&self) -> Result<EachStep<Option<Lab>>, String> {
+        let mut read = EachStep::default();
+        for (read, step) in read.iter_mut().zip(Step::ALL) {
+            if let Some(value) = self.of(step) {
                 *read = Some(Colour::parse(value).map_err(|e| e.to_string())?.lab());
             }
         }
@@ -1202,37 +1380,16 @@ pub fn step_names(steps: &[Step]) -> String {
     }
 }
 
-fn with_chroma(colour: Lab, share: f64) -> Lab {
-    Lab::new(colour.l, colour.a * share, colour.b * share)
-}
-
-/// A darker or lighter version of the base. `None` if it cannot be told apart from it.
-fn worked_out(base: Lab, step: Step) -> Option<Lab> {
-    let change = match step {
-        Step::Shadow => -WORKED_OUT_LIGHTNESS,
-        Step::Base => return None,
-        Step::Highlight => WORKED_OUT_LIGHTNESS,
-    };
-    let moved = Lab::new((base.l + change).clamp(0.0, 100.0), base.a, base.b);
-    let colour = (0..=20)
-        .map(|n| with_chroma(moved, 1.0 - f64::from(n) / 20.0))
-        .find(|c| fits_screen(*c))?;
-    (delta_e(base, colour) >= STEP_LIMIT).then_some(colour)
-}
-
 /// One result for each step of each area, in order.
 fn solve<M: PigmentMixer>(mixer: &M, stock: &Stock<'_>, drafts: &[&Draft]) -> Vec<TargetResult> {
     let mut goals: Vec<Vec<Goal>> = drafts
         .iter()
         .map(|draft| {
             let goal = |wish: &Wish| Goal {
-                target: Target {
-                    optional: wish.optional,
-                    ..Target::new(
-                        format!("{} {}", draft.name, wish.step.name()),
-                        wish.wanted.clone(),
-                    )
-                },
+                target: Target::new(
+                    format!("{} {}", draft.name, wish.step.name()),
+                    wish.wanted.clone(),
+                ),
                 choice: None,
                 step: wish.step,
                 given: wish.source == Source::Given,
@@ -1356,14 +1513,11 @@ fn aim_less_vivid<M: PigmentMixer>(
 /// Recommends recipes that use fewer different paints in one area. Takes the candidates of its
 /// steps that can be mixed.
 fn share_paints(area: &mut [Goal], candidates: &mut impl Iterator<Item = Vec<solver::Recipe>>) {
-    let has_optional = area.iter().any(|g| g.target.optional);
     let mut open: Vec<(&mut Goal, Vec<solver::Recipe>)> = Vec::new();
     for goal in area.iter_mut().filter(|g| g.choice.is_some()) {
         let mut own = candidates.next().unwrap_or_default();
-        // A poor match gets no worse, and a flat area is planned around its base.
-        let fixed =
-            goal.verdict() == Verdict::OutOfReach || (has_optional && goal.step == Step::Base);
-        if fixed || own.is_empty() {
+        // A poor match gets no worse.
+        if goal.verdict() == Verdict::OutOfReach || own.is_empty() {
             own = goal.choice.iter().map(|c| c.recommended.clone()).collect();
         }
         open.push((goal, own));

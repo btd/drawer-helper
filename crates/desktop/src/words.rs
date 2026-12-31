@@ -178,6 +178,19 @@ impl Words {
             Step::Shadow => "step-shadow",
             Step::Base => "step-base",
             Step::Highlight => "step-highlight",
+            Step::DryBrush => "step-dry-brush",
+            Step::Edges => "step-edges",
+        })
+    }
+
+    /// How to put the paint on. `is_first`: nothing in the area is painted before it.
+    pub fn how(&self, step: Step, is_first: bool) -> String {
+        self.get(match step {
+            Step::Base if !is_first => "how-base",
+            Step::Shadow | Step::Base => "how-first",
+            Step::Highlight => "how-highlight",
+            Step::DryBrush => "how-dry-brush",
+            Step::Edges => "how-edges",
         })
     }
 

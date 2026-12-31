@@ -53,7 +53,7 @@ impl Part {
         match self {
             Self::Foundation => 1460.0,
             Self::Elements => 1800.0,
-            Self::Colours => 2260.0,
+            Self::Colours => 2400.0,
         }
     }
 }
@@ -635,14 +635,15 @@ impl Sheet {
             .child(value("Dark", "", two("#141414", "#20222a")));
         let three = Tones {
             shadow: Some(lab("#4e1016")),
-            base: lab("#8c1e24"),
             highlight: Some(lab("#c04a44")),
+            ..Tones::plain(lab("#8c1e24"))
         };
-        let one = Tones {
-            shadow: None,
-            base: lab("#2c3c60"),
-            highlight: None,
+        let five = Tones {
+            dry_brush: Some(lab("#d06a60")),
+            edges: Some(lab("#e89a8c")),
+            ..three
         };
+        let one = Tones::plain(lab("#2c3c60"));
         let areas = across()
             .gap(AROUND)
             .child(
@@ -650,6 +651,14 @@ impl Sheet {
                     "Three tones",
                     "Shadow, base, highlight",
                     tones(Some(&three), COLOUR_LARGE, on),
+                )
+                .w(CARD),
+            )
+            .child(
+                value(
+                    "Five tones",
+                    "With dry brush and edges",
+                    tones(Some(&five), COLOUR_LARGE, on),
                 )
                 .w(CARD),
             )

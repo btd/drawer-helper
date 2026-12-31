@@ -197,7 +197,7 @@ async fn a_saved_plan_opens_with_the_same_recipes() {
     in_order(
         &opened.text,
         &[
-            "Knight: 0 of 5 steps done",
+            "Knight: 0 of 7 steps done",
             "Next: cloak shadow",
             "- Shadow: ",
             "cloak (",
@@ -346,7 +346,7 @@ async fn a_name_that_is_taken_can_be_replaced() {
     let error = session
         .fails("project_save", request(&session, "knight"))
         .await;
-    has(&error, &["1 of 5 steps", "another name", "replace"]);
+    has(&error, &["1 of 7 steps", "another name", "replace"]);
 
     let revision = session.revision("Knight").await;
     let replace = with(request(&session, "Knight"), json!({ "replace": revision }));
@@ -380,12 +380,12 @@ async fn projects_are_listed_with_their_progress() {
         &list.text,
         &[
             "2 projects",
-            "Orc: 0 of 5 steps",
-            "Knight: 3 of 5 steps done, finished",
+            "Orc: 0 of 7 steps",
+            "Knight: 3 of 7 steps done, finished",
         ],
     );
     let knight = &list.data["projects"][1];
-    let expected = (&json!(true), &json!(3), &json!(5), &json!(1));
+    let expected = (&json!(true), &json!(3), &json!(7), &json!(1));
     assert_eq!(
         (
             &knight["finished"],
@@ -523,6 +523,38 @@ async fn one_area_changes_and_the_others_stay() {
 }
 
 #[tokio::test]
+async fn highlights_are_changed_marked_and_taken_back() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let before = session.open("Knight").await.data["areas"].clone();
+    let steps = json!(["shadow", "base", "highlight", "dry_brush", "edges"]);
+    let more = json!({ "areas": [{ "name": "armour", "steps": steps }] });
+    let changed = session.change("project_replan", more).await;
+    has(&changed.text, &["- armour dry_brush", "- armour edges"]);
+    let armour = |data: &Value| -> Vec<Value> {
+        let steps = data["areas"][1]["steps"].as_array().unwrap();
+        steps.iter().map(|s| s["step"].clone()).collect()
+    };
+    assert_eq!(json!(armour(&changed.data)), steps);
+    let opened = session.open("Knight").await;
+    has(
+        &opened.text,
+        &["Highlight · dry brush", "Highlight · edges"],
+    );
+
+    let done = json!({ "done": [{ "area": "armour", "step": "dry_brush" }] });
+    session.change("project_update", done).await;
+    let done = session.open("Knight").await;
+    assert_eq!(done.data["areas"][1]["steps"][3]["done"], true);
+    session.change("project_undo", json!({})).await;
+
+    // Without chosen steps they are suggested again.
+    let none = json!({ "areas": [{ "name": "armour", "steps": null }] });
+    session.change("project_replan", none).await;
+    assert_eq!(session.open("Knight").await.data["areas"], before);
+}
+
+#[tokio::test]
 async fn an_area_moves_to_a_new_picture() {
     let session = painter().await;
     session.save("Knight").await;
@@ -640,6 +672,15 @@ async fn areas_with_done_steps_are_removed_only_after_a_yes() {
 async fn marking_a_step_names_the_next_one() {
     let session = painter().await;
     session.save("Knight").await;
+    // Before highlights could be chosen, those of a flat area were optional.
+    let folder = fs::read_dir(session.dir.path().join("projects")).unwrap();
+    let file = folder.map(|e| e.unwrap().path().join("project.json"));
+    let file = file.into_iter().find(|f| f.is_file()).unwrap();
+    let mut saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for n in [0, 2] {
+        saved["areas"][1]["steps"][n]["optional"] = json!(true);
+    }
+    fs::write(&file, saved.to_string()).unwrap();
     let more = json!({ "done": [{ "area": "cloak", "step": "shadow" }] });
     let marked = session.change("project_update", more).await;
     has(
@@ -671,7 +712,6 @@ async fn marking_a_step_names_the_next_one() {
     assert_eq!(marked.data["progress"]["done"], 2);
     let more = json!({ "done": [{ "area": "cloak" }] });
     session.change("project_update", more).await;
-    // The armour is flat, so its shadow is optional.
     let opened = session.open("Knight").await;
     assert_eq!(opened.data["next"]["optional_before"], json!(["shadow"]));
     has(
@@ -879,6 +919,21 @@ async fn pictures_are_added_shown_changed_and_removed() {
     assert_ne!(painted.files[0], plain.files[0]);
     let empty = session.call("project_picture", paint("Day 1")).await;
     has(&empty.text, &["nothing to paint"]);
+    let one = |area: &str| json!({ "project": "Knight", "highlights": area });
+    let choices = session.call("project_picture", one("Cloak")).await;
+    assert_eq!(choices.formats, ["image/jpeg"]);
+    assert_eq!(choices.data["area"], "cloak");
+    assert_eq!(choices.data["in_use"], json!(["highlight"]));
+    has(&choices.text, &["Knight: cloak with layers", "in use: "]);
+    has(
+        &session.fails("project_picture", one("boots")).await,
+        &["no area \"boots\"", "cloak"],
+    );
+    let both = json!({ "project": "Knight", "highlights": "cloak", "painted": true });
+    has(
+        &session.fails("project_picture", both).await,
+        &["without picture and painted"],
+    );
     let all = session
         .call("project_picture", json!({ "project": "Knight" }))
         .await;
@@ -1138,7 +1193,7 @@ async fn the_last_change_is_taken_back_and_brought_back() {
             "Taken back.",
             "Renamed to Knight",
             "Not done: cloak shadow, cloak base, cloak highlight",
-            "0 of 5 steps done",
+            "0 of 7 steps done",
         ],
     );
     assert_eq!(undone.images, 0);

@@ -314,6 +314,144 @@ fn a_damaged_picture_stops_only_changes_that_measure_in_it() {
     assert!(knight.try_replan(&stored, moved).is_ok());
 }
 
+// Highlights
+
+fn step_names(area: &ProjectArea) -> Vec<Step> {
+    area.steps.iter().map(|s| s.step).collect()
+}
+
+/// Changes one area and saves.
+fn change(knight: &Knight, stored: &Stored, name: &str, mut fields: Value) -> Stored {
+    fields["name"] = json!(name);
+    let new = knight.replan(stored, json!({ "areas": [fields] }));
+    save(knight, stored, new)
+}
+
+#[test]
+fn an_unchanged_area_keeps_its_steps() {
+    let knight = Knight::new();
+    let mut stored = knight.save();
+    // Saved before highlights could be chosen: a flat area with optional steps, and one colour.
+    let mut project = stored.project.clone();
+    let armour = project.areas.iter_mut().find(|a| a.name() == "armour");
+    for step in &mut armour.unwrap().steps {
+        step.optional = step.step != Step::Base;
+    }
+    let pack = project.areas.iter_mut().find(|a| a.name() == "pack");
+    pack.unwrap().steps.retain(|s| s.step == Step::Base);
+    let none = Pictures::default();
+    stored = knight.store.save_change(&stored, project, &none).unwrap();
+
+    let marks = |project: &Project| {
+        let steps = project.areas.iter().flat_map(|a| &a.steps);
+        steps.map(|s| (s.step, s.optional)).collect::<Vec<_>>()
+    };
+    let before = marks(&stored.project);
+    // Other paints and other areas change no look.
+    let shelf = knight.replan(&stored, json!({ "use_shelf": true }));
+    assert_eq!(marks(&shelf.project), before);
+    let gem = json!({ "name": "gem", "colours": { "base": "#208040" } });
+    let added = knight.replan(&stored, json!({ "areas": [gem], "use_shelf": true }));
+    assert_eq!(marks(&added.project)[..before.len()], before);
+    let named = json!({ "areas": [{ "name": "pack", "colours": { "base": "#604020" } }] });
+    assert_eq!(marks(&knight.replan(&stored, named).project), before);
+
+    // Another place, another surface and a wish are reasons to look again.
+    for fields in [
+        json!({ "surface": "textured" }),
+        json!({ "outlines": [outline([0.2, 0.2, 0.6, 0.8])] }),
+        json!({ "steps": null }),
+    ] {
+        let pack = change(&knight, &stored, "pack", fields);
+        assert!(step_names(area(&pack.project, "pack")).len() > 1);
+        let undone = knight.store.undo("Knight", &pack.revision).unwrap();
+        stored = undone.after;
+        assert_eq!(marks(&stored.project), before);
+    }
+    let again = change(&knight, &stored, "armour", json!({ "steps": null }));
+    assert!(
+        area(&again.project, "armour")
+            .steps
+            .iter()
+            .all(|s| !s.optional)
+    );
+}
+
+#[test]
+fn highlights_are_chosen_changed_and_removed() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let all = change(&knight, &stored, "armour", json!({ "steps": Step::ALL }));
+    let steps = |stored: &Stored| step_names(area(&stored.project, "armour"));
+    assert_eq!(steps(&all), Step::ALL);
+    others_are_kept(&stored, &all.project, &["armour"]);
+
+    // One colour changes, and the others stay.
+    let edges = json!({ "colours": { "edges": "#fafafa" } });
+    let bright = change(&knight, &all, "armour", edges);
+    for other in [Step::Shadow, Step::Base, Step::Highlight, Step::DryBrush] {
+        let of = |s: &Stored| step(&s.project, "armour", other).clone();
+        assert_eq!(of(&bright), of(&all), "{other:?}");
+    }
+    // The colour goes with its step.
+    let base = change(&knight, &bright, "armour", json!({ "steps": ["base"] }));
+    assert_eq!(steps(&base), [Step::Base]);
+    assert!(area(&base.project, "armour").input.colours.edges.is_none());
+    let error = json!({ "areas": [{ "name": "armour", "colours": { "edges": "#fafafa" } }] });
+    let error = knight.try_replan(&base, error).unwrap_err();
+    assert!(error.contains("Add edges to steps"), "{error}");
+
+    let undone = knight.store.undo("Knight", &base.revision).unwrap();
+    assert_eq!(undone.after.project, bright.project);
+}
+
+#[test]
+fn done_highlights_and_own_recipes_stay() {
+    let knight = Knight::new();
+    let all = change(
+        &knight,
+        &knight.save(),
+        "armour",
+        json!({ "steps": Step::ALL }),
+    );
+    let mut project = all.project.clone();
+    let own = json!({ "area": "armour", "step": "dry_brush", "ingredients": [
+        { "paint": { "code": "72.001" }, "drops": 1 }, { "paint": { "code": "72.051" }, "drops": 1 }
+    ] });
+    let own = serde_json::from_value(own).unwrap();
+    let shelf = Shelf::new(&knight.paints);
+    project.choose_recipe(&KubelkaMunk, &shelf, &own).unwrap();
+    let none = Pictures::default();
+    let all = knight.store.save_change(&all, project, &none).unwrap();
+    let done = mark(&knight, &all, "armour", Some(Step::Edges));
+
+    let changed = json!({ "steps": ["base", "highlight", "dry_brush"] });
+    let changed = change(&knight, &done, "armour", changed);
+    for kept in [Step::DryBrush, Step::Edges] {
+        let recipe = |s: &Stored| step(&s.project, "armour", kept).recipe.clone();
+        assert_eq!(recipe(&changed), recipe(&done), "{kept:?}");
+    }
+}
+
+#[test]
+fn a_paint_stays_when_other_colours_change() {
+    let mut knight = Knight::new();
+    let silver = common::paints_with(&["72.052"]).remove(0);
+    knight.paints.push(silver);
+    let paint = json!({ "paint": { "code": "72.052" } });
+    let stored = change(&knight, &knight.save(), "armour", paint);
+    let armour = |s: &Stored| area(&s.project, "armour").clone();
+    assert_eq!(step_names(&armour(&stored)), [Step::Base]);
+    let edges = json!({ "steps": ["base", "edges"], "colours": { "edges": "#fafafa" } });
+    let bright = change(&knight, &stored, "armour", edges);
+    assert_eq!(step_names(&armour(&bright)), [Step::Base, Step::Edges]);
+    assert_eq!(armour(&bright).steps[0], armour(&stored).steps[0]);
+    // The other way round: a new paint keeps the colour of the edges.
+    let brown = json!({ "paint": { "code": "72.040" } });
+    let brown = change(&knight, &bright, "armour", brown);
+    assert_eq!(armour(&brown).input.colours.edges, Some(json!("#fafafa")));
+}
+
 // Work that is already done
 
 #[test]

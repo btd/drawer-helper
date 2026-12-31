@@ -55,7 +55,7 @@ The version stays 1. Nothing is converted.
 
 The agent's `flat` means smooth plates and panels, as it does today; these have edges. An even area without edges is `steps: ["base"]`.
 
-**Named values**: lightness 15, 20, 28 above the base, 6 above a lighter step before; all distances and limits of [research.md](./research.md). They stand together in one file.
+**Named values**: lightness 15, 20, 28 above the base, at least 6 above a lighter step before and more until the two can be told apart; all distances and limits of [research.md](./research.md). They stand together in one file.
 
 ## State of an area's page
 

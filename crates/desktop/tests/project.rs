@@ -1,5 +1,7 @@
 mod common;
 
+use std::sync::Arc;
+
 use common::{
     core::knight::{CLOAK, on},
     *,
@@ -8,9 +10,12 @@ use gpui_kit::TestAppContext;
 use paint_core::{
     advice::Advice,
     colour::Colour,
+    mixer::KubelkaMunk,
     plan::Step,
-    project::{Project, ProjectArea, ProjectStep},
+    project::{Project, ProjectArea, ProjectStep, StepAt},
+    replan::replan,
 };
+use paint_desktop::{state::colour_change, work::Change};
 use serde_json::{Value, json};
 
 fn colour(name: &str, base: &str) -> Value {
@@ -45,7 +50,7 @@ fn shows_the_recipes_of_one_area_from_dark_to_light(cx: &mut TestAppContext) {
     let screen = open(cx, &knight, &stored);
     let labels = screen.labels(cx);
     let at = |text: &str| labels.iter().position(|l| l == text).expect(text);
-    assert!(at("Shadow") < at("Base") && at("Base") < at("Highlight"));
+    assert!(at("Shadow") < at("Base") && at("Base") < at("Highlight · layers"));
     for area in ["cloak", "armour", "belt", "pack"] {
         at(area);
     }
@@ -70,7 +75,56 @@ fn a_single_step_has_no_name(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = save_areas(&knight, "One", json!([colour("cloak", "#2F6F73")]));
     let screen = open(cx, &knight, &stored);
-    screen.sees_not(cx, &["Base", "Shadow", "Highlight", "Optional"]);
+    screen.sees_not(cx, &["Base", "Shadow", "Highlight · layers", "Optional"]);
+    screen.sees(cx, &["Cover the whole area."]);
+}
+
+#[gpui_kit::test]
+fn each_highlight_is_a_step_that_says_how(cx: &mut TestAppContext) {
+    let knight = knight();
+    let area = json!({ "name": "cloak", "colours": { "base": "#2F6F73" }, "steps": Step::ALL });
+    let white =
+        json!({ "name": "teeth", "colours": { "base": "#FFFFFF" }, "steps": ["base", "edges"] });
+    let stored = save_areas(&knight, "All", json!([area, white]));
+    let screen = open(cx, &knight, &stored);
+    let labels = screen.labels(cx);
+    let at = |text: &str| labels.iter().position(|l| l == text).expect(text);
+    let places = [
+        "Shadow",
+        "Cover the whole area.",
+        "Base",
+        "Over the shadow. Leave the hollows dark.",
+        "Highlight · layers",
+        "Thin coats where light falls, each on a smaller place.",
+        "Highlight · dry brush",
+        "Wipe the brush almost dry, then brush lightly over raised parts.",
+        "Highlight · edges",
+        "Draw a thin line along the edges.",
+    ];
+    assert!(places.map(at).is_sorted(), "{labels:#?}");
+    screen.sees_not(cx, &["Would not show"]);
+    screen.click(cx, "area-1");
+    screen.sees(cx, &["Would not show on this colour: Highlight · edges."]);
+}
+
+#[test]
+fn the_colour_of_one_highlight_changes_alone() {
+    let knight = knight();
+    let sword = json!({ "name": "sword", "paint": { "code": "72.052" }, "steps": ["shadow", "base", "highlight", "edges"], "colours": { "shadow": "#303030", "highlight": "#c0c0c0", "edges": "#e8e8e8" } });
+    let stored = save_areas(&knight, "Sword", json!([sword]));
+    let at = StepAt {
+        area: "sword".into(),
+        step: Step::Highlight,
+    };
+    let change = colour_change(&Arc::new(stored.clone()), &at, json!("#d0d0d0")).unwrap();
+    let Change::Paint { plan, .. } = change.change else {
+        panic!("not a plan")
+    };
+    let new = replan(&KubelkaMunk, &knight.paints, &stored, &plan).unwrap();
+    let steps = |p: &Project| p.areas[0].steps.clone();
+    for (old, new) in steps(&stored.project).iter().zip(steps(&new.project)) {
+        assert_eq!(*old == new, old.step != Step::Highlight, "{:?}", old.step);
+    }
 }
 
 #[gpui_kit::test]

@@ -25,13 +25,14 @@ use paint_core::{
     mix::{self, Mix},
     mixer::KubelkaMunk,
     model::Drawn,
+    painting::{grey_copy, painted},
     photo::Picture,
     plan::{DrawnInput, PictureInput, Pictures, Tones},
     point::read_colour,
     project::{OwnIngredient, Project, ProjectPicture, Shelf, View},
     projects::{DataError, Deleted, Listing, ProjectShopping, ProjectStore, Stored},
     reference::Outline,
-    render::{grey_copy, painted},
+    relief::Relief,
     replan::StepChange,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     stl::Model,
@@ -307,13 +308,12 @@ impl DrawnKey {
         self.picture == other.picture && self.is_grey == other.is_grey
     }
 
-    fn draw(&self, picture: &RgbImage) -> RgbImage {
+    fn draw(&self, picture: &RgbImage, relief: Option<&Relief>) -> RgbImage {
+        let coats: Vec<_> = self.coats.iter().map(|(t, o)| (*t, o.as_slice())).collect();
         if self.is_grey {
-            let planned = self.coats.iter().map(|(t, o)| (t.base, o.as_slice()));
-            return grey_copy(picture, &planned.collect::<Vec<_>>());
+            return grey_copy(picture, &coats, relief);
         }
-        let coats = self.coats.iter().map(|(t, o)| (*t, o.as_slice()));
-        painted(picture, &coats.collect::<Vec<_>>())
+        painted(picture, &coats, relief)
     }
 }
 
@@ -478,7 +478,7 @@ fn as_png(bytes: &[u8]) -> Option<Vec<u8>> {
 
 fn open_pictures(waiting: &Waiting, answers: &Answers) {
     // While the user paints, the same picture is drawn again and again.
-    let mut last: Option<(String, RgbImage)> = None;
+    let mut last: Option<(String, (RgbImage, Option<Relief>))> = None;
     loop {
         let mut asks = waiting.asks.lock().expect("no thread panics with it");
         let ask = loop {
@@ -513,12 +513,12 @@ fn open_pictures(waiting: &Waiting, answers: &Answers) {
                     last = None;
                 }
                 let picture = match last.take() {
-                    Some((_, picture)) => Ok(picture),
-                    None => open().map(|p| p.reduced(LARGE)),
+                    Some((_, seen)) => Ok(seen),
+                    None => open().map(|p| (p.reduced(LARGE), ask.stored.relief(&ask.picture))),
                 };
-                let copy = picture.map(|picture| {
-                    let copy = key.draw(&picture);
-                    last = Some((key.picture.clone(), picture));
+                let copy = picture.map(|(picture, relief)| {
+                    let copy = key.draw(&picture, relief.as_ref());
+                    last = Some((key.picture.clone(), (picture, relief)));
                     copy
                 });
                 Told::Drawn(key, copy)

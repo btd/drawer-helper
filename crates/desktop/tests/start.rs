@@ -104,10 +104,10 @@ fn from_a_picture_to_recipes_with_the_brush(cx: &mut TestAppContext) {
     name_area(cx, &screen, "cloak");
     screen.click(cx, "save-area");
     recipes(cx, &screen, "cloak");
-    screen.sees(cx, &["cloak", "Shadow", "Base", "Highlight"]);
+    screen.sees(cx, &["cloak", "Shadow", "Base", "Highlight · layers"]);
     let labels = screen.labels(cx);
     let at = |text: &str| labels.iter().position(|l| l == text).unwrap();
-    assert!(at("Shadow") < at("Base") && at("Base") < at("Highlight"));
+    assert!(at("Shadow") < at("Base") && at("Base") < at("Highlight · layers"));
 
     // The second area in the other picture.
     screen.click(cx, "add-area");
@@ -251,7 +251,7 @@ fn a_grey_render_gets_its_colours_from_paints(cx: &mut TestAppContext) {
     name_area(cx, &screen, "cloak");
     screen.click(cx, "save-area");
     recipes(cx, &screen, "cloak");
-    screen.sees(cx, &["Shadow", "Base", "Highlight"]);
+    screen.sees(cx, &["Shadow", "Base", "Highlight · layers"]);
 
     // A paint that cannot be mixed is the only step.
     screen.click(cx, "add-area");

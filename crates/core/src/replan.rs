@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::{
-    advice::predict,
+    advice::{find_paint, predict},
     catalogue::ResolvedPaint,
     colour::{Colour, delta_e},
     message::PictureProblem,
@@ -156,11 +156,14 @@ impl AreaChange {
             Ok(Value::Object(old)) => old,
             _ => Map::new(),
         };
-        if self.sets("paint") {
-            merged.remove("colours");
+        if self.sets("paint")
+            && let Some(Value::Object(colours)) = merged.get_mut("colours")
+        {
+            colours.remove(Step::Base.name());
         }
         let colours = self.0.get("colours").and_then(Value::as_object);
-        if colours.is_some_and(|c| c.values().any(|v| !v.is_null())) {
+        let given = |step: &str| colours.is_some_and(|c| c.get(step).is_some_and(|v| !v.is_null()));
+        if given(Step::Base.name()) {
             merged.remove("paint");
         }
         if self.sets("places") {
@@ -183,7 +186,16 @@ impl AreaChange {
                 }
             }
         }
-        PlanArea::deserialize(Value::Object(merged)).map_err(|e| format!("{name}: {e}"))
+        let merged = PlanArea::deserialize(Value::Object(merged));
+        let mut merged = merged.map_err(|e| format!("{name}: {e}"))?;
+        // Saved colours of steps that are not chosen any more. New ones are a mistake to tell.
+        let chosen = merged.steps.clone();
+        for step in Step::ALL {
+            if chosen.as_ref().is_some_and(|c| !c.contains(&step)) && !given(step.name()) {
+                *merged.colours.of_mut(step) = None;
+            }
+        }
+        Ok(merged)
     }
 }
 
@@ -223,6 +235,8 @@ struct Entry<'a> {
     moved: bool,
     /// The saved share counts.
     keeps_share: bool,
+    /// The steps are to be suggested again.
+    suggest: bool,
 }
 
 /// Works out the changed project. Nothing is saved.
@@ -288,7 +302,9 @@ pub fn replan<M: PigmentMixer>(
     let measured = measure(&inputs, &pictures, &saved)?;
     let mut planned = Vec::new();
     if entries.iter().any(|e| e.again) {
-        planned = solve_areas(mixer, paints, &inputs, &pictures, &measured).0;
+        let wanted = entries.iter().map(|e| e.wanted(paints));
+        let wanted: Vec<_> = wanted.collect();
+        planned = solve_areas(mixer, paints, &wanted, &pictures, &measured).0;
     }
     let shelf = Shelf::new(paints);
     let mut changes = Vec::new();
@@ -299,7 +315,8 @@ pub fn replan<M: PigmentMixer>(
         let plan = planned.next();
         let mut area = match (entry.old, plan.filter(|_| entry.again)) {
             (_, Some(Ok(plan))) => {
-                let new = ProjectArea::of(&entry.input, &plan);
+                let mut new = ProjectArea::of(&entry.input, &plan);
+                entry.mark_optional(paints, &mut new);
                 combine(mixer, &shelf, entry.old, new, &mut changes)
             }
             (_, Some(Err(message))) => {
@@ -431,6 +448,7 @@ fn entries<'a>(
             again: change.use_shelf && old.steps.iter().any(|s| !s.done),
             moved: false,
             keeps_share: !old.share_estimated,
+            suggest: false,
         })
         .collect();
     let mut seen = HashSet::new();
@@ -452,6 +470,7 @@ fn entries<'a>(
                 again: true,
                 moved: false,
                 keeps_share: false,
+                suggest: true,
             });
             continue;
         };
@@ -468,6 +487,7 @@ fn entries<'a>(
         entry.again = true;
         entry.moved = before.is_some() && after.is_some() && before != after;
         entry.keeps_share &= !area.0.contains_key("share");
+        entry.suggest = area.0.contains_key("steps");
         if entry.moved && !area.sets("outlines") && !area.sets("places") {
             return Err(format!(
                 "{name}: its outlines belong to the picture \"{}\". Give outlines or places for the new picture too",
@@ -513,6 +533,45 @@ fn rename(
 }
 
 impl Entry<'_> {
+    /// The saved area, if it still has the same place and surface and nobody chose its steps. Then
+    /// it keeps the steps it has, so that a new paint does not change how it looks.
+    fn same_place(&self, paints: &[ResolvedPaint]) -> Option<&ProjectArea> {
+        let old = self
+            .old
+            .filter(|_| !self.suggest && self.input.steps.is_none())?;
+        let (new, before) = (&self.input, &old.input);
+        let same = new.outlines == before.outlines
+            && new.picture == before.picture
+            && new.surface == before.surface
+            && new.share == before.share;
+        // A paint that shines by itself needs other steps than a colour.
+        let paint = new.paint.as_ref().map(|p| find_paint(paints, p));
+        let is_special = paint.is_some_and(|p| p.is_ok_and(|p| !p.mixable));
+        let was_special = old.steps.iter().any(|s| s.paint.is_some());
+        (same && is_special == was_special).then_some(old)
+    }
+
+    /// The input with all steps that it is to get.
+    fn wanted(&self, paints: &[ResolvedPaint]) -> PlanArea {
+        let mut input = self.input.clone();
+        if let Some(old) = self.same_place(paints) {
+            let has = |step: &Step| {
+                let given = input.colours.of(*step).is_some();
+                given || old.not_visible.contains(step) || old.steps.iter().any(|s| s.step == *step)
+            };
+            let steps = Step::ALL.into_iter().filter(has).collect();
+            input.steps = Some(steps);
+        }
+        input
+    }
+
+    fn mark_optional(&self, paints: &[ResolvedPaint], new: &mut ProjectArea) {
+        for old in self.same_place(paints).iter().flat_map(|old| &old.steps) {
+            let step = new.steps.iter_mut().find(|s| s.step == old.step);
+            step.into_iter().for_each(|s| s.optional = old.optional);
+        }
+    }
+
     fn saved_share(&self) -> Option<SavedShare> {
         let old = self.old.filter(|_| self.keeps_share)?;
         Some(SavedShare {

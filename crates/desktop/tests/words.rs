@@ -109,6 +109,21 @@ fn the_views_contain_no_text() {
 }
 
 #[test]
+fn each_step_says_in_a_few_words_how_to_paint_it() {
+    let [english, russian, _] = all();
+    for step in Step::ALL {
+        for is_first in [true, false] {
+            assert_eq!(english.how(step, is_first), step.how(is_first));
+            for words in [&english, &russian] {
+                let text = words.how(step, is_first);
+                assert!(text.split_whitespace().count() <= 12, "{text}");
+            }
+        }
+        assert_eq!(english.step(step), step.title());
+    }
+}
+
+#[test]
 fn plurals_have_all_forms() {
     let [english, russian, _] = all();
     let forms = |words: &Words| [1, 2, 5, 11, 21, 22].map(|n| words.count("drops", n));

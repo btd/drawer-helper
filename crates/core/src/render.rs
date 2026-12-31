@@ -3,20 +3,21 @@
 use std::{fmt::Write as _, sync::LazyLock};
 
 use image::{RgbImage, codecs::jpeg::JpegEncoder, imageops};
-use palette::{LinSrgb, Mix as _, convert::FromColorUnclamped as _};
 use resvg::{tiny_skia, usvg};
 
 use crate::{
     advice::{Advice, Ingredient, Recipe, TargetResult, Wanted},
-    colour::{Colour, Lab, fits_screen, linear_rgb, screen_hex, screen_rgb},
+    colour::{Colour, Lab, fits_screen, screen_hex},
+    highlights::Choices,
     measure::{Measurement, Outcome, Tile},
     mix::{Compared, Mix},
     model::{Side, View},
     outline::drawn_lines,
+    painting::{Coats, Details, painted, same_lightness},
     photo::{Area, Picture},
-    plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Surface, Tones},
+    plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Step, Surface, Tones},
     point::PointPicture,
-    reference::{Outline, each_pixel},
+    relief::Relief,
     stl::Model,
 };
 
@@ -304,14 +305,11 @@ impl Svg {
         }
     }
 
-    /// Shadow, base and highlight side by side. The base takes the most room.
+    /// The colours of an area side by side. The base takes the most room.
     fn band(&mut self, [left, top, width, height]: [u32; 4], tones: Option<&Tones>) {
-        let parts = tones.map_or(vec![], |t| {
-            let parts = [(t.shadow, 1), (Some(t.base), 2), (t.highlight, 1)];
-            parts
-                .into_iter()
-                .filter_map(|(c, n)| Some((c?, n)))
-                .collect()
+        let parts: Vec<_> = tones.map_or(vec![], |tones| {
+            let share = |step| if step == Step::Base { 2 } else { 1 };
+            tones.all().map(|(step, c)| (c, share(step))).collect()
         });
         let all: u32 = parts.iter().map(|(_, n)| n).sum();
         let mut before = 0;
@@ -401,9 +399,10 @@ const VIEW_SIDE: u32 = 1600;
 /// A picture with its areas painted, not larger than needed to look at it. JPEG.
 pub fn painted_view(
     picture: &Picture,
-    coats: &[(Tones, &[Outline])],
+    coats: &Coats<'_>,
+    relief: Option<&Relief>,
 ) -> Result<Vec<u8>, RenderError> {
-    to_jpeg(&painted(&picture.reduced(VIEW_SIDE), coats))
+    to_jpeg(&painted(&picture.reduced(VIEW_SIDE), coats, relief))
 }
 
 /// How many pictures of an overview are side by side.
@@ -422,7 +421,7 @@ pub fn overview_side(pictures: usize) -> u32 {
 }
 
 /// All areas of a project together: its painted pictures with their names, no larger than
-/// `overview_side`, and below them the shadow, base and highlight of each area. JPEG.
+/// `overview_side`, and below them the colours of each area. JPEG.
 pub fn overview(
     pictures: &[(String, RgbImage)],
     areas: &[(String, Option<Tones>)],
@@ -468,6 +467,48 @@ pub fn overview(
         imageops::replace(&mut all, picture, i64::from(left), i64::from(top));
     }
     let svg = svg.finish_on(VIEW_SIDE as usize, y as usize, "");
+    to_jpeg(&draw_over(&all, &svg)?)
+}
+
+/// The same part of an area with each highlight, to choose from. `in_use` are the steps it has.
+/// JPEG.
+pub fn choices_picture(
+    area: &str,
+    details: &Details,
+    choices: &Choices,
+    in_use: &[Step],
+) -> Result<Vec<u8>, RenderError> {
+    const SIDE: u32 = 400;
+    const SPACE: u32 = 20;
+    let top = SPACE + (2 * LINE) as u32;
+    let width = SPACE + Step::HIGHLIGHTS.len() as u32 * (SIDE + SPACE);
+    let height = top + SIDE + (3 * LINE) as u32;
+    let mut all = RgbImage::from_pixel(width, height, image::Rgb([212; 3]));
+    let mut svg = Svg::default();
+    let name = wrap_at(area, width as usize / 12).swap_remove(0);
+    svg.start(SPACE as usize, 2 * LINE - 4, 22, "#111111", &name);
+    for (n, (step, picture)) in (0..).zip(Step::HIGHLIGHTS.iter().zip(&details.pictures)) {
+        let left = SPACE + n * (SIDE + SPACE);
+        let shown = imageops::resize(picture, SIDE, SIDE, imageops::FilterType::CatmullRom);
+        imageops::replace(&mut all, &shown, i64::from(left), i64::from(top));
+        let mut notes = Vec::new();
+        if in_use.contains(step) {
+            notes.push("in use");
+        }
+        if choices.not_visible.contains(step) {
+            notes.push("will not show");
+        }
+        let below = (top + SIDE) as usize + LINE;
+        svg.start(left as usize, below, 19, "#111111", step.title());
+        svg.start(
+            left as usize,
+            below + LINE,
+            16,
+            "#444444",
+            &notes.join(", "),
+        );
+    }
+    let svg = svg.finish_on(width as usize, height as usize, "");
     to_jpeg(&draw_over(&all, &svg)?)
 }
 
@@ -1013,130 +1054,6 @@ pub fn area_picture(measured: &PlanPicture) -> Result<Vec<u8>, RenderError> {
     to_jpeg(&both)
 }
 
-/// The grey with the lightness of a colour.
-fn same_lightness(rgb: [u8; 3]) -> [u8; 3] {
-    let [r, g, b] = rgb.map(|v| LINEAR[usize::from(v)]);
-    // How bright each channel looks, as defined for sRGB.
-    grey_of(0.2126 * r + 0.7152 * g + 0.0722 * b)
-}
-
-static LINEAR: LazyLock<[f64; 256]> =
-    LazyLock::new(|| std::array::from_fn(|v| linear_rgb(Colour::Rgb([v as u8; 3]).lab())[0]));
-
-/// The nearest grey that is this bright.
-fn grey_of(luminance: f64) -> [u8; 3] {
-    let lighter = LINEAR.partition_point(|v| *v < luminance).min(255);
-    let darker = lighter.saturating_sub(1);
-    let nearest = if luminance - LINEAR[darker] < LINEAR[lighter] - luminance {
-        darker
-    } else {
-        lighter
-    };
-    [nearest as u8; 3]
-}
-
-/// A picture in grey, with the lightness of its colours. Areas with a planned colour have the
-/// lightness of that one. Where they overlap, the later one lies on top.
-pub fn grey_copy(picture: &RgbImage, planned: &[(Lab, &[Outline])]) -> RgbImage {
-    let mut copy = picture.clone();
-    for pixel in copy.pixels_mut() {
-        pixel.0 = same_lightness(pixel.0);
-    }
-    let size = copy.dimensions();
-    for (colour, outlines) in planned {
-        let own = grey_of(linear_rgb(grey(*colour))[0]);
-        each_pixel(outlines, size, |pixel| {
-            let pixel = pixel as u32;
-            copy.put_pixel(pixel % size.0, pixel / size.0, image::Rgb(own));
-        });
-    }
-    copy
-}
-
-/// A picture in grey, like a primed miniature, whose areas are painted: the grey shines through the
-/// paint and gives it light and shadow. Where areas overlap, the later one lies on top.
-pub fn painted(picture: &RgbImage, coats: &[(Tones, &[Outline])]) -> RgbImage {
-    let primed = grey_copy(picture, &[]);
-    let mut copy = primed.clone();
-    let size = copy.dimensions();
-    let level = |at: u32| usize::from(primed[(at % size.0, at / size.0)].0[0]);
-    for (tones, outlines) in coats {
-        let mut levels = [0_usize; 256];
-        each_pixel(outlines, size, |at| levels[level(at as u32)] += 1);
-        let shades = shades(tones, &levels);
-        each_pixel(outlines, size, |at| {
-            let at = at as u32;
-            copy.put_pixel(at % size.0, at / size.0, image::Rgb(shades[level(at)]));
-        });
-    }
-    copy
-}
-
-/// The darkest and the lightest part of an area, as shares of its pixels.
-const DARKEST: f64 = 0.05;
-const LIGHTEST: f64 = 0.95;
-/// An area whose lightness differs less than this from its middle is flat, and stays so.
-const LEAST_DEPTH: f64 = 18.0;
-/// Anything further from the middle is as dark or light as it gets, so that a few black lines do not
-/// flatten the rest.
-const MOST_DEPTH: f64 = 28.0;
-/// The highlight has to be this much lighter than the base to show a shape. A light colour such as
-/// white cannot get lighter, so its shape shows only in the shadow.
-const LEAST_LIGHT: f64 = 12.0;
-/// The most light that the grey gives a colour whose highlight is not planned.
-const MOST_LIGHT: f64 = 1.7;
-
-/// The colour for each grey level of an area with this many pixels of each level.
-fn shades(tones: &Tones, levels: &[usize; 256]) -> [[u8; 3]; 256] {
-    let all: usize = levels.iter().sum();
-    let at = |share: f64| {
-        let mut left = share * all as f64;
-        let found = levels.iter().position(|n| {
-            left -= *n as f64;
-            left <= 0.0
-        });
-        LIGHTNESS[found.unwrap_or(255)]
-    };
-    let lit = |colour: Lab, by: f64| {
-        let [r, g, b] = linear_rgb(colour).map(|v| v * by);
-        Lab::from_color_unclamped(LinSrgb::new(r, g, b))
-    };
-    let brightness = |lightness: f64| linear_rgb(Lab::new(lightness, 0.0, 0.0))[0];
-    let highlight = tones
-        .highlight
-        .unwrap_or_else(|| lit(tones.base, MOST_LIGHT));
-    let brightest = highlight.l.min(100.0) - tones.base.l;
-    let lack = (1.0 - brightest / LEAST_LIGHT).clamp(0.0, 1.0);
-    let middle = at(0.5) + lack * (at(LIGHTEST) - at(0.5));
-    let dark = (middle - at(DARKEST)).clamp(LEAST_DEPTH, MOST_DEPTH);
-    let light = (at(LIGHTEST) - middle).clamp(LEAST_DEPTH, MOST_DEPTH);
-    std::array::from_fn(|level| {
-        let from_middle = LIGHTNESS[level] - middle;
-        let by = LINEAR[level] / brightness(middle).max(LINEAR[1]);
-        let through = lit(tones.base, by.min(MOST_LIGHT));
-        let planned = |end: Lab, depth: f64| {
-            let share = (from_middle.abs() / depth).min(1.0);
-            tones.base.mix(end, share)
-        };
-        screen_rgb(if from_middle < 0.0 {
-            match tones.shadow {
-                // The planned shadow of a light colour alone hardly shows a shape.
-                Some(shadow) => {
-                    let planned = planned(shadow, dark);
-                    planned.mix(through, if through.l < planned.l { lack } else { 0.0 })
-                }
-                None => through,
-            }
-        } else {
-            tones.highlight.map_or(through, |end| planned(end, light))
-        })
-    })
-}
-
-/// The lightness of each grey level.
-static LIGHTNESS: LazyLock<[f64; 256]> =
-    LazyLock::new(|| std::array::from_fn(|v| Colour::Rgb([v as u8; 3]).lab().l));
-
 /// Turns a colour into the one that is drawn.
 type Shade = fn(Lab) -> Lab;
 
@@ -1219,8 +1136,7 @@ fn area_heading(area: &AreaPlan) -> String {
 }
 
 fn step_text(step: &PlanStep) -> (String, Vec<String>) {
-    let mut title = step.step.name().to_owned();
-    title[..1].make_ascii_uppercase();
+    let mut title = step.step.title().to_owned();
     if step.optional {
         title += " (optional)";
     }

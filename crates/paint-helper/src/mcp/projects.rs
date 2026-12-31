@@ -6,6 +6,7 @@ use paint_core::{
     edit::{Did, NoteInput, PictureChange, ProjectEdit, compare},
     message::PictureProblem,
     mixer::KubelkaMunk,
+    painting::painted,
     photo::Picture,
     places::read_places,
     plan::{AreaPlan, Labelled, PictureInput, PlanArea, PlanRequest, PlanStep, plan_in},
@@ -26,10 +27,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    Answer, JPEG, PaintServer, add_placed, add_points, area_data, area_pictures, plan_picture,
-    point_pictures, recipe_data, round, shopping_data, step_data,
+    Answer, JPEG, PaintServer, add_placed, add_points, area_data, area_pictures, check_outlines,
+    choices_image, plan_picture, point_pictures, recipe_data, round, shopping_data, step_data,
 };
-use crate::text::{projects as text, with_placed, with_points};
+use crate::text::{highlights as highlights_text, projects as text, with_placed, with_points};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -164,6 +165,10 @@ pub struct PictureViewInput {
     /// grey like primer.
     #[serde(default)]
     painted: bool,
+    /// Name of an area. Shows only this area, once with layers, once with dry brush and once with edges, to choose
+    /// from. Not with picture or painted.
+    #[serde(default)]
+    highlights: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -271,7 +276,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Look at the colours of a project. Without picture, the overview: every picture with areas side by side, painted in the planned colours, and below them shadow, base and highlight of all areas, so that the user sees the whole scheme at once. Show it after a plan is saved or changed. With picture, only that one by its label, as it is or painted.",
+        description = "Look at the colours of a project. Without picture, the overview: every picture with areas side by side, painted in the planned colours, and below them the colours of all steps of each area, so that the user sees the whole scheme at once. Show it after a plan is saved or changed. With picture, only that one by its label, as it is or painted. With highlights, one area with layers, with dry brush and with edges: show it when the user is unsure which highlights to choose.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn project_picture(
@@ -345,6 +350,7 @@ fn save(shelf: &ShelfStore, projects: &ProjectStore, input: SaveInput) -> Result
         picture: input.picture,
         pictures: input.pictures,
         areas: input.areas,
+        show_highlights: Vec::new(),
     };
     let paints = shelf.paints().map_err(|e| e.to_string())?;
     let mut pictures = request.open()?;
@@ -634,6 +640,12 @@ fn picture(
 ) -> Result<Answer, String> {
     let stored = projects.find(&input.project).map_err(|e| e.to_string())?;
     let project = &stored.project;
+    if let Some(area) = &input.highlights {
+        if input.picture.is_some() || input.painted {
+            return Err("give highlights alone, without picture and painted".into());
+        }
+        return highlights(shelf, &stored, area);
+    }
     let Some(label) = &input.picture else {
         return overview(shelf, &stored);
     };
@@ -655,7 +667,7 @@ fn picture(
         data["painted"] = json!(coats.iter().map(|c| &c.area).collect::<Vec<_>>());
         data["colour_not_known"] = json!(unknown);
         let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
-        render::painted_view(&picture, &coats)
+        render::painted_view(&picture, &coats, stored.relief(own).as_ref())
     } else {
         render::view_picture(&picture)
     };
@@ -663,6 +675,33 @@ fn picture(
         text,
         data,
         images: vec![(jpeg.map_err(|e| e.to_string())?, JPEG)],
+    })
+}
+
+/// An area with each highlight, to choose from.
+fn highlights(shelf: &ShelfStore, stored: &Stored, area: &str) -> Result<Answer, String> {
+    let project = &stored.project;
+    let area = &project.areas[project.area(area)?];
+    let paints = shelf.paints().map_err(|e| e.to_string())?;
+    let view = project.view(&KubelkaMunk, &Shelf::new(&paints), &[]);
+    let plan = view.plan.areas.iter().find(|p| p.name == area.name());
+    let plan = plan.ok_or_else(|| format!("\"{}\" is not planned", area.name()))?;
+    check_outlines(area.name(), &area.input.outlines)?;
+    let label = area.input.picture.as_deref().unwrap_or_default();
+    let own = project.find_picture(label)?;
+    let picture = stored.open_picture(own)?;
+    let relief = stored.relief(own);
+    let (image, not_visible) =
+        choices_image(plan, &picture, &area.input.outlines, relief.as_ref())?;
+    Ok(Answer {
+        text: format!("{}: {}", project.name, highlights_text(plan, &not_visible)),
+        data: json!({
+            "project": project.name,
+            "area": area.name(),
+            "in_use": plan.highlights(),
+            "not_visible": not_visible,
+        }),
+        images: vec![image],
     })
 }
 
@@ -688,7 +727,7 @@ fn overview(shelf: &ShelfStore, stored: &Stored) -> Result<Answer, String> {
                 let names: Vec<_> = coats.iter().map(|c| c.area).collect();
                 shown.push(json!({ "label": own.label, "painted": names }));
                 let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
-                let painted = render::painted(&picture.reduced(side), &coats);
+                let painted = painted(&picture.reduced(side), &coats, stored.relief(own).as_ref());
                 pictures.push((own.label.clone(), painted));
             }
             Err(problem) => problems.push(format!("{}: {problem}", own.label)),
@@ -751,7 +790,7 @@ fn project_data(view: &View, revision: &str) -> Value {
     let areas = view.plan.areas.iter().map(|area| {
         let mut data = area_data(area);
         data["note"] = json!(area.note);
-        data["steps"] = area.steps.iter().map(project_step_data).collect();
+        data["steps"] = area.steps.iter().zip(0..).map(project_step_data).collect();
         data
     });
     let changes = view.shelf_changes.iter();
@@ -773,8 +812,8 @@ fn project_data(view: &View, revision: &str) -> Value {
     })
 }
 
-fn project_step_data(step: &PlanStep) -> Value {
-    let mut data = step_data(step);
+fn project_step_data((step, at): (&PlanStep, usize)) -> Value {
+    let mut data = step_data((step, at));
     data["done"] = json!(step.done);
     data["recipe_from"] = json!(step.recipe_from);
     data

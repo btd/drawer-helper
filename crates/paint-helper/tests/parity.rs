@@ -644,7 +644,7 @@ async fn correcting_a_project_is_the_same() {
                 };
                 let input = json!({ "areas": [{
                     "name": "armour", "surface": "textured", "paint": vallejo("72.021"),
-                    "steps": ["shadow", "base", "highlight"],
+                    "steps": ["edges", "dry_brush", "highlight", "base", "shadow"],
                 }] });
                 (*change, "project_replan", input)
             }

@@ -5,15 +5,17 @@ use image::RgbImage;
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
     catalogue::ResolvedPaint,
-    colour::{Colour, Lab, delta_e, screen_hex},
+    colour::{Colour, Lab, screen_hex},
+    highlights::Choices,
     measure::Measurement,
     mixer::KubelkaMunk,
+    painting::details,
     photo::Picture,
-    plan::{PaintPlan, Tones, plan},
+    plan::{PaintPlan, Step, Tones, plan},
     point::{Point, PointPicture},
     render::{
-        area_outlines_svg, area_picture, check_picture, colour_sheet_svg, comparison_svg,
-        grey_copy, outlines_svg, overview, overview_side, overview_svg, painted, plan_svg,
+        area_outlines_svg, area_picture, check_picture, choices_picture, colour_sheet_svg,
+        comparison_svg, outlines_svg, overview, overview_side, overview_svg, plan_svg,
         point_picture, points_svg, to_png,
     },
 };
@@ -372,7 +374,7 @@ fn the_plan_shows_steps_in_painting_order_with_the_picture_colour() {
     let order = ["Shadow", "Base", "Highlight"].map(|t| text.find(t).unwrap());
     assert!(order.is_sorted());
     for expected in [
-        "Highlight (optional)",
+        "Highlight · layers",
         "worked out",
         "given",
         "in the picture",
@@ -534,135 +536,11 @@ fn the_point_picture_marks_and_names_every_place() {
 }
 
 #[test]
-fn a_grey_copy_keeps_the_lightness_of_the_picture() {
-    let colours = [[180, 40, 30], [20, 90, 200], [250, 240, 90], [0, 0, 0]];
-    let picture = image::RgbImage::from_fn(4, 1, |x, _| image::Rgb(colours[x as usize]));
-    let copy = grey_copy(&picture, &[]);
-    assert_eq!(copy.dimensions(), picture.dimensions());
-    for (own, grey) in picture.pixels().zip(copy.pixels()) {
-        let (own, grey) = (common::lab(own.0), common::lab(grey.0));
-        assert!((own.l - grey.l).abs() < 0.5, "{own:?} {grey:?}");
-        assert!(grey.a.abs() < 0.1 && grey.b.abs() < 0.1, "{grey:?}");
-    }
-}
-
-#[test]
-fn a_grey_copy_shows_the_lightness_of_the_planned_colours() {
-    let picture = image::RgbImage::from_pixel(100, 100, image::Rgb([180, 40, 30]));
-    let part = |x0: f64, x1: f64| {
-        let corners = [[x0, 0.0], [x1, 0.0], [x1, 1.0], [x0, 1.0]];
-        vec![corners.map(|c| c.to_vec()).to_vec()]
-    };
-    let (left, middle) = (part(0.0, 0.5), part(0.4, 0.7));
-    let areas = [
-        (Lab::new(80.0, 40.0, -20.0), left.as_slice()),
-        (Lab::new(20.0, 0.0, 30.0), middle.as_slice()),
-    ];
-    let copy = grey_copy(&picture, &areas);
-    let at = |x: u32| common::lab(copy.get_pixel(x, 50).0);
-    let own = common::lab([180, 40, 30]).l;
-    // Where they overlap, the later one lies on top. Without an area, it is the picture.
-    for (x, l) in [(20, 80.0), (45, 20.0), (60, 20.0), (90, own)] {
-        assert!((at(x).l - l).abs() < 0.5, "{x}: {:?}", at(x));
-        assert!(at(x).a.abs() < 0.1 && at(x).b.abs() < 0.1);
-    }
-}
-
-fn everything() -> Vec<Vec<Vec<f64>>> {
-    vec![
-        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
-            .map(|c| c.to_vec())
-            .to_vec(),
-    ]
-}
-
-#[test]
-fn a_painted_area_has_the_planned_colours_with_its_light_and_shadow() {
-    let ramp = image::RgbImage::from_fn(200, 10, |x, _| image::Rgb([(30 + x) as u8; 3]));
-    let tones = Tones {
-        shadow: Some(hex("#200808")),
-        base: hex("#A02020"),
-        highlight: Some(hex("#F09070")),
-    };
-    let area = everything();
-    let copy = painted(&ramp, &[(tones, &area)]);
-    let at = |x: u32| common::lab(copy.get_pixel(x, 5).0);
-    let near = |x: u32, wanted: Lab| {
-        let off = delta_e(at(x), wanted);
-        assert!(off < 1.5, "{x}: {off}");
-    };
-    near(0, tones.shadow.unwrap());
-    near(100, tones.base);
-    near(199, tones.highlight.unwrap());
-    for x in 1..200 {
-        assert!(at(x).l + 0.6 >= at(x - 1).l, "lighter to the right: {x}");
-    }
-}
-
-#[test]
-fn one_colour_keeps_the_shape_and_a_flat_area_stays_flat() {
-    let area = everything();
-    let blue = Tones::plain(hex("#2040A0"));
-    let ramp = image::RgbImage::from_fn(200, 10, |x, _| image::Rgb([(30 + x) as u8; 3]));
-    let copy = painted(&ramp, &[(blue, &area)]);
-    let at = |x: u32| common::lab(copy.get_pixel(x, 5).0);
-    assert!(at(0).l + 10.0 < at(100).l && at(100).l + 5.0 < at(199).l);
-
-    let flat = image::RgbImage::from_fn(20, 20, |x, y| image::Rgb([128 + ((x + y) % 2) as u8; 3]));
-    let copy = painted(&flat, &[(blue, &area)]);
-    for pixel in copy.pixels() {
-        assert!(delta_e(common::lab(pixel.0), blue.base) < 1.0, "{pixel:?}");
-    }
-
-    let black = painted(&ramp, &[(Tones::plain(hex("#101010")), &area)]);
-    assert!(
-        common::lab(black.get_pixel(199, 5).0).l < 15.0,
-        "black stays black"
-    );
-
-    let white = painted(&ramp, &[(Tones::plain(hex("#FFFFFF")), &area)]);
-    let at = |x: u32| common::lab(white.get_pixel(x, 5).0).l;
-    assert!(at(100) + 5.0 < at(195), "white shows its shape");
-    assert!(at(195) > 98.0);
-}
-
-#[test]
-fn only_the_areas_are_painted_and_the_later_one_lies_on_top() {
-    let picture = image::RgbImage::from_pixel(100, 10, image::Rgb([128; 3]));
-    let part = |x0: f64, x1: f64| {
-        let corners = [[x0, 0.0], [x1, 0.0], [x1, 1.0], [x0, 1.0]];
-        vec![corners.map(|c| c.to_vec()).to_vec()]
-    };
-    let (left, middle) = (part(0.0, 0.5), part(0.4, 0.7));
-    let (red, green) = (Tones::plain(hex("#A02020")), Tones::plain(hex("#208020")));
-    let copy = painted(&picture, &[(red, &left), (green, &middle)]);
-    let near = |x: u32, wanted: Lab| {
-        assert!(
-            delta_e(common::lab(copy.get_pixel(x, 5).0), wanted) < 1.0,
-            "{x}"
-        );
-    };
-    near(10, red.base);
-    near(45, green.base);
-    near(65, green.base);
-    assert_eq!(copy.get_pixel(90, 5).0, [128; 3]);
-    assert_eq!(painted(&picture, &[(red, &[])]), picture);
-    // What has no paint yet is grey, like primer.
-    let render = image::RgbImage::from_pixel(100, 10, image::Rgb([180, 40, 30]));
-    let copy = painted(&render, &[(green, &middle)]);
-    assert_eq!(
-        copy.get_pixel(90, 5),
-        grey_copy(&render, &[]).get_pixel(90, 5)
-    );
-}
-
-#[test]
 fn the_overview_shows_every_picture_and_the_colours_of_every_area() {
     let picture = |side: u32, grey: u8| RgbImage::from_pixel(side, side, image::Rgb([grey; 3]));
     let tones = Tones {
         shadow: Some(hex("#101010")),
-        base: hex("#C02020"),
-        highlight: None,
+        ..Tones::plain(hex("#C02020"))
     };
     let areas = [("eye".to_owned(), Some(tones)), ("gem".to_owned(), None)];
     let side = overview_side(2);
@@ -690,4 +568,27 @@ fn the_overview_shows_every_picture_and_the_colours_of_every_area() {
 
     let without = overview(&[], &areas).unwrap();
     assert!(image::load_from_memory(&without).unwrap().height() < 200);
+}
+
+#[test]
+fn the_choices_show_each_highlight_with_its_name() {
+    let choices = Choices::of(Tones::plain(Lab::new(45.0, 20.0, 10.0)));
+    let image = RgbImage::from_fn(600, 900, |x, y| {
+        image::Rgb([60 + (x / 5) as u8, 60 + (y / 9) as u8, 90])
+    });
+    let outline = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]];
+    let outlines = [outline.map(|c| c.to_vec()).to_vec()];
+    let details = details(&image, &outlines, &choices.tones, None).unwrap();
+    let steps = [Step::Shadow, Step::Base, Step::Edges];
+    let jpeg = choices_picture("Cloak", &details, &choices, &steps).unwrap();
+    let picture = image::load_from_memory(&jpeg).unwrap().into_rgb8();
+    // Three squares beside each other, with room for the words.
+    let (width, height) = picture.dimensions();
+    assert!(width > 1200 && width <= 1400 && height > 420 && height < 600);
+    let not_visible = Choices {
+        not_visible: Step::HIGHLIGHTS.to_vec(),
+        ..choices.clone()
+    };
+    let other = choices_picture("Cloak", &details, &not_visible, &steps).unwrap();
+    assert_ne!(jpeg, other);
 }

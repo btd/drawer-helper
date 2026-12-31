@@ -669,3 +669,35 @@ fn notes_are_set_replaced_and_removed() {
     assert_eq!(project, self::project());
     assert!(project.set_note(Some("boots"), "x").is_err());
 }
+
+// Highlights
+
+#[test]
+fn a_project_from_before_the_highlights_is_written_back_unchanged() {
+    let old = include_str!("details/project-before-highlights.json");
+    let project = Project::parse(old.as_bytes()).unwrap();
+    assert_eq!(project.to_json(), old);
+    let mut steps = project.areas.iter().flat_map(|a| &a.steps);
+    assert!(steps.any(|s| s.step == Step::Highlight && s.optional));
+}
+
+#[test]
+fn steps_have_one_order_and_are_there_once() {
+    let step = |name: &str| mixed(name, false, "light", LIGHT);
+    let with = |names: &[&str]| {
+        let mut file = file();
+        file["areas"] = json!([area("cloak", names.iter().map(|n| step(n)).collect())]);
+        parse(&file)
+    };
+    let all = ["shadow", "base", "highlight", "dry_brush", "edges"];
+    let project = with(&all).unwrap();
+    let written: Value = serde_json::from_str(&project.to_json()).unwrap();
+    for (step, name) in project.areas[0].steps.iter().zip(all) {
+        assert_eq!(step.step.name(), name);
+    }
+    assert_eq!(written["areas"][0]["steps"][4]["step"], "edges");
+    for wrong in [&["base", "edges", "dry_brush"][..], &["edges", "edges"]] {
+        let problem = with(wrong).unwrap_err();
+        assert!(problem.contains("highlight, dry_brush, edges"), "{problem}");
+    }
+}

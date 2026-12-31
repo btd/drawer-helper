@@ -12,7 +12,7 @@ use paint_core::{
     measure::{Measurement, Outcome, Tile, TileWarning},
     mix::{Compared, Mix},
     places::Placed,
-    plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Surface, step_names},
+    plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Step, Surface, step_names},
     point::PointPicture,
     shelf::{AddOutcome, Change, Updated},
     swatches::{PaintReadings, Photo, Restored, SavedPhoto},
@@ -213,6 +213,40 @@ pub fn with_points(text: String, pictures: &[PointPicture]) -> String {
         "{text}\n\nColours read from pictures, marked in the last image of each picture:\n{}",
         lines.join("\n")
     )
+}
+
+/// What the images of highlights to choose from show.
+pub fn with_highlights(text: String, areas: &[String]) -> String {
+    if areas.is_empty() {
+        return text;
+    }
+    format!(
+        "{text}\n\nThe last {}:\n- {}",
+        match areas.len() {
+            1 => "image shows highlights to choose from".to_owned(),
+            n => format!("{n} images show highlights to choose from"),
+        },
+        areas.join("\n- ")
+    )
+}
+
+/// An area with each highlight.
+pub fn highlights(area: &AreaPlan, not_visible: &[Step]) -> String {
+    let in_use = match area.highlights().as_slice() {
+        [] => "none in use".to_owned(),
+        steps => format!("in use: {}", step_names(steps)),
+    };
+    let mut text = format!(
+        "{} with layers, with dry brush and with edges, {in_use}.",
+        area.name
+    );
+    if !not_visible.is_empty() {
+        text += &format!(
+            " Will not show on this colour: {}.",
+            step_names(not_visible)
+        );
+    }
+    text + " They can be combined."
 }
 
 pub fn report(
@@ -518,7 +552,7 @@ fn area(area: &AreaPlan, name_picture: bool) -> String {
             step_names(steps)
         ),
         PlanWarning::StepsLeftOut(steps) => format!(
-            "Note: {} left out, because it cannot be told apart from the base.",
+            "Note: {} left out. It would not show on this colour.",
             step_names(steps)
         ),
         PlanWarning::ShareEstimated => {
@@ -532,8 +566,7 @@ fn area(area: &AreaPlan, name_picture: bool) -> String {
 
 fn plan_step(step: &PlanStep) -> String {
     let result = &step.result;
-    let mut title = step.step.name().to_owned();
-    title[..1].make_ascii_uppercase();
+    let mut title = step.step.title().to_owned();
     if step.optional {
         title += " (optional)";
     }

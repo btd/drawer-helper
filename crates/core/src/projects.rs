@@ -16,6 +16,7 @@ use crate::{
     photo::{Picture, sha256},
     plan::{Labelled, OfModel, Pictures, same_name},
     project::{Project, ProjectPicture, Shelf, StepAt, check_name, group, today},
+    relief::Relief,
 };
 
 pub use crate::file::DataError;
@@ -169,6 +170,14 @@ impl Stored {
         let shape = shape.and_then(|bytes| Shape::read(bytes).ok());
         let changed = PictureProblem::ShapeMissing { file, detail: None };
         shape.map(Some).ok_or(changed)
+    }
+
+    /// Where highlights lie in a picture of a model. `None` for other pictures, and if the shape
+    /// cannot be read any more.
+    pub fn relief(&self, picture: &ProjectPicture) -> Option<Relief> {
+        let shape = self.open_shape(picture).ok()??;
+        let zoom = picture.model.as_ref()?.zoom.unwrap_or(1.0);
+        Some(Relief::of_shape(&shape, zoom))
     }
 
     fn damaged(&self, picture: &ProjectPicture) -> PictureProblem {

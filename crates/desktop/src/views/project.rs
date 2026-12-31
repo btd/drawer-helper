@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use paint_core::{
     advice::{Recipe, Wanted},
-    plan::{AreaPlan, PlanStep, Size, Step},
+    plan::{AreaPlan, PlanStep, Step},
     project::{ProjectArea, ProjectPicture, ShelfChange},
     render::overview_columns,
 };
@@ -45,6 +45,8 @@ fn more_id(step: Step) -> &'static str {
         Step::Shadow => "step-shadow",
         Step::Base => "step-base",
         Step::Highlight => "step-highlight",
+        Step::DryBrush => "step-dry-brush",
+        Step::Edges => "step-edges",
     }
 }
 
@@ -467,7 +469,7 @@ impl Desk {
         };
         let several = open.area().is_some_and(|a| a.several_colours);
         let several = several.then(|| warning(self.words.get("several-colours"), vec![]));
-        let missing = self.missing_steps(open, area).map(note);
+        let missing = self.missing_steps(area).map(note);
         let is_only = area.steps.len() == 1;
         let steps = area.steps.iter().enumerate().map(|(index, step)| {
             column()
@@ -536,24 +538,12 @@ impl Desk {
         note.map(|note| row().child(note))
     }
 
-    /// Which steps the area does not have, and why. Nothing if the user chose its steps.
-    fn missing_steps(&self, open: &Open, area: &AreaPlan) -> Option<String> {
-        let is_chosen = open.area()?.input.steps.is_some();
-        let is_special =
-            |s: &PlanStep| matches!(&s.result.target.wanted, Wanted::Paint(p) if !p.mixable);
-        if is_chosen || area.steps.iter().any(is_special) {
-            return None;
-        }
+    /// Which steps were left out, because they would not show.
+    fn missing_steps(&self, area: &AreaPlan) -> Option<String> {
         let words = &self.words;
-        let has = |step: Step| area.steps.iter().any(|s| s.step == step);
-        let missing = Step::ALL.into_iter().filter(|s| !has(*s));
-        let missing: Vec<_> = missing.map(|s| words.step(s)).collect();
+        let missing: Vec<_> = area.not_visible.iter().map(|s| words.step(*s)).collect();
         let args = [("steps", words.list(&missing).into())];
-        match area.size {
-            _ if missing.is_empty() => None,
-            Size::Small => Some(words.with("steps-small", args)),
-            Size::Normal => Some(words.with("steps-alike", args)),
-        }
+        (!missing.is_empty()).then(|| words.with("steps-not-visible", args))
     }
 
     /// What the app changed last, until someone else changes the project.
@@ -580,6 +570,7 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> Div {
         let words = &self.words;
+        let is_first = area.steps.first().is_some_and(|s| s.step == step.step);
         let optional = step.optional.then(|| mark(words.get("optional")));
         let title = row()
             .gap(GROUP)
@@ -603,13 +594,20 @@ impl Desk {
         column()
             .gap(INSIDE)
             .child(title)
-            .child(self.how(&area.name, step, is_only, cx))
+            .child(note(words.how(step.step, is_first)))
+            .child(self.painted_with(&area.name, step, is_only, cx))
             .children(changes)
             .child(alternatives)
     }
 
     /// The colour of a step, and what it is painted with. The colour leads to other ones.
-    fn how(&self, area: &str, step: &PlanStep, is_only: bool, cx: &mut Context<Self>) -> Div {
+    fn painted_with(
+        &self,
+        area: &str,
+        step: &PlanStep,
+        is_only: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let words = &self.words;
         let result = &step.result;
         let (name, own) = (area.to_owned(), step.step);

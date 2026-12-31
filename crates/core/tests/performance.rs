@@ -16,7 +16,7 @@ use paint_core::{
     mix::try_mix,
     mixer::KubelkaMunk,
     model::View,
-    plan::{PlanRequest, plan, plan_in},
+    plan::{PlanRequest, Step, plan, plan_in},
     project::{OwnIngredient, Project, Shelf},
     projects::ProjectStore,
     render::{
@@ -120,7 +120,10 @@ fn plans_a_miniature_in_time_with_100_mixable_paints() {
     let areas: Vec<_> = places
         .iter()
         .enumerate()
-        .map(|(n, place)| json!({ "name": format!("area {n}"), "outlines": [outline(*place)] }))
+        .map(|(n, place)| {
+            let name = format!("area {n}");
+            json!({ "name": name, "outlines": [outline(*place)], "steps": Step::ALL })
+        })
         .collect();
     let request = serde_json::from_value(json!({ "picture": file, "areas": areas })).unwrap();
     let paints = a_hundred_mixable_paints();
@@ -131,7 +134,7 @@ fn plans_a_miniature_in_time_with_100_mixable_paints() {
     to_png(&plan_svg(&plan)).unwrap();
     let time = start.elapsed();
     println!("6 areas in 3 megapixels: {time:?}");
-    assert!(plan.areas.iter().all(|a| a.steps.len() == 3));
+    assert!(plan.areas.iter().all(|a| a.steps.len() == Step::ALL.len()));
     assert_eq!(plan.areas.len(), 6);
     assert!(time <= Duration::from_secs(10));
 }

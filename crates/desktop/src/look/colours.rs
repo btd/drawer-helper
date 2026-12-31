@@ -12,7 +12,7 @@ use gpui_kit::{
 use paint_core::{
     catalogue::ResolvedPaint,
     colour::{Lab, screen_hex},
-    plan::Tones,
+    plan::{Step, Tones},
 };
 
 use super::{
@@ -246,19 +246,13 @@ pub fn row(
         .aria_selected(is_selected)
 }
 
-/// Shadow, base and highlight of an area. The base takes the most room.
+/// The colours of an area in painting order. The base takes the most room.
 pub fn tones(tones: Option<&Tones>, height: Pixels, on: Surface) -> Div {
     let face = match tones {
         None => none(),
         Some(tones) => {
-            let all = [
-                (tones.shadow, 1.0),
-                (Some(tones.base), 2.0),
-                (tones.highlight, 1.0),
-            ];
-            let all = all
-                .into_iter()
-                .filter_map(|(colour, share)| Some((on_screen(colour?), share)));
+            let share = |step| if step == Step::Base { 2.0 } else { 1.0 };
+            let all = tones.all().map(|(step, c)| (on_screen(c), share(step)));
             touching(&all.collect::<Vec<_>>(), on)
         }
     };

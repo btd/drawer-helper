@@ -10,15 +10,19 @@ use paint_core::{
     advice::{self, Recipe, Report, Suggestion, Target, TargetResult, Wanted},
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, look_up, search},
     colour::{Colour, Lab, screen_hex},
+    highlights::Choices,
     measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
     mix::{Compared, try_mix},
     mixer::KubelkaMunk,
+    painting::{DETAILS_FROM, details},
     photo::{Area, Picture},
     places::Placed,
-    plan::{AreaPlan, PaintPlan, PlanRequest, PlanStep, Step, plan},
+    plan::{AreaPlan, OfModel, PaintPlan, PlanRequest, PlanStep, Step, plan},
     point::{Point, PointPicture, add_point, read_at, read_colour as colour_at},
     project::{OwnIngredient, Shelf, StepAt},
     projects::ProjectStore,
+    reference::Outline,
+    relief::Relief,
     render,
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
     swatches::{PaintReadings, Photo, Reference, Removed},
@@ -415,7 +419,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Measure areas in one or more pictures of a miniature and plan shadow, base and highlight for each: recipes from the user's paints, a shopping list and a contrast check. Saves nothing. You find and outline the areas, the tool measures their colours. To correct a plan, send the complete corrected request. Show the user all images: the outlined areas of each picture and the planned colours.",
+        description = "Measure areas in one or more pictures of a miniature and plan the steps of each, from dark to light: shadow, base and highlights by layers, dry brush or on the edges. Gives recipes from the user's paints, a shopping list and a contrast check. Saves nothing. You find and outline the areas, the tool measures their colours. To correct a plan, send the complete corrected request. Show the user all images: the outlined areas of each picture and the planned colours.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn reference_plan(
@@ -1053,11 +1057,18 @@ fn shopping_data(list: &advice::ShoppingList) -> Value {
 }
 
 fn reference_plan(store: &ShelfStore, input: &PlanRequest) -> Result<Answer, String> {
+    let shown = shown_areas(input)?;
     let paints = store.paints().map_err(|e| e.to_string())?;
     let plan = plan(&KubelkaMunk, &paints, input)?;
     let mut images = area_pictures(&plan)?;
     images.push(plan_picture(&plan)?);
     images.extend(point_pictures(&plan.points)?);
+    let mut highlights = Vec::new();
+    for name in shown {
+        let (image, text) = planned_choices(&plan, name)?;
+        images.push(image);
+        highlights.push(text);
+    }
     let mut data = json!({
         "areas": plan.areas.iter().map(area_data).collect::<Vec<_>>(),
         "not_planned": plan.not_planned,
@@ -1069,13 +1080,93 @@ fn reference_plan(store: &ShelfStore, input: &PlanRequest) -> Result<Answer, Str
     add_points(&mut data, &plan.points);
     add_placed(&mut data, &plan.from_places);
     Ok(Answer {
-        text: text::with_points(
-            text::with_placed(text::plan(&plan), &plan.from_places),
-            &plan.points,
+        text: text::with_highlights(
+            text::with_points(
+                text::with_placed(text::plan(&plan), &plan.from_places),
+                &plan.points,
+            ),
+            &highlights,
         ),
         data,
         images,
     })
+}
+
+/// Names of the areas whose highlights are shown, as they are in the plan.
+fn shown_areas(input: &PlanRequest) -> Result<Vec<&str>, String> {
+    if input.show_highlights.len() > 4 {
+        return Err("show_highlights has more than 4 areas. Ask for the others later".into());
+    }
+    let names: Vec<_> = input.areas.iter().map(|a| a.name.trim()).collect();
+    let find = |wanted: &String| {
+        let is_same = |name: &&&str| name.to_lowercase() == wanted.trim().to_lowercase();
+        names.iter().find(is_same).copied().ok_or_else(|| {
+            format!(
+                "show_highlights: there is no area \"{wanted}\". Use names of: {}",
+                names.join(", ")
+            )
+        })
+    };
+    input.show_highlights.iter().map(find).collect()
+}
+
+fn planned_choices(plan: &PaintPlan, name: &str) -> Result<(Image, String), String> {
+    if let Some(area) = plan.not_planned.iter().find(|a| a.name == name) {
+        return Err(format!(
+            "the highlights of \"{name}\" cannot be shown, because it is not planned: {}",
+            area.message
+        ));
+    }
+    let area = plan.areas.iter().find(|a| a.name == name);
+    let area = area.ok_or_else(|| format!("\"{name}\" is not planned"))?;
+    let mut places = plan.pictures.iter().flat_map(|picture| {
+        let outlined = picture.outlined.iter();
+        outlined.map(move |o| (picture, o))
+    });
+    let Some((picture, own)) = places.find(|(_, o)| o.name == name) else {
+        return Err(no_outlines(name));
+    };
+    let relief = picture.model.as_ref().and_then(OfModel::relief);
+    let (image, not_visible) =
+        choices_image(area, &picture.picture, &own.outlines, relief.as_ref())?;
+    Ok((image, text::highlights(area, &not_visible)))
+}
+
+fn no_outlines(area: &str) -> String {
+    format!(
+        "\"{area}\" has no outlines, so its highlights cannot be shown. Outline it in a picture"
+    )
+}
+
+fn check_outlines(area: &str, outlines: &[Outline]) -> Result<(), String> {
+    if outlines.is_empty() {
+        return Err(no_outlines(area));
+    }
+    Ok(())
+}
+
+/// The area with each highlight, and which of them would not show.
+fn choices_image(
+    area: &AreaPlan,
+    picture: &Picture,
+    outlines: &[Outline],
+    relief: Option<&Relief>,
+) -> Result<(Image, Vec<Step>), String> {
+    let name = &area.name;
+    let known = area.tones().ok_or_else(|| {
+        format!("the colour of \"{name}\" is not known, so its highlights cannot be shown")
+    })?;
+    let choices = Choices::of(known);
+    let details = details(
+        &picture.reduced(DETAILS_FROM),
+        outlines,
+        &choices.tones,
+        relief,
+    );
+    let details = details.ok_or_else(|| no_outlines(name))?;
+    let jpeg = render::choices_picture(name, &details, &choices, &area.highlights())
+        .map_err(|e| e.to_string())?;
+    Ok(((jpeg, JPEG), choices.not_visible))
 }
 
 /// Areas that were outlined from places. Nothing is added if there are none.
@@ -1127,13 +1218,15 @@ fn area_data(area: &AreaPlan) -> Value {
         "surface": area.surface,
         "share": (area.share * 1000.0).round() / 1000.0,
         "size": area.size,
-        "steps": area.steps.iter().map(step_data).collect::<Vec<_>>(),
+        "steps": area.steps.iter().zip(0..).map(step_data).collect::<Vec<_>>(),
+        "not_visible": area.not_visible,
         "paints": area.paints,
         "warnings": area.warnings,
     })
 }
 
-fn step_data(step: &PlanStep) -> Value {
+/// With its place in the area.
+fn step_data((step, at): (&PlanStep, usize)) -> Value {
     let mut data = result_data(&step.result);
     let aim = step
         .result
@@ -1142,6 +1235,7 @@ fn step_data(step: &PlanStep) -> Value {
         .filter(|_| step.result.verdict.is_some());
     let own = json!({
         "step": step.step,
+        "how": step.step.how(at == 0),
         "source": step.source,
         "optional": step.optional,
         "original_colour": step.original_colour.map(screen_hex),

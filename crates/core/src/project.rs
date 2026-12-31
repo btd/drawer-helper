@@ -80,6 +80,9 @@ pub struct ProjectArea {
     pub several_colours: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Steps that were left out, because they cannot be told apart from those before them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_visible: Vec<Step>,
     pub steps: Vec<ProjectStep>,
 }
 
@@ -648,6 +651,10 @@ impl ProjectArea {
         let mut input = input.clone();
         input.name = plan.name.clone();
         input.picture = plan.picture.clone();
+        if let Some(steps) = &mut input.steps {
+            steps.sort_unstable();
+            steps.dedup();
+        }
         Self {
             input,
             share: saved_share(plan.share),
@@ -655,6 +662,7 @@ impl ProjectArea {
             size: plan.size,
             several_colours: plan.warnings.contains(&PlanWarning::SeveralColours),
             note: None,
+            not_visible: plan.not_visible.clone(),
             steps: plan.steps.iter().map(ProjectStep::of).collect(),
         }
     }
@@ -684,12 +692,14 @@ impl ProjectArea {
             warnings.push(PlanWarning::SeveralColours);
         }
         let has = |step: &Step| self.steps.iter().any(|s| s.step == *step);
-        let mut left_out = self.input.steps.clone().unwrap_or_default();
+        let mut left_out = self.not_visible.clone();
+        // Before they were saved, only chosen steps could be left out.
+        left_out.extend(self.input.steps.iter().flatten());
         left_out.sort_unstable();
         left_out.dedup();
         left_out.retain(|step| !has(step));
         if !left_out.is_empty() {
-            warnings.push(PlanWarning::StepsLeftOut(left_out));
+            warnings.push(PlanWarning::StepsLeftOut(left_out.clone()));
         }
         if self.share_estimated {
             warnings.push(PlanWarning::ShareEstimated);
@@ -704,6 +714,7 @@ impl ProjectArea {
             size: self.size,
             paints: used_paints(steps.iter(), shelf.paints),
             steps,
+            not_visible: left_out,
             warnings,
         }
     }
@@ -717,7 +728,7 @@ impl ProjectArea {
             return Err("it has no steps".into());
         }
         if !self.steps.is_sorted_by(|a, b| a.step < b.step) {
-            return Err("each step may be there once, in the order shadow, base, highlight".into());
+            return Err("each step may be there once, in the order shadow, base, highlight, dry_brush, edges".into());
         }
         for step in &self.steps {
             step.check()
@@ -1340,6 +1351,7 @@ impl Project {
                             planned: true,
                         })
                         .collect(),
+                    model: None,
                 });
             }
             states.push(PictureState {

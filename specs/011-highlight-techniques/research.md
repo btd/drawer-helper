@@ -110,7 +110,7 @@ therefore works in several threads.
 
 ## 7. Colours of the highlights
 
-**Decision**: lightness above the base: layers 15 (as today), dry brush 20, edges 28. If the step before is lighter than that, for example because it was measured, the next one is 6 lighter than it. A step less
+**Decision**: lightness above the base: layers 15 (as today), dry brush 20, edges 28. If the step before is lighter than that, for example because it was measured, the next one is at least 6 lighter than it, and more until the two can be told apart. A step less
 than 5 (delta E, as today) from the one before is left out with a message.
 
 **Rationale**: the values keep all three apart when combined, and edges the lightest (FR-007). A dark base such as black armour gets a clear line; the sketch used 45 there, which is brighter than most

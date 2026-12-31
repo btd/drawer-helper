@@ -108,7 +108,10 @@ fn a_new_colour_is_painted_again(cx: &mut TestAppContext) {
     let of = |project: &Project, own| step(project, "cloak", own).recipe.clone();
     assert_ne!(of(&after, Step::Base), of(&before, Step::Base));
     assert!(done(&knight, "cloak").is_empty());
-    assert_eq!(done(&knight, "armour"), Step::ALL);
+    assert_eq!(
+        done(&knight, "armour"),
+        [Step::Shadow, Step::Base, Step::Highlight]
+    );
     screen.click(cx, "undo");
     screen.settle(cx);
     assert_eq!(saved(&knight).project.areas, before.areas);

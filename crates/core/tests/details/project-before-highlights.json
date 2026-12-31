@@ -1,0 +1,376 @@
+{
+  "version": 1,
+  "name": "Before highlights",
+  "created": "2026-12-31",
+  "changed": "2026-12-31T15:18:06Z",
+  "finished": false,
+  "pictures": [
+    {
+      "label": "front",
+      "kind": "reference",
+      "file": "9c223938d436ea9f.png",
+      "id": "9c223938d436ea9f82c54ad513a1c49c05d1c0196f38872483ba09bbe7f93f53",
+      "added": "2026-12-31"
+    },
+    {
+      "label": "back",
+      "kind": "reference",
+      "file": "ad6c5c858cca20ec.png",
+      "id": "ad6c5c858cca20ecf0a50d424bbf5e1ab3f5e60fcdb19274fd3f3e86e07a0801",
+      "added": "2026-12-31"
+    }
+  ],
+  "areas": [
+    {
+      "input": {
+        "name": "cloak",
+        "picture": "front",
+        "outlines": [[[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0]]],
+        "surface": "textured"
+      },
+      "share": 0.49473684,
+      "share_estimated": false,
+      "size": "normal",
+      "several_colours": false,
+      "steps": [
+        {
+          "step": "shadow",
+          "done": true,
+          "optional": false,
+          "source": "measured",
+          "original_colour": { "lab": [30.0093, -2.0068, -19.9128] },
+          "aim": { "lab": [30.0093, -2.0068, -19.9128] },
+          "recipe": {
+            "from": "tool",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.021", "name": "Magic Blue" }, "drops": 3 },
+              { "paint": { "vendor": "Vallejo", "code": "72.051", "name": "Black" }, "drops": 2 }
+            ],
+            "predicted": { "lab": [34.6183, -11.3402, -20.3731] },
+            "delta_e": 8.8217
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.021", "name": "Magic Blue" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [42.7689, -0.378, -41.7752] },
+              "delta_e": 13.2098
+            }
+          ],
+          "verdict": "out_of_reach",
+          "advice": "buy",
+          "suggested": { "vendor": "Vallejo", "code": "70.963", "name": "Medium Blue" }
+        },
+        {
+          "step": "base",
+          "done": false,
+          "optional": false,
+          "source": "measured",
+          "original_colour": { "lab": [45.0115, -1.9708, -19.9272] },
+          "aim": { "lab": [45.0115, -1.9708, -19.9272] },
+          "recipe": {
+            "from": "tool",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.021", "name": "Magic Blue" }, "drops": 1 }
+            ],
+            "predicted": { "lab": [42.7689, -0.378, -41.7752] },
+            "delta_e": 8.0565
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.021", "name": "Magic Blue" }, "drops": 5 },
+                { "paint": { "vendor": "Vallejo", "code": "72.023", "name": "Electric Blue" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [43.5107, -1.4731, -40.9746] },
+              "delta_e": 8.0506
+            }
+          ],
+          "verdict": "out_of_reach",
+          "advice": "buy",
+          "suggested": { "vendor": "Vallejo", "code": "70.943", "name": "Grey Blue" }
+        },
+        {
+          "step": "highlight",
+          "done": false,
+          "optional": false,
+          "source": "measured",
+          "original_colour": { "lab": [59.9641, -1.9692, -19.9715] },
+          "aim": { "lab": [59.9641, -1.6738, -16.9758] },
+          "recipe": {
+            "from": "tool",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.023", "name": "Electric Blue" }, "drops": 1 }
+            ],
+            "predicted": { "lab": [59.1478, -18.1386, -20.7367] },
+            "delta_e": 12.7137
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.001", "name": "Dead White" }, "drops": 1 },
+                { "paint": { "vendor": "Vallejo", "code": "72.021", "name": "Magic Blue" }, "drops": 2 }
+              ],
+              "predicted": { "lab": [57.4669, -11.411, -36.6368] },
+              "delta_e": 12.1606
+            }
+          ],
+          "verdict": "out_of_reach",
+          "advice": "buy",
+          "suggested": { "vendor": "Vallejo", "code": "72.102", "name": "Steel Grey" }
+        }
+      ]
+    },
+    {
+      "input": {
+        "name": "armour",
+        "picture": "front",
+        "outlines": [[[0.5, 0.0], [1.0, 0.0], [1.0, 0.9], [0.5, 0.9]]],
+        "surface": "flat"
+      },
+      "share": 0.44526316,
+      "share_estimated": false,
+      "size": "normal",
+      "several_colours": false,
+      "steps": [
+        {
+          "step": "shadow",
+          "done": false,
+          "optional": true,
+          "source": "measured",
+          "original_colour": { "lab": [40.0225, -0.0, 0.0] },
+          "aim": { "lab": [40.0225, -0.0, 0.0] },
+          "recipe": {
+            "from": "tool",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.051", "name": "Black" }, "drops": 2 },
+              { "paint": { "vendor": "Vallejo", "code": "72.098", "name": "Elfic Flesh" }, "drops": 1 }
+            ],
+            "predicted": { "lab": [42.5809, -0.2289, 1.4188] },
+            "delta_e": 2.6931
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.021", "name": "Magic Blue" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [42.7689, -0.378, -41.7752] },
+              "delta_e": 21.6755
+            }
+          ],
+          "verdict": "near",
+          "advice": "usable_mix"
+        },
+        {
+          "step": "base",
+          "done": false,
+          "optional": false,
+          "source": "measured",
+          "original_colour": { "lab": [55.0378, -0.0, 0.0] },
+          "aim": { "lab": [55.0378, -0.0, 0.0] },
+          "recipe": {
+            "from": "tool",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.051", "name": "Black" }, "drops": 3 },
+              { "paint": { "vendor": "Vallejo", "code": "72.101", "name": "Off-White" }, "drops": 2 }
+            ],
+            "predicted": { "lab": [55.5096, -0.2416, 0.7738] },
+            "delta_e": 0.9491
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.023", "name": "Electric Blue" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [59.1478, -18.1386, -20.7367] },
+              "delta_e": 19.4153
+            }
+          ],
+          "verdict": "close",
+          "advice": "mix"
+        },
+        {
+          "step": "highlight",
+          "done": false,
+          "optional": true,
+          "source": "measured",
+          "original_colour": { "lab": [69.9821, -0.0, 0.0] },
+          "aim": { "lab": [69.9821, -0.0, 0.0] },
+          "recipe": {
+            "from": "tool",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.001", "name": "Dead White" }, "drops": 1 },
+              { "paint": { "vendor": "Vallejo", "code": "72.051", "name": "Black" }, "drops": 1 }
+            ],
+            "predicted": { "lab": [68.1653, -0.0389, 0.031] },
+            "delta_e": 1.4226
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.098", "name": "Elfic Flesh" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [86.7991, 1.8646, 17.1956] },
+              "delta_e": 17.2255
+            }
+          ],
+          "verdict": "close",
+          "advice": "mix"
+        }
+      ]
+    },
+    {
+      "input": {
+        "name": "pack",
+        "picture": "back",
+        "outlines": [[[0.2, 0.2], [0.6, 0.2], [0.6, 0.7], [0.2, 0.7]]],
+        "steps": ["base", "highlight"]
+      },
+      "share": 0.25,
+      "share_estimated": true,
+      "size": "normal",
+      "several_colours": false,
+      "steps": [
+        {
+          "step": "base",
+          "done": false,
+          "optional": false,
+          "source": "measured",
+          "original_colour": { "lab": [45.037, 14.0679, 22.0088] },
+          "aim": { "lab": [45.037, 14.0679, 22.0088] },
+          "recipe": {
+            "from": "own",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.051", "name": "Black" }, "drops": 1 },
+              { "paint": { "vendor": "Vallejo", "code": "72.001", "name": "Dead White" }, "drops": 2 }
+            ],
+            "predicted": { "lab": [82.3579, -0.0455, 0.0362] },
+            "delta_e": 36.0202
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.008", "name": "Orange Fire" }, "drops": 2 },
+                { "paint": { "vendor": "Vallejo", "code": "72.051", "name": "Black" }, "drops": 2 },
+                { "paint": { "vendor": "Vallejo", "code": "72.098", "name": "Elfic Flesh" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [44.8657, 12.5523, 30.6894] },
+              "delta_e": 5.2483
+            },
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.008", "name": "Orange Fire" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [57.312, 53.1186, 59.4359] },
+              "delta_e": 20.5981
+            },
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.008", "name": "Orange Fire" }, "drops": 3 },
+                { "paint": { "vendor": "Vallejo", "code": "72.051", "name": "Black" }, "drops": 2 }
+              ],
+              "predicted": { "lab": [43.5416, 22.631, 37.3726] },
+              "delta_e": 7.0149
+            }
+          ],
+          "verdict": "out_of_reach",
+          "advice": "usable_mix",
+          "suggested": { "vendor": "Vallejo", "code": "70.876", "name": "Brown Sand" }
+        },
+        {
+          "step": "highlight",
+          "done": false,
+          "optional": false,
+          "source": "measured",
+          "original_colour": { "lab": [60.0637, 13.9336, 21.9489] },
+          "aim": { "lab": [60.0637, 9.7535, 15.3642] },
+          "recipe": {
+            "from": "tool",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.001", "name": "Dead White" }, "drops": 1 },
+              { "paint": { "vendor": "Vallejo", "code": "72.008", "name": "Orange Fire" }, "drops": 1 },
+              { "paint": { "vendor": "Vallejo", "code": "72.051", "name": "Black" }, "drops": 1 }
+            ],
+            "predicted": { "lab": [60.462, 9.2957, 31.3145] },
+            "delta_e": 8.8806
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.008", "name": "Orange Fire" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [57.312, 53.1186, 59.4359] },
+              "delta_e": 19.8304
+            },
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.008", "name": "Orange Fire" }, "drops": 3 },
+                { "paint": { "vendor": "Vallejo", "code": "72.096", "name": "Verdigris" }, "drops": 2 }
+              ],
+              "predicted": { "lab": [54.5701, 17.2675, 41.875] },
+              "delta_e": 12.8484
+            }
+          ],
+          "verdict": "out_of_reach",
+          "advice": "buy",
+          "suggested": { "vendor": "Vallejo", "code": "70.825", "name": "Pale Brown" }
+        }
+      ]
+    },
+    {
+      "input": { "name": "gem", "colours": { "base": "#207040" }, "share": 0.01 },
+      "share": 0.01,
+      "share_estimated": false,
+      "size": "small",
+      "several_colours": false,
+      "steps": [
+        {
+          "step": "base",
+          "done": false,
+          "optional": false,
+          "source": "given",
+          "original_colour": { "lab": [41.6339, -35.7446, 19.8972] },
+          "aim": { "lab": [41.6339, -35.7446, 19.8972] },
+          "recipe": {
+            "from": "tool",
+            "ingredients": [
+              { "paint": { "vendor": "Vallejo", "code": "72.008", "name": "Orange Fire" }, "drops": 2 },
+              { "paint": { "vendor": "Vallejo", "code": "72.119", "name": "Aquamarine" }, "drops": 3 }
+            ],
+            "predicted": { "lab": [41.7945, -29.093, 18.2706] },
+            "delta_e": 2.6969
+          },
+          "alternatives": [
+            {
+              "ingredients": [
+                { "paint": { "vendor": "Vallejo", "code": "72.119", "name": "Aquamarine" }, "drops": 1 }
+              ],
+              "predicted": { "lab": [46.545, -30.7604, -3.9243] },
+              "delta_e": 15.0037
+            }
+          ],
+          "verdict": "near",
+          "advice": "usable_mix"
+        }
+      ]
+    },
+    {
+      "input": { "name": "blade", "paint": { "vendor": "Vallejo", "code": "72.052" }, "share": 0.05 },
+      "share": 0.05,
+      "share_estimated": false,
+      "size": "normal",
+      "several_colours": false,
+      "steps": [
+        {
+          "step": "base",
+          "done": false,
+          "optional": false,
+          "source": "given",
+          "paint": { "vendor": "Vallejo", "code": "72.052", "name": "Silver" },
+          "advice": "use_owned"
+        }
+      ]
+    }
+  ]
+}
