@@ -151,12 +151,15 @@ fn metallic(code: &str) -> ResolvedPaint {
 fn steps_follow_surface_and_size() {
     // A picture of 100 columns, so the belt can have a share just below or at 5%.
     let base = (Step::Base, false);
-    let highlight = (Step::Highlight, false);
+    let with = |highlight| vec![(Step::Shadow, false), base, (highlight, false)];
     let table = [
-        (json!("textured"), true, vec![base, highlight]),
-        (json!("textured"), false, ALL_STEPS.to_vec()),
+        (json!("textured"), true, with(Step::DryBrush)),
+        (json!("textured"), false, with(Step::DryBrush)),
         (json!("flat"), true, vec![base]),
-        (json!("flat"), false, ALL_STEPS.to_vec()),
+        (json!("flat"), false, with(Step::Edges)),
+        (json!("round"), true, vec![base]),
+        (json!("round"), false, ALL_STEPS.to_vec()),
+        (json!("hard_edges"), false, with(Step::Edges)),
         (Value::Null, true, vec![base]),
         (Value::Null, false, ALL_STEPS.to_vec()),
     ];
@@ -167,7 +170,7 @@ fn steps_follow_surface_and_size() {
         let filler = [width, 0.9, 1.0, 1.0];
         let areas = json!([
             { "name": "cloak", "outlines": [outline(rest), outline(filler)] },
-            with(area("belt", belt), json!({ "surface": surface })),
+            crate::with(area("belt", belt), json!({ "surface": surface })),
         ]);
         let plan = scene().plan(&[(rest, shaded(BLUE)), (belt, shaded(BROWN))], areas);
         let belt = find(&plan, "belt");
@@ -175,12 +178,14 @@ fn steps_follow_surface_and_size() {
         assert!((belt.share - share).abs() < 1e-9);
         assert_eq!(belt.size == Size::Small, small);
         assert_eq!(steps(belt), expected, "{surface} {small}");
-        assert!(belt.steps.iter().all(|s| s.source == Source::Measured));
+        let seen = |s: &&PlanStep| !matches!(s.step, Step::DryBrush | Step::Edges);
+        let mut seen = belt.steps.iter().filter(seen);
+        assert!(seen.all(|s| s.source == Source::Measured));
     }
 }
 
 #[test]
-fn an_even_textured_area_gets_a_worked_out_highlight() {
+fn an_even_area_gets_worked_out_steps() {
     let textured = |colour: [f64; 3]| {
         let [l, a, b] = colour;
         let areas = json!([with(area("fur", CLOAK), json!({ "surface": "textured" }))]);
@@ -188,17 +193,19 @@ fn an_even_textured_area_gets_a_worked_out_highlight() {
     };
     let plan = textured(BROWN);
     let fur = find(&plan, "fur");
-    assert_eq!(steps(fur), [(Step::Base, false), (Step::Highlight, false)]);
-    let highlight = step(fur, Step::Highlight);
+    let all = [Step::Shadow, Step::Base, Step::DryBrush];
+    assert_eq!(steps(fur), all.map(|s| (s, false)));
+    let highlight = step(fur, Step::DryBrush);
     assert_eq!(highlight.source, Source::WorkedOut);
     let [base, lighter] = [step(fur, Step::Base), highlight].map(|s| s.original_colour.unwrap());
-    assert!((lighter.l - base.l - 15.0).abs() < 1e-9);
+    assert!((lighter.l - base.l - 20.0).abs() < 1e-9);
     let hue = |c: Lab| c.b.atan2(c.a).to_degrees();
     assert!((hue(lighter) - hue(base)).abs() < 1e-6);
 
     let white = textured([98.0, 0.0, 0.0]);
-    assert_eq!(steps(find(&white, "fur")), [(Step::Base, false)]);
-    let not_visible = PlanWarning::StepsLeftOut(vec![Step::Highlight]);
+    let darker = [(Step::Shadow, false), (Step::Base, false)];
+    assert_eq!(steps(find(&white, "fur")), darker);
+    let not_visible = PlanWarning::StepsLeftOut(vec![Step::DryBrush]);
     assert_eq!(find(&white, "fur").warnings, [not_visible]);
 }
 
@@ -248,15 +255,6 @@ fn a_paint_can_be_combined_with_colours_of_other_steps() {
         assert_eq!(sources, expected);
         let known = blade.steps[1].result.recommended.as_ref();
         assert!(known.is_none_or(|r| r.ingredients.len() == 1));
-    }
-}
-
-#[test]
-fn an_even_area_without_texture_has_only_a_base() {
-    for surface in [Value::Null, json!("flat")] {
-        let areas = json!([with(area("plate", CLOAK), json!({ "surface": surface }))]);
-        let plan = scene().plan(&[(CLOAK, even(Lab::new(55.0, 0.0, 0.0)))], areas);
-        assert_eq!(steps(&plan.areas[0]), [(Step::Base, false)]);
     }
 }
 
@@ -412,7 +410,7 @@ fn a_given_highlight_goes_with_measured_steps() {
     assert_eq!(sources, [Source::Measured, Source::Measured, Source::Given]);
     // The belt is small, but the user asked for this highlight.
     let belt = find(&plan, "belt");
-    assert_eq!(steps(belt), [(Step::Base, false), (Step::Highlight, false)]);
+    assert_eq!(steps(belt), ALL_STEPS);
 }
 
 #[test]
@@ -677,7 +675,7 @@ fn an_unreachable_worked_out_colour_does_not_need_a_paint_either() {
     let mut scene = with_shop(&[("light", [60.0, 63.0, 45.0])]);
     scene.paints.push(owned("red", red));
     scene.paints.push(owned("pale", [60.0, 35.0, 25.0]));
-    let areas = json!([with(area("fur", CLOAK), json!({ "surface": "textured" }))]);
+    let areas = json!([area("cloak", CLOAK)]);
     let plan = scene.plan(&[(CLOAK, even(Lab::new(red[0], red[1], red[2])))], areas);
     let highlight = step(&plan.areas[0], Step::Highlight);
     assert_eq!(highlight.source, Source::WorkedOut);

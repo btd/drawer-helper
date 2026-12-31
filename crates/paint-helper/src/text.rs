@@ -9,6 +9,7 @@ use paint_core::{
     advice::{Advice, Confidence, Ingredient, ListedPaint, Recipe, Report, TargetResult, Wanted},
     catalogue::{ColourUsed, PaintRef, ResolvedPaint},
     colour::{delta_e, screen_hex},
+    highlights::{Reason, Suggestion},
     measure::{Measurement, Outcome, Tile, TileWarning},
     mix::{Compared, Mix},
     places::Placed,
@@ -527,6 +528,36 @@ fn measured_in(plan: &PaintPlan) -> HashSet<&str> {
     pictures.collect()
 }
 
+/// Which highlights it has and why.
+fn suggestion(area: &AreaPlan, suggestion: &Suggestion) -> String {
+    let named = |steps: &[Step]| match steps {
+        [] => "one colour".to_owned(),
+        steps => {
+            let names = steps.iter().map(|step| match step {
+                Step::DryBrush => "dry brush",
+                Step::Edges => "edges",
+                _ => "layers",
+            });
+            names.collect::<Vec<_>>().join(", ")
+        }
+    };
+    let because = match suggestion.reason {
+        Reason::SpecialPaint => "the paint shines by itself",
+        Reason::Small => "it is small",
+        Reason::Textured => "it is textured",
+        Reason::HardEdges => "it has hard edges",
+        Reason::Flat => "it is flat",
+        Reason::Round => "it is round and smooth",
+        Reason::NotKnown => "its surface is not known",
+    };
+    let suggested = named(&suggestion.suggested);
+    if area.is_chosen {
+        let own = named(&area.highlights());
+        return format!("Highlights: {own}, as chosen. Suggested: {suggested}, because {because}");
+    }
+    format!("Highlights: {suggested}, suggested because {because}")
+}
+
 fn area(area: &AreaPlan, name_picture: bool) -> String {
     let mut planned_as = vec![format!("{:.0}% of the miniature", area.share * 100.0)];
     if area.size == Size::Small {
@@ -535,11 +566,14 @@ fn area(area: &AreaPlan, name_picture: bool) -> String {
     match area.surface {
         Some(Surface::Textured) => planned_as.push("textured".into()),
         Some(Surface::Flat) => planned_as.push("flat".into()),
+        Some(Surface::Round) => planned_as.push("round".into()),
+        Some(Surface::HardEdges) => planned_as.push("hard edges".into()),
         None => {}
     }
     let picture = area.picture.iter().filter(|_| name_picture);
     planned_as.extend(picture.map(|p| format!("picture: {p}")));
     let mut lines = vec![format!("{} ({})", area.name, planned_as.join(", "))];
+    lines.extend(area.suggestion.iter().map(|s| suggestion(area, s)));
     lines.extend(area.steps.iter().map(plan_step));
     lines.extend(area.warnings.iter().map(|warning| {
         match warning {

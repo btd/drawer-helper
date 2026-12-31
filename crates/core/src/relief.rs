@@ -319,6 +319,8 @@ pub(crate) struct Bend {
     pub mean: f32,
     /// In the direction in which it bends most outwards.
     pub outwards: f32,
+    /// In the direction in which it bends most, either way.
+    pub most: f32,
 }
 
 impl Seen<'_> {
@@ -343,7 +345,7 @@ impl Seen<'_> {
         let (x, y) = (x as i32, y as i32);
         let (_, own) = self.depth(x, y)?;
         let (mut sum, mut count) = (0.0, 0.0);
-        let mut outwards = 0.0_f32;
+        let (mut outwards, mut most) = (0.0_f32, 0.0_f32);
         for direction in 0..DIRECTIONS {
             let (sin, cos) = (direction as f32 * PI / DIRECTIONS as f32).sin_cos();
             let beside = |way: f32| {
@@ -360,10 +362,14 @@ impl Seen<'_> {
             sum += bend;
             count += 1.0;
             outwards = outwards.max(bend);
+            if bend.abs() > most.abs() {
+                most = bend;
+            }
         }
         (count > 0.0).then_some(Bend {
             mean: sum / count,
             outwards,
+            most,
         })
     }
 

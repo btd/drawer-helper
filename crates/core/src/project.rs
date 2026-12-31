@@ -715,6 +715,8 @@ impl ProjectArea {
             paints: used_paints(steps.iter(), shelf.paints),
             steps,
             not_visible: left_out,
+            suggestion: None,
+            is_chosen: self.input.steps.is_some(),
             warnings,
         }
     }

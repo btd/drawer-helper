@@ -179,6 +179,24 @@ impl Session {
 }
 
 #[tokio::test]
+async fn a_view_shows_which_highlights_suit_an_area() {
+    let session = with_paints(&SHELF).await;
+    let folder = folder_with(&box_with_belt());
+    let front = json!({ "folder": folder.path(), "side": "front" });
+    let areas = json!([
+        { "name": "box", "outlines": [[[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]],
+          "colours": { "base": "#806040" } },
+        { "name": "belt", "colours": { "base": "#806040" } },
+    ]);
+    let pictures = json!([{ "label": "front", "model": front }]);
+    let input = json!({ "pictures": pictures, "areas": areas });
+    let answer = session.call("reference_plan", input).await;
+    let reason = |area: usize| &answer.data["areas"][area]["highlights"]["reason"];
+    assert_ne!(reason(0), "not_known");
+    assert_eq!(reason(1), "not_known", "it is not outlined");
+}
+
+#[tokio::test]
 async fn a_project_starts_with_views_and_takes_more_from_the_same_model() {
     let session = with_paints(&SHELF).await;
     let folder = folder_with(&box_with_belt());

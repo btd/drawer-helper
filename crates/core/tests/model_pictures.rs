@@ -15,7 +15,7 @@ use paint_core::{
     message::PictureProblem,
     mixer::KubelkaMunk,
     model::Side,
-    plan::{PaintPlan, PictureInput, Pictures, PlanRequest, PlanWarning, Source, plan},
+    plan::{PaintPlan, PictureInput, Pictures, PlanRequest, PlanWarning, Source, Step, plan},
     project::{Project, Shelf},
     projects::Stored,
     replan::{Replan, Replanned, replan},
@@ -373,7 +373,7 @@ fn a_given_colour_has_the_recipes_it_has_without_an_outline() {
     let bench = Bench::new();
     let views = json!([bench.view("front", "front")]);
     for more in [
-        json!({ "colours": { "base": "#6A4A30" } }),
+        json!({ "colours": { "base": "#6A4A30" }, "steps": ["shadow", "base", "highlight"] }),
         json!({ "paint": { "code": "72.021" }, "surface": "textured" }),
         json!({ "paint": { "code": "72.054" } }),
     ] {
@@ -430,7 +430,9 @@ fn a_point_in_a_view_is_not_a_colour() {
     );
     let area = with(on("front", "belt", BELT), point("photo"));
     let plan = bench.plan(views, json!([area])).unwrap();
-    assert_eq!(plan.areas[0].steps[1].source, Source::Given);
+    let mut steps = plan.areas[0].steps.iter();
+    let base = steps.find(|s| s.step == Step::Base).unwrap();
+    assert_eq!(base.source, Source::Given);
 }
 
 #[test]

@@ -17,7 +17,7 @@ In `reference_plan`, `project_save` and `project_replan`:
 | `colours` with `paint` | Allowed for all steps but `base` |
 | `surface` | `textured` (fur, folds, scales, smoke), `flat` (smooth plates and panels), `round` (smooth cloth, skin), `hard_edges` (armour with details). In a view of a 3D model it is worked out and may be left out |
 
-**Result** of each area, new: `highlights` with `suggested`, `reason`, `offered`, `chosen` (true if `steps` was given), and `not_visible`. The text has one line for it: "smoke: dry brush, suggested because it is textured".
+**Result** of each area in `reference_plan`, new: `highlights` with `suggested`, `reason`, `offered` and `chosen` (true if `steps` was given). A note names the highlights that would not show. The text has one line for it: "Highlights: dry brush, suggested because it is textured".
 
 Each step has `how`, one sentence on how to put the paint on.
 

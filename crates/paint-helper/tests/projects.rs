@@ -700,14 +700,14 @@ async fn marking_a_step_names_the_next_one() {
             "1 of 5",
             "Next: cloak base",
             "- Base: ",
-            "Then: cloak highlight",
+            "Then: cloak dry_brush",
         ],
     );
     assert!(!next.text.contains("armour"), "{}", next.text);
     assert_eq!(next.data["areas"].as_array().unwrap().len(), 1);
     assert_eq!(next.data["areas"][0]["steps"][0]["done"], true);
 
-    let more = json!({ "done": [{ "area": "cloak" }], "not_done": [{ "area": "Cloak", "step": "highlight" }] });
+    let more = json!({ "done": [{ "area": "cloak" }], "not_done": [{ "area": "Cloak", "step": "dry_brush" }] });
     let marked = session.change("project_update", more).await;
     assert_eq!(marked.data["progress"]["done"], 2);
     let more = json!({ "done": [{ "area": "cloak" }] });
@@ -723,7 +723,7 @@ async fn marking_a_step_names_the_next_one() {
     let marked = session.change("project_update", more).await;
     has(
         &marked.text,
-        &["Only optional steps are open: armour shadow, armour highlight"],
+        &["Only optional steps are open: armour shadow, armour edges"],
     );
     let next = json!({ "project": "Knight", "next": true });
     let next = session.call("project_open", next).await;
@@ -923,7 +923,7 @@ async fn pictures_are_added_shown_changed_and_removed() {
     let choices = session.call("project_picture", one("Cloak")).await;
     assert_eq!(choices.formats, ["image/jpeg"]);
     assert_eq!(choices.data["area"], "cloak");
-    assert_eq!(choices.data["in_use"], json!(["highlight"]));
+    assert_eq!(choices.data["in_use"], json!(["dry_brush"]));
     has(&choices.text, &["Knight: cloak with layers", "in use: "]);
     has(
         &session.fails("project_picture", one("boots")).await,
@@ -1192,7 +1192,7 @@ async fn the_last_change_is_taken_back_and_brought_back() {
         &[
             "Taken back.",
             "Renamed to Knight",
-            "Not done: cloak shadow, cloak base, cloak highlight",
+            "Not done: cloak shadow, cloak base, cloak dry_brush",
             "0 of 7 steps done",
         ],
     );

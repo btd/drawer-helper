@@ -1,10 +1,37 @@
 //! Which highlights an area gets, and their colours. All values that decide this are here.
 
+use serde::Serialize;
+
 use crate::{
     colour::{Lab, delta_e, fits_screen},
-    plan::{Step, Tones},
-    reference::STEP_LIMIT,
+    model::Shape,
+    plan::{Size, Step, Surface, Tones},
+    reference::{Outline, STEP_LIMIT, each_pixel},
+    relief::Seen,
 };
+
+/// Areas with a smaller share of the miniature are small.
+const SMALL_SHARE: f64 = 0.05;
+/// Shares that were given as decimal fractions are rounded.
+pub(crate) const ROUNDING: f64 = 1e-9;
+
+// How a surface is recognised. A bend is the difference between the directions of the surface on
+// both sides of a place. Distances are pixels at zoom 1.
+/// Every so many pixels are looked at.
+const EVERY: usize = 3;
+/// Places that are seen almost from the side say nothing.
+const LEAST_FRONT: f32 = 0.25;
+/// Distance, and the bend above which a place is sharp.
+const SHARP: (f32, f32) = (2.0, 0.45);
+/// Distance, and the bend above which a place is bent, or below which it is hollow.
+const BENT: (f32, f32) = (8.0, 0.35);
+/// The largest of these distances that fits on a part, and the bend below which a place is even.
+const EVEN: ([f32; 5], f32) = ([70.0, 40.0, 24.0, 12.0, 6.0], 0.10);
+/// With hard edges, more places are bent than this share, and this part of them is sharp.
+const HARD_EDGES: (f64, f64) = (0.003, 0.10);
+/// Share of hollow places of a textured surface, without and with hard edges.
+const TEXTURED: [f64; 2] = [0.06, 0.30];
+const FLAT: f64 = 0.50;
 
 /// How much darker than the base a worked-out shadow is.
 const SHADOW_BELOW: f64 = 15.0;
@@ -76,7 +103,130 @@ pub fn wanted(known: Tones, steps: &[Step]) -> (Tones, Vec<Step>) {
     (tones, not_visible)
 }
 
-/// What an area can get, to choose from.
+/// What the shape says about an area.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Found {
+    pub surface: Surface,
+    pub has_hard_edges: bool,
+    /// The part of the model that it covers, as at zoom 1.
+    pub share: f64,
+}
+
+impl Found {
+    /// `None` if nothing of the model is inside the outlines.
+    pub fn of(shape: &Shape, zoom: f64, outlines: &[Outline]) -> Option<Self> {
+        let (width, height) = (shape.width, shape.height);
+        let seen = Seen { shape, zoom };
+        let (mut pixels, mut looked_at) = (0, 0);
+        let (mut sharp, mut bent, mut hollow, mut even) = (0, 0, 0, 0);
+        each_pixel(outlines, (width as u32, height as u32), |at| {
+            if shape.depths[at].is_none() {
+                return;
+            }
+            pixels += 1;
+            let (x, y) = (at % width, at / width);
+            let is_seen = shape.normals[at][2] >= LEAST_FRONT;
+            if x % EVERY != 0 || y % EVERY != 0 || !is_seen {
+                return;
+            }
+            looked_at += 1;
+            let bend = |distance| seen.bend(x, y, distance).map(|b| b.most);
+            let near = bend(BENT.0).unwrap_or(0.0);
+            sharp += usize::from(bend(SHARP.0).is_some_and(|b| b > SHARP.1));
+            bent += usize::from(near > BENT.1);
+            hollow += usize::from(near < -BENT.1);
+            let wide = EVEN.0.into_iter().find_map(bend);
+            even += usize::from(wide.is_some_and(|b| b.abs() < EVEN.1));
+        });
+        if looked_at == 0 {
+            return None;
+        }
+        let share = |count: usize| count as f64 / looked_at as f64;
+        let has_hard_edges =
+            share(bent) > HARD_EDGES.0 && sharp as f64 >= HARD_EDGES.1 * bent as f64;
+        let surface = if share(hollow) >= TEXTURED[usize::from(has_hard_edges)] {
+            Surface::Textured
+        } else if share(even) > FLAT {
+            Surface::Flat
+        } else if has_hard_edges {
+            Surface::HardEdges
+        } else {
+            Surface::Round
+        };
+        let model = shape.depths.iter().flatten().count();
+        Some(Self {
+            surface,
+            has_hard_edges,
+            share: f64::from(pixels) / model as f64 / (zoom * zoom),
+        })
+    }
+}
+
+/// Why these highlights are suggested.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    /// It shines by itself.
+    SpecialPaint,
+    Small,
+    Textured,
+    HardEdges,
+    Flat,
+    Round,
+    NotKnown,
+}
+
+/// What suits an area.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Suggestion {
+    pub size: Size,
+    /// What the agent said, or what was found.
+    pub surface: Option<Surface>,
+    pub reason: Reason,
+    pub suggested: Vec<Step>,
+    /// The others are shown when the user asks for them.
+    pub offered: Vec<Step>,
+}
+
+impl Suggestion {
+    /// `share` is that of the miniature, if it is known. `said` is what the agent says about the
+    /// surface, and wins.
+    pub fn of(
+        is_special: bool,
+        share: Option<f64>,
+        said: Option<Surface>,
+        found: Option<Found>,
+    ) -> Self {
+        const LAYERS: Step = Step::Highlight;
+        const DRY: Step = Step::DryBrush;
+        const EDGES: Step = Step::Edges;
+        let share = share.or(found.map(|f| f.share));
+        let is_small = share.is_some_and(|s| s < SMALL_SHARE - ROUNDING);
+        let surface = said.or(found.map(|f| f.surface));
+        // Plates that someone calls flat have edges.
+        let has_edges = said.is_some() || found.is_some_and(|f| f.has_hard_edges);
+        let is_textured = surface == Some(Surface::Textured);
+        let (reason, suggested, offered): (_, &[Step], &[Step]) = match surface {
+            _ if is_special => (Reason::SpecialPaint, &[], &[]),
+            _ if is_small && !is_textured => (Reason::Small, &[], &[]),
+            Some(Surface::Textured) => (Reason::Textured, &[DRY], &[LAYERS, DRY]),
+            Some(Surface::HardEdges) => (Reason::HardEdges, &[EDGES], &Step::HIGHLIGHTS),
+            Some(Surface::Flat) if has_edges => (Reason::Flat, &[EDGES], &[LAYERS, EDGES]),
+            Some(Surface::Flat) => (Reason::Flat, &[], &[LAYERS, EDGES]),
+            Some(Surface::Round) => (Reason::Round, &[LAYERS], &[LAYERS, EDGES]),
+            None => (Reason::NotKnown, &[LAYERS], &Step::HIGHLIGHTS),
+        };
+        Self {
+            size: if is_small { Size::Small } else { Size::Normal },
+            surface,
+            reason,
+            suggested: suggested.to_vec(),
+            offered: offered.to_vec(),
+        }
+    }
+}
+
+/// The highlights of an area in its colours, to choose from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choices {
     /// With all highlights that would show.

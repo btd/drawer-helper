@@ -16,7 +16,7 @@ use crate::{
     },
     catalogue::{PaintRef, ResolvedPaint},
     colour::{Colour, Lab, delta_e},
-    highlights::{with_chroma, worked_out},
+    highlights::{Found, ROUNDING, Suggestion, with_chroma, worked_out},
     message::PictureProblem,
     mixer::PigmentMixer,
     model::{Drawn, ModelInput, ModelView, Shape},
@@ -29,14 +29,10 @@ use crate::{
     stl::Model,
 };
 
-/// Areas with a smaller share of the miniature are small.
-const SMALL_SHARE: f64 = 0.05;
 /// Less vivid versions of a colour that the shelf cannot reach, as shares of its chroma.
 const LESS_VIVID: [f64; 4] = [0.85, 0.7, 0.55, 0.4];
 /// Base colours closer than this in lightness are hard to tell apart.
 const ALIKE_LIGHTNESS: f64 = 5.0;
-/// Rounding of shares that were given as decimal fractions.
-const ROUNDING: f64 = 1e-9;
 
 const NO_COLOURS: &str = "it is outlined in a view of a 3D model, which has no colours. Give paint, or colours.base as a value or as a point in another picture";
 const EXAMPLE: &str = r#"{"name": "cloak", "outlines": [[[0.2, 0.3], [0.4, 0.3], [0.4, 0.8]]]}"#;
@@ -229,8 +225,14 @@ impl Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Surface {
+    /// Fur, folds, scales, smoke.
     Textured,
+    /// Smooth plates and panels.
     Flat,
+    /// Smooth cloth, skin.
+    Round,
+    /// Armour with details.
+    HardEdges,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -306,6 +308,10 @@ pub struct AreaPlan {
     pub steps: Vec<PlanStep>,
     /// Steps that were left out, because they cannot be told apart from those before them.
     pub not_visible: Vec<Step>,
+    /// What suits it. `None` in a saved project.
+    pub suggestion: Option<Suggestion>,
+    /// Someone chose its steps.
+    pub is_chosen: bool,
     /// Different owned paints it uses.
     pub paints: Vec<ResolvedPaint>,
     pub warnings: Vec<PlanWarning>,
@@ -767,7 +773,10 @@ pub fn plan_in<M: PigmentMixer>(
 ) -> Result<PaintPlan, String> {
     check_areas(areas)?;
     let measured = measure(areas, pictures, &[])?;
-    let (results, shopping_list) = solve_areas(mixer, paints, areas, pictures, &measured);
+    let found = find_surfaces(areas, pictures, &measured, |labelled| {
+        labelled.new_shape().ok().flatten()
+    });
+    let (results, shopping_list) = solve_areas(mixer, paints, areas, pictures, &measured, &found);
     let mut shown: Vec<PlanPicture> = Vec::new();
     for (index, labelled) in pictures.list.iter().enumerate() {
         let outlined: Vec<_> = areas
@@ -923,6 +932,36 @@ pub(crate) fn measure(
     Ok(Measured { readings, shares })
 }
 
+/// What the shapes say about each area. `shape` opens that of a picture of a model.
+pub(crate) fn find_surfaces(
+    areas: &[PlanArea],
+    pictures: &Pictures,
+    measured: &Measured,
+    shape: impl Fn(&Labelled) -> Option<Shape>,
+) -> Vec<Option<Found>> {
+    let mut found = vec![None; areas.len()];
+    for (index, labelled) in pictures.list.iter().enumerate() {
+        let Some(model) = &labelled.model else {
+            continue;
+        };
+        let is_here = |placed: &Option<Placed>| {
+            let placed = placed.as_ref().filter(|p| p.reading.is_ok());
+            placed.is_some_and(|p| p.picture == Some(index))
+        };
+        let all = areas.iter().zip(&measured.readings).zip(&mut found);
+        let own: Vec<_> = all.filter(|((_, placed), _)| is_here(placed)).collect();
+        if own.is_empty() {
+            continue;
+        }
+        if let Some(shape) = shape(labelled) {
+            for ((area, _), found) in own {
+                *found = Found::of(&shape, model.view.zoom.unwrap_or(1.0), &area.outlines);
+            }
+        }
+    }
+    found
+}
+
 /// One plan or problem for each area.
 pub(crate) fn solve_areas<M: PigmentMixer>(
     mixer: &M,
@@ -930,14 +969,16 @@ pub(crate) fn solve_areas<M: PigmentMixer>(
     areas: &[PlanArea],
     pictures: &Pictures,
     measured: &Measured,
+    found: &[Option<Found>],
 ) -> (Vec<Result<AreaPlan, String>>, ShoppingList) {
     let all = areas.iter().zip(&measured.readings).zip(&measured.shares);
     let drafts: Vec<Result<Draft, String>> = all
-        .map(|((area, placed), share)| {
+        .zip(found)
+        .map(|(((area, placed), share), found)| {
             let reading = placed.as_ref().map(|p| p.reading.clone());
             let index = placed.as_ref().and_then(|p| p.picture);
             let has_colours = index.is_none_or(|i| pictures.list[i].model.is_none());
-            let mut draft = Draft::new(area, reading, has_colours, *share, paints)?;
+            let mut draft = Draft::new(area, reading, has_colours, *share, *found, paints)?;
             draft.picture = index.map(|i| pictures.list[i].label.clone());
             Ok(draft)
         })
@@ -1105,7 +1146,8 @@ struct Draft {
     picture: Option<String>,
     surface: Option<Surface>,
     share: f64,
-    size: Size,
+    suggestion: Suggestion,
+    is_chosen: bool,
     steps: Vec<Wish>,
     not_visible: Vec<Step>,
     warnings: Vec<PlanWarning>,
@@ -1120,6 +1162,7 @@ impl Draft {
         reading: Option<Result<Reading, String>>,
         has_colours: bool,
         share: Share,
+        found: Option<Found>,
         paints: &[ResolvedPaint],
     ) -> Result<Self, String> {
         let reading = reading.transpose()?;
@@ -1142,13 +1185,18 @@ impl Draft {
             ));
         }
         area.check_steps()?;
-        let small = share.value < SMALL_SHARE - ROUNDING && !share.estimated;
+        // In a picture of a model, the first area that is outlined is compared with the model.
+        let share_of_all = (!share.estimated).then_some(share.value);
+        let known = area.share.or(share_of_all.filter(|_| found.is_none()));
+        let is_special = paint.as_ref().is_some_and(|p| !p.mixable);
+        let suggestion = Suggestion::of(is_special, known, area.surface, found);
         let mut draft = Self {
             name: area.name.trim().to_owned(),
             picture: None,
             surface: area.surface,
             share: share.value,
-            size: if small { Size::Small } else { Size::Normal },
+            suggestion,
+            is_chosen: area.steps.is_some(),
             steps: Vec::new(),
             not_visible: Vec::new(),
             warnings: Vec::new(),
@@ -1176,12 +1224,19 @@ impl Draft {
         if base.is_none() && special.is_none() {
             return Err("it has no base colour".into());
         }
+        let mut suggested = self.suggestion.suggested.clone();
+        let mut given = Step::ALL.into_iter().zip(&colours);
+        let has_given = given.any(|(step, colour)| step.is_highlight() && colour.is_some());
+        suggested.push(Step::Base);
+        if suggested.len() > 1 || has_given {
+            suggested.push(Step::Shadow);
+        }
         // Each highlight is lighter than everything before it.
         let mut lightest = base;
         for (step, given) in Step::ALL.into_iter().zip(colours) {
             let wanted = match chosen {
                 Some(chosen) => chosen.contains(&step),
-                None => given.is_some() || self.has_by_default(step, special.is_some()),
+                None => given.is_some() || suggested.contains(&step),
             };
             if !wanted {
                 continue;
@@ -1203,15 +1258,12 @@ impl Draft {
                 Step::Highlight => r.highlight.map(|t| t.colour),
                 Step::DryBrush | Step::Edges => None,
             });
-            let may_work_out = chosen.is_some()
-                || measured.is_none()
-                || (step == Step::Highlight && self.surface == Some(Surface::Textured));
             let given = given.or(given_base.filter(|_| step == Step::Base));
             let (source, original) = if let Some(colour) = given {
                 (Source::Given, colour)
             } else if let Some(colour) = seen {
                 (Source::Measured, colour)
-            } else if may_work_out {
+            } else {
                 let Some((base, lightest)) = base.zip(lightest) else {
                     let paint = paint.as_ref().map(ResolvedPaint::label).unwrap_or_default();
                     let step = step.name();
@@ -1224,8 +1276,6 @@ impl Draft {
                     continue;
                 };
                 (Source::WorkedOut, colour)
-            } else {
-                continue;
             };
             if step.is_highlight() && lightest.is_none_or(|l| original.l > l.l) {
                 lightest = Some(original);
@@ -1256,19 +1306,6 @@ impl Draft {
             self.warnings.push(PlanWarning::StepsLeftOut(left_out));
         }
         Ok(())
-    }
-
-    fn has_by_default(&self, step: Step, is_special: bool) -> bool {
-        // It shines by itself.
-        if is_special {
-            return step == Step::Base;
-        }
-        match (step, self.size) {
-            (Step::DryBrush | Step::Edges, _) => false,
-            (Step::Base, _) | (_, Size::Normal) => true,
-            (Step::Shadow, Size::Small) => false,
-            (Step::Highlight, Size::Small) => self.surface == Some(Surface::Textured),
-        }
     }
 
     fn finish(self, results: Vec<TargetResult>, paints: &[ResolvedPaint]) -> AreaPlan {
@@ -1313,7 +1350,9 @@ impl Draft {
             note: None,
             surface: self.surface,
             share: self.share,
-            size: self.size,
+            size: self.suggestion.size,
+            suggestion: Some(self.suggestion),
+            is_chosen: self.is_chosen,
             paints: used_paints(steps.iter(), paints),
             steps,
             not_visible: self.not_visible,

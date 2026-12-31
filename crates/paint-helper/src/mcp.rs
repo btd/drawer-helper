@@ -1070,7 +1070,7 @@ fn reference_plan(store: &ShelfStore, input: &PlanRequest) -> Result<Answer, Str
         highlights.push(text);
     }
     let mut data = json!({
-        "areas": plan.areas.iter().map(area_data).collect::<Vec<_>>(),
+        "areas": plan.areas.iter().map(planned_data).collect::<Vec<_>>(),
         "not_planned": plan.not_planned,
         "same_pictures": plan.same_pictures,
         "shopping_list": shopping_data(&plan.shopping_list),
@@ -1209,6 +1209,20 @@ fn area_pictures(plan: &PaintPlan) -> Result<Vec<Image>, String> {
 fn plan_picture(plan: &PaintPlan) -> Result<Image, String> {
     let png = render::to_png(&render::plan_svg(plan)).map_err(|e| e.to_string())?;
     Ok((png, PNG))
+}
+
+/// The highlights that suit an area. Nothing is added for a saved one.
+fn planned_data(area: &AreaPlan) -> Value {
+    let mut data = area_data(area);
+    if let Some(own) = &area.suggestion {
+        data["highlights"] = json!({
+            "suggested": own.suggested,
+            "reason": own.reason,
+            "offered": own.offered,
+            "chosen": area.is_chosen,
+        });
+    }
+    data
 }
 
 fn area_data(area: &AreaPlan) -> Value {

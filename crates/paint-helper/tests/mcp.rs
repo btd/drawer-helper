@@ -1337,7 +1337,7 @@ async fn plans_a_miniature_from_a_picture() {
     assert_eq!(cloak["name"], "cloak");
     assert_eq!(cloak["surface"], "textured");
     assert_eq!(cloak["size"], "normal");
-    assert_eq!(step_names(cloak), ["shadow", "base", "highlight"]);
+    assert_eq!(step_names(cloak), ["shadow", "base", "dry_brush"]);
     let shadow = &cloak["steps"][0];
     assert_eq!(shadow["source"], "measured");
     assert_eq!(shadow["optional"], false);
@@ -1407,8 +1407,7 @@ async fn given_and_less_vivid_colours_are_explained() {
     let path = session.dir.path().join("glow.png");
     let glow = image::RgbImage::from_pixel(50, 50, image::Rgb([150, 20, 200]));
     glow.save(&path).unwrap();
-    let input =
-        json!({ "picture": path, "areas": [area("glow", [0.0, 0.0, 1.0, 1.0], json!({}))] });
+    let input = json!({ "picture": path, "areas": [area("glow", [0.0, 0.0, 1.0, 1.0], json!({ "steps": ["base"] }))] });
     let answer = session.call("reference_plan", input).await;
     let step = &answer.data["areas"][0]["steps"][0];
     assert_eq!(step["original_colour"], "#9614C8");
@@ -1521,6 +1520,57 @@ async fn shows_highlights_to_choose_from() {
 }
 
 #[tokio::test]
+async fn says_which_highlights_suit_an_area() {
+    let session = with_paints(&SHELF).await;
+    let fur = json!({ "surface": "textured" });
+    let plate = json!({ "surface": "hard_edges", "steps": ["base", "highlight"] });
+    let areas = json!([
+        area("fur", CLOAK, fur),
+        area("plate", ARMOUR, plate),
+        area("belt", BELT, json!({ "share": 0.02, "surface": "round" })),
+    ]);
+    let answer = session.plan(areas).await;
+    let [fur, plate, belt] = [0, 1, 2].map(|i| &answer.data["areas"][i]);
+    assert_eq!(
+        fur["highlights"],
+        json!({
+            "suggested": ["dry_brush"], "reason": "textured",
+            "offered": ["highlight", "dry_brush"], "chosen": false,
+        })
+    );
+    assert_eq!(
+        plate["highlights"],
+        json!({
+            "suggested": ["edges"], "reason": "hard_edges",
+            "offered": ["highlight", "dry_brush", "edges"], "chosen": true,
+        })
+    );
+    assert_eq!(step_names(plate), ["base", "highlight"]);
+    assert_eq!(
+        belt["highlights"],
+        json!({ "suggested": [], "reason": "small", "offered": [], "chosen": false })
+    );
+    assert_eq!(step_names(belt), ["base"]);
+    for part in [
+        "Highlights: dry brush, suggested because it is textured",
+        "Highlights: layers, as chosen. Suggested: edges, because it has hard edges",
+        "Highlights: one colour, suggested because it is small",
+    ] {
+        assert!(answer.text.contains(part), "{part} in {}", answer.text);
+    }
+    let wrong = area("fur", CLOAK, json!({ "surface": "rough" }));
+    let message = session
+        .fails(
+            "reference_plan",
+            json!({ "picture": knight(&session), "areas": [wrong] }),
+        )
+        .await;
+    for part in ["textured", "flat", "round", "hard_edges"] {
+        assert!(message.contains(part), "{part} in {message}");
+    }
+}
+
+#[tokio::test]
 async fn corrections_are_part_of_the_request() {
     let session = with_paints(&SHELF).await;
     let answer = session
@@ -1548,7 +1598,10 @@ async fn corrections_are_part_of_the_request() {
     assert_eq!(hood["warnings"], json!(["share_estimated"]));
     assert_eq!(belt["share"], 0.03);
     assert_eq!(belt["size"], "small");
-    assert_eq!(sources(belt), ["given", "given"]);
+    assert_eq!(
+        sources(belt),
+        ["worked_out", "given", "given", "worked_out"]
+    );
     assert!(
         answer.text.contains("worked out from the base"),
         "{}",

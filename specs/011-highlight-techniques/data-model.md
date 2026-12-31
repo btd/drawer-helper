@@ -29,7 +29,7 @@ The version stays 1. Nothing is converted.
 
 **Tones**: colours of shadow, base, layers, dry brush, edges. All but the base may be missing.
 
-**Choices** of an area:
+**Choices** of an area. In the code, `Suggestion` has size, surface, reason, suggested and offered, and `Choices` has the tones and what is not visible:
 
 | Field | Meaning |
 | :---- | :---- |
@@ -44,8 +44,7 @@ The version stays 1. Nothing is converted.
 | Reason | Suggested | Offered |
 | :---- | :---- | :---- |
 | `small`, not textured | – | – |
-| `small`, textured | dry brush | layers, dry brush |
-| `textured` | dry brush | layers, dry brush |
+| `textured`, small ones too | dry brush | layers, dry brush |
 | `hard_edges` | edges | all |
 | `flat` with hard edges, or `flat` said by the agent | edges | layers, edges |
 | `flat` without hard edges | – | layers, edges |

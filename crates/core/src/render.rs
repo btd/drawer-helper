@@ -1130,6 +1130,8 @@ fn area_heading(area: &AreaPlan) -> String {
     match area.surface {
         Some(Surface::Textured) => notes.push("textured".into()),
         Some(Surface::Flat) => notes.push("flat".into()),
+        Some(Surface::Round) => notes.push("round".into()),
+        Some(Surface::HardEdges) => notes.push("hard edges".into()),
         None => {}
     }
     format!("{} ({})", area.name, notes.join(", "))

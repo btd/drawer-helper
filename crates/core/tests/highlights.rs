@@ -1,14 +1,20 @@
 mod common;
+#[path = "common/shapes.rs"]
+mod shapes;
 
 use common::{SHELF, paints_with, picture};
 use paint_core::{
     colour::{Lab, delta_e},
-    highlights::{self, Choices},
+    highlights::{self, Choices, Found, Reason, Suggestion},
     mixer::KubelkaMunk,
-    plan::{AreaPlan, PlanWarning, Source, Step, Tones, plan},
+    plan::{
+        AreaPlan, PictureKind, Pictures, PlanArea, PlanWarning, Size, Source, Step, Surface, Tones,
+        plan, plan_in,
+    },
     reference::STEP_LIMIT,
 };
 use serde_json::{Value, json};
+use shapes::{Seen, everything, slanted};
 
 /// An area with a given colour, so nothing of the picture counts.
 fn planned(fields: Value) -> AreaPlan {
@@ -150,4 +156,171 @@ fn wanted_colours_are_those_of_the_plan() {
             assert_eq!(not_visible, area.not_visible);
         }
     }
+}
+
+// What suits an area
+
+fn found(seen: &Seen) -> Found {
+    Found::of(&seen.shape, seen.zoom, &everything()).unwrap()
+}
+
+#[test]
+fn surfaces_are_recognised_at_every_zoom() {
+    type Make = fn() -> Vec<[[f32; 3]; 3]>;
+    let shapes: [(&str, Make, Surface, bool); 7] = [
+        ("ball", shapes::ball, Surface::Round, false),
+        ("cylinder", shapes::cylinder, Surface::Round, false),
+        ("cube", shapes::cube, Surface::Flat, true),
+        ("plate", shapes::plate, Surface::Flat, true),
+        ("panels", shapes::panels, Surface::Flat, true),
+        ("folds", shapes::folds, Surface::Textured, false),
+        (
+            "roughness",
+            shapes::fine_roughness,
+            Surface::Textured,
+            false,
+        ),
+    ];
+    for (name, make, surface, has_hard_edges) in shapes {
+        for zoom in [1.0, 2.0, 3.0] {
+            let found = found(&slanted(make(), zoom));
+            // Close up, no edge of a large box is in the picture.
+            let is_cut = matches!(name, "cube" | "plate") && zoom > 1.0;
+            assert_eq!(found.surface, surface, "{name} at {zoom}: {found:?}");
+            assert!(
+                is_cut || found.has_hard_edges == has_hard_edges,
+                "{name} at {zoom}: {found:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_part_is_compared_with_the_model() {
+    let whole = found(&slanted(shapes::ball(), 1.0));
+    assert!((whole.share - 1.0).abs() < 1e-9);
+    // The middle of the picture, a tenth of it wide.
+    let corners = [[0.45, 0.45], [0.55, 0.45], [0.55, 0.55], [0.45, 0.55]];
+    let middle = [corners.map(|c| c.to_vec()).to_vec()];
+    let share = |zoom| {
+        let seen = slanted(shapes::ball(), zoom);
+        Found::of(&seen.shape, zoom, &middle).unwrap().share
+    };
+    assert!(share(1.0) < 0.05 && share(3.0) < share(1.0));
+    let seen = slanted(shapes::ball(), 1.0);
+    assert_eq!(Found::of(&seen.shape, 1.0, &[]), None);
+    let beside = [vec![vec![0.0, 0.0], vec![0.02, 0.0], vec![0.0, 0.02]]];
+    assert_eq!(Found::of(&seen.shape, 1.0, &beside), None);
+}
+
+#[test]
+fn suggestions_follow_the_table() {
+    let (layers, dry, edges) = (Step::Highlight, Step::DryBrush, Step::Edges);
+    let all = Step::HIGHLIGHTS.to_vec();
+    let of = |surface, has_hard_edges| {
+        Some(Found {
+            surface,
+            has_hard_edges,
+            share: 0.2,
+        })
+    };
+    let normal = [
+        (
+            of(Surface::Textured, true),
+            Reason::Textured,
+            vec![dry],
+            vec![layers, dry],
+        ),
+        (
+            of(Surface::HardEdges, true),
+            Reason::HardEdges,
+            vec![edges],
+            all.clone(),
+        ),
+        (
+            of(Surface::Flat, true),
+            Reason::Flat,
+            vec![edges],
+            vec![layers, edges],
+        ),
+        (
+            of(Surface::Flat, false),
+            Reason::Flat,
+            vec![],
+            vec![layers, edges],
+        ),
+        (
+            of(Surface::Round, false),
+            Reason::Round,
+            vec![layers],
+            vec![layers, edges],
+        ),
+        (None, Reason::NotKnown, vec![layers], all),
+    ];
+    for (found, reason, suggested, offered) in normal {
+        let own = Suggestion::of(false, None, None, found);
+        assert_eq!((own.reason, own.size), (reason, Size::Normal));
+        assert_eq!((own.suggested, own.offered), (suggested, offered));
+        // One that is painted with a special paint, or is small, needs none.
+        let special = Suggestion::of(true, None, None, found);
+        assert_eq!(special.reason, Reason::SpecialPaint);
+        assert!(special.suggested.is_empty() && special.offered.is_empty());
+        let small = Suggestion::of(false, Some(0.049), None, found);
+        let is_textured = found.is_some_and(|f| f.surface == Surface::Textured);
+        let why = if is_textured {
+            Reason::Textured
+        } else {
+            Reason::Small
+        };
+        assert_eq!((small.reason, small.size), (why, Size::Small));
+        assert_eq!(small.suggested == [dry], is_textured);
+        assert_eq!(small.offered.is_empty(), !is_textured);
+    }
+    // What the agent says wins, and flat means plates.
+    let said = |surface| Suggestion::of(false, None, Some(surface), of(Surface::Round, false));
+    assert_eq!(said(Surface::Textured).suggested, [dry]);
+    assert_eq!(said(Surface::Flat).suggested, [edges]);
+}
+
+/// Areas in a picture of a model get what suits them, also if a small one is outlined first.
+#[test]
+fn a_plan_follows_what_the_model_shows() {
+    let seen = slanted(shapes::panels(), 1.0);
+    let mut pictures = Pictures::default();
+    pictures
+        .add_drawn("model", PictureKind::Reference, seen.drawn)
+        .unwrap();
+    let area = |name: &str, side: f64, more: Value| {
+        let (a, b) = (0.5 - side / 2.0, 0.5 + side / 2.0);
+        let mut area = json!({
+            "name": name, "colours": { "base": "#806040" },
+            "outlines": [[[a, a], [b, a], [b, b], [a, b]]],
+        });
+        area.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        serde_json::from_value::<PlanArea>(area).unwrap()
+    };
+    let plan = |areas: &[PlanArea]| {
+        let paints = common::paints_with(&common::SHELF);
+        plan_in(&KubelkaMunk, &paints, areas, &pictures)
+            .unwrap()
+            .areas
+    };
+    let names = |area: &AreaPlan| area.steps.iter().map(|s| s.step).collect::<Vec<_>>();
+    let first = &plan(&[area("eye", 0.05, json!({}))])[0];
+    assert_eq!((first.size, names(first)), (Size::Small, vec![Step::Base]));
+    let planned = plan(&[
+        area("armour", 0.9, json!({})),
+        area("fur", 0.6, json!({ "surface": "textured" })),
+        area("eye", 0.05, json!({ "share": 0.2 })),
+    ]);
+    let edges = [Step::Shadow, Step::Base, Step::Edges];
+    assert_eq!(names(&planned[0]), edges);
+    let suggestion = planned[0].suggestion.as_ref().unwrap();
+    assert_eq!(suggestion.reason, Reason::HardEdges);
+    assert_eq!(planned[0].surface, None, "nobody said so");
+    assert_eq!(planned[2].size, Size::Normal, "its share was given");
+    let dry = [Step::Shadow, Step::Base, Step::DryBrush];
+    assert_eq!(names(&planned[1]), dry);
 }

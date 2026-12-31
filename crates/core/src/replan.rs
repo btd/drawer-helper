@@ -15,7 +15,7 @@ use crate::{
     places::{Placed, read_places},
     plan::{
         Labelled, NotPlanned, PictureInput, Pictures, PlanArea, PlanStep, SavedShare, Step,
-        check_names, measure, problems, same_name, solve_areas,
+        check_names, find_surfaces, measure, problems, same_name, solve_areas,
     },
     point::{PointPicture, read_points},
     project::{Declined, Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
@@ -304,7 +304,10 @@ pub fn replan<M: PigmentMixer>(
     if entries.iter().any(|e| e.again) {
         let wanted = entries.iter().map(|e| e.wanted(paints));
         let wanted: Vec<_> = wanted.collect();
-        planned = solve_areas(mixer, paints, &wanted, &pictures, &measured).0;
+        let found = find_surfaces(&wanted, &pictures, &measured, |labelled| {
+            shape(labelled).ok().flatten()
+        });
+        planned = solve_areas(mixer, paints, &wanted, &pictures, &measured, &found).0;
     }
     let shelf = Shelf::new(paints);
     let mut changes = Vec::new();
