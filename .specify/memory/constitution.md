@@ -12,7 +12,7 @@ The user chooses by recognising finished visual options, never by picturing a re
 - Scheme previews MUST show zones in their approximate area proportions (for example 60/30/10),
   never as equal-sized squares, and MUST include a greyscale copy for checking contrast.
 - Photo recolouring MUST preserve the lightness of the source photo for zone colours, so folds,
-  highlights and shadows stay visible.
+  highlights and shadows stay visible. Planned highlights MAY add light to it.
 
 **Rationale**: the user cannot visualise colour or composition mentally. A feature that depends on
 imagining the outcome is unusable, however accurate it is.
@@ -162,4 +162,4 @@ versions, belong in feature plans, not in this document.
   again before implementation. Any exception MUST be recorded in the plan with its reason and the
   simpler alternative that was rejected.
 
-**Version**: 1.6.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-29
+**Version**: 1.6.1 | **Ratified**: 2026-12-29 | **Last Amended**: 2026-12-31

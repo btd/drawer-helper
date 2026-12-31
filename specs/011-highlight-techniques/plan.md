@@ -36,7 +36,7 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 
 | Principle | Before | After | How |
 | :---- | :---: | :---: | :---- |
-| I. Show, Don't Ask to Imagine | ✅ | ⚠️ | Every highlight is shown on the area itself. One rule needs a decision, see below |
+| I. Show, Don't Ask to Imagine | ✅ | ✅ | Every highlight is shown on the area itself. One rule was extended, see below |
 | II. The Real Shelf Is the Boundary | ✅ | ✅ | New steps use the same search for recipes and for paints to buy |
 | III. Whole-Drop Recipes | ✅ | ✅ | Unchanged |
 | IV. One Core, Thin Clients | ✅ | ✅ | Surface, suggestions, colours and painter are in the core |
@@ -45,13 +45,13 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | VII. The App and the Agent Can Do the Same | ✅ | ✅ | [Parity](./contracts/mcp-tools.md#parity). The missing shadow choice in the app is in the spec, with the feature that adds it |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | In the spec and the [contract](./contracts/desktop.md) |
 
-### Deviation
+### Rule that was extended
 
-| Rule | Why it does not hold | Simpler way that was rejected |
+| Rule | Why it did not hold | Simpler way that was rejected |
 | :---- | :---- | :---- |
 | I: "Photo recolouring MUST preserve the lightness of the source photo for zone colours, so folds, highlights and shadows stay visible" | A drawn edge or dry brush adds light where the picture has none. That is the purpose of the feature. Folds and shadows stay visible | Highlights only where the picture is light already: that is today's picture, in which all three look the same |
 
-**Proposed amendment** (1.6.0 → 1.6.1), for the owner to confirm: add "Planned highlights MAY add light to it." to that rule.
+**Amendment 1.6.1**, confirmed by the owner on 2026-12-31: "Planned highlights MAY add light to it." was added to that rule.
 
 ## Project Structure
 
