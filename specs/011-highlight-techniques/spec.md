@@ -99,10 +99,11 @@ small pictures and lets them choose.
 - **Nothing outlined yet, or no colour yet**: no small pictures; the page says what is needed first.
 - **Small pictures are not ready**: their places are there with the names, and switching works already.
 - **A small area that is textured**: dry brush is on, because texture always gets a highlight.
-- **The area is part flat, part textured**: the suggestion follows both, for example dry brush and edges. For different highlights in different places, the user makes two areas.
+- **The area is part flat, part textured**: the suggestion follows what outweighs, and the user can add another highlight. For different highlights in different places, the user makes two areas.
+- **Many details with hard edges, such as the fighter**: the shape does not tell whether a dry brush suits, because smooth armour with details looks the same. Edges are suggested, all three are offered.
 - **The shape saved with a picture is damaged or missing**: the picture counts as a plain render. The project opens.
 - **Two highlights come out almost alike in the user's paints**: the user is told, as today for neighbouring steps.
-- **A special paint, such as a metallic, is the base**: highlights are offered. Where no lighter colour can be worked out, the step says so and the user can choose a paint.
+- **A special paint, such as a metallic, is the base**: it starts without highlights, because it shines by itself. "Show highlights" offers them. Where no lighter colour can be worked out, the step says so and the user can choose a paint.
 - **A project from before this feature**: its recipes stay. Its highlight counts as layers until the user changes it.
 - **An area with a shadow but no highlight, planned earlier or by the agent**: it stays so until the highlights are changed.
 - **A coloured picture instead of a grey render**: highlights are worked out from its light and dark, as for a plain render.
@@ -134,7 +135,7 @@ choices "Surface" and "Colours" are gone.
 | Outcome | In the app | Through the agent |
 |---|---|---|
 | See how each highlight would look on an area | Small pictures on the page of the area | Image of the choices, for a plan and for a saved project |
-| Choose, combine or remove highlights | Switch them, save | Give the list of highlights of the area when planning, saving or changing. An empty list is one colour |
+| Choose, combine or remove highlights | Switch them, save | Give the list of steps of the area when planning, saving or changing. Only the base is one colour |
 | Know what is suggested and why | "Suggested", and the line for small areas | Suggested highlights and the reason in the result |
 | Say what the surface is like | Not needed: switch the highlights | As today, as help for the suggestion |
 | Change the colour of one highlight | Press the colour of the step | Give the colour of that step |
@@ -156,7 +157,7 @@ choices "Surface" and "Colours" are gone.
 **Steps and recipes**
 
 - **FR-005**: The steps MUST be, in this order: shadow, base, layers, dry brush, edges. Highlights that are off are left out.
-- **FR-006**: An area without highlights MUST have only a base, unless its shadow was chosen through the agent or planned before this feature. An area with a highlight MUST have a shadow if one can be told apart from the base.
+- **FR-006**: An area without highlights MUST have only a base, and an area with a highlight MUST have a shadow if one can be told apart from the base. Exceptions are steps that were chosen through the agent or planned before this feature.
 - **FR-007**: Each highlight step MUST be lighter than all steps before it. How much lighter is one named value for each highlight, set in the plan. Colours that the user gave are kept.
 - **FR-008**: If a highlight cannot be told apart from the step before it, the user MUST be told so in words, and it MUST NOT get a recipe unless the user gave its colour.
 - **FR-009**: Each step MUST say in at most 12 words how to put the paint on, in English and Russian.
@@ -172,14 +173,14 @@ choices "Surface" and "Colours" are gone.
   | Small, not textured | None | None |
   | Small, textured | Dry brush | Layers, dry brush |
   | Textured | Dry brush | Layers, dry brush |
-  | Textured, with hard edges | Dry brush and edges | All |
+  | With hard edges, not flat | Edges | All |
   | Smooth and round | Layers | Layers, edges |
   | Flat, with hard edges | Edges | Layers, edges |
   | Flat, without hard edges | None | Layers, edges |
   | Surface not known | Layers | All |
 
 - **FR-013**: Highlights that are not offered at once MUST be reachable with one press, and MUST work like the others.
-- **FR-014**: Once the user or the agent chose highlights, suggestions MUST NOT change them. Until then they follow the outline.
+- **FR-014**: Once the user or the agent chose highlights, suggestions MUST NOT change them. Until then they follow the outline. An area whose outline did not change keeps its highlights when it is planned again.
 
 **The painted picture**
 
@@ -216,7 +217,7 @@ choices "Surface" and "Colours" are gone.
 ### Measurable Outcomes
 
 - **SC-001**: The user gets from an outlined area to a saved combination of two highlights with at most three presses.
-- **SC-002**: On the owner's 3D model, the suggestions for armour, cape, smoke, fighter, troopers, lightsaber and eyes match those of the agreed sketch in at least 6 of 7 areas. Of the troopers, whose sketch combines two, one match is enough.
+- **SC-002**: On the owner's 3D model, the suggestions for armour, cape, smoke, fighter, troopers, lightsaber and eyes match those of the agreed sketch in at least 6 of 7 areas. Of the troopers, whose sketch combines two, one match is enough. The fighter, whose sketch combines two as well, is the one that may miss.
 - **SC-003**: For test shapes with a known surface (ball, box, rough ball, small box), the suggestion follows the table in every test.
 - **SC-004**: The large picture shows a switched highlight within half a second, and all small pictures are there within one second, on the owner's Mac with a picture of a 3D model.
 - **SC-005**: On test shapes, at least 90% of the pixels of an edge highlight lie on edges, and none of a dry brush lies in a hollow.
@@ -227,7 +228,7 @@ choices "Surface" and "Colours" are gone.
 ## Assumptions
 
 - The colours of highlight steps are worked out from the base, except layers, whose colour is measured in the picture where that is possible, as today.
-- Which numbers make a surface textured, flat or edged is settled in the plan with test shapes and the owner's model. In the sketch the suggestions were set by hand, so this is the largest unknown.
+- Which numbers make a surface textured, flat or edged was measured for the plan with test shapes and the owner's model, see [research.md](./research.md). They come from one real model, so other models can need a correction.
 - In a plain render the dry brush stays weak. A picture of a 3D model is the better way, and the app does not refuse the other one.
 - Suggesting edges on flat areas is a start. The owner has not settled how they want to paint flat areas.
 - One recipe for each highlight is enough. Layers can be several coats on the miniature, mixed by eye between base and highlight.
