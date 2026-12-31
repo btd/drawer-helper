@@ -691,14 +691,26 @@ fn highlights(shelf: &ShelfStore, stored: &Stored, area: &str) -> Result<Answer,
     let own = project.find_picture(label)?;
     let picture = stored.open_picture(own)?;
     let relief = stored.relief(own);
-    let (image, not_visible) =
-        choices_image(plan, &picture, &area.input.outlines, relief.as_ref())?;
+    let suggestion = stored.suggestion(area, own, picture.image().dimensions(), plan.is_special());
+    let (image, not_visible) = choices_image(
+        plan,
+        &suggestion,
+        &picture,
+        &area.input.outlines,
+        relief.as_ref(),
+    )?;
     Ok(Answer {
-        text: format!("{}: {}", project.name, highlights_text(plan, &not_visible)),
+        text: format!(
+            "{}: {}",
+            project.name,
+            highlights_text(plan, &suggestion, &not_visible)
+        ),
         data: json!({
             "project": project.name,
             "area": area.name(),
             "in_use": plan.highlights(),
+            "suggested": suggestion.suggested,
+            "reason": suggestion.reason,
             "not_visible": not_visible,
         }),
         images: vec![image],

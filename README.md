@@ -8,7 +8,7 @@ data at the same time.
 - "Plan these: cloak #2F6F73, trim #C9A227" gives a shopping list and a recipe per colour.
 - "Add these", with photos of your paint pots, puts them on your shelf after you confirm.
 - "Measure these", with a photo of painted swatches, saves the real colours of your paints after you confirm.
-- "I want to paint this", with a picture of a miniature, gives shadow, base and highlight recipes for each area,
+- "I want to paint this", with a picture of a miniature, gives recipes for each area from dark to light,
   one shopping list and a black-and-white contrast check.
 - "Show me this model from behind", with the folder of its STL files, shows any side, and uses it as a picture.
 - "Save this as Knight", and days later "what's next on the knight?", keeps the plan and your progress.
@@ -32,7 +32,8 @@ Start a new Claude session. To update the program, run the first command again. 
 
 - **Several programs, one data folder**: after an update, rebuild the program everywhere before you use it, on Windows and
   in WSL too. An older program cannot read what a newer one saved. It also calls `desktop.json` damaged, and then the
-  language, the last project and the place of the window are lost. Your paints and projects are not.
+  language, the last project and the place of the window are lost. Your paints and projects are not. The same goes for
+  projects with dry brush or edges: a program from before these highlights cannot open them.
 - **Building on WSL or Linux**: first install `build-essential pkg-config libfontconfig-dev libxkbcommon-dev
   libxkbcommon-x11-dev`. The window also needs `mesa-vulkan-drivers`, and an XDG desktop portal such as
   `xdg-desktop-portal-gtk` to choose photos. Without a window, add `--no-default-features` to the first command; none
@@ -127,8 +128,10 @@ go away with more photos. If a code or a reference was wrong, say so, and the sa
 - If you have the STL files of the model, name their folder. Any side can be a picture then, also one that no render shows.
 - Check the outlined areas, then correct the plan in words: "the armour is flat", "the belt has a clear texture",
   "make the cloak the colour of 72.024", "leave out the stand".
-- Textured areas always get a highlight. Small areas get one colour otherwise. On flat areas, shadow and highlight
-  are optional.
+- Three highlights can be combined: layers, dry brush and edges. The program suggests what suits an area: dry brush on
+  textured ones, edges on hard edges and plates, layers on round ones. Small areas get one colour, unless they are textured.
+- To choose yourself, tick the small pictures under "Highlight" in the app, or ask "how would the cape look dry brushed?". They
+  show a direction, not the exact brush strokes.
 - Colours that your paints cannot reach become less vivid. Paints that only come closer to the picture are listed as
   optional.
 

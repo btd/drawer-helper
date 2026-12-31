@@ -11,7 +11,7 @@ use common::{
     *,
 };
 use gpui_kit::{TestAppContext, px, test::ElementSnapshot};
-use paint_core::projects::Stored;
+use paint_core::{plan::Step, projects::Stored};
 use paint_desktop::state::Place;
 use serde_json::json;
 
@@ -414,6 +414,26 @@ fn an_area_is_outlined_and_gets_a_colour(cx: &mut TestAppContext) {
     assert_eq!(drawn(&screen, cx).0, 1);
     reach(&screen, cx, "area-name");
     screen.input(cx, "strap");
+    // Both keys switch a highlight, and the focus stays on its card.
+    use_it(&screen, cx, "show-highlights", "enter");
+    let is_ticked = |cx: &TestAppContext, step: Step| {
+        screen.desk.read_with(cx, |desk, _| {
+            let own = desk.state.outlining().unwrap();
+            desk.chosen_highlights(own).contains(&step)
+        })
+    };
+    for (card, step) in [
+        ("layers", Step::Highlight),
+        ("dry-brush", Step::DryBrush),
+        ("edges", Step::Edges),
+    ] {
+        let is_on = is_ticked(cx, step);
+        for (key, now) in [("space", !is_on), ("enter", is_on)] {
+            use_it(&screen, cx, card, key);
+            assert_eq!(is_ticked(cx, step), now, "{card} with {key}");
+            assert_eq!(screen.find(cx, card).try_focused(), Ok(Some(true)));
+        }
+    }
     use_it(&screen, cx, "save-area", "enter");
     screen.wait_for(cx, "strap is added.");
     screen.settle(cx);

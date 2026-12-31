@@ -924,7 +924,16 @@ async fn pictures_are_added_shown_changed_and_removed() {
     assert_eq!(choices.formats, ["image/jpeg"]);
     assert_eq!(choices.data["area"], "cloak");
     assert_eq!(choices.data["in_use"], json!(["dry_brush"]));
-    has(&choices.text, &["Knight: cloak with layers", "in use: "]);
+    assert_eq!(choices.data["suggested"], json!(["dry_brush"]));
+    assert_eq!(choices.data["reason"], "textured");
+    has(
+        &choices.text,
+        &[
+            "Knight: cloak with layers",
+            "in use: ",
+            "Suggested: dry brush, because it is textured",
+        ],
+    );
     has(
         &session.fails("project_picture", one("boots")).await,
         &["no area \"boots\"", "cloak"],

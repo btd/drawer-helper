@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use gpui_kit::{Context, RenderImage, Window};
 use paint_core::{
-    advice::Wanted,
     highlights::{Choices, Suggestion, wanted},
     plan::{AreaPlan, Step, Tones},
 };
@@ -170,9 +169,10 @@ impl Desk {
             AreaColour::Paint(id) => self.state.paint(id).is_some_and(|p| !p.mixable),
             AreaColour::Saved => {
                 let area = own.opened.as_ref().map(|o| o.area.name());
-                area.and_then(|a| self.plan_of(a)).is_some_and(is_special)
+                area.and_then(|a| self.plan_of(a))
+                    .is_some_and(AreaPlan::is_special)
             }
-            AreaColour::Same(area) => self.plan_of(area).is_some_and(is_special),
+            AreaColour::Same(area) => self.plan_of(area).is_some_and(AreaPlan::is_special),
             _ => false,
         }
     }
@@ -182,7 +182,9 @@ impl Desk {
         let Some(opened) = &own.opened else {
             return false;
         };
-        let was_special = self.plan_of(opened.area.name()).is_some_and(is_special);
+        let was_special = self
+            .plan_of(opened.area.name())
+            .is_some_and(AreaPlan::is_special);
         own.has_saved_place()
             && own.steps == opened.area.input.steps
             && self.is_special(own) == was_special
@@ -268,9 +270,4 @@ impl Desk {
             None
         });
     }
-}
-
-fn is_special(plan: &AreaPlan) -> bool {
-    let mut steps = plan.steps.iter();
-    steps.any(|s| matches!(&s.result.target.wanted, Wanted::Paint(p) if !p.mixable))
 }

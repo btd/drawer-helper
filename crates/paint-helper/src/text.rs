@@ -232,14 +232,15 @@ pub fn with_highlights(text: String, areas: &[String]) -> String {
 }
 
 /// An area with each highlight.
-pub fn highlights(area: &AreaPlan, not_visible: &[Step]) -> String {
+pub fn highlights(area: &AreaPlan, suggestion: &Suggestion, not_visible: &[Step]) -> String {
     let in_use = match area.highlights().as_slice() {
         [] => "none in use".to_owned(),
         steps => format!("in use: {}", step_names(steps)),
     };
     let mut text = format!(
-        "{} with layers, with dry brush and with edges, {in_use}.",
-        area.name
+        "{} with layers, with dry brush and with edges, {in_use}. {}.",
+        area.name,
+        why(suggestion)
     );
     if !not_visible.is_empty() {
         text += &format!(
@@ -529,33 +530,42 @@ fn measured_in(plan: &PaintPlan) -> HashSet<&str> {
 }
 
 /// Which highlights it has and why.
-fn suggestion(area: &AreaPlan, suggestion: &Suggestion) -> String {
-    let named = |steps: &[Step]| match steps {
-        [] => "one colour".to_owned(),
-        steps => {
-            let names = steps.iter().map(|step| match step {
-                Step::DryBrush => "dry brush",
-                Step::Edges => "edges",
-                _ => "layers",
-            });
-            names.collect::<Vec<_>>().join(", ")
-        }
-    };
-    let because = match suggestion.reason {
-        Reason::SpecialPaint => "the paint shines by itself",
-        Reason::Small => "it is small",
-        Reason::Textured => "it is textured",
-        Reason::HardEdges => "it has hard edges",
-        Reason::Flat => "it is flat",
-        Reason::Round => "it is round and smooth",
-        Reason::NotKnown => "its surface is not known",
-    };
-    let suggested = named(&suggestion.suggested);
-    if area.is_chosen {
-        let own = named(&area.highlights());
-        return format!("Highlights: {own}, as chosen. Suggested: {suggested}, because {because}");
+fn highlight_names(steps: &[Step]) -> String {
+    if steps.is_empty() {
+        return "one colour".to_owned();
     }
-    format!("Highlights: {suggested}, suggested because {because}")
+    let names = steps.iter().map(|step| match step {
+        Step::DryBrush => "dry brush",
+        Step::Edges => "edges",
+        _ => "layers",
+    });
+    names.collect::<Vec<_>>().join(", ")
+}
+
+fn because(suggestion: &Suggestion) -> &'static str {
+    match suggestion.reason {
+        Reason::SpecialPaint => "because the paint shines by itself",
+        Reason::Small => "because it is small",
+        Reason::Textured => "because it is textured",
+        Reason::HardEdges => "because it has hard edges",
+        Reason::Flat => "because it is flat",
+        Reason::Round => "because it is round and smooth",
+        Reason::NotKnown => "because its surface is not known",
+    }
+}
+
+fn why(suggestion: &Suggestion) -> String {
+    let suggested = highlight_names(&suggestion.suggested);
+    format!("Suggested: {suggested}, {}", because(suggestion))
+}
+
+fn suggestion(area: &AreaPlan, suggestion: &Suggestion) -> String {
+    if area.is_chosen {
+        let own = highlight_names(&area.highlights());
+        return format!("Highlights: {own}, as chosen. {}", why(suggestion));
+    }
+    let suggested = highlight_names(&suggestion.suggested);
+    format!("Highlights: {suggested}, suggested {}", because(suggestion))
 }
 
 fn area(area: &AreaPlan, name_picture: bool) -> String {

@@ -580,7 +580,7 @@ fn the_choices_show_each_highlight_with_its_name() {
     let outlines = [outline.map(|c| c.to_vec()).to_vec()];
     let details = details(&image, &outlines, &choices.tones, None).unwrap();
     let steps = [Step::Shadow, Step::Base, Step::Edges];
-    let jpeg = choices_picture("Cloak", &details, &choices, &steps).unwrap();
+    let jpeg = choices_picture("Cloak", &details, &choices, &[], &steps).unwrap();
     let picture = image::load_from_memory(&jpeg).unwrap().into_rgb8();
     // Three squares beside each other, with room for the words.
     let (width, height) = picture.dimensions();
@@ -589,6 +589,19 @@ fn the_choices_show_each_highlight_with_its_name() {
         not_visible: Step::HIGHLIGHTS.to_vec(),
         ..choices.clone()
     };
-    let other = choices_picture("Cloak", &details, &not_visible, &steps).unwrap();
+    let other = choices_picture("Cloak", &details, &not_visible, &[], &steps).unwrap();
     assert_ne!(jpeg, other);
+
+    // "Suggested" stands below its own picture only.
+    let dry = [Step::DryBrush];
+    let suggested = choices_picture("Cloak", &details, &choices, &dry, &steps).unwrap();
+    let suggested = image::load_from_memory(&suggested).unwrap().into_rgb8();
+    let differs = |third: u32| {
+        let (from, to) = (third * width / 3, (third + 1) * width / 3);
+        let below = (from..to).flat_map(|x| (height - 45..height).map(move |y| (x, y)));
+        let mut apart =
+            below.map(|(x, y)| suggested.get_pixel(x, y)[0].abs_diff(picture.get_pixel(x, y)[0]));
+        apart.any(|by| by > 60)
+    };
+    assert_eq!([0, 1, 2].map(differs), [false, true, false]);
 }

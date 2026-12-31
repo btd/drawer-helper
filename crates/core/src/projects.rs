@@ -11,11 +11,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     file::DataFile,
+    highlights::{Found, Suggestion, share_in},
     message::{PictureProblem, Problem},
     model::Shape,
     photo::{Picture, sha256},
     plan::{Labelled, OfModel, Pictures, same_name},
-    project::{Project, ProjectPicture, Shelf, StepAt, check_name, group, today},
+    project::{Project, ProjectArea, ProjectPicture, Shelf, StepAt, check_name, group, today},
     relief::Relief,
 };
 
@@ -178,6 +179,31 @@ impl Stored {
         let shape = self.open_shape(picture).ok()??;
         let zoom = picture.model.as_ref()?.zoom.unwrap_or(1.0);
         Some(Relief::of_shape(&shape, zoom))
+    }
+
+    /// Which highlights suit a saved area. `size` is that of its picture.
+    pub fn suggestion(
+        &self,
+        area: &ProjectArea,
+        picture: &ProjectPicture,
+        size: (u32, u32),
+        is_special: bool,
+    ) -> Suggestion {
+        let input = &area.input;
+        let shape = self.open_shape(picture).ok().flatten();
+        let zoom = picture.model.as_ref().and_then(|m| m.zoom).unwrap_or(1.0);
+        let found = shape.and_then(|shape| Found::of(&shape, zoom, &input.outlines));
+        let measured = || {
+            let others = self.project.areas.iter();
+            let others = others.filter(|a| a.name() != area.name());
+            let others = others.filter(|a| a.input.picture.as_ref() == Some(&picture.label));
+            let others: Vec<_> = others.map(|a| a.input.outlines.clone()).collect();
+            share_in(size, &input.outlines, &others)
+        };
+        let share = input
+            .share
+            .or_else(|| measured().filter(|_| found.is_none()));
+        Suggestion::of(is_special, share, input.surface, found)
     }
 
     fn damaged(&self, picture: &ProjectPicture) -> PictureProblem {

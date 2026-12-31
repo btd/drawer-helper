@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{ARMOUR, BELT, CLOAK, SHELF, Session, area, knight, with_paints};
+use common::{ARMOUR, Answer, BELT, CLOAK, SHELF, Session, area, knight, with_paints};
 use paint_core::{
     advice::{Recipe, TargetResult},
     catalogue::{PaintRef, ProductType, ResolvedPaint},
@@ -23,11 +23,13 @@ use paint_core::{
     measure::{Measurement, ReferenceInput, TileInput},
     mix::Compared,
     model::{Drawn, Side, View as ModelView},
+    painting::Details as Highlighted,
     photo::Area,
     places::PLACES_BRUSH,
     plan::{DrawnInput, PictureInput, PictureKind, PlanStep, Step},
     project::{Project, StepAt, View},
     projects::{ProjectWant, Stored},
+    render::choices_picture,
     replan::{Replan, StepChange},
     shelf::{Details, NewPaint},
     stl::Model,
@@ -40,8 +42,8 @@ use paint_desktop::{
         recipe_change,
     },
     work::{
-        Ask, Change, Draft, ListFor, Loaded, ModelAsk, NewProject, Opened, PaintId, Part,
-        PictureSize, ProjectChange, Sketch, Told, Touched, Want, Work,
+        AreaLook, Ask, Change, Draft, HighlightAsk, Known, ListFor, Loaded, ModelAsk, NewProject,
+        Opened, PaintId, Part, PictureSize, ProjectChange, Sketch, Told, Touched, Want, Work,
     },
 };
 use serde_json::{Value, json};
@@ -113,6 +115,13 @@ impl App {
         Self { work, dir }
     }
 
+    /// The app on the same data as the agent.
+    fn on(session: &Session) -> Self {
+        let work = Work::start(session.dir.path(), Arc::new(|| ()));
+        let dir = tempfile::tempdir().unwrap();
+        Self { work, dir }
+    }
+
     /// The first answer that fits. Others are news about what is shown elsewhere.
     fn ask<T>(&self, ask: Ask, fits: impl Fn(Told) -> Option<T>) -> T {
         self.work.ask(ask);
@@ -142,6 +151,16 @@ impl App {
     fn project(&self, folder: &str) -> Loaded {
         self.ask(Ask::Project(folder.into()), |told| match told {
             Told::Project(_, loaded) => Some(loaded.unwrap().unwrap()),
+            _ => None,
+        })
+    }
+
+    /// The project after the agent changed it. News about former changes may come first.
+    fn follow(&self, changed: &Answer) -> Loaded {
+        self.ask(Ask::Again, |told| match told {
+            Told::Project(_, loaded) => loaded
+                .unwrap()
+                .filter(|l| changed.data["revision"] == *l.stored.revision),
             _ => None,
         })
     }
@@ -857,6 +876,118 @@ async fn a_colour_for_an_area_of_a_model_is_the_same() {
     }
 }
 
+async fn open(session: &Session) -> Answer {
+    session
+        .call("project_open", json!({ "project": "Vader" }))
+        .await
+}
+
+/// Seen, chosen, changed and taken back on one side, and read on the other.
+#[tokio::test]
+async fn highlights_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let model = shapes::folder_with(&shapes::box_with_belt());
+    let input = json!({ "name": "Vader",
+        "areas": [
+            area("box", [0.2, 0.1, 0.8, 0.9], json!({ "picture": "side", "paint": vallejo("72.021") })),
+            area("cloak", CLOAK, json!({ "picture": "knight" })),
+        ],
+        "pictures": [
+            { "label": "side", "model": { "folder": model.path(), "turn": [40, 15] } },
+            { "label": "knight", "file": knight(&session) },
+        ],
+    });
+    session.call("project_save", input).await;
+    let app = App::on(&session);
+    let folder = only_folder(&session);
+
+    // The same pictures of the choices, with the same suggestions.
+    let loaded = app.project(&folder);
+    for (number, name) in (1..).zip(["box", "cloak"]) {
+        let plan = loaded.view.plan.areas.iter().find(|a| a.name == name);
+        let (plan, stored) = (plan.unwrap(), &loaded.stored);
+        let area = stored.project.areas.iter().find(|a| a.name() == name);
+        let input = &area.unwrap().input;
+        let label = input.picture.as_deref().unwrap();
+        app.work.highlights(HighlightAsk {
+            number,
+            stored: stored.clone(),
+            area: AreaLook {
+                picture: stored.project.find_picture(label).unwrap().clone(),
+                outlines: input.outlines.clone(),
+                others: Vec::new(),
+                known: Known::Given(plan.tones().unwrap()),
+                said: input.surface,
+                share: input.share,
+                is_special: plan.is_special(),
+            },
+        });
+        let suggestion = app.wait(|told| match told {
+            Told::Suggested(n, suggestion, _) if n == number => Some(suggestion),
+            _ => None,
+        });
+        let (choices, pictures) = app.wait(|told| match told {
+            Told::HighlightsDrawn(n, drawn) if n == number => drawn.map(|d| *d),
+            _ => None,
+        });
+        let ask = json!({ "project": "Vader", "highlights": name });
+        let theirs = session.call("project_picture", ask).await;
+        assert_eq!(theirs.data["suggested"], json!(suggestion.suggested));
+        assert_eq!(theirs.data["reason"], json!(suggestion.reason));
+        assert_eq!(theirs.data["not_visible"], json!(choices.not_visible));
+        let details = Highlighted {
+            square: [0; 3],
+            pictures,
+        };
+        let (suggested, in_use) = (&suggestion.suggested, plan.highlights());
+        let ours = choices_picture(name, &details, &choices, suggested, &in_use).unwrap();
+        assert!(ours == theirs.files[0], "{name} looks different");
+        assert_eq!(&plan.highlights(), suggested, "nobody has chosen yet");
+    }
+
+    // Combined in the app, read by the agent.
+    let all = json!(["shadow", "base", "dry_brush", "edges"]);
+    let mut own = opened(&app, 3, &loaded.stored, "box");
+    own.steps = Some(serde_json::from_value(all.clone()).unwrap());
+    let chosen = app.save_area(&mut own, &loaded.stored);
+    let steps = |data: &Value| -> Value {
+        let steps = data["areas"][0]["steps"].as_array().unwrap().iter();
+        steps.map(|s| s["step"].clone()).collect()
+    };
+    let read = open(&session).await;
+    same_project(&chosen.view, &read.data);
+    assert_eq!(steps(&read.data), all);
+
+    // One of them gets another colour, which changes no other step.
+    let at = StepAt {
+        area: "box".into(),
+        step: Step::Edges,
+    };
+    let change = colour_change(&chosen.stored, &at, json!("#FFE0A0")).unwrap();
+    let changed = app.change(change);
+    let after = open(&session).await;
+    same_project(&changed.view, &after.data);
+    for (index, is_same) in [(0, true), (1, true), (2, true), (3, false)] {
+        let step = |data: &Value| data["areas"][0]["steps"][index]["original_colour"].clone();
+        assert_eq!(step(&read.data) == step(&after.data), is_same, "{index}");
+    }
+
+    // Taken away by the agent, and brought back in the app.
+    let one = json!({ "project": "Vader", "revision": after.data["revision"],
+        "areas": [{ "name": "box", "steps": ["base"] }] });
+    let now = app.follow(&session.call("project_replan", one).await);
+    let read = open(&session).await;
+    same_project(&now.view, &read.data);
+    assert_eq!(steps(&read.data), json!(["base"]));
+    let undone = app.ask(Ask::Undo(1, now.stored.clone()), |told| match told {
+        Told::Changed(1, changed) => Some(changed.unwrap()),
+        _ => None,
+    });
+    let back = open(&session).await;
+    same_project(&undone.loaded.view, &back.data);
+    assert_eq!(back.data["areas"], after.data["areas"]);
+}
+
 /// Name, end, pictures and deleting.
 #[tokio::test]
 async fn looking_after_a_project_is_the_same() {
@@ -1186,9 +1317,7 @@ async fn offers_and_the_shopping_list_are_the_same() {
 async fn a_project_goes_on_from_one_side_to_the_other() {
     let session = with_paints(&SHELF).await;
     let front = PathBuf::from(knight(&session));
-    let work = Work::start(session.dir.path(), Arc::new(|| ()));
-    let dir = tempfile::tempdir().unwrap();
-    let app = App { work, dir };
+    let app = App::on(&session);
     let picture = PictureInput {
         file: Some(front),
         model: None,
@@ -1223,13 +1352,7 @@ async fn a_project_goes_on_from_one_side_to_the_other() {
         "areas": [area("armour", ARMOUR, json!({ "surface": "flat" }))],
     });
     let changed = session.call("project_replan", input).await;
-    app.work.ask(Ask::Again);
-    let loaded = app.wait(|told| match told {
-        Told::Project(_, loaded) => loaded
-            .unwrap()
-            .filter(|l| changed.data["revision"] == *l.stored.revision),
-        _ => None,
-    });
+    let loaded = app.follow(&changed);
 
     // And the app goes on from there.
     let mut own = Outlining::new(2, &shown.id);

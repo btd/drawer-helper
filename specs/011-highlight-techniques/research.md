@@ -123,6 +123,8 @@ The grain comes from the place in the picture, not from chance, so it is the sam
 The limits are 500 ms and 1 s (SC-004). The relief of the last opened picture is kept in memory, so switching needs only the painting. The app's picture is larger than the one measured; the painter
 therefore works in several threads.
 
+**Measured with the finished code** on the owner's Mac, release build, from the press to the picture in the window: 25 ms for a highlight on the large picture and 105 ms for the small pictures of a test shape, 21 ms and 78 ms for the owner's model. The largest picture (2400 × 2219) is painted in 17 ms.
+
 ## 7. Colours of the highlights
 
 **Decision**: lightness above the base: layers 15 (as today), dry brush 20, edges 28. If the step before is lighter than that, for example because it was measured, the next one is at least 6 lighter than it, and more until the two can be told apart. A step less

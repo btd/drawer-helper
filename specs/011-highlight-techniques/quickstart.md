@@ -9,7 +9,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --release -p paint-core --test performance      # SC-004
+cargo test --release -p paint-core --test performance -- --ignored paints_highlights   # SC-004
+cargo test --release -p paint-desktop --test performance highlights                     # SC-004, from a press to the picture
 cargo test -p paint-desktop --test screens                 # sheet with the tick card, all screens
 ```
 

@@ -70,16 +70,20 @@ Done steps always stay as they are.
 
 ## Show the scheme on the miniature
 
-`project_picture` without `picture` shows the overview: all pictures with areas, painted over grey like primer, and the shadow,
-base and highlight of every area. Many users cannot imagine a scheme from colour squares, so show it after a plan is saved and
-after each change of a colour. For one picture, name it and set `painted: true`. An area is painted only in the picture it is outlined in. Colours on a screen are estimates.
+`project_picture` without `picture` shows the overview: all pictures with areas, painted over grey like primer, and the colours
+of all steps of every area. Many users cannot imagine a scheme from colour squares, so show it after a plan is saved and
+after each change of a colour or a highlight. For one picture, name it and set `painted: true`. An area is painted only in the picture it is outlined in. Colours on a screen are estimates.
 
 ## Change the plan
 
 Use `project_replan` with only the areas that change, and in them only the fields that change. `null` removes a field.
 All other areas keep their recipes. The words of the user mean the same fields as in the plan-miniature skill, for example
-"the armour is flat" is `areas: [{ "name": "armour", "surface": "flat" }]`. Show the changed steps, before and after, and the scheme if a colour changed.
+"only edges on the armour" is `areas: [{ "name": "armour", "steps": ["shadow", "base", "edges"] }]`. Show the changed steps, before and after, and the scheme if a colour changed.
 If several areas have the colour that changes, ask whether all of them change, and send them in one call.
+
+**Highlights**: if the user is unsure which one to take, show `project_picture` with `highlights` and the name of the area: the area with
+layers, with dry brush and with edges. They can be combined. What suits which surface is in the plan-miniature skill. Steps that
+someone chose in the app or with you stay when the outline changes; `"steps": null` goes back to what is suggested.
 
 **A new colour for something that is done**: done steps keep their recipe, so the new colour would not reach them. If the user
 wants to paint them again, mark them as `not_done` first, then change the colour. The app does both at once.

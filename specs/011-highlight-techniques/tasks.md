@@ -98,9 +98,9 @@
 
 **Independent test**: do stories 1 to 3 through the agent only, then open the project in the app.
 
-- [ ] T027 [US4] Add "suggested" to the image of the choices in `crates/core/src/render.rs`, with a test in `crates/core/tests/render.rs`, and to its text in `crates/paint-helper/src/text.rs` (needs T023)
-- [ ] T028 [US4] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: set in one client, read and taken back in the other, the same picture from both (needs T021, T017)
-- [ ] T029 [P] [US4] Change `plugin/skills/plan-miniature/SKILL.md`, `plugin/skills/paint-project/SKILL.md` and the tool descriptions in `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/mcp/projects.rs` following contracts/mcp-tools.md, "Instructions of the agent" (FR-021) (needs T017)
+- [X] T027 [US4] Add "suggested" to the image of the choices in `crates/core/src/render.rs`, with a test in `crates/core/tests/render.rs`, and to its text in `crates/paint-helper/src/text.rs` (needs T023)
+- [X] T028 [US4] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: set in one client, read and taken back in the other, the same picture from both (needs T021, T017)
+- [X] T029 [P] [US4] Change `plugin/skills/plan-miniature/SKILL.md`, `plugin/skills/paint-project/SKILL.md` and the tool descriptions in `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/mcp/projects.rs` following contracts/mcp-tools.md, "Instructions of the agent" (FR-021) (needs T017)
 
 **Checkpoint**: both clients can do the same. Commit after each task.
 
@@ -108,10 +108,10 @@
 
 ## Phase 7: Polish
 
-- [ ] T030 [P] Extend `crates/core/tests/performance.rs` and `crates/desktop/tests/performance.rs` with SC-004: large picture within 0.5 s and small pictures within 1 s after a press, in a picture of a model at the size the app shows
-- [ ] T031 [P] Extend `crates/desktop/tests/keyboard.rs` and `crates/desktop/tests/languages.rs`: tick cards without the mouse; nothing cut off or left in English at every width, also in the artificial language
-- [ ] T032 [P] Add an area with dry brush and edges to the project that `crates/desktop/tests/screens.rs` shows, and look at project, outlining, overview and black and white at 480, 700, 1100 and 1440 in both languages
-- [ ] T033 [P] Update `README.md`: the rules about textured, small and flat areas, how to choose highlights, and that all computers need the new version to open projects with dry brush or edges
+- [X] T030 [P] Extend `crates/core/tests/performance.rs` and `crates/desktop/tests/performance.rs` with SC-004: large picture within 0.5 s and small pictures within 1 s after a press, in a picture of a model at the size the app shows
+- [X] T031 [P] Extend `crates/desktop/tests/keyboard.rs` and `crates/desktop/tests/languages.rs`: tick cards without the mouse; nothing cut off or left in English at every width, also in the artificial language
+- [X] T032 [P] Add an area with dry brush and edges to the project that `crates/desktop/tests/screens.rs` shows, and look at project, outlining, overview and black and white at 480, 700, 1100 and 1440 in both languages
+- [X] T033 [P] Update `README.md`: the rules about textured, small and flat areas, how to choose highlights, and that all computers need the new version to open projects with dry brush or edges
 - [ ] T034 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
 - [ ] T035 Go through quickstart.md, "In the real app", with a copy of the data, in both languages, with the agent's steps, and compare with spec.md, "User Experience"
 - [ ] T036 (owner) Use it for a real miniature, on Windows too, and say whether the suggestions are seldom in the way (SC-008)

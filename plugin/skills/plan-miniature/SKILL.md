@@ -20,14 +20,33 @@ colour yourself. This saves nothing, so there is nothing to confirm first.
    - Use several polygons for an area that is split by something in front of it.
    - Where areas overlap, the later one gets the pixels. List what lies behind first, then what lies on it: armour,
      then belt.
-4. **Judge the surface.** Set `textured` for fur, hair, chain mail, folds, scales or a rough surface; `flat` for smooth
-   plates and panels. Leave it out if you cannot tell. This is about the user's model:
-   judge from a photo of it if there is one, otherwise say what you assumed.
+4. **Judge the surface**, because it decides which highlights are suggested, see "Highlights" below. Set `textured` for fur,
+   hair, chain mail, folds, scales or a rough surface; `flat` for smooth plates and panels; `round` for smooth curved parts;
+   `hard_edges` for parts with many sharp edges. Leave it out in a picture of a 3D model, whose shape is measured, or if you
+   cannot tell. This is about the user's model: judge from a photo of it if there is one, otherwise say what you assumed.
 5. **Metal**: if it is unclear whether metal should be metallic paint or ordinary colours, ask once, together with
    your other questions. For metallic paint, look for a fitting one with `shelf_list`, then with `paint_search`, and
    prefer an owned one. Give it as `paint`.
 6. Call `reference_plan`. Compare the outlines in the first picture with the miniature. If one is off its area, correct
    it and call again before you answer.
+
+## Highlights
+
+There are three, and they can be combined. `steps` chooses them; without `steps` the program suggests what suits the area.
+
+| Step | What it is | Suits |
+| :---- | :---- | :---- |
+| `highlight` | Layers that get smaller towards the light | Smooth and round parts |
+| `dry_brush` | An almost dry brush over what is raised | Fur, folds, smoke, rough surfaces. It looks dirty on smooth parts |
+| `edges` | A thin light line along the edges | Armour, plates, machines |
+
+Small areas get one colour, unless they are textured. The result says for each area what is suggested and why.
+
+- "Only edges on the armour" is `steps: ["shadow", "base", "edges"]`. "Dry brush too" adds `dry_brush` to the steps it has. One colour is
+  `steps: ["base"]`.
+- If the user is unsure, or asks how it would look, do not describe it. Name the area in `show_highlights` (up to 4 areas) and show
+  the image: the area with each highlight. For a saved project it is `highlights` of `project_picture`.
+- The picture shows a direction, not the exact brush strokes. Without a 3D model it is guessed from light and dark; say so.
 
 ## Several pictures
 
@@ -79,8 +98,8 @@ Show all pictures, then in this order, short:
 1. What to buy. Only `needed` paints are needed. Call `optional` ones optional: they come closer to the picture or are
    for an optional step. The user does not have to match a render, so never urge them to buy those.
 2. What to take from the shelf.
-3. Per area: textured, flat or small, then the steps in painting order: shadow over everything, base, highlight on the
-   edges or by dry brush. Give the recommended recipe in drops. Mark optional steps.
+3. Per area: why its highlights are suggested, in a few words, then the steps in painting order: shadow over everything, base,
+   layers, dry brush, edges. Give the recommended recipe in drops. Mark optional steps.
 4. One line each: what you assumed about surfaces, areas hard to tell apart, areas not planned and why, and that light
    in the picture is part of the colours.
 5. The reminder to check a dry swatch.
@@ -105,7 +124,7 @@ was given before. Say what changed.
 | An area is missing, wrong or two parts | Its `outlines`, or add an area |
 | "Leave out the stand" | Remove the area |
 | "The armour is flat", "the belt has texture" | `surface` |
-| "Only a base there", "I want a highlight there" | `steps` |
+| "Only a base there", "only edges there", "dry brush it too" | `steps`, see "Highlights" |
 | "Make it dark green", a colour value | `colours`, usually only `base`. Agree on a value or a paint if it is only a word |
 | "Use 72.024 for the cloak" | `paint` |
 | "Use the red at this place of that picture" | `colours` with the picture and the point |

@@ -125,7 +125,8 @@ pub struct PlanArea {
     /// metallic, is used as it is. Not together with colours.base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<PaintRef>,
-    /// The user's miniature here: textured (fur, folds, scales) or flat (smooth plates).
+    /// The user's miniature here: textured (fur, folds, scales), flat (smooth plates), round (smooth
+    /// and curved) or hard_edges (plates with sharp edges).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<Surface>,
     /// Only if the user chose the steps. Wins over every default.
@@ -322,6 +323,13 @@ impl AreaPlan {
     pub fn base_colour(&self) -> Option<Lab> {
         let base = self.steps.iter().find(|s| s.step == Step::Base);
         base.or(self.steps.first())?.planned_colour
+    }
+
+    /// Whether it is painted with a paint that cannot be mixed.
+    pub fn is_special(&self) -> bool {
+        let is_special = |wanted: &Wanted| matches!(wanted, Wanted::Paint(p) if !p.mixable);
+        let mut steps = self.steps.iter();
+        steps.any(|s| is_special(&s.result.target.wanted))
     }
 
     /// The highlights it is painted with.

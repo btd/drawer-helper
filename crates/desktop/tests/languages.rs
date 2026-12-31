@@ -265,10 +265,24 @@ fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.reach_and_press(cx, "edit-area");
         screen.settle(cx);
         check(cx);
-        screen.reach_and_press(cx, "edges");
+        for card in ["layers", "dry-brush", "edges"] {
+            screen.reach_and_press(cx, card);
+            screen.settle(cx);
+            check(cx);
+        }
         screen.reach_and_press(cx, "save-area");
         screen.settle(cx);
         check(cx);
+        // The belt is too small for highlights.
+        screen.click(cx, "area-2");
+        screen.reach_and_press(cx, "edit-area");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "show-highlights");
+        check(cx);
+        screen.press(cx, "escape");
+        screen.settle(cx);
+        screen.click(cx, "area-0");
         screen.reach_and_press(cx, "edit-project");
         check(cx);
         screen.reach(cx, "new-name");

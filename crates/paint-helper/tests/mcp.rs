@@ -1497,8 +1497,9 @@ async fn shows_highlights_to_choose_from() {
     assert_eq!(answer.formats.last().unwrap(), "image/jpeg");
     for part in [
         "The last 2 images show highlights to choose from",
-        "- cloak with layers, with dry brush and with edges, in use: edges.",
-        "- armour with layers, with dry brush and with edges, none in use. Will not show on this colour: highlight, dry_brush and edges.",
+        "- cloak with layers, with dry brush and with edges, in use: edges. Suggested: ",
+        "- armour with layers, with dry brush and with edges, none in use. Suggested: ",
+        "Will not show on this colour: highlight, dry_brush and edges.",
     ] {
         assert!(answer.text.contains(part), "{part} in {}", answer.text);
     }

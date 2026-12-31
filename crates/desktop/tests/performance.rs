@@ -1,6 +1,8 @@
 //! Times of SC-001. Only a release build is measured, because only that is used.
 
 mod common;
+#[path = "../../core/tests/models/mod.rs"]
+mod shapes;
 
 use std::{
     fs,
@@ -167,6 +169,56 @@ fn a_model_is_shown_and_turned_soon(cx: &mut TestAppContext) {
     );
     assert!(first < Duration::from_secs(3));
     assert!(slowest[0] < Duration::from_millis(100) && slowest[1] < Duration::from_millis(300));
+}
+
+/// SC-004 of the highlights, from pressing to the pictures on screen.
+#[cfg_attr(debug_assertions, ignore = "measures a release build")]
+#[gpui_kit::test]
+fn highlights_are_seen_at_once(cx: &mut TestAppContext) {
+    let own = shapes::folder_with(&shapes::box_with_belt());
+    let given = std::env::var_os("PAINT_HELPER_MODEL");
+    let folder = given.map_or_else(|| own.path().to_owned(), Into::into);
+    let knight = knight();
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    screen.click(cx, "new-project");
+    screen.input(cx, "Vader");
+    screen.click(cx, "from-model");
+    screen.choose_files(cx, "choose-folder", &[folder]);
+    for _ in 0..2 {
+        screen.click(cx, "turn-left");
+    }
+    screen.settle(cx);
+    screen.click(cx, "take-picture");
+    screen.settle(cx);
+    screen.click(cx, "model-done");
+    screen.wait_for(cx, "New area");
+    screen.settle(cx);
+    // Most of the picture.
+    screen.reach_and_press(cx, "tool-draw");
+    for (x, y) in [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8), (0.2, 0.2)] {
+        screen.click_in(cx, "canvas", x, y);
+    }
+    screen.settle(cx);
+    screen.reach_and_press(cx, "colour-from-paint");
+    screen.input(cx, "72.021");
+    let begin = Instant::now();
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    let small = begin.elapsed();
+    if screen.shows(cx, "Show the others") || screen.shows(cx, "Show highlights") {
+        screen.reach_and_press(cx, "show-highlights");
+    }
+    let mut slowest = Duration::ZERO;
+    for card in ["layers", "dry-brush", "edges", "layers", "layers"] {
+        screen.reach(cx, card);
+        let begin = Instant::now();
+        screen.press(cx, "space");
+        screen.settle(cx);
+        slowest = slowest.max(begin.elapsed());
+    }
+    println!("small pictures after {small:?}, a highlight after {slowest:?}");
+    assert!(small < Duration::from_secs(1) && slowest < Duration::from_millis(500));
 }
 
 #[cfg_attr(debug_assertions, ignore = "measures a release build")]

@@ -13,12 +13,15 @@ use paint_core::{
     advice::{Target, Wanted, answer},
     catalogue::{ResolvedPaint, built_in},
     colour::Lab,
+    highlights::Choices,
     mix::try_mix,
     mixer::KubelkaMunk,
     model::View,
-    plan::{PlanRequest, Step, plan, plan_in},
+    painting::{DETAILS_FROM, details, painted},
+    plan::{PlanRequest, Step, Tones, plan, plan_in},
     project::{OwnIngredient, Project, Shelf},
     projects::ProjectStore,
+    relief::Relief,
     render::{
         area_picture, check_picture, colour_sheet_svg, comparison_svg, overview_svg, plan_svg,
         to_png,
@@ -264,6 +267,34 @@ fn shows_and_turns_a_model_in_time() {
     let start = Instant::now();
     model.picture(&view);
     println!("picture with shape: {:?}", start.elapsed());
+}
+
+/// SC-004 of the highlights, on the largest picture that is painted.
+#[test]
+#[ignore = "needs a release build"]
+fn paints_highlights_in_time() {
+    let folder = models::folder_with(&models::box_with_belt());
+    let model = Model::open(folder.path(), None).unwrap();
+    let mut view = View::new(folder.path().to_owned(), &model);
+    view.turn = [40.0, 15.0];
+    let drawn = model.picture(&view);
+    let picture = drawn.picture.image();
+    let relief = Relief::read(Some(&drawn.shape), view.zoom).unwrap();
+    let outlines: Vec<_> = serde_json::from_value(json!([outline([0.1, 0.1, 0.9, 0.9])])).unwrap();
+    let tones = Choices::of(Tones::plain(lab([90, 110, 140]))).tones;
+
+    let start = Instant::now();
+    painted(picture, &[(tones, &outlines)], Some(&relief));
+    let large = start.elapsed();
+    let small = image::imageops::thumbnail(picture, DETAILS_FROM, DETAILS_FROM);
+    let start = Instant::now();
+    details(&small, &outlines, &tones, Some(&relief)).unwrap();
+    let details = start.elapsed();
+    println!(
+        "{:?} painted: {large:?}, small pictures: {details:?}",
+        picture.dimensions()
+    );
+    assert!(large <= Duration::from_millis(500) && details <= Duration::from_secs(1));
 }
 
 /// FR-006.

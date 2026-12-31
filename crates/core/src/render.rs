@@ -470,12 +470,13 @@ pub fn overview(
     to_jpeg(&draw_over(&all, &svg)?)
 }
 
-/// The same part of an area with each highlight, to choose from. `in_use` are the steps it has.
-/// JPEG.
+/// The same part of an area with each highlight, to choose from. `suggested` is what suits it,
+/// `in_use` are the steps it has. JPEG.
 pub fn choices_picture(
     area: &str,
     details: &Details,
     choices: &Choices,
+    suggested: &[Step],
     in_use: &[Step],
 ) -> Result<Vec<u8>, RenderError> {
     const SIDE: u32 = 400;
@@ -492,6 +493,9 @@ pub fn choices_picture(
         let shown = imageops::resize(picture, SIDE, SIDE, imageops::FilterType::CatmullRom);
         imageops::replace(&mut all, &shown, i64::from(left), i64::from(top));
         let mut notes = Vec::new();
+        if suggested.contains(step) {
+            notes.push("suggested");
+        }
         if in_use.contains(step) {
             notes.push("in use");
         }

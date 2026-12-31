@@ -10,7 +10,7 @@ use paint_core::{
     advice::{self, Recipe, Report, Suggestion, Target, TargetResult, Wanted},
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, look_up, search},
     colour::{Colour, Lab, screen_hex},
-    highlights::Choices,
+    highlights::{self, Choices},
     measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
     mix::{Compared, try_mix},
     mixer::KubelkaMunk,
@@ -1127,9 +1127,16 @@ fn planned_choices(plan: &PaintPlan, name: &str) -> Result<(Image, String), Stri
         return Err(no_outlines(name));
     };
     let relief = picture.model.as_ref().and_then(OfModel::relief);
-    let (image, not_visible) =
-        choices_image(area, &picture.picture, &own.outlines, relief.as_ref())?;
-    Ok((image, text::highlights(area, &not_visible)))
+    let suggestion = area.suggestion.as_ref();
+    let suggestion = suggestion.ok_or_else(|| format!("\"{name}\" is not planned"))?;
+    let (image, not_visible) = choices_image(
+        area,
+        suggestion,
+        &picture.picture,
+        &own.outlines,
+        relief.as_ref(),
+    )?;
+    Ok((image, text::highlights(area, suggestion, &not_visible)))
 }
 
 fn no_outlines(area: &str) -> String {
@@ -1148,6 +1155,7 @@ fn check_outlines(area: &str, outlines: &[Outline]) -> Result<(), String> {
 /// The area with each highlight, and which of them would not show.
 fn choices_image(
     area: &AreaPlan,
+    suggestion: &highlights::Suggestion,
     picture: &Picture,
     outlines: &[Outline],
     relief: Option<&Relief>,
@@ -1164,7 +1172,8 @@ fn choices_image(
         relief,
     );
     let details = details.ok_or_else(|| no_outlines(name))?;
-    let jpeg = render::choices_picture(name, &details, &choices, &area.highlights())
+    let suggested = &suggestion.suggested;
+    let jpeg = render::choices_picture(name, &details, &choices, suggested, &area.highlights())
         .map_err(|e| e.to_string())?;
     Ok(((jpeg, JPEG), choices.not_visible))
 }

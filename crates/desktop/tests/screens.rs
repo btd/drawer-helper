@@ -17,7 +17,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::core::{cell, knight::Knight};
+use common::core::{
+    cell,
+    knight::{ARMOUR, BELT, CLOAK, Knight, PACK, on},
+};
 use gpui_kit::{
     App, Entity, ExternalPaths, FileDropEvent, HeadlessAppContext, InputEvent as _, Pixels, Role,
     WindowHandle,
@@ -26,7 +29,7 @@ use gpui_kit::{
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use image::{Rgba, RgbaImage};
-use paint_core::plan::Step;
+use paint_core::{plan::Step, projects::Stored};
 use paint_desktop::{
     Desk,
     chrome::Chrome,
@@ -37,6 +40,7 @@ use paint_desktop::{
     state::{Choice, Choosing, Neutral, Place, Shade, Tool},
     work::{ListFor, PaintId},
 };
+use serde_json::json;
 use sheet::{Part, Sheet};
 use tempfile::TempDir;
 
@@ -47,7 +51,7 @@ struct Camera {
     checked: usize,
 }
 
-const PREVIEWS: [&str; 11] = [
+const PREVIEWS: [&str; 13] = [
     "overview",
     "front",
     "left",
@@ -59,6 +63,8 @@ const PREVIEWS: [&str; 11] = [
     "step-shadow",
     "step-base",
     "step-highlight",
+    "step-dry-brush",
+    "step-edges",
 ];
 
 /// How the names of buttons start that show a picture or a colour.
@@ -325,6 +331,20 @@ impl Faults {
     }
 }
 
+/// The knight, with dry brush and edges on the armour.
+fn save_with_highlights(knight: &Knight) -> Stored {
+    let mut armour = on("front", "armour", ARMOUR);
+    armour["steps"] = json!(["shadow", "base", "dry_brush", "edges"]);
+    let areas = json!([
+        on("front", "cloak", CLOAK),
+        armour,
+        on("front", "belt", BELT),
+        on("back", "pack", PACK),
+    ]);
+    let request = knight.request(knight.front_and_back(), areas);
+    knight.save_as("Knight", &request).unwrap()
+}
+
 fn main() {
     if std::env::var_os("SKIP_SCREENS").is_some() {
         println!("The screens are NOT checked, because SKIP_SCREENS is set.");
@@ -338,7 +358,7 @@ fn main() {
     let knight = common::knight();
     let mut marked = None;
     let data = given.unwrap_or_else(|| {
-        let stored = knight.save();
+        let stored = save_with_highlights(&knight);
         let stored = common::mark(&knight, &stored, "cloak");
         common::change(&knight, &stored, |project| {
             let steps = &mut project.areas[1].steps;
@@ -383,8 +403,9 @@ fn main() {
             if let Some(marked) = &marked {
                 camera.update(&shot, |desk, window, cx| {
                     desk.open_project(marked, window, cx);
-                    desk.choose_area(1, window, cx);
                 });
+                camera.settle(&shot);
+                camera.update(&shot, |desk, window, cx| desk.choose_area(1, window, cx));
                 camera.save(&shot, &name("steps-optional"));
                 camera.update(&shot, |desk, window, cx| {
                     desk.open_project(&folder, window, cx)
@@ -693,7 +714,7 @@ fn outline_on_greys(camera: &mut Camera) {
 fn correct(camera: &mut Camera, language: &str, width: f32) {
     let name = |what: &str| format!("{what}-{language}-{width}");
     let knight = common::knight();
-    let folder = knight.save().folder();
+    let folder = save_with_highlights(&knight).folder();
     let shot = camera.open(&common::data(&knight), language, width);
     camera.settle(&shot);
     camera.update(&shot, |desk, window, cx| {
@@ -706,7 +727,7 @@ fn correct(camera: &mut Camera, language: &str, width: f32) {
     camera.settle(&shot);
     camera.save(&shot, &name("note"));
     camera.update(&shot, |desk, window, cx| {
-        desk.outline(Some("cloak"), window, cx)
+        desk.outline(Some("armour"), window, cx)
     });
     camera.settle(&shot);
     camera.save(&shot, &name("edit-area"));

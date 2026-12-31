@@ -36,7 +36,7 @@ Each step has `how`, one sentence on how to put the paint on.
 | `reference_plan` | `show_highlights`: names of up to 4 areas | One more image for each |
 | `project_picture` | `highlights`: name of an area. Not with `picture` or `painted` | That one image |
 
-The image has a small picture for each of the three highlights, also those not offered. Below each: name, "suggested", "in use", or "will not show". In `project_picture`, the pictures use the colours of the recipes for steps that exist, and the wanted ones for the others.
+The image has a small picture for each of the three highlights, also those not offered. Below each: name, "suggested", "in use", or "will not show". In `project_picture`, the pictures use the colours of the recipes for steps that exist, and the wanted ones for the others, and the result has `in_use`, `suggested`, `reason` and `not_visible`.
 
 **Errors**: unknown area with the names that exist; an area without outlines or without a colour, and which is missing.
 
