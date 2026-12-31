@@ -1,0 +1,448 @@
+//! Colours, paints and pictures. They are never tinted or dimmed to show a state.
+
+use std::sync::Arc;
+
+use gpui_kit::{
+    AnyElement, App, Bounds, Div, ObjectFit, PathBuilder, Pixels, RenderImage, Role, SharedString,
+    Stateful, StyleRefinement, TestSupportExt as _, Window, canvas, div, img, point, prelude::*,
+};
+use paint_core::{
+    catalogue::ResolvedPaint,
+    colour::{Lab, screen_hex},
+    plan::Tones,
+};
+
+use super::{
+    elements::{
+        Kind, Pressable, State, faces, heading, icon, large, mark, name, normal, pose, pressable,
+        small, tooltip,
+    },
+    foundation::*,
+    number,
+};
+use crate::{icons::IconName, words::Words};
+
+/// A colour below this contrast to what it lies on has an edge.
+const VISIBLE: f64 = 1.5;
+
+/// Whether a colour would disappear on this surface.
+pub fn needs_edge(colour: Colour, on: Surface) -> bool {
+    colour.contrast(on.colour()) < VISIBLE
+}
+
+fn on_screen(colour: Lab) -> Colour {
+    let hex = screen_hex(colour);
+    Colour(u32::from_str_radix(&hex[1..], 16).expect("always #RRGGBB"))
+}
+
+fn named(words: &Words, colour: Option<Lab>) -> String {
+    match colour.map(screen_hex) {
+        Some(hex) => words.with("sample", [("colour", hex.as_str().into())]),
+        None => words.get("sample-none"),
+    }
+}
+
+/// The thin edge around a colour, on top of it.
+fn edge(is_shown: bool) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(CORNER)
+        .border(THIN)
+        .map(|d| match is_shown {
+            true => d.border_color(EDGE),
+            false => d.border_color(gpui_kit::transparent_black()),
+        })
+}
+
+/// Colours that touch, each with its share of the width, with one edge around all of them.
+fn touching(parts: &[(Colour, f32)], on: Surface) -> Div {
+    let has_edge = parts.iter().any(|(colour, _)| needs_edge(*colour, on));
+    plain(parts).when(has_edge, |d| d.child(edge(true)))
+}
+
+fn plain(parts: &[(Colour, f32)]) -> Div {
+    let last = parts.len().saturating_sub(1);
+    let shown = parts.iter().enumerate().map(|(index, (colour, share))| {
+        div()
+            .h_full()
+            .w_0()
+            .flex_grow(*share)
+            .bg(*colour)
+            .when(index == 0, |d| d.rounded_l(CORNER))
+            .when(index == last, |d| d.rounded_r(CORNER))
+    });
+    div().relative().flex().size_full().children(shown)
+}
+
+/// Crossed out, because there is no colour.
+fn none() -> Div {
+    let cross = |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+        let mut line = PathBuilder::stroke(RING);
+        let inset = CORNER;
+        line.move_to(bounds.bottom_left() + point(inset, -inset));
+        line.line_to(bounds.top_right() + point(-inset, inset));
+        if let Ok(line) = line.build() {
+            window.paint_path(line, gpui_kit::Rgba::from(EDGE));
+        }
+    };
+    div()
+        .size_full()
+        .rounded(CORNER)
+        .border(THIN)
+        .border_color(EDGE)
+        .bg(FIELD)
+        .child(canvas(|_, _, _| (), cross).size_full())
+}
+
+fn face(colour: Option<Lab>, on: Surface) -> Div {
+    match colour {
+        Some(colour) => touching(&[(on_screen(colour), 1.0)], on),
+        None => none(),
+    }
+}
+
+/// Tells screen readers the colour that is drawn.
+fn told(words: &Words, colour: Option<Lab>, face: Div) -> impl IntoElement + use<> {
+    div()
+        .id(("colour", number()))
+        .role(Role::Image)
+        .aria_label(named(words, colour))
+        .test_support()
+        .size_full()
+        .child(face)
+}
+
+/// A square with a colour, or crossed out without one.
+pub fn colour(words: &Words, colour: Option<Lab>, side: Pixels, on: Surface) -> Div {
+    div()
+        .flex_none()
+        .size(side)
+        .child(told(words, colour, face(colour, on)))
+}
+
+/// A field of colour over the full width.
+pub fn wide_colour(words: &Words, colour: Option<Lab>, height: Pixels, on: Surface) -> Div {
+    div()
+        .flex_none()
+        .w_full()
+        .h(height)
+        .child(told(words, colour, face(colour, on)))
+}
+
+/// Beside a name.
+pub fn dot(colour: Option<Lab>, on: Surface) -> Div {
+    div()
+        .flex_none()
+        .size(DOT)
+        .rounded(CORNER_SMALL)
+        .map(|d| match colour.map(on_screen) {
+            Some(colour) => d.bg(colour).when(needs_edge(colour, on), |d| {
+                d.border(THIN).border_color(EDGE)
+            }),
+            None => d.border(THIN).border_color(EDGE),
+        })
+}
+
+/// Two colours that touch, such as mix and wanted colour. When they look the same, it is one field.
+pub fn pair(
+    words: &Words,
+    halves: [(String, Lab); 2],
+    height: Pixels,
+    on: Surface,
+) -> Stateful<Div> {
+    let colours = halves.each_ref().map(|(_, colour)| on_screen(*colour));
+    let heard = halves
+        .each_ref()
+        .map(|(name, colour)| format!("{name}: {}", named(words, Some(*colour))));
+    let names = halves.map(|(name, _)| name);
+    let is_same = colours[0] == colours[1];
+    let parts: &[_] = if is_same {
+        &[(colours[0], 1.0)]
+    } else {
+        &[(colours[0], 1.0), (colours[1], 1.0)]
+    };
+    let names = if is_same {
+        vec![words.list(&names)]
+    } else {
+        names.to_vec()
+    };
+    let names = names
+        .into_iter()
+        .map(|name| div().flex_1().min_w_0().child(small(name)));
+    let field = div()
+        .id(("pair", number()))
+        .role(Role::Image)
+        .aria_label(heard.join(". "))
+        .test_support()
+        .flex_none()
+        .h(height)
+        .child(touching(parts, on));
+    div()
+        .id(("named-pair", number()))
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .gap(TIGHT)
+        .child(field)
+        .child(div().flex().gap(TIGHT).children(names))
+}
+
+/// One of a list, such as an area, with its colour. The edge of the colour follows what the row
+/// lies on while it is pointed at, pressed or chosen.
+pub fn row(
+    words: &Words,
+    id: impl Into<SharedString>,
+    given: Option<Lab>,
+    name: impl Into<SharedString>,
+    is_selected: bool,
+    cx: &App,
+) -> Pressable {
+    let (id, name) = (id.into(), name.into());
+    let surface = |state| match state {
+        _ if is_selected => Surface::Selected,
+        State::Rest | State::Focused => Surface::Panel,
+        State::Hovered => Surface::Hover,
+        State::Pressed => Surface::Selected,
+    };
+    let drawn = match given.map(on_screen) {
+        None => none(),
+        Some(colour) => {
+            let is_hidden = |state| needs_edge(colour, surface(state));
+            let edged = |s: StyleRefinement, state| match is_hidden(state) {
+                true => s.border_color(EDGE),
+                false => s,
+            };
+            let edge = edge(is_hidden(pose().unwrap_or(State::Rest)))
+                .id("edge")
+                .when(pose().is_none(), |d| {
+                    d.group_hover(id.clone(), |s| edged(s, State::Hovered))
+                        .group_active(id.clone(), |s| edged(s, State::Pressed))
+                });
+            plain(&[(colour, 1.0)]).child(edge)
+        }
+    };
+    let colour = div()
+        .flex_none()
+        .size(COLOUR_SMALL)
+        .child(told(words, given, drawn));
+    let text = div().min_w_0().font_weight(STRONG).child(name.clone());
+    let face = div()
+        .flex()
+        .flex_1()
+        .items_center()
+        .min_w_0()
+        .gap(INSIDE)
+        .px(RING)
+        .rounded(CORNER)
+        .child(colour)
+        .child(text);
+    pressable(Kind::Row, id, name, is_selected, face, cx)
+        .min_h(ROW)
+        .aria_selected(is_selected)
+}
+
+/// Shadow, base and highlight of an area. The base takes the most room.
+pub fn tones(tones: Option<&Tones>, height: Pixels, on: Surface) -> Div {
+    let face = match tones {
+        None => none(),
+        Some(tones) => {
+            let all = [
+                (tones.shadow, 1.0),
+                (Some(tones.base), 2.0),
+                (tones.highlight, 1.0),
+            ];
+            let all = all
+                .into_iter()
+                .filter_map(|(colour, share)| Some((on_screen(colour?), share)));
+            touching(&all.collect::<Vec<_>>(), on)
+        }
+    };
+    div().flex_none().w_full().h(height).child(face)
+}
+
+/// Name, code, manufacturer, range and type, in a recipe with the drops in front.
+pub fn paint(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Div {
+    let title = match drops {
+        Some(_) => heading(paint.name.clone()).into_any_element(),
+        None => name(paint.name.clone()).into_any_element(),
+    };
+    let amount = drops.map(|n| {
+        div()
+            .flex_none()
+            .w(DROPS)
+            .child(large(n.to_string()))
+            .child(small(words.count("drops", n.into())))
+    });
+    let about = about(words, paint, title, !paint.owned);
+    div()
+        .flex()
+        .min_w_0()
+        .gap(INSIDE)
+        .children(amount)
+        .child(about)
+}
+
+/// A paint in a list where none is owned, so it is not marked.
+pub fn paint_to_buy(words: &Words, paint: &ResolvedPaint) -> Div {
+    let title = name(paint.name.clone()).into_any_element();
+    about(words, paint, title, false)
+}
+
+fn about(words: &Words, paint: &ResolvedPaint, title: AnyElement, is_missing: bool) -> Div {
+    let marks = [(is_missing, "not-owned"), (paint.rough, "rough")];
+    let marks = marks.into_iter().filter(|(applies, _)| *applies);
+    let marks: Vec<_> = marks.map(|(_, key)| mark(words.get(key))).collect();
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(title)
+        .child(normal(paint.code.clone()))
+        .child(small(words.origin(paint)))
+        .when(!marks.is_empty(), |d| {
+            let marks = div()
+                .flex()
+                .flex_wrap()
+                .gap(TIGHT)
+                .pt(TIGHT)
+                .children(marks);
+            d.child(marks)
+        })
+}
+
+/// What a preview or a card shows of a picture.
+pub enum Picture {
+    Waiting,
+    Shown(Arc<RenderImage>),
+    Damaged,
+    /// Something else that can be chosen in the same place.
+    Icon(IconName),
+}
+
+fn filling(picture: Picture, corner: Pixels) -> Div {
+    let middle = |name| {
+        let icon = icon(name, QUIET);
+        div().flex().items_center().justify_center().child(icon)
+    };
+    let shown = match picture {
+        Picture::Waiting => div(),
+        Picture::Damaged => middle(IconName::ImageOff),
+        Picture::Icon(name) => middle(name),
+        Picture::Shown(image) => {
+            let image = img(image).absolute().inset_0().size_full();
+            let image = image.object_fit(ObjectFit::Cover).rounded(corner);
+            div().relative().overflow_hidden().child(image)
+        }
+    };
+    shown.size_full().rounded(corner).bg(CONTROL)
+}
+
+/// The ring of what is chosen lies inside that of the focus, with a gap between them.
+fn ringed(
+    id: SharedString,
+    label: SharedString,
+    is_selected: bool,
+    content: Div,
+    corner: Pixels,
+    cx: &App,
+) -> Pressable {
+    let ring = faces(Kind::Picture, State::Rest, is_selected);
+    let inside = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .border(RING)
+        .rounded(corner + RING)
+        .map(|d| match ring.inner_ring {
+            Some(ring) => d.border_color(ring),
+            None => d.border_color(gpui_kit::transparent_black()),
+        })
+        .child(content);
+    let face = div()
+        .flex()
+        .flex_1()
+        .min_w_0()
+        .p(RING_GAP)
+        .rounded(corner + RING + RING_GAP)
+        .child(inside);
+    pressable(Kind::Picture, id, label, is_selected, face, cx)
+        .m(-(RING + RING_GAP + RING))
+        .rounded(corner + RING + RING_GAP + RING)
+        .aria_selected(is_selected)
+}
+
+/// A small picture to choose. The label appears under the pointer.
+pub fn preview(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    picture: Picture,
+    is_selected: bool,
+    cx: &App,
+) -> Pressable {
+    let label = label.into();
+    let content = div().size(PREVIEW).child(filling(picture, CORNER));
+    ringed(id.into(), label.clone(), is_selected, content, CORNER, cx)
+        .flex_none()
+        .tooltip(tooltip(label))
+}
+
+fn card(top: Div, below: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .p(GROUP)
+        .gap(GROUP)
+        .rounded(CORNER_LARGE)
+        .bg(PANEL)
+        .child(top)
+        .child(div().px(TIGHT).pb(TIGHT).child(below))
+}
+
+/// A project with a large picture and its name.
+pub fn project_card(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    about: Option<SharedString>,
+    picture: Picture,
+    cx: &App,
+) -> Pressable {
+    let top = div()
+        .flex_none()
+        .w_full()
+        .h(CARD_PICTURE)
+        .child(filling(picture, CORNER));
+    let below = div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .child(heading(title))
+        .children(about.map(small));
+    let content = card(top, below);
+    ringed(id.into(), label.into(), false, content, CORNER_LARGE, cx)
+}
+
+/// A paint on the shelf, with its colour over the full width.
+pub fn paint_card(
+    words: &Words,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    shown: &ResolvedPaint,
+    is_selected: bool,
+    cx: &App,
+) -> Pressable {
+    let top = wide_colour(words, shown.lab(), COLOUR_MEDIUM, Surface::Panel);
+    let content = card(top, paint(words, shown, None));
+    ringed(
+        id.into(),
+        label.into(),
+        is_selected,
+        content,
+        CORNER_LARGE,
+        cx,
+    )
+}

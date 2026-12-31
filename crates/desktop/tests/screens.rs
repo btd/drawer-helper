@@ -6,6 +6,7 @@
 mod common;
 #[path = "../../core/tests/models/mod.rs"]
 mod shapes;
+mod sheet;
 
 use std::{
     collections::HashMap,
@@ -31,11 +32,12 @@ use paint_desktop::{
     chrome::Chrome,
     drawing::Press,
     icons::Icons,
-    look::CONTROL,
+    look::{CONTROL, dress_kit},
     prepare,
     state::{Choice, Choosing, Neutral, Place, Shade, Tool},
     work::{ListFor, PaintId},
 };
+use sheet::{Part, Sheet};
 use tempfile::TempDir;
 
 struct Camera {
@@ -43,6 +45,18 @@ struct Camera {
     folder: PathBuf,
     faults: Faults,
     checked: usize,
+}
+
+const SHEET_PREVIEWS: [&str; 7] = [
+    "overview", "front", "left", "right", "loading", "damaged", "more",
+];
+
+/// What a window is made of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    /// Frames around controls, and colours on grey tiles.
+    Old,
+    Elements,
 }
 
 /// What is wrong in the pictures.
@@ -98,6 +112,30 @@ impl Camera {
         }
     }
 
+    /// Values and elements, before any page is made of them.
+    fn sheet(&mut self) {
+        let knight = common::knight();
+        // The parts of the kit, too. The pages do not have these colours yet.
+        self.cx.update(dress_kit);
+        for part in Part::ALL {
+            let (paints, height) = (knight.paints.clone(), px(part.height()));
+            let window = self
+                .cx
+                .open_window(size(px(1440.0), height), |window, cx| {
+                    use gpui_kit::AppContext as _;
+                    let sheet = cx.new(|cx| Sheet::new(part, paints, window, cx));
+                    cx.new(|cx| Root::new(sheet, window, cx))
+                })
+                .unwrap();
+            self.cx.run_until_parked();
+            let elements = self.capture(window, part.name(), Look::Elements, |_| true);
+            for element in elements {
+                let end = element.bounds().bottom();
+                assert!(end <= height, "{:?} is below {end:?}", element.label());
+            }
+        }
+    }
+
     fn update(
         &mut self,
         shot: &Shot,
@@ -133,16 +171,27 @@ impl Camera {
     /// Checks only the elements with these labels.
     fn save_with(&mut self, shot: &Shot, name: &str, is_checked: impl Fn(&str) -> bool) {
         self.settle(shot);
-        let picture = self.cx.capture_screenshot(shot.window.into()).unwrap();
+        self.capture(shot.window, name, Look::Old, is_checked);
+    }
+
+    fn capture(
+        &mut self,
+        window: WindowHandle<Root>,
+        name: &str,
+        look: Look,
+        is_checked: impl Fn(&str) -> bool,
+    ) -> Vec<ElementSnapshot> {
+        let picture = self.cx.capture_screenshot(window.into()).unwrap();
         picture
             .save(self.folder.join(format!("{name}.png")))
             .unwrap();
-        let read = self.cx.update_window(shot.window.into(), |_, window, _| {
+        let read = self.cx.update_window(window.into(), |_, window, _| {
             (window.elements(), window.scale_factor())
         });
         let (mut elements, scale) = read.unwrap();
         elements.retain(|e| is_checked(e.label().unwrap_or_default()));
-        self.checked += self.faults.check(name, &picture, &elements, scale);
+        self.checked += self.faults.check(name, &picture, &elements, scale, look);
+        elements
     }
 }
 
@@ -177,6 +226,12 @@ fn best_contrast(pixels: impl Iterator<Item = Rgba<u8>>) -> f64 {
         .fold(1.0, f64::max)
 }
 
+/// Whether it shows nothing but a picture.
+fn is_preview(element: &ElementSnapshot) -> bool {
+    let id = element.path().last().map(ToString::to_string);
+    id.is_some_and(|id| id.starts_with("Picture-") || SHEET_PREVIEWS.contains(&id.as_str()))
+}
+
 impl Faults {
     /// Returns how many elements it could check.
     fn check(
@@ -185,6 +240,7 @@ impl Faults {
         picture: &RgbaImage,
         elements: &[ElementSnapshot],
         scale: f32,
+        look: Look,
     ) -> usize {
         let (width, height) = picture.dimensions();
         let mut checked = 0;
@@ -231,7 +287,7 @@ impl Faults {
                     .flat_map(move |y| xs.clone().map(move |x| *picture.get_pixel(x, y)))
             };
             // A picture that can be pressed has its own colours.
-            let is_picture = is_control && small > 200.0;
+            let is_picture = is_control && (small > 200.0 || is_preview(element));
             if role == Some(Role::Label) || is_control && !is_picture {
                 checked += 1;
                 let best = best_contrast(area(left, top, right, bottom));
@@ -239,7 +295,7 @@ impl Faults {
                     fault(format!("has a contrast of {best:.1}"));
                 }
             }
-            if is_control && !is_picture {
+            if look == Look::Old && is_control && !is_picture {
                 // From the ring of the focus to the inside of the frame.
                 let middle = (top + bottom) / 2.0;
                 let line = area(left + scale, middle, left + 5.0 * scale, middle + 1.0);
@@ -257,6 +313,16 @@ impl Faults {
                 if outside > 2.0 {
                     fault("does not fit".into());
                 }
+            }
+            if look == Look::Elements && role == Some(Role::Image) && label.contains('#') {
+                checked += 1;
+                let middle = ((top + bottom) / 2.0) as u32;
+                let at = |points: f32| *picture.get_pixel((left + points * scale) as u32, middle);
+                let (around, edge, inside) = (at(-1.0), at(0.5), at(4.0));
+                if contrast(around, inside) < 1.5 && contrast(around, edge) < 3.0 {
+                    fault("cannot be seen".into());
+                }
+                continue;
             }
             // From outside to inside: middle grey, a light edge, a dark edge, the colour.
             let is_square = (bounds.size.width - bounds.size.height).abs() < px(0.5);
@@ -306,11 +372,12 @@ fn main() {
             .light(|_, _| [0.9, 0.8, 0.6])
             .save(&data, "photo.jpeg");
     }
-    let troubles = Troubles::new();
-    // One language only, so that several can be checked side by side.
+    // One language only, so that several can be checked side by side, or only the "sheet".
     let only = std::env::var("SCREENS_LANGUAGE").ok();
+    let is_wanted = |language: &str| only.as_ref().is_none_or(|only| only == language);
+    let troubles = Troubles::new();
     for language in ["en", "ru", "en-XA"] {
-        if only.as_ref().is_some_and(|only| only != language) {
+        if !is_wanted(language) {
             continue;
         }
         for width in [480.0, 700.0, 1100.0, 1440.0] {
@@ -374,8 +441,14 @@ fn main() {
         }
     }
     outline_on_greys(&mut camera);
+    // Last, because it changes the colours of the kit for all windows.
+    if is_wanted("en") || is_wanted("sheet") {
+        camera.sheet();
+    }
     let faults = camera.faults.0;
-    assert!(camera.checked > 1000, "only {} checked", camera.checked);
+    let is_sheet = only.as_deref() == Some("sheet");
+    let least = if is_sheet { 100 } else { 1000 };
+    assert!(camera.checked > least, "only {} checked", camera.checked);
     assert!(
         faults.is_empty(),
         "{} faults:\n{}",

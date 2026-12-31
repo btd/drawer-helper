@@ -22,8 +22,8 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Move `crates/desktop/src/look.rs` to `crates/desktop/src/look/mod.rs` (focus, scrolling), `crates/desktop/src/look/elements.rs` and `crates/desktop/src/look/colours.rs`, following plan.md, "Source Code". Nothing looks different: compare `target/screens/` before and after
-- [ ] T002 Save the present size of the picture for SC-004: run `screens` with a copy of the project with eleven pictures as quickstart.md, "All screens", says, and confirm the 456 × 570 points of research.md section 4
+- [X] T001 Move `crates/desktop/src/look.rs` to `crates/desktop/src/look/mod.rs` (focus, scrolling) and `crates/desktop/src/look/old.rs` (everything else, so that the new elements can have their final names beside it), following plan.md, "Source Code". Nothing looks different: compare `target/screens/` before and after
+- [X] T002 Save the present size of the picture for SC-004: run `screens` with a copy of the project with eleven pictures as quickstart.md, "All screens", says, and confirm the 456 × 570 points of research.md section 4
 
 ---
 
@@ -31,8 +31,8 @@
 
 **Purpose**: the values exist once, and a page cannot bring its own unnoticed.
 
-- [ ] T003 Write `crates/desktop/tests/foundation.rs`, which replaces `crates/desktop/tests/look.rs`: contrast of text, quiet text, accent and edge on every surface (FR-003, FR-004, FR-007); neutral greys with one accent; the numbers of SC-002; and the reading of the source of research.md section 1 (FR-001, FR-002, FR-018), with its exceptions and with a list of the pages that are not done yet. A page on the list that has no own values any more fails too, so that the list shrinks
-- [ ] T004 Add `crates/desktop/src/look/foundation.rs` with every name of data-model.md and the values of spec.md, "Foundation". The old names in `crates/desktop/src/look/` stay until the last page is done (needs T001, T003)
+- [X] T003 Write `crates/desktop/tests/foundation.rs`, which replaces `crates/desktop/tests/look.rs`: contrast of text, quiet text, accent and edge on every surface (FR-003, FR-004, FR-007); neutral greys with one accent; the numbers of SC-002; and the reading of the source of research.md section 1 (FR-001, FR-002, FR-018), with its exceptions and with a list of the pages that are not done yet. A page on the list that has no own values any more fails too, so that the list shrinks
+- [X] T004 Add `crates/desktop/src/look/foundation.rs` with every name of data-model.md and the values of spec.md, "Foundation". The old names in `crates/desktop/src/look/` stay until the last page is done (needs T001, T003)
 
 **Checkpoint**: everything passes, and nothing looks different yet. Commit.
 
@@ -44,11 +44,11 @@
 
 **Independent test**: every role and every element of spec.md is on `target/screens/sheet-*.png`, with its states.
 
-- [ ] T005 [US1] Write tests in `crates/desktop/tests/foundation.rs` for contracts/elements.md, "States": the colours of each element in each state, text readable in all of them, and no two of button, choice and on-or-off with the same shape (FR-009)
-- [ ] T006 [US1] Add the elements beside the old ones in `crates/desktop/src/look/elements.rs`: main, normal and quiet button, button without text with its tooltip (FR-010, research.md section 10), choices, on or off, text field, row, bar on the picture, panel, message, mark. Each takes its colours from one function of its state (research.md section 8), has the ring of the focus outside, and tells screen readers name, role and selected
-- [ ] T007 [P] [US1] Write tests in `crates/desktop/tests/foundation.rs` for, then add to `crates/desktop/src/look/colours.rs`: colour with an edge only below 1.5:1 to its surface, no colour, pair with one edge around both, equal pair as one field, tones of an area, paint, paint card, preview and project card with the ring of research.md section 7
-- [ ] T008 [US1] Set the colours and corners of gpui-kit's own parts from the foundation in `prepare` in `crates/desktop/src/lib.rs`, following research.md section 2: text cursor, selected text, menus, tooltips, scroll bars. Until T010 only the sheet uses them, so the app does not change before the owner has seen it; T012 turns them on in the app
-- [ ] T009 [US1] Draw the sheet in `crates/desktop/tests/sheet/mod.rs` from `crates/desktop/tests/screens.rs`, in one picture for the foundation and one for the elements: each value with name and use, each element in all its states, colours also in black, white and the greys of the surfaces. A test fails when an element of contracts/elements.md is missing. The checks of contrast, size and fit apply to it (needs T006, T007)
+- [X] T005 [US1] Write tests in `crates/desktop/tests/foundation.rs` for contracts/elements.md, "States": the colours of each element in each state, text readable in all of them, and no two of button, choice and on-or-off with the same shape (FR-009)
+- [X] T006 [US1] Add the elements beside the old ones in `crates/desktop/src/look/elements.rs`: main, normal and quiet button, button without text with its tooltip (FR-010, research.md section 10), choices, on or off, text field, row, bar on the picture, panel, message, mark. Each takes its colours from one function of its state (research.md section 8), has the ring of the focus outside, and tells screen readers name, role and selected
+- [X] T007 [P] [US1] Write tests in `crates/desktop/tests/foundation.rs` for, then add to `crates/desktop/src/look/colours.rs`: colour with an edge only below 1.5:1 to its surface, no colour, pair with one edge around both, equal pair as one field, tones of an area, paint, paint card, preview and project card with the ring of research.md section 7
+- [X] T008 [US1] Set the colours and corners of gpui-kit's own parts from the foundation in `dress_kit` in `crates/desktop/src/look/mod.rs`, following research.md section 2: text cursor, selected text, menus, tooltips, scroll bars. Until T010 only the sheet uses them, so the app does not change before the owner has seen it; T012 calls it in `prepare` in `crates/desktop/src/lib.rs`
+- [X] T009 [US1] Draw the sheet in `crates/desktop/tests/sheet/mod.rs` from `crates/desktop/tests/screens.rs`, in one picture for the foundation, one for the elements and one for colours and pictures: each value with name and use, each element in all its states, colours also in black, white and the greys of the surfaces. A test fails when an element of contracts/elements.md is missing. The checks of contrast, size and fit apply to it (needs T006, T007)
 - [ ] T010 (owner) [US1] Look at the sheet and say what feels wrong. Correct the values in `crates/desktop/src/look/foundation.rs` and in spec.md
 
 **Checkpoint**: the owner agrees with the sheet. Commit. No page is changed before.
@@ -71,7 +71,7 @@
 - [ ] T018 [P] [US2] Change `crates/desktop/src/views/shelf.rs`, `crates/desktop/src/views/paint.rs` and `crates/desktop/src/views/choose.rs`: paints as cards with a field of colour over the full width
 - [ ] T019 [P] [US2] Change `crates/desktop/src/views/refine.rs` with the zoom in the bar, and `crates/desktop/src/views/model.rs` and `crates/desktop/src/turning.rs` with the sides, arrows and sizes in the bar. A screen test in `crates/desktop/tests/model.rs` finds each of them there
 - [ ] T020 [P] [US2] Change `crates/desktop/src/views/projects.rs`, `crates/desktop/src/views/create.rs`, `crates/desktop/src/views/settings.rs` and `crates/desktop/src/views/shopping.rs`. The cards of projects get their large picture in T024
-- [ ] T021 [US2] Remove the old names and elements from `crates/desktop/src/look/`, and the empty list from `crates/desktop/tests/foundation.rs`. Look at the screenshots of every screen at 480, 700, 1100 and 1440 in both languages and correct what does not follow spec.md, "Screens" (FR-016, SC-003, SC-006, SC-008) (needs T012 to T020)
+- [ ] T021 [US2] Remove `crates/desktop/src/look/old.rs`, and the empty list from `crates/desktop/tests/foundation.rs`. Look at the screenshots of every screen at 480, 700, 1100 and 1440 in both languages and correct what does not follow spec.md, "Screens" (FR-016, SC-003, SC-006, SC-008) (needs T012 to T020)
 
 **Checkpoint**: one look everywhere. Commit after each task.
 

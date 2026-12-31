@@ -58,7 +58,11 @@ fn all_languages_have_the_same_keys_and_variables() {
 fn every_key_is_used_and_every_used_key_exists() {
     let mut code = String::new();
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-    for folder in [src.to_owned(), format!("{src}/views")] {
+    for folder in [
+        src.to_owned(),
+        format!("{src}/look"),
+        format!("{src}/views"),
+    ] {
         for file in fs::read_dir(folder).unwrap() {
             let path = file.unwrap().path();
             if path.extension().is_some_and(|e| e == "rs") {

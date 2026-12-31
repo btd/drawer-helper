@@ -69,7 +69,8 @@ crates/desktop/
 ├── src/
 │   ├── look.rs               # becomes the folder below
 │   ├── look/
-│   │   ├── mod.rs            # focus, scrolling, what is given out
+│   │   ├── mod.rs            # focus, scrolling, colours of the kit's own parts, what is given out
+│   │   ├── old.rs            # today's elements, until the last page is done
 │   │   ├── foundation.rs     # new: every value, once
 │   │   ├── elements.rs       # buttons, choices, fields, rows, bar, panel, message, mark
 │   │   └── colours.rs        # colour, pair, tones, paint, preview, cards

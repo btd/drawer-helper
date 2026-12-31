@@ -325,10 +325,10 @@ fn the_window_never_calls_the_core_itself() {
         ".view(&",
         "open_picture(",
     ];
-    let mut files: Vec<_> = ["lib.rs", "look.rs", "state.rs"]
+    let mut files: Vec<_> = ["lib.rs", "state.rs"]
         .map(|f| Path::new(src).join(f))
         .to_vec();
-    for folder in ["views", "state"] {
+    for folder in ["look", "views", "state"] {
         let inside = fs::read_dir(format!("{src}/{folder}")).unwrap();
         files.extend(inside.map(|f| f.unwrap().path()));
     }

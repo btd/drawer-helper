@@ -1,18 +1,11 @@
-//! Greys, sizes and the parts that all places share.
+//! The look that pages have until they are made of the elements.
 
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
-};
-
+use super::{focus_of, followed, number, text};
+use crate::{icons::IconName, words::Words};
 use gpui_kit::{
     AnyElement, App, Bounds, Div, Entity, FocusHandle, Focusable as _, FontWeight, PathBuilder,
-    Pixels, Rgba, Role, ScrollHandle, SharedString, Stateful, Svg, TestSupportExt as _, Window,
-    canvas,
-    component::{
-        input::{Input, InputState, Textarea, TextareaState},
-        scroll::{Scrollbar, ScrollbarMode},
-    },
+    Pixels, Rgba, Role, SharedString, Stateful, Svg, TestSupportExt as _, Window, canvas,
+    component::input::{Input, InputState, Textarea, TextareaState},
     div, point,
     prelude::*,
     px, rgb, svg,
@@ -23,8 +16,6 @@ use paint_core::{
     colour::{Lab, screen_hex},
     plan::Tones,
 };
-
-use crate::{icons::IconName, words::Words};
 
 pub const GROUND: u32 = 0x1b1b1b;
 pub const PANEL: u32 = 0x232323;
@@ -64,104 +55,6 @@ const RING: f32 = 3.0;
 
 pub fn grey(colour: u32) -> Rgba {
     rgb(colour)
-}
-
-thread_local! {
-    static TEXTS: Cell<usize> = const { Cell::new(0) };
-    static FOCUS: RefCell<HashMap<SharedString, FocusHandle>> = RefCell::default();
-    static FOLLOW: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The focus of the control with this id.
-pub fn focus_of(id: &SharedString, cx: &App) -> FocusHandle {
-    FOCUS.with_borrow_mut(|all| {
-        let new = || cx.focus_handle().tab_stop(true);
-        all.entry(id.clone()).or_insert_with(new).clone()
-    })
-}
-
-/// Scrolls to the control that has the focus, the next time the window is drawn. Only for a focus
-/// that the keyboard moved, so that nobody is pulled back while scrolling.
-pub fn follow_focus() {
-    FOLLOW.set(true);
-}
-
-/// Reports the place of a control that the keyboard has just moved to.
-fn followed(focus: FocusHandle) -> impl IntoElement + use<> {
-    let report = move |bounds, window: &mut Window, _: &mut App| {
-        if focus.is_focused(window) && FOLLOW.take() {
-            window.request_autoscroll(bounds);
-        }
-    };
-    canvas(report, |_, (), _, _| ()).absolute().inset_0()
-}
-
-/// Scrolls vertically, follows the focus, and has a bar whenever there is more than fits.
-pub fn scroller(id: &'static str, handle: &ScrollHandle, content: impl IntoElement) -> Div {
-    const SPACE: Pixels = px(8.0);
-    let own = handle.clone();
-    let follow = move |_, window: &mut Window, cx: &mut App| {
-        let Some(target) = window.take_autoscroll() else {
-            return;
-        };
-        let (view, mut offset) = (own.bounds(), own.offset());
-        if target.top() < view.top() + SPACE {
-            offset.y += view.top() + SPACE - target.top();
-        } else if target.bottom() > view.bottom() - SPACE {
-            offset.y -= target.bottom() + SPACE - view.bottom();
-        } else {
-            return;
-        }
-        offset.y = offset.y.min(px(0.0));
-        own.set_offset(offset);
-        window.defer(cx, |window, _| window.refresh());
-    };
-    div()
-        .relative()
-        .flex()
-        .flex_col()
-        .min_w_0()
-        .min_h_0()
-        .child(
-            div()
-                .id(id)
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(handle)
-                .child(content),
-        )
-        .child(canvas(follow, |_, (), _, _| ()).absolute().size_0())
-        .child(
-            div().absolute().inset_0().child(
-                Scrollbar::vertical(handle)
-                    .id(SharedString::from(format!("{id}-bar")))
-                    .mode(ScrollbarMode::Always)
-                    .styles(|bar| {
-                        bar.thumb(|s| s.bg(grey(FRAME)).radius(px(3.0)))
-                            .thumb_hover(|s| s.bg(grey(DIM)).radius(px(3.0)))
-                            .thumb_active(|s| s.bg(grey(TEXT)).radius(px(3.0)))
-                    }),
-            ),
-        )
-}
-
-/// Numbers the texts of a picture of the window anew. Call it before drawing.
-pub fn start() {
-    TEXTS.set(0);
-}
-
-/// Text that screen readers and tests can read too.
-pub fn text(content: impl Into<SharedString>) -> impl IntoElement + Styled {
-    let content = content.into();
-    let number = TEXTS.replace(TEXTS.get() + 1);
-    div()
-        .id(("text", number))
-        .role(Role::Label)
-        .aria_label(content.clone())
-        .test_support()
-        .min_w_0()
-        .child(content)
 }
 
 pub fn big(content: impl Into<SharedString>) -> impl IntoElement + Styled {
@@ -281,7 +174,7 @@ pub fn choices<E: IntoElement>(
     label: impl Into<SharedString>,
     values: impl IntoIterator<Item = E>,
 ) -> Stateful<Div> {
-    let number = TEXTS.replace(TEXTS.get() + 1);
+    let number = number();
     div()
         .id(("choices", number))
         .role(Role::RadioGroup)
@@ -451,7 +344,7 @@ pub fn sample(words: &Words, colour: Option<Lab>, side: f32) -> Stateful<Div> {
         Some(hex) => words.with("sample", [("colour", hex.as_str().into())]),
         None => words.get("sample-none"),
     };
-    let number = TEXTS.replace(TEXTS.get() + 1);
+    let number = number();
     let fill = match &hex {
         Some(hex) => number_of(hex),
         None => EDGE_LIGHT,

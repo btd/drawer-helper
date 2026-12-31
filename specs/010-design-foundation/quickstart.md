@@ -16,7 +16,7 @@ cargo test -p paint-desktop --test screens      # sheet and all screens in targe
 ## The sheet
 
 Open `target/screens/sheet-*.png`. Every role and all elements of the [spec](./spec.md#elements) are on it, with their states. The owner says what feels wrong. Change a value
-in `look/foundation.rs`, run `screens` again, and see it change everywhere on the sheet.
+in `look/foundation.rs`, run `SCREENS_LANGUAGE=sheet cargo test -p paint-desktop --test screens`, which draws only the sheet, and see it change everywhere on the sheet.
 
 ## All screens
 

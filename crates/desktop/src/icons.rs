@@ -22,6 +22,8 @@ icon_assets!(
         File,
         Folder,
         Image,
+        ImageOff,
+        Layers,
         Pencil,
         Pipette,
         RefreshCw,

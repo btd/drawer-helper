@@ -157,7 +157,7 @@ Things that belong together are always closer to each other than to the rest.
 
 | Role | Value |
 |---|---|
-| Anything that can be pressed | At least 36 × 36, including the ring of the focus. The visible part is 30 high |
+| Anything that can be pressed | At least 36 × 36, including the ring of the focus. The visible part is 30 high. Distances count from the visible part |
 | Row in a list | 56 high |
 | Icon | 16 |
 | Colour: large, medium, small, dot | 120, 80, 44 and 20 high |
@@ -188,7 +188,7 @@ Ground, panel, control, over all. A higher layer is lighter. Panels are separate
 |---|---|---|
 | Main button | Filled with the text colour, dark text, icon | At most one per place |
 | Normal button | Filled with "control", icon and text | For everything that changes something |
-| Quiet button | No fill at rest, icon and text | Only in the top bar, in the heading of a panel and in the bar on the picture |
+| Quiet button | No fill at rest, icon and text | Only in the top bar, in the heading of a panel, in the bar on the picture and in a message. A normal button would hardly be seen on "over all" |
 | Choices | One dark track with the values in it; the chosen one is filled | Always with the name of the setting before it, unless the values explain themselves, such as EN and RU, or lie in the bar on the picture. Screen readers always hear the name |
 | On or off | A box that is ticked or empty, and text | Never filled like a button |
 | Text field | Darker than its surroundings | An icon before it says what it is for |
@@ -201,7 +201,7 @@ Ground, panel, control, over all. A higher layer is lighter. Panels are separate
 | Preview | A small picture; the chosen one has the accent ring | In one row |
 | Project card | A large picture, name below | On the page with all projects |
 | Mark | Small text on "control" | For "Not owned" and "Rough" |
-| Message | Icon, one sentence, and what can be done | Stays until solved or closed |
+| Message | Icon, one sentence, and what can be done, as quiet buttons | Stays until solved or closed |
 | Panel | Heading with its quiet buttons, then content | All side panels have the same |
 
 **Selected** has two signs, by kind of element: rows and values are filled, and pictures and cards have the accent ring. The blue bar is no longer used. What is not
