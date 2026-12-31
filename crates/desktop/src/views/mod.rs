@@ -1,14 +1,22 @@
 //! The places of the app, and the parts around them. Texts come from [`Words`](crate::words::Words).
 
-use gpui_kit::{Context, Div, Window, WindowControlArea, div, prelude::*, px};
+use gpui_kit::{Context, Div, ScrollHandle, Window, WindowControlArea, div, prelude::*};
 
 use crate::{
-    Desk,
+    Desk, Shown,
     chrome::{BAR, Chrome},
     icons::IconName,
-    look::{self, grey},
+    look::{
+        colours::Picture,
+        elements::{
+            Pressable, bare_button, choice_shown_as, choices, large, message, normal, note,
+            quiet_button, scrolled_panel, small,
+        },
+        foundation::*,
+    },
     state::{Notice, Place},
     words::{LANGUAGES, Told},
+    work::PictureSize,
 };
 
 mod choose;
@@ -29,12 +37,21 @@ mod step;
 
 /// What was not possible, and below it what the system or the file reports.
 fn told(told: Told) -> Div {
-    let detail = told.detail.map(look::dim);
-    column().child(look::text(told.text)).children(detail)
+    let detail = told.detail.map(small);
+    column().child(normal(told.text)).children(detail)
 }
 
-/// The buttons beside a name go to another line before it has less space than this.
-const NAME: f32 = 180.0;
+/// Something to pay attention to, with quiet buttons for what can be done.
+fn warning(about: impl Into<Told>, actions: Vec<Pressable>) -> Div {
+    let Told { text, detail } = about.into();
+    let detail = detail.map(Into::into);
+    message(IconName::TriangleAlert, text, detail, actions).flex_none()
+}
+
+/// What was done, with a way back.
+fn done(text: String, actions: Vec<Pressable>) -> Div {
+    message(IconName::Info, text, None, actions).flex_none()
+}
 
 fn column() -> Div {
     div().flex().flex_col().min_w_0()
@@ -44,38 +61,73 @@ fn row() -> Div {
     div().flex().items_center().min_w_0()
 }
 
-/// Something to pay attention to, marked by a bar.
-fn warning(content: impl IntoElement) -> Div {
-    div()
-        .min_w_0()
-        .pl_3()
-        .border_l_4()
-        .border_color(grey(look::FRAME))
-        .child(content)
+/// Buttons side by side, in several lines if they do not fit.
+fn buttons() -> Div {
+    row().flex_wrap().gap(GROUP)
+}
+
+/// Things that belong to the title above them.
+fn group() -> Div {
+    column().gap(GROUP)
+}
+
+/// A field below its name.
+fn named(label: String, field: Div) -> Div {
+    column().gap(TIGHT).child(note(label)).child(field)
+}
+
+/// What is between the top bar and the line at the bottom: panels with the ground between them.
+fn page() -> Div {
+    div().flex_1().min_h_0().flex().gap(GROUP).px(GROUP)
+}
+
+/// One panel over the whole page, whose content is not wider than what can be read well.
+fn one_panel(id: &'static str, handle: &ScrollHandle, content: Div) -> Div {
+    page().child(scrolled_panel(id, handle, content.max_w(COLUMN)).flex_1())
+}
+
+/// Cards in columns of one width, also in the last row.
+fn cards(cards: Vec<Div>) -> Div {
+    const MOST: usize = 6;
+    let card = |card: Div| card.flex_1().min_w(CARD);
+    let fill = (0..MOST).map(|_| card(div()).h_0());
+    let all = div().flex().flex_wrap().gap(AROUND);
+    all.children(cards.into_iter().map(card)).children(fill)
+}
+
+fn in_the_middle(content: impl IntoElement) -> Div {
+    let space = div().flex_1().min_h_0().w_full().flex();
+    space.items_center().justify_center().child(content)
 }
 
 /// A picture to work in, and beside or below it what is asked.
 fn beside(picture: Div, panel: Div, window: &Window) -> Div {
-    split(picture, panel, 480.0, 0.42, window)
+    split(picture, panel, 0.42, window)
 }
 
-/// `width` is that of the panel. `height` is the share for the picture when it is above the panel.
-fn split(picture: Div, panel: Div, width: f32, height: f32, window: &Window) -> Div {
-    const WIDE: f32 = 1100.0;
+/// `share` is that of the height for the picture when it is above the panel.
+fn split(picture: Div, panel: Div, share: f32, window: &Window) -> Div {
     let space = window.viewport_size();
-    let panel = panel.bg(grey(look::PANEL));
-    let page = div().flex_1().min_h_0().flex();
-    if f32::from(space.width) >= WIDE {
-        let panel = panel
-            .flex_none()
-            .w(px(width))
-            .h_full()
-            .border_l_1()
-            .border_color(grey(look::LINE));
-        return page.child(picture.flex_1().h_full()).child(panel);
+    if space.width >= WIDE {
+        let panel = panel.flex_none().w(SIDE_WIDE).h_full();
+        return page().child(picture.flex_1().h_full()).child(panel);
     }
-    let picture = picture.flex_none().h(space.height * height);
-    page.flex_col().child(picture).child(panel.flex_1())
+    let picture = picture.flex_none().h(space.height * share);
+    page().flex_col().child(picture).child(panel.flex_1())
+}
+
+/// A name that is longer than this loses its middle, because names of files differ at both ends.
+fn shortened(name: &str) -> String {
+    const MOST: usize = 40;
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= MOST {
+        return name.to_owned();
+    }
+    let half = MOST / 2;
+    let mut start: String = chars[..half].iter().collect();
+    let end: String = chars[chars.len() - half + 1..].iter().collect();
+    start.push('…');
+    start + &end
 }
 
 impl Desk {
@@ -96,7 +148,7 @@ impl Desk {
                 Place::Shopping => self.words.get("shopping-list"),
             };
             let label = self.words.with("back-to", [("place", name.into())]);
-            look::icon_button("back", IconName::ChevronLeft, label, cx)
+            quiet_button("back", IconName::ChevronLeft, label, cx)
                 .on_click(cx.listener(move |desk, _, window, cx| desk.go(place, window, cx)))
         });
         let name = match self.state.place {
@@ -127,7 +179,7 @@ impl Desk {
         ) && !self.state.is_free_mix();
         let has_list = matches!(self.state.place, Place::Projects | Place::Project);
         let list = has_list.then(|| {
-            look::icon_button(
+            quiet_button(
                 "shopping-list",
                 IconName::ShoppingCart,
                 self.words.get("shopping-list"),
@@ -137,29 +189,33 @@ impl Desk {
         });
         let can_edit = self.state.place == Place::Project && self.stored().is_some();
         let edit = can_edit.then(|| {
-            look::icon_button("edit-project", IconName::Pencil, self.words.get("edit"), cx)
+            quiet_button("edit-project", IconName::Pencil, self.words.get("edit"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_settings(window, cx)))
         });
         let shelf = has_shelf.then(|| {
-            look::icon_button("shelf", IconName::Palette, self.words.get("shelf"), cx)
+            quiet_button("shelf", IconName::Palette, self.words.get("shelf"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.open_shelf(window, cx)))
         });
+        let picture = self.name_of_picture().map(|name| note(shortened(&name)));
         let title = row()
             .flex_1()
-            .min_w(px(NAME))
-            .min_h(px(look::CONTROL))
+            .flex_wrap()
+            .gap_x(INSIDE)
+            .min_w(NAME)
+            .min_h(PRESS)
             .when(self.chrome == Chrome::Windows, |title| {
                 title.window_control_area(WindowControlArea::Drag)
             })
-            .child(look::title(name).flex_1().min_w_0());
+            .child(large(name))
+            .children(picture);
         let content = row()
             .flex_1()
             .flex_wrap()
-            .gap_3()
-            .pl(px(self.bar_start(window)))
-            .pr_4()
-            .py_2()
-            .min_h(px(BAR))
+            .gap(GROUP)
+            .pl(self.bar_start(window))
+            .pr(AROUND)
+            .py(GROUP)
+            .min_h(BAR)
             .children(back)
             .child(title)
             .children(list)
@@ -169,12 +225,29 @@ impl Desk {
             .flex_none()
             .flex()
             .items_start()
-            .bg(grey(look::PANEL))
-            .border_b_1()
-            .border_color(grey(look::LINE))
             .child(content)
             .children(self.window_buttons(window));
         self.moves_window(bar, cx)
+    }
+
+    /// Of the shown picture of a project, because there is no text at its preview.
+    fn name_of_picture(&self) -> Option<String> {
+        let open = self.state.open.as_ref()?;
+        match self.state.place {
+            Place::Project if open.is_overview() => Some(self.words.get("overview")),
+            Place::Project => open.picture().map(|p| p.label.clone()),
+            Place::Outline => self.outline_picture().map(|p| p.label.clone()),
+            _ => None,
+        }
+    }
+
+    /// A picture in its small form.
+    fn small_picture(&self, id: &str) -> Picture {
+        match self.pictures.get(&(id.to_owned(), PictureSize::Small)) {
+            Some(Shown::Ready(image)) => Picture::Shown(image.clone()),
+            Some(Shown::Failed(_)) => Picture::Damaged,
+            Some(Shown::Asked) | None => Picture::Waiting,
+        }
     }
 
     /// Messages push the place down instead of covering it.
@@ -182,25 +255,17 @@ impl Desk {
         let notices = self.state.notices.iter().enumerate();
         notices
             .map(|(index, notice)| {
-                let close = look::icon_button(
-                    format!("close-{index}"),
-                    IconName::X,
-                    self.words.get("close"),
-                    cx,
-                );
-                row()
-                    .flex_none()
-                    .gap_3()
-                    .px_4()
-                    .py_2()
-                    .bg(grey(look::RAISED))
-                    .border_b_1()
-                    .border_color(grey(look::FRAME))
-                    .child(told(self.notice(notice)).flex_1())
-                    .child(close.on_click(cx.listener(move |desk, _, _, cx| {
+                let label = self.words.get("close");
+                let close = bare_button(format!("close-{index}"), IconName::X, label, cx).on_click(
+                    cx.listener(move |desk, _, _, cx| {
                         desk.state.close_notice(index);
                         cx.notify();
-                    })))
+                    }),
+                );
+                let Told { text, detail } = self.notice(notice);
+                let detail = detail.map(Into::into);
+                let shown = message(IconName::Info, text, detail, vec![close]);
+                div().flex_none().px(GROUP).pb(GROUP).child(shown)
             })
             .collect()
     }
@@ -252,28 +317,23 @@ impl Desk {
             let is_current = *language == *self.words.language;
             let id = format!("language-{}", language.code);
             let code = language.code.to_uppercase();
-            look::choice_shown_as(id, language.name, code, is_current, cx).on_click(
+            choice_shown_as(id, language.name, code, is_current, cx).on_click(
                 cx.listener(move |desk, _, window, cx| desk.choose_language(language, window, cx)),
             )
         });
         let buttons: Vec<_> = buttons.collect();
-        look::choices(self.words.get("language"), buttons)
-            .flex_none()
-            .border_0()
-            .bg(grey(look::GROUND))
+        choices(self.words.get("language"), buttons).flex_none()
     }
 
-    /// The bar at the bottom of every page.
+    /// The line at the bottom of every page.
     pub(crate) fn bottom_bar(&self, cx: &mut Context<Self>) -> Div {
         row()
             .flex_none()
-            .gap_3()
-            .pl_4()
-            .pr_1()
-            .border_t_1()
-            .border_color(grey(look::LINE))
-            .child(look::dim(self.words.get("screen-colours")))
-            .child(div().flex_1())
+            .gap(INSIDE)
+            .pl(AROUND)
+            .pr(GROUP)
+            .py(TIGHT)
+            .child(small(self.words.get("screen-colours")).flex_1())
             .child(self.languages(cx))
     }
 }

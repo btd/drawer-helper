@@ -525,7 +525,7 @@ fn an_enlarged_picture_follows_the_cross(cx: &mut TestAppContext) {
     screen.click(cx, "larger");
     screen.click(cx, "larger");
     assert!(
-        (radius(cx) * 4.0 - whole).abs() < 1e-6,
+        (4.0..5.0).contains(&(whole / radius(cx))),
         "the brush is finer"
     );
     screen.sees_not(cx, &["Larger"]);

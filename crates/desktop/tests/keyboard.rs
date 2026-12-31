@@ -642,3 +642,19 @@ fn what_the_mouse_can_drop_has_a_button_or_a_key(cx: &mut TestAppContext) {
     use_it(&screen, cx, "refine", "enter");
     reach(&screen, cx, "choose-photo");
 }
+
+#[gpui_kit::test]
+fn the_chosen_preview_and_the_one_with_the_focus_differ(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    reach(&screen, cx, "picture-back");
+    assert!(screen.is_current(cx, "picture-front"));
+    assert!(!screen.is_current(cx, "picture-back"));
+    screen.press(cx, "space");
+    assert!(screen.is_current(cx, "picture-back"));
+    for id in ["grey-picture", "grey-plan", "painted-picture"] {
+        use_it(&screen, cx, id, "enter");
+        assert!(screen.is_current(cx, id));
+    }
+}

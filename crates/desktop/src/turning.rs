@@ -18,8 +18,9 @@ use paint_core::{
 
 use crate::{
     Desk, Shown,
-    drawing::{fitted, size_of},
-    look, on_screen,
+    drawing::{above, fitted, size_of},
+    look::{self, elements::work_picture},
+    on_screen,
     state::{
         LARGER, OpenProblem, OpenedModel, Place, STEP, Stage, TakeBack, TakeProblem, Taking,
         label_of,
@@ -421,10 +422,12 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let place = self.turning.place.clone();
+        let room = self.view.room.clone();
         let is_dragged = self.turning.dragged.is_some();
         let desk = cx.weak_entity();
         let picture = canvas(
             move |space, _, _| {
+                let space = above(space, room.get());
                 place.set(space);
                 space
             },
@@ -482,10 +485,7 @@ impl Desk {
             }
             cx.stop_propagation();
         });
-        look::control(MODEL, label, cx)
-            .flex_1()
-            .min_h_0()
-            .w_full()
+        work_picture(MODEL, label, cx)
             .cursor_grab()
             .child(div().size_full().child(picture.size_full()))
             .on_mouse_down(MouseButton::Left, start)

@@ -1,21 +1,25 @@
 //! The paints the user has, and those that could be added.
 
-use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, Pixels, Window, div, prelude::*};
 use paint_core::catalogue::ResolvedPaint;
 
-use super::{column, row, told};
+use super::{buttons, cards, column, done, group, page, row, told};
 use crate::{
     Desk,
     icons::IconName,
-    look::{self, grey},
+    look::{
+        self,
+        colours::paint_card,
+        elements::{
+            button, button_shown_as, field, heading, normal, note, quiet_button, scrolled_panel,
+            small, toggle,
+        },
+        foundation::*,
+    },
     state::{Found, Said, Side},
     work::PaintId,
 };
 
-/// From this width on, an opened paint is beside the list instead of in its place.
-const WIDE: f32 = 1000.0;
-const SIDE: f32 = 380.0;
-const CARD: f32 = 290.0;
 /// More would not be looked through. Another word finds the paint sooner.
 const MOST: usize = 24;
 
@@ -28,7 +32,7 @@ pub(super) fn capitalised(text: &str) -> String {
 impl Desk {
     pub(crate) fn shelf_page(
         &self,
-        width: f32,
+        width: Pixels,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -45,16 +49,15 @@ impl Desk {
             Some(Side::New(problem)) => Some(self.new_paint(problem.as_ref(), window, cx)),
         };
         let is_wide = width >= WIDE;
-        let page = column().flex_1().min_h_0().children(self.said(cx));
         let list = |cx: &mut Context<Self>| {
             let content = match &self.state.shelf.paints {
                 None => {
-                    let loading = look::dim(self.words.get("loading"));
-                    column().px_6().child(loading).into_any_element()
+                    let loading = note(self.words.get("loading"));
+                    column().px(AROUND).child(loading).into_any_element()
                 }
                 Some(Err(error)) => {
                     let problem = told(self.words.data_error(error));
-                    problem.px_6().into_any_element()
+                    problem.px(AROUND).into_any_element()
                 }
                 Some(Ok(_)) => self.paints_list(cx).into_any_element(),
             };
@@ -64,20 +67,18 @@ impl Desk {
                 .child(self.find_row(window, cx))
                 .child(look::scroller("paints", &self.paint_list, content).flex_1())
         };
+        let place = page().flex_col().children(self.said(cx));
         let Some(side) = side else {
-            return page.child(list(cx)).into_any_element();
+            return place.child(list(cx)).into_any_element();
         };
-        let side = look::scroller("side", &self.side, side).bg(grey(look::PANEL));
+        let side = scrolled_panel("side", &self.side, side);
         if !is_wide {
-            return page.child(side.flex_1()).into_any_element();
+            return place.child(side.flex_1()).into_any_element();
         }
-        let side = side
-            .flex_none()
-            .w(px(SIDE))
-            .border_l_1()
-            .border_color(grey(look::LINE));
-        let both = div().flex_1().min_h_0().flex();
-        page.child(both.child(list(cx)).child(side))
+        let side = side.flex_none().w(SIDE_WIDE).h_full();
+        let both = div().flex_1().min_h_0().flex().gap(GROUP);
+        place
+            .child(both.child(list(cx)).child(side))
             .into_any_element()
     }
 
@@ -110,46 +111,39 @@ impl Desk {
             Said::Removed(..) | Said::ReadingsRemoved(_) | Said::Corrected(_)
         );
         let undo = can_undo.then(|| {
-            look::icon_button("undo", IconName::Undo2, words.get("undo"), cx)
+            quiet_button("undo", IconName::Undo2, words.get("undo"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.undo(cx)))
         });
-        let line = row()
-            .flex_none()
-            .gap_3()
-            .px_6()
-            .pt_3()
-            .min_h(px(look::CONTROL))
-            .child(look::text(text));
-        Some(line.children(undo))
+        Some(done(text, undo.into_iter().collect()))
     }
 
     fn find_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let find = self.words.get("find");
-        let field = look::field("find", find, &self.search, window, cx)
+        let field = field("find", find, IconName::Search, &self.search, window, cx)
             .flex_1()
-            .min_w(px(280.0))
-            .max_w(px(560.0));
+            .min_w(CARD)
+            .max_w(COLUMN);
         let is_open = self.state.open.as_ref().is_some_and(|o| o.loaded.is_some());
         let only = is_open.then(|| {
             let name = self.open_name();
             let label = self.words.with("only-for", [("project", name.into())]);
-            look::toggle("only-for", label, self.state.shelf.only_project, cx).on_click(
-                cx.listener(|desk, _, _, cx| {
+            toggle("only-for", label, self.state.shelf.only_project, cx).on_click(cx.listener(
+                |desk, _, _, cx| {
                     desk.state.shelf.only_project ^= true;
                     cx.notify();
-                }),
-            )
+                },
+            ))
         });
         row()
             .flex_none()
             .flex_wrap()
-            .gap_3()
-            .px_6()
-            .py_3()
+            .gap(GROUP)
+            .px(AROUND)
+            .pb(AROUND)
             .child(field)
             .children(only)
             .child(
-                look::icon_button(
+                button(
                     "mix-colour",
                     IconName::Droplets,
                     self.words.get("mix-colour"),
@@ -158,10 +152,9 @@ impl Desk {
                 .on_click(cx.listener(|desk, _, window, cx| desk.mix_colour(window, cx))),
             )
             .child(
-                look::icon_button("refine", IconName::Image, self.words.get("refine"), cx)
-                    .on_click(
-                        cx.listener(|desk, _, window, cx| desk.start_refining(None, window, cx)),
-                    ),
+                button("refine", IconName::Image, self.words.get("refine"), cx).on_click(
+                    cx.listener(|desk, _, window, cx| desk.start_refining(None, window, cx)),
+                ),
             )
     }
 
@@ -173,23 +166,20 @@ impl Desk {
             not_owned,
         } = found.unwrap_or_default();
         let is_empty = !self.state.has_paints();
-        let list = column().min_h_full().gap_5().px_6().pb_6();
+        let list = column().min_h_full().gap(APART).px(AROUND).pb(AROUND);
         let is_searching = !self.state.shelf.query.trim().is_empty();
         let has_match = !owned.is_empty() || !not_owned.is_empty();
         let nothing = (!has_match && is_searching).then(|| {
-            let clear =
-                look::icon_button("clear-search", IconName::X, words.get("clear-search"), cx)
-                    .on_click(cx.listener(|desk, _, window, cx| desk.clear_search(window, cx)));
-            column()
-                .gap_3()
-                .child(look::title(words.get("no-matches")))
-                .child(row().flex_wrap().gap_3().child(clear))
+            let clear = button("clear-search", IconName::X, words.get("clear-search"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.clear_search(window, cx)));
+            group()
+                .child(heading(words.get("no-matches")))
+                .child(buttons().child(clear))
         });
         let empty = (is_empty && !is_searching).then(|| {
-            column()
-                .gap_2()
-                .child(look::title(words.get("empty-shelf")))
-                .child(look::text(words.get("empty-shelf-how")))
+            group()
+                .child(heading(words.get("empty-shelf")))
+                .child(normal(words.get("empty-shelf-how")))
         });
         let mut groups = Vec::new();
         for (kind, paints) in &owned {
@@ -201,13 +191,13 @@ impl Desk {
             let shown = &not_owned[..total.min(MOST)];
             let more = (total > MOST).then(|| {
                 let args = [("shown", MOST.into()), ("total", total.into())];
-                look::dim(words.with("count-shown", args))
+                note(words.with("count-shown", args))
             });
             let group = self.group(words.get("not-on-shelf"), total, shown, cx);
             groups.push(group.children(more));
         }
         let other = is_searching.then(|| {
-            let button = look::icon_button("add-other", IconName::Plus, words.get("add-other"), cx)
+            let button = button("add-other", IconName::Plus, words.get("add-other"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.describe_new(window, cx)));
             row().child(button)
         });
@@ -224,26 +214,17 @@ impl Desk {
         paints: &[&ResolvedPaint],
         cx: &mut Context<Self>,
     ) -> Div {
-        let cards: Vec<_> = paints.iter().map(|p| self.paint_card(p, cx)).collect();
+        let all: Vec<_> = paints.iter().map(|p| self.shelf_card(p, cx)).collect();
         let title = div()
             .flex()
             .items_baseline()
-            .gap_3()
-            .child(look::title(name))
-            .child(look::dim(count.to_string()));
-        let mut grid = div().flex().flex_wrap().gap_3().children(cards);
-        // The last row keeps the widths of the others.
-        for _ in 0..6 {
-            grid = grid.child(div().flex_1().min_w(px(CARD)).h_0());
-        }
-        column().gap_3().child(title).child(grid)
+            .gap(GROUP)
+            .child(heading(name))
+            .child(small(count.to_string()));
+        column().gap(INSIDE).child(title).child(cards(all))
     }
 
-    fn paint_card(
-        &self,
-        paint: &ResolvedPaint,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    fn shelf_card(&self, paint: &ResolvedPaint, cx: &mut Context<Self>) -> Div {
         let id = PaintId::of(paint);
         let key = format!("{}-{}", paint.vendor, paint.code);
         let is_current = self.state.shelf.side.as_ref().and_then(Side::paint) == Some(&id);
@@ -257,39 +238,32 @@ impl Desk {
             let name = paint.label();
             let id = id.clone();
             let label = self.words.with("add-paint", [("paint", name.into())]);
-            look::control(format!("add-{key}"), label, cx)
-                .flex_none()
-                .flex()
-                .child(look::icon_face(IconName::Plus, self.words.get("add")))
+            let shown = self.words.get("add");
+            button_shown_as(format!("add-{key}"), IconName::Plus, label, shown, cx)
                 .on_click(cx.listener(move |desk, _, window, cx| desk.add(&id, window, cx)))
         });
-        let open = look::control(format!("paint-{key}"), label, cx)
-            .aria_selected(is_current)
-            .flex_1()
-            .flex()
-            .items_center()
-            .gap_3()
-            .p_2()
-            .when(is_current, |d| {
-                d.child(look::current_bar().absolute().left_0())
-            })
-            .child(look::sample(&self.words, paint.lab(), look::SAMPLE_SMALL))
-            .child(look::paint_line(&self.words, paint, None).flex_1())
-            .on_click(cx.listener(move |desk, _, _, cx| {
-                // The page beside the list makes it narrower, which moves the cards.
-                look::follow_focus();
-                desk.open_paint(id.clone(), cx);
-            }));
-        row()
-            .flex_1()
-            .min_w(px(CARD))
-            .rounded(px(8.0))
-            .bg(grey(if is_current {
-                look::RAISED
-            } else {
-                look::PANEL
-            }))
-            .child(open)
-            .children(add.map(|a| div().flex_none().pr_2().child(a)))
+        let open = paint_card(
+            &self.words,
+            format!("paint-{key}"),
+            label,
+            paint,
+            is_current,
+            cx,
+        )
+        .on_click(cx.listener(move |desk, _, _, cx| {
+            // The page beside the list makes it narrower, which moves the cards.
+            look::follow_focus();
+            desk.open_paint(id.clone(), cx);
+        }));
+        // On the colour, where the texts of the card do not need the room.
+        let add = add.map(|add| {
+            div()
+                .absolute()
+                .top(APART)
+                .right(APART)
+                .occlude()
+                .child(add)
+        });
+        div().relative().flex().child(open.flex_1()).children(add)
     }
 }

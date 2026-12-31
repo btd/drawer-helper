@@ -1,6 +1,6 @@
 //! Every colour, text style, distance, size and corner of the app, named by what it is for.
 
-use gpui_kit::{Fill, FontWeight, Hsla, Pixels, Rgba, Styled, px, rgb};
+use gpui_kit::{Background, Fill, FontWeight, Hsla, Pixels, Rgba, Styled, px, rgb};
 
 /// `0xRRGGBB`
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -39,6 +39,12 @@ impl From<Colour> for Hsla {
     }
 }
 
+impl From<Colour> for Background {
+    fn from(colour: Colour) -> Self {
+        Rgba::from(colour).into()
+    }
+}
+
 impl From<Colour> for Fill {
     fn from(colour: Colour) -> Self {
         Rgba::from(colour).into()
@@ -49,11 +55,11 @@ impl From<Colour> for Fill {
 pub const GROUND: Colour = Colour(0x10_10_10);
 /// Areas with content, and cards.
 pub const PANEL: Colour = Colour(0x1c_1c_1c);
-/// Normal buttons, and marks.
+/// Normal buttons, and cards inside a panel.
 pub const CONTROL: Colour = Colour(0x30_30_30);
 /// What can be pressed, under the pointer.
 pub const HOVER: Colour = Colour(0x3a_3a_3a);
-/// The chosen row or value.
+/// The chosen row or value, and marks.
 pub const SELECTED: Colour = Colour(0x45_45_45);
 /// Where text is typed, and the track that holds choices.
 pub const FIELD: Colour = Colour(0x0a_0a_0a);
@@ -179,6 +185,12 @@ pub const DOT: Pixels = px(20.0);
 /// Height of the picture of a project.
 pub const CARD_PICTURE: Pixels = px(200.0);
 pub const PREVIEW: Pixels = px(64.0);
+/// Side of a small picture beside a text.
+pub const THUMBNAIL: Pixels = px(120.0);
+/// Height of a picture that is above or below something.
+pub const PICTURE_LOW: Pixels = px(420.0);
+/// Plus and minus, which are pressed often, also with paint on the hands.
+pub const SIGN: Pixels = px(44.0);
 pub const SIDE_NARROW: Pixels = px(220.0);
 pub const SIDE_WIDE: Pixels = px(400.0);
 /// Widest column of text or fields.

@@ -14,7 +14,7 @@ use std::{
 
 use core::{SHELF, knight::Knight};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, ExternalPaths, FileDropEvent,
+    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, ExternalPaths, FileDropEvent,
     InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
     TestAppContext, VisualTestContext, Window,
     component::Root,
@@ -101,6 +101,14 @@ pub fn mark(knight: &Knight, stored: &Stored, area: &str) -> Stored {
     change(knight, stored, |p| {
         p.mark(&at, true, &shelf).unwrap();
     })
+}
+
+/// Where a project keeps one of its pictures.
+pub fn picture_file(knight: &Knight, stored: &Stored, at: usize) -> PathBuf {
+    let folder = knight.projects().join(stored.folder());
+    let name = &stored.project.pictures[at].file;
+    let places = [folder.join("pictures").join(name), folder.join(name)];
+    places.into_iter().find(|p| p.exists()).unwrap()
 }
 
 /// Areas without a picture, in one project.
@@ -268,6 +276,14 @@ impl Screen {
         self.wait_until(cx, text, |screen, cx| screen.shows(cx, text));
     }
 
+    /// Waits until this many pictures are ready.
+    pub fn wait_for_pictures(&self, cx: &mut TestAppContext, count: usize) {
+        self.wait_until(cx, "the pictures", |s, cx| {
+            s.desk
+                .read_with(cx, |desk, _| desk.ready_pictures() >= count)
+        });
+    }
+
     pub fn elements(&self, cx: &mut TestAppContext) -> Vec<ElementSnapshot> {
         self.update(cx, |window, _| window.elements())
     }
@@ -312,12 +328,23 @@ impl Screen {
         self.refresh(cx);
     }
 
+    /// Where a square picture is drawn, which is above its bar if it has one.
+    pub fn square_in(&self, cx: &mut TestAppContext, id: &str) -> Bounds<Pixels> {
+        let mut space = self.find(cx, id).bounds();
+        if !id.starts_with("overview-") {
+            let room = |desk: &Desk, _: &App| desk.view.room.get();
+            space.size.height -= self.desk.read_with(cx, room);
+        }
+        let side = space.size.width.min(space.size.height);
+        Bounds::centered_at(space.center(), size(side, side))
+    }
+
     /// Clicks a place of a square picture, as fractions of its sides.
     pub fn click_in(&self, cx: &mut TestAppContext, id: &str, x: f64, y: f64) {
-        let space = self.find(cx, id).bounds().size;
-        let side = space.width.min(space.height);
-        let at = |place: f64, whole| (whole - side) / 2.0 + side * place as f32;
-        let offset = point(at(x, space.width), at(y, space.height));
+        let start = self.find(cx, id).bounds().origin;
+        let square = self.square_in(cx, id);
+        let side = square.size.width;
+        let offset = square.origin - start + point(side * x as f32, side * y as f32);
         let id = id.to_owned();
         self.update(cx, |window, cx| window.click_at(id, offset, cx));
         self.refresh(cx);
@@ -375,9 +402,8 @@ impl Screen {
 
     /// Makes a stroke with the brush in a square picture, between places as fractions.
     pub fn brush(&self, cx: &mut TestAppContext, from: [f64; 2], to: [f64; 2]) {
-        let bounds = self.find(cx, "canvas").bounds();
-        let side = bounds.size.width.min(bounds.size.height);
-        let start = bounds.center() - point(side / 2.0, side / 2.0);
+        let square = self.square_in(cx, "canvas");
+        let (start, side) = (square.origin, square.size.width);
         let at = |[x, y]: [f64; 2]| start + point(side * x as f32, side * y as f32);
         self.update(cx, |window, cx| window.drag(at(from), at(to), cx));
         self.refresh(cx);

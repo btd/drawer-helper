@@ -8,34 +8,33 @@ use gpui_kit::{
     size,
 };
 use paint_core::{
-    advice::Wanted,
+    advice::{Recipe, Wanted},
     plan::{AreaPlan, PlanStep, Size, Step},
     project::{ProjectArea, ProjectPicture, ShelfChange},
     render::overview_columns,
 };
 
-use super::{column, row, told, warning};
+use super::{buttons, column, done, group, in_the_middle, page, row, told, warning};
 use crate::{
-    Desk, Shown,
+    ADD_PICTURE, Desk, Shown,
     correcting::NOTE_BUTTON,
-    drawing::{fitted, paint_outline},
+    drawing::{above, fitted, paint_outline},
     icons::IconName,
-    look::{self, grey},
+    look::{
+        self,
+        colours::{self, Picture, colour, colour_button, preview, preview_row, tones},
+        elements::{
+            Pressable, bar, bare_button, button, choice, choices, heading, large, line,
+            main_button, mark, named_choices, normal, note, picture_panel, quiet_button,
+            scrolled_panel, small, tall_field,
+        },
+        foundation::*,
+    },
     outlining::Files,
     state::{Open, Shade, Text, paints_of, waits_for_paint},
     words::Told,
     work::{Loaded, PictureSize},
 };
-
-const WIDE: f32 = 1100.0;
-pub(super) const NARROW: f32 = 700.0;
-const AREAS: f32 = 220.0;
-const RECIPES: f32 = 420.0;
-/// Height of the picture when it is above or below something.
-const PICTURE: f32 = 420.0;
-/// Least height of a row of pictures in the overview.
-const OVERVIEW_ROW: f32 = 200.0;
-const BAND_WIDTH: f32 = 170.0;
 
 fn area_id(index: usize) -> SharedString {
     format!("area-{index}").into()
@@ -49,18 +48,10 @@ fn more_id(step: Step) -> &'static str {
     }
 }
 
-fn in_the_middle(content: impl IntoElement) -> Div {
-    row_in_the_middle().flex_1().min_h_0().child(content)
-}
-
-fn row_in_the_middle() -> Div {
-    div().flex().w_full().items_center().justify_center()
-}
-
 impl Desk {
     pub(crate) fn project_page(
         &self,
-        width: f32,
+        width: Pixels,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -69,39 +60,32 @@ impl Desk {
         };
         if let Some(error) = &open.error {
             let problem = told(self.words.data_error(error));
-            return problem.flex_1().p_6().into_any_element();
+            return page().child(problem.p(AROUND)).into_any_element();
         }
         let Some(loaded) = &open.loaded else {
-            let loading = look::dim(self.words.get("loading"));
-            return div().flex_1().p_6().child(loading).into_any_element();
+            let loading = note(self.words.get("loading"));
+            return page().child(loading.p(AROUND)).into_any_element();
         };
-        let areas = self.areas(open, width < NARROW, cx);
+        let areas = self.areas(open, width < MIDDLE, cx);
         let recipes = self.recipes(open, loaded, window, cx);
-        let page = div().flex_1().min_h_0().flex();
         if width >= WIDE {
-            let recipes = look::scroller("recipes", &self.recipes, recipes)
+            let recipes = scrolled_panel("recipes", &self.recipes, recipes)
                 .flex_none()
-                .w(px(RECIPES))
-                .h_full()
-                .bg(grey(look::PANEL))
-                .border_l_1()
-                .border_color(grey(look::LINE));
+                .w(SIDE_WIDE)
+                .h_full();
             let picture = self.picture_part(open, true, cx).flex_1().h_full();
-            return page
+            return page()
                 .child(areas)
                 .child(picture)
                 .child(recipes)
                 .into_any_element();
         }
         let picture = self.picture_part(open, false, cx).flex_none();
-        let picture = if open.is_overview() {
-            picture
-        } else {
-            picture.h(px(PICTURE))
-        };
-        let both = column().child(recipes.flex_none()).child(picture);
+        let recipes = look::elements::panel().flex_none().child(recipes);
+        let both = column().gap(GROUP).child(recipes).child(picture);
         let below = look::scroller("recipes", &self.recipes, both).flex_1();
-        page.when(width < NARROW, |d| d.flex_col())
+        page()
+            .when(width < MIDDLE, |d| d.flex_col())
             .child(areas)
             .child(below)
             .into_any_element()
@@ -115,30 +99,10 @@ impl Desk {
     ) -> impl IntoElement + use<> {
         let chosen = open.chosen();
         let areas = open.areas().iter().enumerate();
-        let buttons = areas.map(|(index, area)| {
-            let is_current = index == chosen;
-            let colour = self.plan_of(area.name()).and_then(AreaPlan::base_colour);
-            look::control(area_id(index), area.name().to_owned(), cx)
-                .aria_selected(is_current)
-                .when(is_current, |d| d.bg(grey(look::RAISED)))
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .map(|d| {
-                    let bar = div().flex_none().w(px(4.0));
-                    let bar = if is_current { look::current_bar() } else { bar };
-                    d.child(bar)
-                })
-                .child(look::spot(colour))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(look::TITLE_TEXT))
-                        .line_height(px(look::TITLE_TEXT + 6.0))
-                        .child(area.name().to_owned()),
-                )
+        let rows = areas.map(|(index, area)| {
+            let own = self.plan_of(area.name()).and_then(AreaPlan::base_colour);
+            let name = area.name().to_owned();
+            colours::row(&self.words, area_id(index), own, name, index == chosen, cx)
                 .on_mouse_down(MouseButton::Right, {
                     let area = area.name().to_owned();
                     cx.listener(move |desk, event, window, cx| {
@@ -149,34 +113,29 @@ impl Desk {
                     desk.choose_area(index, window, cx);
                 }))
         });
-        let buttons: Vec<_> = buttons.collect();
-        let add = look::main_button("add-area", IconName::Plus, self.words.get("add-area"), cx)
+        let rows: Vec<_> = rows.collect();
+        let add = main_button("add-area", IconName::Plus, self.words.get("add-area"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.outline(None, window, cx)));
-        let how = look::dim(self.words.get("add-area-how"));
-        let list = div()
-            .flex()
-            .gap_1()
-            .p_2()
-            .child(row().child(add))
-            .child(div().w_full().px_1().pb_2().child(how))
-            .children(buttons);
-        let list = if is_narrow {
-            list.flex_wrap()
+        let how = rows
+            .is_empty()
+            .then(|| note(self.words.get("add-area-how")));
+        let rows = if is_narrow {
+            div().flex().flex_wrap().gap(GROUP).children(rows)
         } else {
-            list.flex_col()
+            column().gap(GROUP).children(rows)
         };
-        look::scroller("areas-inside", &self.area_list, list)
+        let list = column().child(row().child(add)).children(how).child(rows);
+        scrolled_panel("areas-inside", &self.area_list, list)
             .id("areas")
             .role(Role::List)
             .aria_label(self.words.get("areas"))
             .test_support()
             .flex_none()
-            .border_color(grey(look::LINE))
             .map(|d| {
                 if is_narrow {
-                    d.max_h(px(170.0)).border_b_1()
+                    d.max_h(CARD_PICTURE)
                 } else {
-                    d.w(px(AREAS)).h_full().border_r_1()
+                    d.w(SIDE_NARROW).h_full()
                 }
             })
             .on_key_down(cx.listener(|desk, event: &KeyDownEvent, window, cx| {
@@ -199,74 +158,89 @@ impl Desk {
     fn picture_part(&self, open: &Open, is_wide: bool, cx: &mut Context<Self>) -> Div {
         let is_overview = open.is_overview();
         let shown = open.picture().filter(|_| !is_overview);
-        let label = shown.map(|p| p.label.as_str());
-        let buttons = open.pictures().iter().map(|picture| {
-            let is_current = Some(picture.label.as_str()) == label;
-            let own = picture.label.clone();
-            look::choice(
-                format!("picture-{}", picture.label),
-                own.clone(),
-                is_current,
-                cx,
-            )
-            .on_click(cx.listener(move |desk, _, window, cx| {
-                desk.pick_picture(&own, window, cx);
-            }))
-        });
-        let all = (!open.areas().is_empty()).then(|| {
-            look::choice("overview", self.words.get("overview"), is_overview, cx)
-                .on_click(cx.listener(|desk, _, window, cx| desk.pick_overview(window, cx)))
-                .into_any_element()
-        });
-        let buttons = buttons.map(IntoElement::into_any_element);
-        let buttons: Vec<_> = all.into_iter().chain(buttons).collect();
         let picture = if is_overview {
             self.overview(open, is_wide, cx)
         } else if let Some(shown) = shown {
             let outlined = open.area().filter(|_| open.is_outlined());
             self.shown_picture("picture".into(), shown, outlined, cx)
         } else {
-            in_the_middle(look::dim(self.words.get("no-picture")))
+            in_the_middle(note(self.words.get("no-picture")))
         };
-        let add = look::icon_button(
-            "add-picture",
-            IconName::Plus,
+        let views = choices(self.words.get("shade"), self.shades(cx));
+        let picture = picture_panel()
+            .map(|d| match (is_wide, is_overview) {
+                (true, _) => d.flex_1(),
+                (false, true) => d,
+                (false, false) => d.h(PICTURE_LOW),
+            })
+            .child(picture)
+            .child(self.view.room.under(bar(Some(views), vec![])));
+        let all = (!open.areas().is_empty()).then(|| {
+            let picture = Picture::Icon(IconName::Layers);
+            preview(
+                "overview",
+                self.words.get("overview"),
+                picture,
+                is_overview,
+                cx,
+            )
+            .on_click(cx.listener(|desk, _, window, cx| desk.pick_overview(window, cx)))
+        });
+        let shown = shown.map(|p| p.id.as_str());
+        let own = open.pictures().iter().map(|picture| {
+            let label = picture.label.clone();
+            self.preview_of(picture, shown, cx)
+                .on_click(cx.listener(move |desk, _, window, cx| {
+                    desk.pick_picture(&label, window, cx);
+                }))
+        });
+        let previews: Vec<_> = all.into_iter().chain(own).collect();
+        column()
+            .gap(GROUP)
+            .child(picture)
+            .children(self.alike())
+            .children(self.picture_told())
+            .child(self.previews(previews, cx))
+    }
+
+    pub(super) fn preview_of(
+        &self,
+        picture: &ProjectPicture,
+        shown: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Pressable {
+        let id = format!("picture-{}", picture.label);
+        let is_current = shown == Some(picture.id.as_str());
+        let small = self.small_picture(&picture.id);
+        preview(id, picture.label.clone(), small, is_current, cx)
+    }
+
+    /// These previews and the one that adds a picture.
+    pub(super) fn previews(&self, mut previews: Vec<Pressable>, cx: &mut Context<Self>) -> Div {
+        let picture = Picture::Icon(IconName::Plus);
+        let add = preview(
+            ADD_PICTURE,
             self.words.get("add-picture"),
+            picture,
+            false,
             cx,
         )
         .on_click(cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)));
-        let buttons = row()
-            .flex_none()
-            .w_full()
-            .flex_wrap()
-            .justify_center()
-            .gap_2()
-            .children((!buttons.is_empty()).then(|| {
-                look::named_choices(self.words.get("picture-choice"), buttons).justify_center()
-            }))
-            .child(add);
-        column()
-            .items_center()
-            .gap_3()
-            .p_4()
-            .child(picture)
-            .child(buttons)
-            .children(self.picture_told())
-            .child(self.shades(cx))
+        previews.push(add);
+        preview_row(&self.previews, self.words.get("picture-choice"), previews)
     }
 
     /// Why no picture was added, or that one is being read.
     pub(super) fn picture_told(&self) -> Option<Div> {
         if !self.previewing.is_empty() {
-            return Some(column().child(look::dim(self.words.get("loading"))));
+            return Some(column().child(note(self.words.get("loading"))));
         }
         let problem = self.state.keeping.file_problem.as_ref()?;
-        Some(warning(told(self.file_told(problem))))
+        Some(warning(self.file_told(problem), vec![]))
     }
 
     /// Painted or not, in colour or in black and white.
-    pub(super) fn shades(&self, cx: &mut Context<Self>) -> Div {
-        let words = &self.words;
+    fn shades(&self, cx: &mut Context<Self>) -> Vec<Pressable> {
         let open = self.state.open.as_ref();
         let has_areas = open.is_some_and(|o| !o.areas().is_empty());
         let shades = [
@@ -277,26 +251,32 @@ impl Desk {
         ];
         let shades = shades.into_iter();
         let shades = shades.filter(|(_, s)| has_areas || *s != Shade::Planned);
-        let buttons = shades.map(|(key, shade)| {
-            look::choice(key, words.get(key), self.state.shade == shade, cx)
+        let shades = shades.map(|(key, shade)| {
+            choice(key, self.words.get(key), self.state.shade == shade, cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.choose_shade(shade, cx)))
         });
-        let buttons: Vec<_> = buttons.collect();
-        let is_planned = self.state.shade == Shade::Planned;
-        let loaded = open.and_then(|o| o.loaded.as_ref()).filter(|_| is_planned);
-        let alike = loaded.into_iter().flat_map(|l| &l.view.plan.alike);
-        let alike = alike.map(|names| {
-            let names: Vec<_> = names.iter().map(String::clone).collect();
-            look::text(words.with("areas-alike", [("areas", words.list(&names).into())]))
-                .max_w_full()
-        });
-        column()
-            .flex_none()
-            .w_full()
-            .items_center()
-            .gap_2()
-            .child(look::named_choices(words.get("shade"), buttons).justify_center())
-            .children(alike)
+        shades.collect()
+    }
+
+    /// The views, where there is no room for them on the picture.
+    pub(super) fn named_shades(&self, cx: &mut Context<Self>) -> Div {
+        let shades = named_choices(self.words.get("shade"), self.shades(cx));
+        group().child(shades).children(self.alike())
+    }
+
+    /// Which areas cannot be told apart in the plan in black and white.
+    fn alike(&self) -> Option<Div> {
+        let words = &self.words;
+        let open = self.state.open.as_ref()?;
+        let loaded = open.loaded.as_ref()?;
+        let alike = &loaded.view.plan.alike;
+        (self.state.shade == Shade::Planned && !alike.is_empty()).then(|| {
+            column().gap(TIGHT).children(alike.iter().map(|names| {
+                let names: Vec<_> = names.iter().map(String::clone).collect();
+                let args = [("areas", words.list(&names).into())];
+                normal(words.with("areas-alike", args))
+            }))
+        })
     }
 
     /// The colours of all areas together: the pictures they are in, and shadow, base and highlight of
@@ -305,35 +285,39 @@ impl Desk {
         let pictures = open.overview_pictures();
         let columns = overview_columns(pictures.len());
         let columns = if is_wide { columns } else { columns.min(2) };
-        let rows = pictures.chunks(columns).map(|row| {
+        let rows = pictures.chunks(columns).map(|line| {
             let cells = (0..columns).map(|n| {
-                let cell = div().flex().flex_col().flex_1().min_w_0().gap_1();
-                cell.children(row.get(n).map(|picture| {
+                let cell = div().flex().flex_col().flex_1().min_w_0().gap(TIGHT);
+                cell.children(line.get(n).map(|picture| {
                     let id = format!("overview-{}", picture.label);
                     self.shown_picture(id.into(), picture, None, cx)
                 }))
-                .children(row.get(n).map(|picture| {
-                    let name = look::dim(picture.label.clone());
-                    row_in_the_middle().child(name)
+                .children(line.get(n).map(|picture| {
+                    let name = small(picture.label.clone());
+                    row().w_full().justify_center().child(name)
                 }))
             });
             let cells: Vec<_> = cells.collect();
             div()
                 .flex()
                 .flex_1()
-                .min_h(px(OVERVIEW_ROW))
-                .gap_3()
+                .min_h(CARD_PICTURE)
+                .gap(INSIDE)
                 .children(cells)
         });
         let rows: Vec<_> = rows.collect();
         let bands = self.bands(open, cx);
-        let all = column().min_h_full().gap_3().children(rows).child(bands);
+        let all = column()
+            .min_h_full()
+            .gap(AROUND)
+            .p(AROUND)
+            .children(rows)
+            .child(bands)
+            .child(div().flex_none().h(self.view.room.get()));
         if is_wide {
-            look::scroller("overview-inside", &self.overview, all)
-                .flex_1()
-                .w_full()
+            look::scroller("overview-inside", &self.overview, all).flex_1()
         } else {
-            div().w_full().child(all)
+            all
         }
     }
 
@@ -342,26 +326,15 @@ impl Desk {
         let chosen = open.chosen();
         let is_grey = matches!(self.state.shade, Shade::Grey | Shade::Planned);
         let areas = open.areas().iter().enumerate().map(|(index, area)| {
-            let tones = self.plan_of(area.name()).and_then(AreaPlan::tones);
-            let tones = tones.map(|t| if is_grey { t.grey() } else { t });
-            let is_current = index == chosen;
-            look::control(format!("band-{index}"), area.name().to_owned(), cx)
-                .aria_selected(is_current)
-                .when(is_current, |d| d.bg(grey(look::RAISED)))
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .w(px(BAND_WIDTH))
-                .child(look::band(&self.words, tones.as_ref()))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .children(is_current.then(look::current_bar))
-                        .child(div().min_w_0().child(area.name().to_owned())),
-                )
+            let own = self.plan_of(area.name()).and_then(AreaPlan::tones);
+            let own = own.map(|t| if is_grey { t.grey() } else { t });
+            let content = column()
+                .gap(GROUP)
+                .child(tones(own.as_ref(), COLOUR_SMALL, Surface::Control))
+                .child(div().child(area.name().to_owned()));
+            let label = area.name().to_owned();
+            colours::card(format!("band-{index}"), label, index == chosen, content, cx)
+                .w(NAME)
                 .on_click(cx.listener(move |desk, _, window, cx| {
                     desk.choose_area(index, window, cx);
                 }))
@@ -378,7 +351,7 @@ impl Desk {
             .flex_none()
             .flex_wrap()
             .justify_center()
-            .gap_2()
+            .gap(AROUND)
             .children(areas)
     }
 
@@ -397,9 +370,9 @@ impl Desk {
             Some(Shown::Failed(problem)) => {
                 let Told { text, detail } = self.words.picture_problem(problem);
                 let text = format!("{} {text}", self.words.get("picture-failed"));
-                in_the_middle(told(Told { text, detail }).p_4())
+                in_the_middle(told(Told { text, detail }).p(AROUND))
             }
-            _ => in_the_middle(look::dim(self.words.get("loading"))),
+            _ => in_the_middle(note(self.words.get("loading"))),
         }
     }
 
@@ -428,8 +401,14 @@ impl Desk {
         let own = size(px(own.width.0 as f32), px(own.height.0 as f32));
         let place = Rc::new(Cell::new(Bounds::default()));
         let drawn = place.clone();
+        let room = self.view.room.clone();
         let drawing = canvas(
             move |space, _, _| {
+                let space = if is_named {
+                    space
+                } else {
+                    above(space, room.get())
+                };
                 let mut bounds = fitted(space, own);
                 if is_named {
                     bounds.origin.y = space.bottom() - bounds.size.height;
@@ -438,7 +417,7 @@ impl Desk {
                 bounds
             },
             move |_, bounds, window, _| {
-                let corners = Corners::all(px(6.0));
+                let corners = Corners::all(CORNER);
                 // Fails only for a frame that does not exist.
                 let _ = window.paint_image(bounds, bounds, corners, image, 0, false);
                 for outline in &outlines {
@@ -478,33 +457,34 @@ impl Desk {
     ) -> Div {
         let plan = &loaded.view.plan;
         let about = |note: &str| self.words.with("project-note", [("note", note.into())]);
-        let project_note = loaded.view.note.as_deref().map(about).map(look::dim);
+        let project_note = loaded.view.note.as_deref().map(about).map(note);
         let list = column()
-            .gap_4()
-            .p_4()
+            .gap(AROUND)
             .children(self.last_change(open, cx))
             .children(self.offers(open, cx));
         let Some(area) = plan.areas.get(open.chosen()) else {
             return list.children(project_note);
         };
         let several = open.area().is_some_and(|a| a.several_colours);
-        let several = several.then(|| warning(look::text(self.words.get("several-colours"))));
-        let missing = self.missing_steps(open, area).map(look::dim);
+        let several = several.then(|| warning(self.words.get("several-colours"), vec![]));
+        let missing = self.missing_steps(open, area).map(note);
         let is_only = area.steps.len() == 1;
         let steps = area.steps.iter().enumerate().map(|(index, step)| {
-            self.step(loaded, area, step, is_only, cx)
-                .when(index > 0, |d| d.border_t_1().border_color(grey(look::LINE)))
+            column()
+                .gap(AROUND)
+                .when(index > 0, |d| d.child(line()))
+                .child(self.step(loaded, area, step, is_only, cx))
         });
         let steps: Vec<_> = steps.collect();
         let name = area.name.clone();
-        let edit = look::icon_button(
+        let edit = bare_button(
             "edit-area",
             IconName::Pencil,
             self.words.get("edit-area"),
             cx,
         )
         .on_click(cx.listener(move |desk, _, window, cx| desk.outline(Some(&name), window, cx)));
-        let title = row().gap_3().child(look::big(area.name.clone()).flex_1());
+        let title = row().gap(GROUP).child(large(area.name.clone()).flex_1());
         list.child(title.child(edit))
             .children(self.area_note(area, window, cx))
             .children(self.no_paints(cx))
@@ -522,21 +502,19 @@ impl Desk {
         let Some(draft) = self.state.draft(&text) else {
             let note = words.with("note", [("note", area.note.as_deref()?.into())]);
             let change = self.note_button("change-note", area, cx);
-            return Some(row().gap_3().child(look::text(note).flex_1()).child(change));
+            return Some(group().child(normal(note)).child(row().child(change)));
         };
         let label = words.get("note-title");
-        let field = look::text_field("area-note", label.clone(), &self.area_note, window, cx);
-        let save = look::icon_button("save-area-note", IconName::Save, words.get("save"), cx)
+        let field = tall_field("area-note", label.clone(), &self.area_note, window, cx);
+        let save = button("save-area-note", IconName::Save, words.get("save"), cx)
             .on_click(cx.listener(move |desk, _, window, cx| desk.save_text(&text, window, cx)));
-        let cancel = look::button("cancel-note", words.get("cancel"), cx)
+        let cancel = button("cancel-note", IconName::X, words.get("cancel"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.cancel_note(window, cx)));
         Some(
-            column()
-                .gap_1()
-                .child(look::text(label))
-                .child(field)
+            group()
+                .child(super::named(label, field))
                 .children(self.draft_problem(draft))
-                .child(row().gap_2().child(save).child(cancel)),
+                .child(buttons().child(save).child(cancel)),
         )
     }
 
@@ -547,7 +525,7 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let name = area.name.clone();
-        look::icon_button(NOTE_BUTTON, IconName::Pencil, self.words.get(key), cx)
+        button(NOTE_BUTTON, IconName::Pencil, self.words.get(key), cx)
             .on_click(cx.listener(move |desk, _, window, cx| desk.write_note(&name, window, cx)))
     }
 
@@ -555,7 +533,7 @@ impl Desk {
         let is_open = self.state.draft(&Text::AreaNote(area.name.clone()));
         let has_note = is_open.is_some() || area.note.is_some();
         let note = (!has_note).then(|| self.note_button("add-note", area, cx));
-        note.map(|note| row().pt_3().child(note))
+        note.map(|note| row().child(note))
     }
 
     /// Which steps the area does not have, and why. Nothing if the user chose its steps.
@@ -587,15 +565,10 @@ impl Desk {
             self.words.changes(&last.did)
         };
         let undo = open.to_undo().map(|_| {
-            look::icon_button("undo", IconName::Undo2, self.words.get("undo"), cx)
+            quiet_button("undo", IconName::Undo2, self.words.get("undo"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.undo_change(window, cx)))
         });
-        Some(
-            row()
-                .gap_3()
-                .child(look::text(text).flex_1())
-                .children(undo),
-        )
+        Some(done(text, undo.into_iter().collect()))
     }
 
     fn step(
@@ -607,12 +580,11 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> Div {
         let words = &self.words;
-        let optional = step.optional.then(|| look::mark(words.get("optional")));
+        let optional = step.optional.then(|| mark(words.get("optional")));
         let title = row()
-            .gap_3()
-            .pb_2()
+            .gap(GROUP)
             .when(!is_only, |d| {
-                d.child(look::big(words.step(step.step)).flex_1())
+                d.child(heading(words.step(step.step)).flex_1())
             })
             .children(optional);
 
@@ -624,14 +596,12 @@ impl Desk {
             ShelfChange::PaintBought(paint) => paints_of(step).any(|p| p.label() == paint.label()),
             _ => false,
         };
-        let changes =
-            own.map(|(_, change)| look::text(words.shelf_change(change, is_used(change))));
+        let changes = own.map(|(_, change)| normal(words.shelf_change(change, is_used(change))));
         let alternatives = step.result.alternatives.len();
-        let alternatives = look::dim(words.count("alternatives", alternatives));
+        let alternatives = small(words.count("alternatives", alternatives));
 
         column()
-            .gap_3()
-            .pt_3()
+            .gap(INSIDE)
             .child(title)
             .child(self.how(&area.name, step, is_only, cx))
             .children(changes)
@@ -649,55 +619,51 @@ impl Desk {
         } else {
             format!("{}. {label}", words.step(own))
         };
-        let more = |colour| {
-            look::control(more_id(own), label, cx)
-                .flex_none()
-                .self_start()
-                .child(look::sample(words, colour, look::SAMPLE_BIG))
+        let more = |colours: AnyElement| {
+            colour_button(more_id(own), label, false, colours, cx)
+                .w(COLOUR_LARGE + (RING + RING_GAP + RING) * 2.0)
                 .on_click(cx.listener(move |desk, _, window, cx| {
                     desk.open_step(&name, own, window, cx);
                 }))
         };
-        let beside = |sample, paints: Div| {
-            let both = div().flex().items_start().gap_3();
-            both.child(sample).child(paints.flex_1())
+        let one = |shown| colour(words, shown, COLOUR_LARGE, Surface::Panel).into_any_element();
+        let beside = |colours, paints: Div| {
+            let both = div().flex().items_start().gap(AROUND);
+            both.child(more(colours)).child(paints.flex_1())
         };
         if let Wanted::Paint(paint) = &result.target.wanted {
-            let line = look::paint_line(words, paint, None);
-            let as_it_is = look::dim(words.get("use-as-it-is"));
-            let about = column().gap_3().child(line).child(as_it_is);
-            return beside(more(step.planned_colour), about);
+            let about = group()
+                .child(colours::paint(words, paint, None))
+                .child(note(words.get("use-as-it-is")));
+            return beside(one(step.planned_colour), about);
         }
         let helpful = result.suggested.as_ref().filter(|_| waits_for_paint(step));
         if let (Some(suggested), None) = (helpful, &result.recommended) {
-            let line = look::paint_line(words, &suggested.paint, None);
-            let to_buy = look::text(words.get("to-buy"));
-            let about = column().gap_3().child(to_buy).child(line);
-            return beside(more(suggested.paint.lab()), about);
+            let about = group()
+                .child(normal(words.get("to-buy")))
+                .child(colours::paint(words, &suggested.paint, None));
+            return beside(one(suggested.paint.lab()), about);
         }
         let Some(recipe) = &result.recommended else {
-            let none = column().child(look::text(words.get("no-recipe")));
-            return beside(more(step.planned_colour), none);
+            let none = column().child(normal(words.get("no-recipe")));
+            return beside(one(step.planned_colour), none);
         };
-        let Some((wanted, reason)) = self.not_reached(step, recipe) else {
-            return beside(more(step.planned_colour), look::paints(words, recipe));
-        };
-        let titled = |sample: AnyElement, key| {
-            let title = look::dim(words.get(key));
-            column().gap_1().child(sample).child(title)
-        };
-        let wanted = look::sample(words, Some(wanted), look::SAMPLE_BIG);
-        let wanted = div().p(px(3.0)).child(wanted).into_any_element();
-        let mix = more(Some(recipe.predicted)).into_any_element();
-        let both = div().flex().flex_wrap().gap_3();
-        column()
-            .gap_3()
-            .child(
-                both.child(titled(mix, "predicted"))
-                    .child(titled(wanted, "wanted")),
-            )
-            .child(look::text(reason))
-            .child(look::paints(words, recipe))
+        let not_reached = self.not_reached(step, recipe);
+        let (wanted, reason) = not_reached.unzip();
+        let wanted = wanted.or(step.planned_colour);
+        let shown = self.compared(recipe.predicted, wanted, Surface::Panel);
+        let shown = shown.into_any_element();
+        let mixed = beside(shown, self.mixed(recipe));
+        group()
+            .child(mixed)
+            .children(reason.map(normal))
             .children(self.helpful(step))
+    }
+
+    /// What a mix is made of.
+    pub(super) fn mixed(&self, recipe: &Recipe) -> Div {
+        let lines = recipe.ingredients.iter();
+        let lines = lines.map(|i| colours::paint(&self.words, &i.paint, Some(i.drops)));
+        column().gap(AROUND).children(lines)
     }
 }

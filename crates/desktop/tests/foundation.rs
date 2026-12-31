@@ -171,30 +171,6 @@ fn only_a_colour_that_would_disappear_has_an_edge() {
     assert!(needs_edge(Colour(0x48_48_48), Surface::Selected));
 }
 
-/// Pages that still have values of their own.
-const NOT_DONE: [&str; 20] = [
-    "dropping.rs",
-    "lib.rs",
-    "drawing.rs",
-    "turning.rs",
-    "views/choose.rs",
-    "views/colour.rs",
-    "views/create.rs",
-    "views/mixing.rs",
-    "views/mod.rs",
-    "views/model.rs",
-    "views/offers.rs",
-    "views/outline.rs",
-    "views/paint.rs",
-    "views/project.rs",
-    "views/projects.rs",
-    "views/refine.rs",
-    "views/settings.rs",
-    "views/shelf.rs",
-    "views/shopping.rs",
-    "views/step.rs",
-];
-
 /// Files with numbers and colours that do not come from the foundation: marks on pictures, and the
 /// window buttons of Windows.
 const OWN_NUMBERS: [&str; 3] = ["drawing.rs", "turning.rs", "chrome.rs"];
@@ -218,7 +194,9 @@ fn own_values(line: &str, may_have_numbers: bool) -> Vec<String> {
         for (at, _) in code.match_indices(&format!(".{method}")) {
             let name = name_at(&code[at + 1..]);
             let is_same = name == method || name.starts_with(&format!("{method}_"));
-            if is_same && code[at + 1 + name.len()..].starts_with('(') {
+            let after = &code[at + 1 + name.len()..];
+            let is_set = after.starts_with('(') && (name != method || !after.starts_with("()"));
+            if is_same && is_set {
                 found.push(name.to_owned());
             }
         }
@@ -291,7 +269,7 @@ fn pages_have_no_values_of_their_own() {
         &mut all,
     );
     assert!(all.len() > 30);
-    for name in NOT_DONE.iter().chain(&OWN_NUMBERS) {
+    for name in OWN_NUMBERS {
         assert!(all.iter().any(|(file, _)| file == name), "{name} is gone");
     }
     let mut faults = vec![];
@@ -304,18 +282,12 @@ fn pages_have_no_values_of_their_own() {
         let text = text.split("#[cfg(test)]").next().unwrap();
         let may_have_numbers = OWN_NUMBERS.contains(&file.as_str());
         let lines = text.lines().enumerate();
-        let own: Vec<_> = lines
-            .flat_map(|(index, line)| {
-                let own = own_values(line, may_have_numbers);
-                own.into_iter()
-                    .map(move |value| format!("{file}:{}: {value}", index + 1))
-            })
-            .collect();
-        match (NOT_DONE.contains(&file.as_str()), own.is_empty()) {
-            (false, false) => faults.extend(own),
-            (true, true) => faults.push(format!("{file} is done: take it off the list")),
-            _ => {}
-        }
+        let own = lines.flat_map(|(index, line)| {
+            let own = own_values(line, may_have_numbers);
+            own.into_iter()
+                .map(move |value| format!("{file}:{}: {value}", index + 1))
+        });
+        faults.extend(own);
     }
     assert!(faults.is_empty(), "\n{}", faults.join("\n"));
 }
@@ -347,6 +319,7 @@ fn own_values_are_found() {
         "// .gap_3() is not allowed",
         "const MOST: usize = 8;",
         "let border = rounded.0;",
+        "let line = style.line_height();",
     ] {
         assert_eq!(own_values(line, false), Vec::<String>::new(), "{line}");
     }

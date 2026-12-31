@@ -105,7 +105,7 @@ fn a_paint_without_a_colour_says_so(cx: &mut TestAppContext) {
     store.add(vec![varnish]).unwrap();
     let screen = shelf(cx, &data(&knight));
     screen.sees(cx, &["Varnish", "No colour"]);
-    screen.click(cx, "paint-Other-V1");
+    screen.reach_and_press(cx, "paint-Other-V1");
     screen.sees(cx, &["The colour is not known."]);
 }
 

@@ -1,16 +1,20 @@
 //! The steps that today's shelf would change, before and after.
 
-use gpui_kit::{Context, Div, div, prelude::*, px};
+use gpui_kit::{Context, Div, div, prelude::*};
 use paint_core::{
     advice::Wanted, catalogue::ResolvedPaint, colour::Lab, plan::PlanStep, replan::StepChange,
 };
 
-use super::{column, row, warning};
+use super::{buttons, column, group, row};
 use crate::{
     Desk,
     buying::{KEEP, TAKE},
     icons::IconName,
-    look,
+    look::{
+        colours::colour,
+        elements::{button, line, main_button, mark, normal, note, small},
+        foundation::*,
+    },
     state::{Open, waits_for_paint},
 };
 
@@ -21,20 +25,20 @@ impl Desk {
         if offers.is_empty() {
             return None;
         }
-        let about = look::text(words.count("shelf-changed", offers.len()));
+        let about = normal(words.count("shelf-changed", offers.len()));
         let steps = offers.iter().map(|change| self.offer(change));
-        let answers = row().flex_wrap().gap_2().min_h(px(look::CONTROL));
+        let answers = buttons().min_h(PRESS);
         let answers = if open.is_compared() {
-            let take = look::main_button(TAKE, IconName::RefreshCw, words.get("take-offers"), cx)
+            let take = main_button(TAKE, IconName::RefreshCw, words.get("take-offers"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.answer_offers(false, cx)));
-            let keep = look::button(KEEP, words.get("keep-offers"), cx)
+            let keep = button(KEEP, IconName::X, words.get("keep-offers"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.answer_offers(true, cx)));
             answers.child(take).child(keep)
         } else {
-            answers.child(look::dim(words.get("comparing")))
+            answers.child(note(words.get("comparing")))
         };
-        let all = column().gap_4().child(about).children(steps);
-        Some(warning(all.child(answers)))
+        let all = column().gap(AROUND).child(about).children(steps);
+        Some(all.child(answers).child(line()))
     }
 
     fn offer(&self, change: &StepChange) -> Div {
@@ -43,10 +47,9 @@ impl Desk {
             ("area", at.area.as_str().into()),
             ("step", self.words.step(at.step).into()),
         ];
-        let both = div().flex().gap_4();
-        column()
-            .gap_2()
-            .child(look::text(self.words.with("area-step", args)))
+        let both = div().flex().gap(AROUND);
+        group()
+            .child(normal(self.words.with("area-step", args)))
             .child(
                 both.child(self.side("before", change.before.as_ref(), "step-new"))
                     .child(self.side("after", change.after.as_ref(), "step-left-out")),
@@ -55,28 +58,27 @@ impl Desk {
 
     fn side(&self, title: &str, step: Option<&PlanStep>, none: &str) -> Div {
         let words = &self.words;
-        let side = column().flex_1().gap_2().child(look::dim(words.get(title)));
+        let side = column().flex_1().gap(GROUP).child(note(words.get(title)));
         let optional = step.filter(|s| s.optional);
-        let optional = optional.map(|_| row().child(look::mark(words.get("optional"))));
+        let optional = optional.map(|_| row().child(mark(words.get("optional"))));
         let side = side.children(optional);
         let Some(step) = step else {
-            return side.child(look::text(words.get(none)));
+            return side.child(normal(words.get(none)));
         };
         let result = &step.result;
-        let sample = |colour: Option<Lab>| look::sample(words, colour, look::SAMPLE_SMALL);
+        let sample = |shown: Option<Lab>| colour(words, shown, COLOUR_MEDIUM, Surface::Panel);
         if let Wanted::Paint(paint) = &result.target.wanted {
             let paint = self.short(paint, None);
             return side.child(sample(step.planned_colour)).child(paint);
         }
         let helpful = result.suggested.as_ref().filter(|_| waits_for_paint(step));
         let recipe = result.recommended.as_ref();
-        let colour = match (recipe, helpful) {
+        let shown = match (recipe, helpful) {
             (Some(recipe), _) => Some(recipe.predicted),
             (None, Some(helpful)) => helpful.paint.lab(),
             (None, None) => None,
         };
-        let none =
-            (recipe.is_none() && helpful.is_none()).then(|| look::text(words.get("no-recipe")));
+        let none = (recipe.is_none() && helpful.is_none()).then(|| normal(words.get("no-recipe")));
         let mixed = recipe.iter().flat_map(|r| &r.ingredients);
         let mixed = mixed.map(|i| self.short(&i.paint, Some(i.drops)));
         let to_buy = helpful.map(|helpful| {
@@ -85,12 +87,12 @@ impl Desk {
             } else {
                 "to-buy"
             };
-            let title = look::text(words.get(key));
+            let title = normal(words.get(key));
             column()
                 .child(title)
                 .child(self.short(&helpful.paint, None))
         });
-        side.child(sample(colour))
+        side.child(sample(shown))
             .children(none)
             .children(mixed)
             .children(to_buy)
@@ -98,10 +100,10 @@ impl Desk {
 
     /// A paint in two short lines, for places with little width.
     fn short(&self, paint: &ResolvedPaint, drops: Option<u8>) -> Div {
-        let drops = drops.map(|drops| look::text(drops.to_string()).flex_none());
-        let name = look::text(paint.name.clone());
-        let name = row().items_start().gap_2().children(drops).child(name);
+        let drops = drops.map(|drops| normal(drops.to_string()).flex_none());
+        let name = normal(paint.name.clone());
+        let name = row().items_start().gap(GROUP).children(drops).child(name);
         let about = format!("{} · {}", paint.code, self.words.origin(paint));
-        column().child(name).child(look::dim(about))
+        column().child(name).child(small(about))
     }
 }

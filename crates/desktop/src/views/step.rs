@@ -1,6 +1,6 @@
 //! One step: its ready recipes, and the ways to another colour or an own mix.
 
-use gpui_kit::{AnyElement, Context, Div, SharedString, Window, div, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
 use paint_core::{
     advice::{Recipe, TargetResult, Wanted},
     colour::{Lab, difference},
@@ -8,16 +8,18 @@ use paint_core::{
     solver::Verdict,
 };
 
-use super::{beside, column, row, told, warning};
+use super::{beside, buttons, column, group, one_panel, row, warning};
 use crate::{
     Desk,
     choosing::{MIX_OWN, POINT},
     icons::IconName,
-    look,
+    look::{
+        colours::{self, card, colour, pair},
+        elements::{button, heading, mark, normal, note, scrolled_panel},
+        foundation::*,
+    },
     state::{Choosing, StepProblem, StepView, ready_recipes, waits_for_paint},
 };
-
-const CARD: f32 = 420.0;
 
 impl Desk {
     /// The name of the opened step. A single step is called like its area.
@@ -49,23 +51,23 @@ impl Desk {
         let Some((own, step)) = self.state.step.as_ref().zip(self.state.plan_step()) else {
             return div().into_any_element();
         };
-        let page = |content: Div| look::scroller("step", &self.step_page, content);
         match &own.choosing {
             Some(Choosing::Point(_)) => {
-                let picture = column()
-                    .gap_3()
-                    .p_4()
+                let picture = group()
                     .child(self.canvas(None, window, cx))
                     .child(self.canvas_pictures(cx));
-                let panel = page(self.step_colour(own, true, window, cx));
+                let panel = self.step_colour(own, true, window, cx);
+                let panel = scrolled_panel("step", &self.step_page, panel);
                 beside(picture, panel, window).into_any_element()
             }
-            Some(Choosing::Paint | Choosing::Mix) => page(self.step_colour(own, false, window, cx))
-                .flex_1()
-                .into_any_element(),
-            None => page(self.step_recipes(own, step, cx))
-                .flex_1()
-                .into_any_element(),
+            Some(Choosing::Paint | Choosing::Mix) => {
+                let content = self.step_colour(own, false, window, cx);
+                one_panel("step", &self.step_page, content).into_any_element()
+            }
+            None => {
+                let content = self.step_recipes(own, step, cx);
+                one_panel("step", &self.step_page, content).into_any_element()
+            }
         }
     }
 
@@ -83,7 +85,7 @@ impl Desk {
                 words.with("no-paint-colour", args).into()
             }
         };
-        Some(warning(told(text)))
+        Some(warning(text, vec![]))
     }
 
     /// The choice of another colour, by a place in a picture or by a paint.
@@ -101,79 +103,72 @@ impl Desk {
         } else {
             ("colour-from-paint", None)
         };
-        let panel = column().gap_5().p_4().child(look::title(words.get(title)));
+        let panel = column().gap(AROUND).child(heading(words.get(title)));
         if own.saving.is_some() {
-            return panel.child(look::text(words.get("working-out")));
+            return panel.child(normal(words.get("working-out")));
         }
-        let cancel = look::button("cancel", words.get("cancel"), cx)
+        let cancel = button("cancel", IconName::X, words.get("cancel"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.choose_step_colour(None, window, cx)));
         panel
-            .children(how.map(|how| look::text(words.get(how))))
+            .children(how.map(|how| normal(words.get(how))))
             .children(self.step_told(own))
             .child(row().child(cancel))
-            .when(!is_point, |d| {
-                d.child(self.paint_chooser(window, cx).max_w(px(2.0 * CARD)))
-            })
+            .when(!is_point, |d| d.child(self.paint_chooser(window, cx)))
     }
 
     fn step_recipes(&self, own: &StepView, step: &PlanStep, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
         let open = self.state.open.as_ref();
         let last = open.and_then(|open| self.last_change(open, cx));
-        let page = column().gap_5().p_4().children(last);
+        let page = column().gap(AROUND).children(last);
         if own.saving.is_some() {
-            return page.child(look::text(words.get("working-out")));
+            return page.child(normal(words.get("working-out")));
         }
         let page = page
             .children(self.step_told(own))
             .children(self.no_paints(cx));
-        let colour = self.another_colour(cx);
+        let another = self.another_colour(cx);
         if let Wanted::Paint(paint) = &step.result.target.wanted {
-            let sample = look::sample(words, step.planned_colour, look::SAMPLE_BIG);
-            let line = look::paint_line(words, paint, None);
-            let as_it_is = look::dim(words.get("use-as-it-is"));
-            let about = column().gap_3().flex_1().child(line).child(as_it_is);
-            let both = div().flex().gap_4().child(sample).child(about);
-            return page.child(both).child(colour);
+            let sample = colour(words, step.planned_colour, COLOUR_LARGE, Surface::Panel);
+            let line = colours::paint(words, paint, None);
+            let as_it_is = note(words.get("use-as-it-is"));
+            let about = group().flex_1().child(line).child(as_it_is);
+            let both = div().flex().gap(AROUND).child(sample).child(about);
+            return page.child(both).child(another);
         }
         let used = step.result.recommended.as_ref();
-        let wanted = used.and_then(|recipe| self.not_reached(step, recipe));
-        let wanted = wanted.map(|(wanted, reason)| {
-            let label = look::dim(words.get("wanted"));
-            let sample = look::sample(words, Some(wanted), look::SAMPLE_BIG);
-            let text = column().gap_1().flex_1().child(label);
-            let text = text.child(look::text(reason));
-            div().flex().gap_4().child(sample).child(text)
-        });
+        let not_reached = used.and_then(|recipe| self.not_reached(step, recipe));
+        let (wanted, reason) = not_reached.unzip();
+        let wanted = wanted.or(step.planned_colour);
         let cards = ready_recipes(step).into_iter().enumerate();
         let cards = cards.map(|(index, (recipe, is_used))| {
             let key = if is_used { "recipe-used" } else { "recipe-use" };
-            self.recipe_card(index, recipe, (key, is_used), cx)
+            self.recipe_card(index, recipe, wanted, (key, is_used), cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.use_recipe(index, cx)))
         });
         let cards: Vec<_> = cards.collect();
         let ready = (!cards.is_empty()).then(|| {
-            let title = look::text(words.get("recipes-ready"));
-            let cards = div().flex().flex_wrap().gap_3().children(cards);
-            column().gap_2().child(title).child(cards)
+            let title = normal(words.get("recipes-ready"));
+            column().gap(AROUND).child(title).children(cards)
         });
         let none =
-            (used.is_none() && !waits_for_paint(step)).then(|| look::text(words.get("no-recipe")));
-        let mix = look::icon_button(MIX_OWN, IconName::Droplets, words.get("mix-own"), cx)
+            (used.is_none() && !waits_for_paint(step)).then(|| normal(words.get("no-recipe")));
+        let mix = button(MIX_OWN, IconName::Droplets, words.get("mix-own"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.start_mixing(window, cx)));
-        page.children(wanted)
+        page.children(reason.map(normal))
             .children(none)
             .children(self.helpful(step))
             .children(ready)
-            .child(colour)
+            .child(another)
             .child(row().child(mix))
     }
 
-    /// A recipe with its colour, which can be pressed. The key is of the name of the button.
+    /// A recipe with its colour beside the wanted one, which can be pressed. The key is of the name of the button.
     pub(super) fn recipe_card(
         &self,
         index: usize,
         recipe: &Recipe,
+        wanted: Option<Lab>,
         (key, is_used): (&str, bool),
         cx: &mut Context<Self>,
     ) -> impl StatefulInteractiveElement + IntoElement + use<> {
@@ -184,42 +179,35 @@ impl Desk {
         });
         let paints = words.list(&paints.collect::<Vec<_>>());
         let label = words.with(key, [("paints", paints.into())]);
-        let used = is_used.then(|| {
-            let bar = look::current_bar();
-            row()
-                .gap_2()
-                .child(bar)
-                .child(look::text(words.get("in-use")))
-        });
-        let sample = look::sample(words, Some(recipe.predicted), look::SAMPLE_BIG);
-        let paints = look::paints(words, recipe).flex_1();
-        let about = column().flex_1().gap_3().children(used).child(paints);
-        look::control(SharedString::from(format!("recipe-{index}")), label, cx)
-            .aria_selected(is_used)
-            .flex()
-            .w(px(CARD))
-            .max_w_full()
-            .when(is_used, |d| d.bg(look::grey(look::RAISED)))
-            .child(
-                look::framed()
-                    .items_start()
-                    .gap_4()
-                    .p_3()
-                    .child(sample)
-                    .child(about),
-            )
+        let used = is_used.then(|| row().child(mark(words.get("in-use"))));
+        let shown = self.compared(recipe.predicted, wanted, Surface::Control);
+        let about = group().flex_1().children(used).child(self.mixed(recipe));
+        let content = div().flex().items_start().gap(AROUND);
+        let content = content.child(shown).child(about);
+        card(format!("recipe-{index}"), label, is_used, content, cx)
+    }
+
+    /// The colour of a mix, and touching it the wanted one if there is one.
+    pub(super) fn compared(&self, mix: Lab, wanted: Option<Lab>, on: Surface) -> Div {
+        let words = &self.words;
+        let Some(wanted) = wanted else {
+            return colour(words, Some(mix), COLOUR_LARGE, on);
+        };
+        let halves = [(words.get("predicted"), mix), (words.get("wanted"), wanted)];
+        let both = pair(words, halves, COLOUR_LARGE, on);
+        div().flex_none().w(COLOUR_LARGE).child(both)
     }
 
     fn another_colour(&self, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        let point = look::icon_button(
+        let point = button(
             POINT,
             IconName::Pipette,
             words.get("colour-from-picture"),
             cx,
         )
         .on_click(cx.listener(|desk, _, window, cx| desk.point_for_step(window, cx)));
-        let paint = look::icon_button(
+        let paint = button(
             "step-paint",
             IconName::Palette,
             words.get("colour-from-paint"),
@@ -228,10 +216,9 @@ impl Desk {
         .on_click(cx.listener(|desk, _, window, cx| {
             desk.choose_step_colour(Some(Choosing::Paint), window, cx);
         }));
-        column()
-            .gap_2()
-            .child(look::text(words.get("another-colour")))
-            .child(row().flex_wrap().gap_2().child(point).child(paint))
+        group()
+            .child(normal(words.get("another-colour")))
+            .child(buttons().child(point).child(paint))
     }
 
     /// The wanted colour and what differs, if a recipe stays visibly away from it.
@@ -260,14 +247,14 @@ impl Desk {
         let words = &self.words;
         let paint = &result.suggested.as_ref()?.paint;
         let (key, side) = if result.recommended.is_some() {
-            ("paint-helps", look::SAMPLE_SMALL)
+            ("paint-helps", COLOUR_MEDIUM)
         } else {
-            ("to-buy", look::SAMPLE_BIG)
+            ("to-buy", COLOUR_LARGE)
         };
-        let sample = look::sample(words, paint.lab(), side);
-        let line = look::paint_line(words, paint, None).flex_1();
-        let both = div().flex().gap_4().child(sample).child(line);
-        let title = look::text(words.get(key));
-        Some(column().gap_2().pt_2().child(title).child(both))
+        let sample = colour(words, paint.lab(), side, Surface::Panel);
+        let line = colours::paint(words, paint, None).flex_1();
+        let both = div().flex().gap(AROUND).child(sample).child(line);
+        let title = normal(words.get(key));
+        Some(group().child(title).child(both))
     }
 }

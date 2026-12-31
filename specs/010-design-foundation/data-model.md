@@ -27,6 +27,8 @@ A `Surface` is what something lies on: ground, panel, control, hover, selected, 
 | `ICON` | 16 |
 | `COLOUR_LARGE`, `COLOUR_MEDIUM`, `COLOUR_SMALL`, `DOT` | 120, 80, 44, 20 |
 | `CARD_PICTURE`, `PREVIEW` | 200, 64 |
+| `THUMBNAIL`, `PICTURE_LOW` | 120*, 420* |
+| `SIGN` | 44* |
 | `SIDE_NARROW`, `SIDE_WIDE` | 220, 400 |
 | `COLUMN`, `CARD`, `NAME`, `DROPS` | 640, 280, 180, 56 |
 | `TALL_FIELD` | 120 |

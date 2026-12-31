@@ -89,7 +89,7 @@ fn from_a_photo_to_saved_colours(cx: &mut TestAppContext) {
     screen.sees(cx, &[&known.name, "72.021", "OK"]);
     screen.click(cx, "take");
     screen.settle(cx);
-    screen.sees(cx, &["Chart", "Yours", "Rough colour", "Save 1 colour"]);
+    screen.sees(cx, &["Rough colour", "Save 1 colour"]);
     assert!(screen.mentions(cx, "Compared with the chart: "));
     screen.measure(cx, patch("72.010"), "010");
     screen.sees(cx, &["Click the next paint", "Save 2 colours"]);

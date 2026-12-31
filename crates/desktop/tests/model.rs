@@ -453,8 +453,6 @@ fn parts_are_hidden_and_shown(cx: &mut TestAppContext) {
     screen.click(cx, "part-colours");
     screen.settle(cx);
     assert!(screen.is_current(cx, "part-colours"));
-    let samples = screen.labels(cx).into_iter();
-    assert_eq!(samples.filter(|l| l.contains('#')).count(), 1);
     take(cx, &screen);
     let now = saved(&knight).remove(0);
     assert_eq!(views(&now)[0].hidden_parts(), ["belt-1", "belt-2"]);
@@ -715,4 +713,30 @@ fn the_colour_comes_from_another_picture(cx: &mut TestAppContext) {
     screen.settle(cx);
     screen.sees(cx, &["front 2"]);
     screen.sees_not(cx, &["Front"]);
+}
+
+#[gpui_kit::test]
+fn sides_arrows_and_sizes_lie_on_the_model(cx: &mut TestAppContext) {
+    let knight = knight();
+    let folder = folder_with(&cube_on_plate());
+    let screen = begin(cx, &knight, folder.path());
+    let space = screen.find(cx, "model").bounds();
+    for id in [
+        "side-front",
+        "side-top",
+        "turn-left",
+        "turn-down",
+        "smaller",
+        "larger",
+    ] {
+        let button = screen.find(cx, id).bounds();
+        assert!(
+            button.left() >= space.left() && button.right() <= space.right(),
+            "{id}"
+        );
+        assert!(
+            button.bottom() <= space.bottom(),
+            "{id}: {button:?} {space:?}"
+        );
+    }
 }

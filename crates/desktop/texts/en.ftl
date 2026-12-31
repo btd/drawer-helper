@@ -10,7 +10,6 @@ close = Close
 
 # Projects
 finished = Finished
-project-picture = Picture of { $project }
 no-projects = No projects yet
 no-projects-how = Start with a picture of a miniature, such as the render that came with it.
 no-areas = No areas yet

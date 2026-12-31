@@ -49,7 +49,7 @@
 - [X] T007 [P] [US1] Write tests in `crates/desktop/tests/foundation.rs` for, then add to `crates/desktop/src/look/colours.rs`: colour with an edge only below 1.5:1 to its surface, no colour, pair with one edge around both, equal pair as one field, tones of an area, paint, paint card, preview and project card with the ring of research.md section 7
 - [X] T008 [US1] Set the colours and corners of gpui-kit's own parts from the foundation in `dress_kit` in `crates/desktop/src/look/mod.rs`, following research.md section 2: text cursor, selected text, menus, tooltips, scroll bars. Until T010 only the sheet uses them, so the app does not change before the owner has seen it; T012 calls it in `prepare` in `crates/desktop/src/lib.rs`
 - [X] T009 [US1] Draw the sheet in `crates/desktop/tests/sheet/mod.rs` from `crates/desktop/tests/screens.rs`, in one picture for the foundation, one for the elements and one for colours and pictures: each value with name and use, each element in all its states, colours also in black, white and the greys of the surfaces. A test fails when an element of contracts/elements.md is missing. The checks of contrast, size and fit apply to it (needs T006, T007)
-- [ ] T010 (owner) [US1] Look at the sheet and say what feels wrong. Correct the values in `crates/desktop/src/look/foundation.rs` and in spec.md
+- [X] T010 (owner) [US1] Look at the sheet and say what feels wrong. Correct the values in `crates/desktop/src/look/foundation.rs` and in spec.md
 
 **Checkpoint**: the owner agrees with the sheet. Commit. No page is changed before.
 
@@ -61,17 +61,17 @@
 
 **Independent test**: the list in `foundation.rs` is empty; the screenshots of all screens follow spec.md, "Screens".
 
-- [ ] T011 [US2] Change the checks in `crates/desktop/tests/screens.rs` to research.md section 9: edge of a colour, no frame around a control, what is selected differs in black and white. Pages that are not done yet are checked as before
-- [ ] T012 [US2] Change what surrounds every page: top bar on the ground with quiet buttons, line at the bottom, messages, panels with the ground between them, and the two widths of side panels, in `crates/desktop/src/views/mod.rs`, `crates/desktop/src/chrome.rs`, `crates/desktop/src/dropping.rs` and `crates/desktop/src/lib.rs`
-- [ ] T013 [US2] Write unit tests in `crates/desktop/src/drawing.rs` for, then add there, the room for the bar of research.md section 3: shown whole, the picture ends above the bar; enlarged, each of its edges can be scrolled free; the place under the pointer stays when the zoom changes; a bar of two lines takes more room
-- [ ] T014 [US2] Write screen tests in `crates/desktop/tests/project_picture.rs` and `crates/desktop/tests/painting.rs` for contracts/elements.md, "Bar on the picture": the views on the project, the tools while painting with the views in the side panel, a press on the bar never paints or chooses an area, all by keyboard too. Change the places of these controls in `crates/desktop/tests/keyboard.rs` only where the order of Tab changes
-- [ ] T015 [US2] Change the project page in `crates/desktop/src/views/project.rs`: areas as rows with colours of 44, the sentence below "Add area" only without areas, picture to the edges of its panel with the views in the bar, recipe in the wide panel, overview (needs T012, T013, T014)
-- [ ] T016 [US2] Change outlining in `crates/desktop/src/views/outline.rs`: tools, undo, close shape and zoom in the bar, views in the side panel at every width (needs T013, T014)
-- [ ] T017 [P] [US2] Change `crates/desktop/src/views/step.rs`, `crates/desktop/src/views/mixing.rs`, `crates/desktop/src/views/colour.rs` and `crates/desktop/src/views/offers.rs`
-- [ ] T018 [P] [US2] Change `crates/desktop/src/views/shelf.rs`, `crates/desktop/src/views/paint.rs` and `crates/desktop/src/views/choose.rs`: paints as cards with a field of colour over the full width
-- [ ] T019 [P] [US2] Change `crates/desktop/src/views/refine.rs` with the zoom in the bar, and `crates/desktop/src/views/model.rs` and `crates/desktop/src/turning.rs` with the sides, arrows and sizes in the bar. A screen test in `crates/desktop/tests/model.rs` finds each of them there
-- [ ] T020 [P] [US2] Change `crates/desktop/src/views/projects.rs`, `crates/desktop/src/views/create.rs`, `crates/desktop/src/views/settings.rs` and `crates/desktop/src/views/shopping.rs`. The cards of projects get their large picture in T024
-- [ ] T021 [US2] Remove `crates/desktop/src/look/old.rs`, and the empty list from `crates/desktop/tests/foundation.rs`. Look at the screenshots of every screen at 480, 700, 1100 and 1440 in both languages and correct what does not follow spec.md, "Screens" (FR-016, SC-003, SC-006, SC-008) (needs T012 to T020)
+- [X] T011 [US2] Change the checks in `crates/desktop/tests/screens.rs` to research.md section 9: edge of a colour, no frame around a control, what is selected differs in black and white. Pages that are not done yet are checked as before
+- [X] T012 [US2] Change what surrounds every page: top bar on the ground with quiet buttons, line at the bottom, messages, panels with the ground between them, and the two widths of side panels, in `crates/desktop/src/views/mod.rs`, `crates/desktop/src/chrome.rs`, `crates/desktop/src/dropping.rs` and `crates/desktop/src/lib.rs`
+- [X] T013 [US2] Write unit tests in `crates/desktop/src/drawing.rs` for, then add there, the room for the bar of research.md section 3: shown whole, the picture ends above the bar; enlarged, each of its edges can be scrolled free; the place under the pointer stays when the zoom changes; a bar of two lines takes more room
+- [X] T014 [US2] Write screen tests in `crates/desktop/tests/project_picture.rs` and `crates/desktop/tests/painting.rs` for contracts/elements.md, "Bar on the picture": the views on the project, the tools while painting with the views in the side panel, a press on the bar never paints or chooses an area, all by keyboard too. Change the places of these controls in `crates/desktop/tests/keyboard.rs` only where the order of Tab changes
+- [X] T015 [US2] Change the project page in `crates/desktop/src/views/project.rs`: areas as rows with colours of 44, the sentence below "Add area" only without areas, picture to the edges of its panel with the views in the bar, recipe in the wide panel, overview (needs T012, T013, T014)
+- [X] T016 [US2] Change outlining in `crates/desktop/src/views/outline.rs`: tools, undo, close shape and zoom in the bar, views in the side panel at every width (needs T013, T014)
+- [X] T017 [P] [US2] Change `crates/desktop/src/views/step.rs`, `crates/desktop/src/views/mixing.rs`, `crates/desktop/src/views/colour.rs` and `crates/desktop/src/views/offers.rs`
+- [X] T018 [P] [US2] Change `crates/desktop/src/views/shelf.rs`, `crates/desktop/src/views/paint.rs` and `crates/desktop/src/views/choose.rs`: paints as cards with a field of colour over the full width
+- [X] T019 [P] [US2] Change `crates/desktop/src/views/refine.rs` with the zoom in the bar, and `crates/desktop/src/views/model.rs` and `crates/desktop/src/turning.rs` with the sides, arrows and sizes in the bar. A screen test in `crates/desktop/tests/model.rs` finds each of them there
+- [X] T020 [P] [US2] Change `crates/desktop/src/views/projects.rs`, `crates/desktop/src/views/create.rs`, `crates/desktop/src/views/settings.rs` and `crates/desktop/src/views/shopping.rs`. The cards of projects get their large picture in T024
+- [X] T021 [US2] Remove `crates/desktop/src/look/old.rs`, and the empty list from `crates/desktop/tests/foundation.rs`. Look at the screenshots of every screen at 480, 700, 1100 and 1440 in both languages and correct what does not follow spec.md, "Screens" (FR-016, SC-003, SC-006, SC-008) (needs T012 to T020)
 
 **Checkpoint**: one look everywhere. Commit after each task.
 
@@ -83,10 +83,10 @@
 
 **Independent test**: in the project with eleven pictures, the back of the miniature is found without a name.
 
-- [ ] T022 [US3] Write tests in `crates/desktop/tests/work.rs` for, then change in `crates/desktop/src/work.rs` and `crates/desktop/src/lib.rs`: decoding a picture for its large form also gives the small one, each picture is decoded once, the shown one comes first, and the small form is 800 points long (research.md section 5)
-- [ ] T023 [US3] Write screen tests in `crates/desktop/tests/project_picture.rs` for, then add to `crates/desktop/src/views/project.rs` and `crates/desktop/src/views/outline.rs`, the row of contracts/elements.md, "Previews": order, one row that follows the keyboard, plain field while loading, icon for a damaged picture that can still be chosen, name under the pointer, right-click menu as before. Name of the current picture in the top bar in `crates/desktop/src/views/mod.rs`, cut in the middle (needs T022)
-- [ ] T024 [US3] Write a screen test in `crates/desktop/tests/projects.rs` for, then add, the cards with a picture 200 high in `crates/desktop/src/views/projects.rs`: without a picture, with a damaged one, right-click menu as before (needs T022)
-- [ ] T025 [US3] Measure SC-004 with the copy of the project with eleven pictures: at least 624 points high at 1440 × 900. Correct the arrangement if it is less
+- [X] T022 [US3] Write tests in `crates/desktop/tests/work.rs` for, then change in `crates/desktop/src/work.rs` and `crates/desktop/src/lib.rs`: decoding a picture for its large form also gives the small one, each picture is decoded once, the shown one comes first, and the small form is 800 points long (research.md section 5)
+- [X] T023 [US3] Write screen tests in `crates/desktop/tests/project_picture.rs` for, then add to `crates/desktop/src/views/project.rs` and `crates/desktop/src/views/outline.rs`, the row of contracts/elements.md, "Previews": order, one row that follows the keyboard, plain field while loading, icon for a damaged picture that can still be chosen, name under the pointer, right-click menu as before. Name of the current picture in the top bar in `crates/desktop/src/views/mod.rs`, cut in the middle (needs T022)
+- [X] T024 [US3] Write a screen test in `crates/desktop/tests/projects.rs` for, then add, the cards with a picture 200 high in `crates/desktop/src/views/projects.rs`: without a picture, with a damaged one, right-click menu as before (needs T022)
+- [X] T025 [US3] Measure SC-004 with the copy of the project with eleven pictures: at least 624 points high at 1440 × 900. Correct the arrangement if it is less
 
 **Checkpoint**: commit.
 
@@ -98,7 +98,7 @@
 
 **Independent test**: a mix that differs slightly shows an edge between the halves.
 
-- [ ] T026 [US4] Write screen tests in `crates/desktop/tests/project.rs`, `crates/desktop/tests/mixing.rs` and `crates/desktop/tests/correct_paint.rs` for, then use the pair for mix and wanted colour in `crates/desktop/src/views/project.rs`, `crates/desktop/src/views/step.rs`, `crates/desktop/src/views/mixing.rs` and `crates/desktop/src/views/colour.rs`, and for chart and own colour in `crates/desktop/src/views/paint.rs` and `crates/desktop/src/views/refine.rs`. One field when they are the same; screen readers hear both names and colours
+- [X] T026 [US4] Write screen tests in `crates/desktop/tests/project.rs`, `crates/desktop/tests/mixing.rs` and `crates/desktop/tests/correct_paint.rs` for, then use the pair for mix and wanted colour in `crates/desktop/src/views/project.rs`, `crates/desktop/src/views/step.rs`, `crates/desktop/src/views/mixing.rs` and `crates/desktop/src/views/colour.rs`, and for chart and own colour in `crates/desktop/src/views/paint.rs` and `crates/desktop/src/views/refine.rs`. One field when they are the same; screen readers hear both names and colours
 
 **Checkpoint**: commit.
 
@@ -106,10 +106,10 @@
 
 ## Phase 7: Polish
 
-- [ ] T027 [P] Extend `crates/desktop/tests/keyboard.rs`: everything new without the mouse, and the chosen preview and the one with the focus differ
-- [ ] T028 [P] Extend `crates/desktop/tests/languages.rs`: nothing cut off or left in English in bar, previews and tooltips, also in the artificial language
-- [ ] T029 [P] Extend `crates/desktop/tests/performance.rs`: a project with eleven pictures shows the first one as soon as before, and moving the pointer over the previews keeps the window answering
-- [ ] T030 [P] Update `README.md` where it names places of buttons, and add how to see the sheet
+- [X] T027 [P] Extend `crates/desktop/tests/keyboard.rs`: everything new without the mouse, and the chosen preview and the one with the focus differ
+- [X] T028 [P] Extend `crates/desktop/tests/languages.rs`: nothing cut off or left in English in bar, previews and tooltips, also in the artificial language
+- [X] T029 [P] Extend `crates/desktop/tests/performance.rs`: a project with eleven pictures shows the first one as soon as before, and moving the pointer over the previews keeps the window answering
+- [X] T030 [P] Update `README.md` where it names places of buttons, and add how to see the sheet
 - [ ] T031 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
 - [ ] T032 Go through quickstart.md, "In the real app", with a copy of the data, in both languages, with the agent's step. Compare the black-and-white screenshots with SC-007
 - [ ] T033 (owner) Use the app for a real project, on Windows too, and say whether it looks like one modern app (SC-001) and whether the pictures are found without names (SC-005)

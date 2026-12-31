@@ -15,7 +15,7 @@ use common::{
     },
     *,
 };
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use serde_json::json;
 
 #[cfg_attr(debug_assertions, ignore = "measures a release build")]
@@ -28,7 +28,7 @@ fn recipes_and_pictures_come_soon(cx: &mut TestAppContext) {
         image::Rgb([40 + wave, 60 + (x / 40) as u8, 80 + (y / 40) as u8])
     });
     let mut inputs = Vec::new();
-    for n in 0..3 {
+    for n in 0..11 {
         let mut own = photo.clone();
         own.put_pixel(n, 0, image::Rgb([255; 3]));
         let file = knight.file(&format!("{n}.jpg"));
@@ -57,6 +57,19 @@ fn recipes_and_pictures_come_soon(cx: &mut TestAppContext) {
     let picture = begin.elapsed();
     println!("recipes after {recipes:?}, picture after {picture:?}");
     assert!(recipes < Duration::from_secs(3) && picture < Duration::from_secs(5));
+
+    // The other previews are still being read.
+    let mut slowest = Duration::ZERO;
+    for n in 0..11 {
+        let begin = Instant::now();
+        screen.update(cx, |window, cx| {
+            window.hover(format!("picture-side {n}"), cx)
+        });
+        screen.refresh(cx);
+        slowest = slowest.max(begin.elapsed());
+    }
+    println!("slowest preview under the pointer {slowest:?}");
+    assert!(slowest < Duration::from_millis(100));
 }
 
 /// SC-004, with a shelf that is larger than usual.

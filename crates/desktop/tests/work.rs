@@ -111,19 +111,35 @@ fn pictures_are_reduced_and_large_ones_come_first() {
     }
     work.ask_picture(&stored, picture, PictureSize::Large);
     let mut order = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..5 {
         let Told::Picture((_, size), Ok(picture)) = next(&work) else {
             panic!("no picture");
         };
         let longest = match size {
             PictureSize::Large => 2048,
-            PictureSize::Small => 360,
+            PictureSize::Small => 800,
         };
         assert_eq!(picture.dimensions(), (longest, longest / 2));
         order.push(size);
     }
     // The first small one may have been started already.
     assert!(order[..2].contains(&PictureSize::Large), "{order:?}");
+}
+
+/// The file is read once for both forms, and the small one is there first.
+#[test]
+fn a_large_picture_brings_its_small_form() {
+    let knight = knight();
+    let stored = Arc::new(knight.save_simple("Large"));
+    let (work, _) = begin(&data(&knight));
+    let picture = &stored.project.pictures[0];
+    work.ask_picture(&stored, picture, PictureSize::Large);
+    for expected in [PictureSize::Small, PictureSize::Large] {
+        let Told::Picture((id, size), Ok(_)) = next(&work) else {
+            panic!("no picture");
+        };
+        assert_eq!((id, size), (picture.id.clone(), expected));
+    }
 }
 
 #[test]
@@ -409,7 +425,7 @@ fn a_view_is_taken_while_the_model_turns() {
         match next(&work) {
             Told::ViewTaken(number, drawn, small) => {
                 assert_eq!(number, 7);
-                assert!(small.width().max(small.height()) <= 480);
+                assert!(small.width().max(small.height()) <= 800);
                 break drawn;
             }
             Told::ModelDrawn(..) => {}

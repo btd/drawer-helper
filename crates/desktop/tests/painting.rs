@@ -9,7 +9,7 @@ use common::{
     },
     *,
 };
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt as _};
 use paint_core::{
     colour::{Lab, delta_e},
     plan::{Step, Tones},
@@ -281,4 +281,56 @@ fn the_agent_sees_the_same_colours(cx: &mut TestAppContext) {
     assert_eq!(names, ["cloak", "armour", "belt"]);
     assert_eq!(shown, tones);
     assert!(tones[0].0.shadow.is_some());
+}
+
+/// The enlarged picture continues below the bar.
+#[gpui_kit::test]
+fn a_press_on_the_bar_paints_nothing(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &unpainted(&knight));
+    screen.settle(cx);
+    screen.click(cx, "add-area");
+    screen.click(cx, "picture-front");
+    screen.settle(cx);
+    choose_paint(cx, &screen, "72.021");
+    screen.click(cx, "larger");
+    screen.click(cx, "larger");
+    let start = screen.find(cx, "canvas").bounds().origin;
+    let tool = screen.find(cx, "tool-add").bounds();
+    let beside = point(tool.left() - px(2.0), tool.center().y);
+    screen.update(cx, |window, cx| {
+        window.click_at("canvas", beside - start, cx)
+    });
+    screen.refresh(cx);
+    screen.settle(cx);
+    assert!(painted(&screen, cx).is_empty());
+    // The same place does paint once the bar is not there.
+    let above = point(tool.center().x, tool.top() - px(60.0));
+    screen.update(cx, |window, cx| {
+        window.click_at("canvas", above - start, cx)
+    });
+    screen.refresh(cx);
+    screen.settle(cx);
+    assert_eq!(painted(&screen, cx).len(), 1);
+}
+
+#[gpui_kit::test]
+fn tools_lie_on_the_picture_and_views_beside_it(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &unpainted(&knight));
+    screen.settle(cx);
+    screen.click(cx, "add-area");
+    screen.click(cx, "picture-front");
+    screen.settle(cx);
+    let picture = screen.square_in(cx, "canvas");
+    let space = screen.find(cx, "canvas").bounds();
+    for id in ["tool-add", "tool-take-away", "tool-draw", "larger"] {
+        let button = screen.find(cx, id).bounds();
+        assert!(button.top() >= picture.bottom(), "{id}: {button:?}");
+        assert!(button.right() <= space.right(), "{id}: {button:?}");
+    }
+    let view = screen.find(cx, "painted-picture").bounds();
+    assert!(view.left() >= space.right(), "{view:?}");
+    screen.reach_and_press(cx, "tool-draw");
+    assert!(screen.is_current(cx, "tool-draw"));
 }

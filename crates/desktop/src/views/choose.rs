@@ -3,11 +3,15 @@
 use gpui_kit::{Context, Div, Window, prelude::*};
 use paint_core::catalogue::ResolvedPaint;
 
-use super::{column, row};
+use super::{column, group, named, row};
 use crate::{
     Desk,
     icons::IconName,
-    look,
+    look::{
+        colours::{self, card, colour},
+        elements::{field, main_button, normal, note},
+        foundation::*,
+    },
     state::{Named, Place, Unfit, colour_of},
     work::PaintId,
 };
@@ -25,23 +29,30 @@ impl Desk {
     ) -> Div {
         let words = &self.words;
         let label = words.get("which-paint-field");
-        let field = look::field("naming", label.clone(), &self.naming, window, cx);
-        let field = column().gap_1().child(look::text(label)).child(field);
+        let field = field(
+            "naming",
+            label.clone(),
+            IconName::Palette,
+            &self.naming,
+            window,
+            cx,
+        );
+        let field = named(label, field);
         let meant = match self.named(cx) {
             Named::Nothing => None,
             Named::Unknown => {
                 let typed = self.naming.read(cx).value().trim().to_owned();
                 let args = [("wanted", typed.into())];
-                Some(column().child(look::text(words.with("no-paint", args))))
+                Some(column().child(normal(words.with("no-paint", args))))
             }
             Named::One(paint) => {
                 let ok = is_asked.then(|| {
-                    let ok = look::main_button("take", IconName::Check, words.get("ok"), cx)
+                    let ok = main_button("take", IconName::Check, words.get("ok"), cx)
                         .on_click(cx.listener(|desk, _, window, cx| desk.take_named(window, cx)));
                     row().child(ok)
                 });
-                let line = look::paint_line(words, paint, None);
-                Some(column().gap_3().child(line).children(ok))
+                let line = colours::paint(words, paint, None);
+                Some(group().child(line).children(ok))
             }
             Named::Several(paints) => {
                 let shown = paints.iter().take(MOST);
@@ -49,14 +60,14 @@ impl Desk {
                 let shown: Vec<_> = shown.collect();
                 let more = (paints.len() > MOST).then(|| {
                     let args = [("shown", MOST.into()), ("total", paints.len().into())];
-                    look::dim(words.with("count-shown", args))
+                    note(words.with("count-shown", args))
                 });
-                let title = look::text(words.get("which-of"));
-                let list = column().gap_2().child(title).children(shown);
+                let title = normal(words.get("which-of"));
+                let list = column().gap(AROUND).child(title).children(shown);
                 Some(list.children(more))
             }
         };
-        column().gap_3().child(field).children(meant)
+        group().child(field).children(meant)
     }
 
     /// The field, and all paints of the user with their colours until something is typed.
@@ -72,9 +83,9 @@ impl Desk {
         let own = own.into_iter().map(|p| self.candidate(p, true, cx));
         let own: Vec<_> = own.collect();
         column()
-            .gap_4()
+            .gap(AROUND)
             .child(field)
-            .child(column().gap_2().children(own))
+            .child(column().gap(AROUND).children(own))
     }
 
     /// Whether the paint can be used for what is chosen now.
@@ -99,16 +110,13 @@ impl Desk {
         let origin = self.words.origin(paint);
         let label = format!("{} {}. {origin}", paint.name, paint.code);
         let key = format!("take-{}-{}", paint.vendor, paint.code);
-        let sample = has_colour.then(|| look::sample(&self.words, paint.lab(), look::SAMPLE_SMALL));
-        look::control(key, label, cx)
-            .flex()
-            .child(
-                look::framed()
-                    .p_2()
-                    .gap_3()
-                    .children(sample)
-                    .child(look::paint_line(&self.words, paint, None)),
-            )
+        let shown =
+            has_colour.then(|| colour(&self.words, paint.lab(), COLOUR_MEDIUM, Surface::Control));
+        let content = row()
+            .gap(INSIDE)
+            .children(shown)
+            .child(colours::paint(&self.words, paint, None).flex_1());
+        card(key, label, false, content, cx)
             .on_click(cx.listener(move |desk, _, window, cx| desk.take(id.clone(), window, cx)))
     }
 }

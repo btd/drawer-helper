@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, Div, PathBuilder, Pixels, Point, RenderImage, Window, div, point,
-    prelude::*, px,
+    AnyElement, Bounds, Context, Div, PathBuilder, Pixels, RenderImage, Window, div, point,
+    prelude::*,
 };
 use paint_core::{
     catalogue::ResolvedPaint,
@@ -14,12 +14,19 @@ use paint_core::{
     projects::DataError,
 };
 
-use super::{beside, column, row, told, warning};
+use super::{beside, buttons, column, group, one_panel, row, warning};
 use crate::{
     Desk,
-    drawing::{Drawing, paint_line, stroke},
+    drawing::{DARK, Drawing, LIGHT, Tools, dashed, paint_line, stroke},
     icons::IconName,
-    look::{self, grey},
+    look::{
+        colours::{self, colour, pair},
+        elements::{
+            Pressable, button, button_shown_as, choice, choices, heading, line, main_button,
+            normal, note, quiet_button, scrolled_panel, small,
+        },
+        foundation::*,
+    },
     outlining::Files,
     refining::PHOTO,
     state::{
@@ -36,23 +43,6 @@ enum Kind {
     Paint,
     /// The one that is asked about.
     Open,
-}
-
-/// Dashes that start and end in the corners, so that a small frame keeps its shape.
-fn dashed(mut path: PathBuilder, corners: &[Point<Pixels>; 4]) -> PathBuilder {
-    const DASH: f32 = 6.0;
-    for (index, &from) in corners.iter().enumerate() {
-        let side = corners[(index + 1) % 4] - from;
-        let length = (side.x.abs() + side.y.abs()).as_f32();
-        let dashes = ((length / DASH + 1.0) / 2.0).round().max(2.0);
-        let parts = dashes * 2.0 - 1.0;
-        for dash in 0..dashes as usize {
-            let start = dash as f32 * 2.0;
-            path.move_to(from + side * (start / parts));
-            path.line_to(from + side * ((start + 1.0) / parts));
-        }
-    }
-    path
 }
 
 fn paint_place(area: &Area, kind: Kind, photo: Bounds<Pixels>, window: &mut Window) {
@@ -73,11 +63,11 @@ fn paint_place(area: &Area, kind: Kind, photo: Bounds<Pixels>, window: &mut Wind
     };
     match kind {
         Kind::Neutral => {
-            stroke(outline, 6.0, look::EDGE_DARK, window);
-            stroke(|path| dashed(path, &corners), 2.5, look::EDGE_LIGHT, window);
+            stroke(outline, 6.0, DARK, window);
+            stroke(|path| dashed(path, &corners), 2.5, LIGHT, window);
         }
-        Kind::Paint => paint_line(outline, look::EDGE_LIGHT, window),
-        Kind::Open => paint_line(outline, look::ACCENT, window),
+        Kind::Paint => paint_line(outline, LIGHT, window),
+        Kind::Open => paint_line(outline, ACCENT, window),
     }
 }
 
@@ -93,20 +83,21 @@ impl Desk {
             return div().into_any_element();
         };
         let (Some(photo), Some(image)) = (&refine.photo, &self.photo) else {
-            return self.no_photo(refine, cx).into_any_element();
+            let content = self.no_photo(refine, cx);
+            return one_panel("refining", &self.refining, content).into_any_element();
         };
-        let picture = self.photo(photo, image, window, cx).p_4();
+        let picture = self.photo(photo, image, window, cx);
         let panel = if refine.leaving.is_some() {
             self.question(refine, cx)
         } else {
             self.panel(refine, photo, window, cx)
         };
-        let panel = look::scroller("refining", &self.refining, panel);
+        let panel = scrolled_panel("refining", &self.refining, panel);
         beside(picture, panel, window).into_any_element()
     }
 
     fn no_photo(&self, refine: &Refine, cx: &mut Context<Self>) -> Div {
-        let choose = look::main_button(
+        let choose = main_button(
             "choose-photo",
             IconName::Image,
             self.words.get("choose-photo"),
@@ -115,15 +106,10 @@ impl Desk {
         .on_click(cx.listener(|desk, _, window, cx| {
             desk.choose_files(Files::Photo, window, cx);
         }));
-        let how = look::text(self.words.get("refine-how"));
-        let loading = refine
-            .is_opening
-            .then(|| look::dim(self.words.get("loading")));
+        let how = normal(self.words.get("refine-how"));
+        let loading = refine.is_opening.then(|| note(self.words.get("loading")));
         column()
-            .flex_1()
-            .gap_4()
-            .p_6()
-            .max_w(px(680.0))
+            .gap(AROUND)
             .child(how)
             .children(self.refine_problem(refine, cx))
             .child(row().child(choose))
@@ -167,6 +153,7 @@ impl Desk {
             on_press: |desk, (at, _), window, cx| desk.press_photo(at, window, cx),
             on_stroke: None,
             on_key: None,
+            tools: Tools::default(),
         };
         self.drawing(drawing, window, cx)
     }
@@ -175,20 +162,19 @@ impl Desk {
 
     fn question(&self, refine: &Refine, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        let save = look::main_button("save-changes", IconName::Save, words.get("save"), cx)
+        let save = main_button("save-changes", IconName::Save, words.get("save"), cx)
             .on_click(cx.listener(|desk, _, _, cx| desk.save_photo(cx)));
-        let discard = look::button("discard", words.get("discard"), cx)
+        let discard = button("discard", IconName::X, words.get("discard"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.discard(window, cx)));
-        let stay = look::button("stay", words.get("stay"), cx)
+        let stay = button("stay", IconName::X, words.get("stay"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.leave_place(window, cx)));
         let buttons = (!refine.is_saving).then(|| {
-            let buttons = row().flex_wrap().gap_3();
+            let buttons = buttons();
             buttons.child(save).child(discard).child(stay)
         });
         column()
-            .gap_4()
-            .p_4()
-            .child(look::title(words.get("unsaved")))
+            .gap(AROUND)
+            .child(heading(words.get("unsaved")))
             .children(buttons)
     }
 
@@ -201,10 +187,10 @@ impl Desk {
     ) -> Div {
         let words = &self.words;
         let is_again = photo.revision.is_some() && photo.task == Task::Paint;
-        let again = is_again.then(|| look::dim(words.get("photo-again")));
+        let again = is_again.then(|| note(words.get("photo-again")));
         let problem = self.refine_problem(refine, cx);
         let light = self.light(photo, cx);
-        let panel = column().gap_5().p_4().children(problem);
+        let panel = column().gap(AROUND).children(problem);
         match &photo.task {
             Task::Neutral => {
                 let is_first = photo.places.neutral.is_empty();
@@ -213,21 +199,19 @@ impl Desk {
                 } else {
                     ("another-neutral", "another-neutral-how")
                 };
-                let title = look::title(words.get(title));
+                let title = heading(words.get(title));
                 let cancel = (!is_first).then(|| row().child(self.rest_button("cancel", cx)));
                 panel
                     .child(title)
-                    .child(look::text(words.get(how)))
+                    .child(normal(words.get(how)))
                     .child(self.neutral_choices(photo, window, cx))
                     .children(cancel)
             }
             Task::ChangeNeutral(_) => panel
-                .child(look::title(words.get("this-neutral")))
+                .child(heading(words.get("this-neutral")))
                 .child(self.neutral_choices(photo, window, cx))
                 .child(
-                    row()
-                        .flex_wrap()
-                        .gap_3()
+                    buttons()
                         .child(self.rest_button("ok", cx))
                         .child(self.drop_button(cx)),
                 ),
@@ -240,13 +224,18 @@ impl Desk {
         }
     }
 
-    fn rest_button(&self, key: &'static str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        look::button(key, self.words.get(key), cx)
+    fn rest_button(&self, key: &'static str, cx: &mut Context<Self>) -> Pressable {
+        let icon = if key == "ok" {
+            IconName::Check
+        } else {
+            IconName::X
+        };
+        button(key, icon, self.words.get(key), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.refine(window, cx, Refine::rest)))
     }
 
     fn drop_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        look::icon_button(
+        button(
             "remove-place",
             IconName::Trash,
             self.words.get("remove-place"),
@@ -282,16 +271,11 @@ impl Desk {
             RefineProblem::IsNeutral => words.get("spot-is-reference").into(),
         };
         let load = refine.is_changed_elsewhere().then(|| {
-            let load = look::icon_button(
-                "load-saved",
-                IconName::RefreshCw,
-                words.get("load-saved"),
-                cx,
-            )
-            .on_click(cx.listener(|desk, _, _, cx| desk.load_saved(cx)));
-            row().pt_2().child(load)
+            let label = words.get("load-saved");
+            quiet_button("load-saved", IconName::RefreshCw, label, cx)
+                .on_click(cx.listener(|desk, _, _, cx| desk.load_saved(cx)))
         });
-        Some(warning(told(text).children(load)))
+        Some(warning(text, load.into_iter().collect()))
     }
 
     fn paint_name(&self, id: &PaintId) -> String {
@@ -324,7 +308,7 @@ impl Desk {
 
     fn neutral_choices(&self, photo: &OpenPhoto, window: &Window, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        let mut choices = vec![
+        let mut values = vec![
             ("neutral-paint", words.get("neutral-paint"), Choice::Paint),
             (
                 "neutral-white",
@@ -342,22 +326,21 @@ impl Desk {
             _ => photo.other.as_ref(),
         };
         if let Some(other) = used {
-            let choice = Choice::Is(other.clone());
-            choices.push(("neutral-given", self.neutral_name(other), choice));
+            let value = Choice::Is(other.clone());
+            values.push(("neutral-given", self.neutral_name(other), value));
         }
-        let choices = choices.into_iter().map(|(id, label, choice)| {
-            look::choice(id, label, photo.choice == choice, cx).on_click(cx.listener(
-                move |desk, _, window, cx| desk.choose_neutral(choice.clone(), window, cx),
+        let values = values.into_iter().map(|(id, label, value)| {
+            choice(id, label, photo.choice == value, cx).on_click(cx.listener(
+                move |desk, _, window, cx| desk.choose_neutral(value.clone(), window, cx),
             ))
         });
-        let choices: Vec<_> = choices.collect();
+        let values: Vec<_> = values.collect();
         let is_guess = matches!(&photo.choice, Choice::Is(neutral) if neutral.is_guess());
-        let guess = is_guess.then(|| look::dim(words.get("neutral-guess")));
+        let guess = is_guess.then(|| note(words.get("neutral-guess")));
         let paint = (photo.choice == Choice::Paint)
             .then(|| self.paint_field(photo.task != Task::Neutral, window, cx));
-        column()
-            .gap_3()
-            .child(look::choices(words.get("correct-light-how"), choices).flex_col())
+        group()
+            .child(choices(words.get("correct-light-how"), values).flex_col())
             .children(guess)
             .children(paint)
     }
@@ -376,9 +359,9 @@ impl Desk {
                 }
                 other => words.measure_warning(other),
             };
-            warning(look::text(text))
+            warning(text, vec![])
         });
-        let add = look::icon_button(
+        let add = button(
             "add-neutral",
             IconName::Plus,
             words.get("another-neutral"),
@@ -390,9 +373,8 @@ impl Desk {
                 Next::Nothing
             });
         }));
-        column()
-            .gap_3()
-            .child(look::text(words.with("light-corrected", args)))
+        group()
+            .child(normal(words.with("light-corrected", args)))
             .children(warnings)
             .child(row().child(add))
     }
@@ -411,7 +393,7 @@ impl Desk {
             (None, true) => words.get("click-paint"),
             (None, false) => words.get("click-next"),
         };
-        Some(look::title(text))
+        Some(heading(text))
     }
 
     /// The question which paint is at a place.
@@ -425,28 +407,28 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> Div {
         let words = &self.words;
-        let buttons = row().flex_wrap().gap_3();
+        let buttons = buttons();
         let buttons = match at {
             Some(_) => buttons
                 .child(self.rest_button("cancel", cx))
                 .child(self.drop_button(cx)),
             None => buttons.child(self.rest_button("cancel", cx)),
         };
-        let part = column().gap_4();
+        let part = column().gap(AROUND);
         let Some(tile) = photo.tile(area) else {
-            return part.child(look::dim(words.get("measuring"))).child(buttons);
+            return part.child(note(words.get("measuring"))).child(buttons);
         };
         if let Some(problem) = &tile.message {
             return part
-                .child(warning(look::text(words.tile_problem(problem))))
+                .child(warning(words.tile_problem(problem), vec![]))
                 .child(buttons);
         }
         let is_asked = refine.only.is_none() || at.is_some();
         let warnings = tile.warnings.iter();
-        let warnings = warnings.map(|w| warning(look::text(words.tile_warning(*w))));
+        let warnings = warnings.map(|w| warning(words.tile_warning(*w), vec![]));
         let field = is_asked.then(|| self.paint_field(photo.task != Task::Neutral, window, cx));
-        part.child(look::title(words.get("which-paint")))
-            .child(look::sample(words, tile.colour, look::SAMPLE_BIG))
+        part.child(heading(words.get("which-paint")))
+            .child(colour(words, tile.colour, COLOUR_LARGE, Surface::Panel))
             .children(warnings)
             .children(field)
             .child(buttons)
@@ -469,7 +451,7 @@ impl Desk {
         };
         let can_save = refine.is_unsaved() && (photo.ready() > 0 || paints.is_empty());
         let save = can_save.then(|| {
-            let save = look::main_button("save-photo", IconName::Save, label, cx)
+            let save = main_button("save-photo", IconName::Save, label, cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.save_photo(cx)));
             row().child(save)
         });
@@ -482,7 +464,7 @@ impl Desk {
         let rows: Vec<_> = rows
             .map(|at| self.measured_paint(photo, at, is_rough, cx))
             .collect();
-        Some(column().gap_5().children(save).children(rows))
+        Some(column().gap(AROUND).children(save).children(rows))
     }
 
     /// Chart and own colour of one paint.
@@ -511,48 +493,55 @@ impl Desk {
                     "difference",
                     words.difference(&difference(chart, own)).into(),
                 )];
-                Some(look::text(words.with("compared-with-chart", args)))
+                Some(normal(words.with("compared-with-chart", args)))
             }
-            (None, Some(_)) => Some(look::text(words.get("no-chart"))),
+            (None, Some(_)) => Some(normal(words.get("no-chart"))),
             _ => None,
         };
-        let sample = |colour, key| {
-            column()
-                .gap_1()
-                .child(look::sample(words, colour, look::SAMPLE_SMALL))
-                .child(look::dim(words.get(key)))
+        let shown = match (chart, own) {
+            (Some(chart), Some(own)) => {
+                let halves = [(words.get("chart"), chart), (words.get("yours"), own)];
+                let both = pair(words, halves, COLOUR_MEDIUM, Surface::Panel);
+                column().child(both)
+            }
+            (chart, own) => {
+                let key = if chart.is_some() { "chart" } else { "yours" };
+                let only = colour(words, chart.or(own), COLOUR_MEDIUM, Surface::Panel);
+                column().gap(TIGHT).child(only).child(small(words.get(key)))
+            }
         };
         let problem = tile.and_then(|t| t.message.as_ref());
-        let problem = problem.map(|p| warning(look::text(words.tile_problem(p))));
+        let problem = problem.map(|p| warning(words.tile_problem(p), vec![]));
         let warnings = tile.map(|t| t.warnings.as_slice()).unwrap_or_default();
         let warnings = warnings
             .iter()
-            .map(|w| warning(look::text(words.tile_warning(*w))));
+            .map(|w| warning(words.tile_warning(*w), vec![]));
         let name = self.paint_name(&place.paint);
         let label = words.with("change-paint", [("paint", name.into())]);
         let [x0, y0, x1, y1] = place.area.0;
         let middle = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
-        let change = look::control(format!("change-{at}"), label, cx)
-            .flex()
-            .child(look::icon_face(IconName::Pencil, words.get("change")))
-            .on_click(cx.listener(move |desk, _, window, cx| desk.press_photo(middle, window, cx)));
+        let shown_name = words.get("change");
+        let change = button_shown_as(
+            format!("change-{at}"),
+            IconName::Pencil,
+            label,
+            shown_name,
+            cx,
+        )
+        .on_click(cx.listener(move |desk, _, window, cx| desk.press_photo(middle, window, cx)));
         let about = column()
             .flex_1()
-            .gap_1()
-            .children(paint.map(|p| look::paint_line(words, &p, None)))
+            .gap(TIGHT)
+            .children(paint.map(|p| colours::paint(words, &p, None)))
             .children(compared);
-        column()
-            .gap_2()
-            .pt_4()
-            .border_t_1()
-            .border_color(grey(look::LINE))
+        group()
+            .child(line())
             .child(
                 div()
                     .flex()
                     .items_start()
-                    .gap_3()
-                    .child(sample(chart, "chart"))
-                    .child(sample(own, "yours"))
+                    .gap(INSIDE)
+                    .child(shown.flex_none().w(COLOUR_LARGE))
                     .child(about),
             )
             .children(problem)

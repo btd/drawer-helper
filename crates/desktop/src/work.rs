@@ -56,7 +56,7 @@ pub use sketch::{SheetKey, Sketch};
 const LOOK: Duration = Duration::from_secs(1);
 /// Longer side of a picture in a project, and in the list of projects.
 const LARGE: u32 = 2048;
-const SMALL: u32 = 360;
+const SMALL: u32 = 800;
 
 pub type Outcome<T> = Result<T, Arc<DataError>>;
 
@@ -497,12 +497,16 @@ fn open_pictures(waiting: &Waiting, answers: &Answers) {
         let open = || ask.stored.open_picture(&ask.picture);
         answers.send(match ask.kind {
             Kind::Colour(size) => {
-                let longest = match size {
-                    PictureSize::Large => LARGE,
-                    PictureSize::Small => SMALL,
-                };
-                let key = (ask.picture.id.clone(), size);
-                Told::Picture(key, open().map(|p| p.reduced(longest)))
+                let told = |size, picture| Told::Picture((ask.picture.id.clone(), size), picture);
+                let picture = open();
+                let small = picture.as_ref().map(|p| p.reduced(SMALL));
+                let small = told(PictureSize::Small, small.map_err(Clone::clone));
+                if size == PictureSize::Large {
+                    answers.send(small);
+                    told(size, picture.map(|p| p.reduced(LARGE)))
+                } else {
+                    small
+                }
             }
             Kind::Drawn(key) => {
                 if last.as_ref().is_none_or(|(id, _)| *id != key.picture) {

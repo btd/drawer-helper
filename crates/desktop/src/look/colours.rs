@@ -3,8 +3,11 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Div, ObjectFit, PathBuilder, Pixels, RenderImage, Role, SharedString,
-    Stateful, StyleRefinement, TestSupportExt as _, Window, canvas, div, img, point, prelude::*,
+    AnyElement, App, Bounds, Div, ObjectFit, PathBuilder, Pixels, RenderImage, Role, ScrollHandle,
+    SharedString, Stateful, StyleRefinement, TestSupportExt as _, Window, canvas,
+    component::scroll::{Scrollbar, ScrollbarMode},
+    div, img, point,
+    prelude::*,
 };
 use paint_core::{
     catalogue::ResolvedPaint,
@@ -233,7 +236,8 @@ pub fn row(
         .items_center()
         .min_w_0()
         .gap(INSIDE)
-        .px(RING)
+        .pl(RING)
+        .pr(INSIDE)
         .rounded(CORNER)
         .child(colour)
         .child(text);
@@ -388,7 +392,95 @@ pub fn preview(
         .tooltip(tooltip(label))
 }
 
-fn card(top: Div, below: impl IntoElement) -> Div {
+/// A small picture beside a text. It is not pressed.
+pub fn thumbnail(picture: Picture) -> Div {
+    let picture = filling(picture, CORNER);
+    div().flex_none().size(THUMBNAIL).child(picture)
+}
+
+/// All previews in one row, which scrolls sideways and follows the focus.
+pub fn preview_row(
+    handle: &ScrollHandle,
+    label: impl Into<SharedString>,
+    previews: Vec<Pressable>,
+) -> Div {
+    let own = handle.clone();
+    let follow = move |_, window: &mut Window, cx: &mut App| {
+        let Some(target) = window.take_autoscroll() else {
+            return;
+        };
+        let (view, mut offset) = (own.bounds(), own.offset());
+        let seen = window.content_mask().bounds;
+        // What is around the row has to bring it into view first.
+        if target.top() < seen.top() || target.bottom() > seen.bottom() {
+            window.request_autoscroll(target);
+        }
+        if target.left() < view.left() {
+            offset.x += view.left() - target.left();
+        } else if target.right() > view.right() {
+            offset.x -= target.right() - view.right();
+        } else {
+            return;
+        }
+        own.set_offset(offset);
+        window.defer(cx, |window, _| window.refresh());
+    };
+    let around = RING + RING_GAP + RING;
+    let previews = div()
+        .id("previews")
+        .role(Role::RadioGroup)
+        .aria_label(label.into())
+        .test_support()
+        .flex()
+        .gap(GROUP)
+        .p(around)
+        // The scroll bar lies below the previews.
+        .pb(around + GROUP)
+        .overflow_x_scroll()
+        .track_scroll(handle)
+        .children(previews);
+    let bar = Scrollbar::horizontal(handle)
+        .id("previews-bar")
+        .mode(ScrollbarMode::Always);
+    div()
+        .relative()
+        .flex_none()
+        .min_w_0()
+        .child(previews)
+        .child(canvas(follow, |_, (), _, _| ()).absolute().size_0())
+        .child(div().absolute().inset_0().child(bar))
+}
+
+/// Something with more content that can be chosen inside a panel, such as a recipe.
+pub fn card(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    is_selected: bool,
+    content: Div,
+    cx: &App,
+) -> Pressable {
+    let content = content
+        .flex_1()
+        .min_w_0()
+        .p(INSIDE)
+        .rounded(CORNER)
+        .bg(CONTROL);
+    ringed(id.into(), label.into(), is_selected, content, CORNER, cx)
+}
+
+/// Colours that can be pressed.
+pub fn colour_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    is_selected: bool,
+    colours: impl IntoElement,
+    cx: &App,
+) -> Pressable {
+    let content = div().flex_1().min_w_0().child(colours);
+    ringed(id.into(), label.into(), is_selected, content, CORNER, cx).flex_none()
+}
+
+fn framed(top: Div, below: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()
@@ -422,7 +514,7 @@ pub fn project_card(
         .min_w_0()
         .child(heading(title))
         .children(about.map(small));
-    let content = card(top, below);
+    let content = framed(top, below);
     ringed(id.into(), label.into(), false, content, CORNER_LARGE, cx)
 }
 
@@ -436,7 +528,7 @@ pub fn paint_card(
     cx: &App,
 ) -> Pressable {
     let top = wide_colour(words, shown.lab(), COLOUR_MEDIUM, Surface::Panel);
-    let content = card(top, paint(words, shown, None));
+    let content = framed(top, paint(words, shown, None));
     ringed(
         id.into(),
         label.into(),

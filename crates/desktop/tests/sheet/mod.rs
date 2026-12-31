@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, IntoElement, Pixels, Render,
-    RenderImage, SharedString, Window,
+    RenderImage, ScrollHandle, SharedString, Window,
     component::input::{InputState, TextareaState},
     div,
     prelude::*,
@@ -21,8 +21,8 @@ use paint_desktop::{
     icons::IconName,
     look::{
         colours::{
-            Picture, colour, dot, needs_edge, paint, paint_card, paint_to_buy, pair, preview,
-            project_card, row, tones, wide_colour,
+            Picture, card, colour, colour_button, dot, needs_edge, paint, paint_card, paint_to_buy,
+            pair, preview, preview_row, project_card, row, thumbnail, tones, wide_colour,
         },
         elements::*,
         foundation::*,
@@ -51,9 +51,9 @@ impl Part {
 
     pub fn height(self) -> f32 {
         match self {
-            Self::Foundation => 1235.0,
-            Self::Elements => 1425.0,
-            Self::Colours => 1990.0,
+            Self::Foundation => 1460.0,
+            Self::Elements => 2260.0,
+            Self::Colours => 2260.0,
         }
     }
 }
@@ -66,6 +66,7 @@ pub struct Sheet {
     empty: Entity<InputState>,
     typed: Entity<InputState>,
     tall: Entity<TextareaState>,
+    scroll: ScrollHandle,
 }
 
 /// Looks a little like a render of a miniature.
@@ -126,6 +127,7 @@ impl Sheet {
             empty,
             typed,
             tall,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -254,12 +256,14 @@ fn foundation() -> Div {
         ("Button", FACE),
         ("To press", PRESS),
         ("Colour", COLOUR_SMALL),
+        ("Sign", SIGN),
         ("Drops", DROPS),
         ("Row", ROW),
         ("Preview", PREVIEW),
         ("Colour", COLOUR_MEDIUM),
         ("Colour", COLOUR_LARGE),
         ("Tall field", TALL_FIELD),
+        ("Thumbnail", THUMBNAIL),
         ("Card", CARD_PICTURE),
     ];
     let sizes = sizes.map(|(name, size)| {
@@ -271,6 +275,7 @@ fn foundation() -> Div {
         ("Narrow side", SIDE_NARROW),
         ("Card", CARD),
         ("Wide side", SIDE_WIDE),
+        ("Low picture", PICTURE_LOW),
         ("Smallest window", SMALLEST),
         ("Column", COLUMN),
         ("Middle window", MIDDLE),
@@ -401,6 +406,13 @@ impl Sheet {
                 }),
             ))
             .child(states(
+                "Plus and minus",
+                "Pressed often, so it is larger",
+                four_states("sign", |id| {
+                    sign_button(id, "One drop more", "+", cx).into_any_element()
+                }),
+            ))
+            .child(states(
                 "Quiet button",
                 "Top bar, heading, bar on a picture, message",
                 four_states("quiet", |id| {
@@ -528,6 +540,26 @@ impl Sheet {
             "Panel with its heading",
             vec![quiet_button("edit", IconName::Pencil, "Edit", cx)],
         );
+        let handle = &self.scroll;
+        let scrolled = scrolled_panel(
+            "scrolled",
+            handle,
+            down().child(note("A panel whose content scrolls.")),
+        );
+        let short = button_shown_as("add-red", IconName::Plus, "Add Bloody Red", "Add", cx);
+        let picture = picture_panel().h(CARD_PICTURE).child(
+            posed(State::Focused, || {
+                work_picture("work", "A picture to work in", cx)
+            })
+            .child(normal("A picture to work in")),
+        );
+        let covered = cover(IconName::Image, "Add 2 pictures");
+        let covered = div().relative().h(CARD_PICTURE).child(covered);
+        let places = div()
+            .flex()
+            .gap(GROUP)
+            .child(picture.flex_1())
+            .child(covered.flex_1());
         let own = panel()
             .child(heading)
             .child(normal("Normal text, such as a sentence that is read once."))
@@ -552,6 +584,9 @@ impl Sheet {
                 across().child(under_pointer),
             ))
             .child(own)
+            .child(scrolled)
+            .child(across().gap(GROUP).child(short))
+            .child(places)
     }
 
     fn colours(&self, cx: &App) -> Div {
@@ -673,7 +708,7 @@ impl Sheet {
         let row_of = states(
             "As a row",
             "One is chosen",
-            vec![across().gap(INSIDE).children(row_of).into_any_element()],
+            vec![preview_row(&self.scroll, "Picture", row_of.into()).into_any_element()],
         );
         let cards = |state: State, id: &str, is| {
             let shown = self.paint(id);
@@ -707,8 +742,33 @@ impl Sheet {
             .child(posed(State::Focused, || {
                 project("mage", "Mage", None, self.picture(2))
             }));
+        let used = across()
+            .gap(AROUND)
+            .children(["#8c1e24", "#2c3c60", "#c8a040"].map(|hex| {
+                let shown = colour(words, Some(lab(hex)), COLOUR_SMALL, on);
+                colour_button(format!("colour-of-{hex}"), hex, hex == "#2c3c60", shown, cx)
+            }));
+        let recipes = across().gap(AROUND).children([true, false].map(|is_used| {
+            let content = across()
+                .gap(INSIDE)
+                .child(colour(
+                    words,
+                    Some(lab("#8c1e24")),
+                    COLOUR_MEDIUM,
+                    Surface::Control,
+                ))
+                .child(paint(words, self.paint("72.021"), Some(5)).flex_1());
+            let id = format!("recipe-{is_used}");
+            card(id, "Recipe", is_used, content, cx).w(SIDE_WIDE)
+        }));
+        let inside = across()
+            .gap(APART)
+            .child(value("Colours to press", "One is chosen", used))
+            .child(value("Cards inside a panel", "One is chosen", recipes))
+            .child(value("Beside a text", "", thumbnail(self.picture(1))));
         down()
             .gap(GROUP)
+            .child(group("What can be chosen inside a panel", inside))
             .child(group("Colour", across().gap(AROUND).children(all)))
             .child(group(
                 "An edge only where a colour would disappear",

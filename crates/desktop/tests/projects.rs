@@ -4,7 +4,11 @@ use std::fs;
 
 use common::*;
 use gpui_kit::TestAppContext;
-use paint_desktop::state::Place;
+use paint_desktop::{
+    look::foundation::{CARD, CARD_PICTURE},
+    state::Place,
+};
+use serde_json::json;
 
 #[gpui_kit::test]
 fn without_projects_it_says_how_to_start(cx: &mut TestAppContext) {
@@ -29,8 +33,8 @@ fn lists_projects_and_finished_ones_last(cx: &mut TestAppContext) {
     let started = knight.save();
     mark(&knight, &started, "belt");
     let screen = start(cx, &data(&knight));
-    screen.wait_for(cx, "Picture of Knight");
-    screen.wait_for(cx, "Picture of Dragon");
+    // Both have the same picture.
+    screen.wait_for_pictures(cx, 1);
     let labels = screen.labels(cx);
     let at = |text: String| labels.iter().position(|l| *l == text).expect(&text);
     assert!(at("Knight".into()) < at("Dragon. Finished".into()));
@@ -42,11 +46,13 @@ fn opens_a_project_and_goes_back(cx: &mut TestAppContext) {
     let knight = knight();
     let folder = knight.save().folder();
     let screen = start(cx, &data(&knight));
-    screen.wait_for(cx, "Picture of Knight");
+    screen.wait_for_pictures(cx, 1);
     screen.click(cx, &format!("project-{folder}"));
     screen.wait_for(cx, "Shadow");
     screen.click(cx, "back");
-    screen.sees(cx, &["Picture of Knight"]);
+    let place = cx.read(|cx| screen.desk.read(cx).state.place);
+    assert_eq!(place, Place::Projects);
+    screen.sees(cx, &["Knight"]);
 }
 
 #[gpui_kit::test]
@@ -57,7 +63,7 @@ fn a_damaged_project_does_not_hide_the_others(cx: &mut TestAppContext) {
     fs::create_dir(&broken).unwrap();
     fs::write(broken.join("project.json"), "{ not json").unwrap();
     let screen = start(cx, &data(&knight));
-    screen.wait_for(cx, "Picture of Knight");
+    screen.wait_for_pictures(cx, 1);
     let labels = screen.labels(cx);
     let told = |l: &String| l.contains("broken") && l.contains("is damaged");
     assert!(labels.iter().any(told), "{labels:#?}");
@@ -68,7 +74,7 @@ fn starts_with_the_last_project(cx: &mut TestAppContext) {
     let knight = knight();
     let folder = knight.save().folder();
     let first = start(cx, &data(&knight));
-    first.wait_for(cx, "Picture of Knight");
+    first.wait_for_pictures(cx, 1);
     first.click(cx, &format!("project-{folder}"));
     let file = data(&knight).join("desktop.json");
     first.wait_until(cx, "remembering", |_, _| {
@@ -77,7 +83,8 @@ fn starts_with_the_last_project(cx: &mut TestAppContext) {
     });
     let second = start(cx, &data(&knight));
     second.wait_for(cx, "Shadow");
-    second.sees_not(cx, &["Picture of"]);
+    let place = cx.read(|cx| second.desk.read(cx).state.place);
+    assert_eq!(place, Place::Project);
 }
 
 #[gpui_kit::test]
@@ -111,4 +118,30 @@ fn the_language_changes_at_once_and_is_remembered(cx: &mut TestAppContext) {
     next.sees(cx, &["Полка"]);
     next.reach_and_press(cx, "language-en");
     next.sees(cx, &["Shelf"]);
+}
+
+#[gpui_kit::test]
+fn every_project_has_a_card_with_a_large_picture(cx: &mut TestAppContext) {
+    let knight = knight();
+    let whole = knight.save();
+    let gem = json!([{ "name": "gem", "colours": { "base": "#2F6F73" } }]);
+    let without = save_areas(&knight, "Without", gem);
+    let without = change(&knight, &without, |p| p.pictures.clear());
+    let damaged = knight.save_simple("Damaged");
+    fs::write(picture_file(&knight, &damaged, 0), "no").unwrap();
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    for stored in [&whole, &without, &damaged] {
+        let id = format!("project-{}", stored.folder());
+        let card = screen.find(cx, &id).bounds().size;
+        assert!(
+            card.height >= CARD_PICTURE && card.width >= CARD,
+            "{card:?}"
+        );
+        screen.click(cx, &id);
+        let place = cx.read(|cx| screen.desk.read(cx).state.place);
+        assert_eq!(place, Place::Project);
+        screen.settle(cx);
+        screen.click(cx, "back");
+    }
 }

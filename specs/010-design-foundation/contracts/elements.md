@@ -13,7 +13,10 @@ Colours, sizes and distances are named as in the [data model](../data-model.md).
 | On or off | empty box | `HOVER` behind it | `SELECTED` | ticked box |
 | Text field | `FIELD` | the same | the same | – |
 | Row | no fill, quiet text | `HOVER` | `SELECTED` | `SELECTED`, normal text |
-| Preview, card | the picture | `HOVER` around it | `SELECTED` around it | accent ring |
+| Plus and minus, 44 high | `CONTROL` | `HOVER` | `SELECTED` | – |
+| Preview, colour to press, card | what it shows; a card inside a panel is `CONTROL` | `HOVER` around it | `SELECTED` around it | accent ring |
+
+A mark such as "Not owned" is `SELECTED`, so it can be seen on panels and on cards. It cannot be pressed.
 
 Focus: accent ring of 3 points outside, for all. Screen readers hear name, role and selected, as now.
 
@@ -35,10 +38,10 @@ The choices have no visible name in front; screen readers hear it. The bar wraps
 | All | Top bar on the ground; panels with `GROUP` between them; line at the bottom on the ground with the note about colours and the language |
 | Projects | "New project", then cards: picture 200 high, name below |
 | Project | Areas (narrow panel); picture with its bar, previews below; recipe (wide panel) |
-| Outlining, new project, refining, step with a picture | Picture with its bar, previews where there are several; wide panel |
+| Outlining, refining, step with a picture, turning a model | Picture with its bar, previews where there are several; wide panel |
 | Shelf, choosing a paint | Paints as cards; wide panel with the chosen paint |
 | Step, mixing, any colour | Colours and recipe in panels |
-| Shopping list, settings | One panel |
+| New project, shopping list, settings | One panel |
 
 In a narrow window the panels lie below each other, in the same order as today.
 

@@ -5,8 +5,8 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     App, Bounds, ClickEvent, Context, Corners, Div, KeyDownEvent, KeyboardButton, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, RenderImage,
-    ScrollEvent, ScrollHandle, Size, Window, canvas,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, RenderImage, Rgba,
+    ScrollEvent, ScrollHandle, Size, Stateful, Window, canvas,
     component::scroll::{Scrollbar, ScrollbarMode},
     div, fill, point,
     prelude::*,
@@ -20,8 +20,16 @@ use paint_core::{
 use crate::{
     Desk,
     icons::IconName,
-    look::{self, grey},
+    look::{
+        self,
+        elements::{Pressable, bar, picture_panel, quiet_button, work_picture},
+        foundation::{ACCENT, CORNER_SMALL, Colour, EDGE, GROUP, PRESS, TIGHT},
+    },
 };
+
+/// Lines on a picture are light with a dark edge, so they are visible on any colour.
+pub const DARK: Colour = Colour(0x11_11_11);
+pub const LIGHT: Colour = Colour(0xff_ff_ff);
 
 /// Width of the brush on screen, however far the picture is enlarged.
 pub const BRUSH: f32 = 16.0;
@@ -40,6 +48,45 @@ pub struct View {
     stroke: Vec<[f64; 2]>,
     /// Where the picture was drawn last.
     place: Rc<Cell<Bounds<Pixels>>>,
+    pub room: BarRoom,
+}
+
+/// What the bar takes at the lower end of a picture. It is measured when the bar is drawn, because
+/// a bar can have several lines.
+#[derive(Clone)]
+pub struct BarRoom(Rc<Cell<Pixels>>);
+
+impl Default for BarRoom {
+    fn default() -> Self {
+        Self(Rc::new(Cell::new(PRESS + TIGHT * 2.0 + GROUP)))
+    }
+}
+
+impl BarRoom {
+    pub fn get(&self) -> Pixels {
+        self.0.get()
+    }
+
+    /// The bar at the lower end of what it is put into. Beside it, presses reach the picture.
+    pub(crate) fn under(&self, bar: Div) -> Div {
+        let own = self.0.clone();
+        let measure = move |space: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+            if own.replace(space.size.height) != space.size.height {
+                window.defer(cx, |window, _| window.refresh());
+            }
+        };
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .flex()
+            .justify_center()
+            .px(GROUP)
+            .pb(GROUP)
+            .child(canvas(measure, |_, (), _, _| ()).absolute().inset_0())
+            .child(bar)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,11 +121,42 @@ pub struct Drawing {
     pub on_stroke: Option<(bool, Act<Vec<[f64; 2]>>)>,
     /// Other keys.
     pub on_key: Option<Act<String>>,
+    /// In the bar on the picture, before the buttons that enlarge it.
+    pub tools: Tools,
+}
+
+#[derive(Default)]
+pub struct Tools {
+    pub choices: Option<Stateful<Div>>,
+    pub buttons: Vec<Pressable>,
 }
 
 pub(crate) fn size_of(image: &RenderImage) -> Size<Pixels> {
     let own = image.size(0);
     size(px(own.width.0 as f32), px(own.height.0 as f32))
+}
+
+/// What is left of `space` above the bar.
+pub fn above(mut space: Bounds<Pixels>, room: Pixels) -> Bounds<Pixels> {
+    space.size.height = (space.size.height - room).max(px(1.0));
+    space
+}
+
+/// Dashes that start and end in the corners, so that a small frame keeps its shape.
+pub(crate) fn dashed(mut path: PathBuilder, corners: &[Point<Pixels>; 4]) -> PathBuilder {
+    const DASH: f32 = 6.0;
+    for (index, &from) in corners.iter().enumerate() {
+        let side = corners[(index + 1) % 4] - from;
+        let length = (side.x.abs() + side.y.abs()).as_f32();
+        let dashes = ((length / DASH + 1.0) / 2.0).round().max(2.0);
+        let parts = dashes * 2.0 - 1.0;
+        for dash in 0..dashes as usize {
+            let start = dash as f32 * 2.0;
+            path.move_to(from + side * (start / parts));
+            path.line_to(from + side * ((start + 1.0) / parts));
+        }
+    }
+    path
 }
 
 /// The part of `space` that a picture fills, in its middle.
@@ -114,13 +192,14 @@ fn scrolled(
     zoom: f32,
     space: Size<Pixels>,
     picture: Size<Pixels>,
+    room: Pixels,
 ) -> Point<Pixels> {
     let whole = size(space.width * zoom, space.height * zoom);
     let bounds = Bounds {
         origin: point(px(0.0), px(0.0)),
         size: whole,
     };
-    let by = anchor - on(fitted(bounds, picture), place);
+    let by = anchor - on(fitted(above(bounds, room), picture), place);
     let zero = px(0.0);
     point(
         by.x.min(zero).max(space.width - whole.width),
@@ -131,7 +210,10 @@ fn scrolled(
 impl View {
     /// Shows another picture from the start.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            room: self.room.clone(),
+            ..Self::default()
+        };
     }
 
     pub fn zoom(&self) -> f32 {
@@ -175,7 +257,14 @@ impl View {
         let place = within(shown, anchor);
         self.zoom = next;
         let from = anchor - space.origin;
-        let offset = scrolled(place, from, self.zoom(), space.size, shown.size);
+        let offset = scrolled(
+            place,
+            from,
+            self.zoom(),
+            space.size,
+            shown.size,
+            self.room.get(),
+        );
         self.scroll.set_offset(offset);
     }
 
@@ -198,29 +287,36 @@ impl View {
         let is_near = |at: Pixels, from: Pixels, to: Pixels| at < from + margin || at > to - margin;
         if self.zoom > 0
             && (is_near(at.x, space.left(), space.right())
-                || is_near(at.y, space.top(), space.bottom()))
+                || is_near(at.y, space.top(), space.bottom() - self.room.get()))
         {
             let middle = space.center() - space.origin;
-            let offset = scrolled(self.cross.0, middle, self.zoom(), space.size, shown.size);
+            let offset = scrolled(
+                self.cross.0,
+                middle,
+                self.zoom(),
+                space.size,
+                shown.size,
+                self.room.get(),
+            );
             self.scroll.set_offset(offset);
         }
     }
 }
 
 /// Dark below light, so it is visible on any picture.
-pub fn paint_line(path: impl Fn(PathBuilder) -> PathBuilder, colour: u32, window: &mut Window) {
-    stroke(&path, 6.0, look::EDGE_DARK, window);
+pub fn paint_line(path: impl Fn(PathBuilder) -> PathBuilder, colour: Colour, window: &mut Window) {
+    stroke(&path, 6.0, DARK, window);
     stroke(&path, 2.5, colour, window);
 }
 
 pub fn stroke(
     path: impl Fn(PathBuilder) -> PathBuilder,
     width: f32,
-    colour: u32,
+    colour: Colour,
     window: &mut Window,
 ) {
     if let Ok(path) = path(PathBuilder::stroke(px(width))).build() {
-        window.paint_path(path, grey(colour));
+        window.paint_path(path, Rgba::from(colour));
     }
 }
 
@@ -241,7 +337,7 @@ pub fn paint_outline(outline: &Outline, bounds: Bounds<Pixels>, window: &mut Win
         }
         path
     };
-    paint_line(all, look::EDGE_LIGHT, window);
+    paint_line(all, LIGHT, window);
 }
 
 /// A shape that is not closed yet, with its corners.
@@ -257,16 +353,16 @@ pub fn paint_corners(corners: &[[f64; 2]], bounds: Bounds<Pixels>, window: &mut 
         path
     };
     if corners.len() > 1 {
-        paint_line(all, look::EDGE_LIGHT, window);
+        paint_line(all, LIGHT, window);
     }
     for (index, at) in corners.iter().enumerate() {
         // The first one closes the shape.
         let (width, colour) = if index == 0 {
-            (CORNER, look::ACCENT)
+            (CORNER, ACCENT)
         } else {
-            (CORNER * 0.6, look::EDGE_LIGHT)
+            (CORNER * 0.6, LIGHT)
         };
-        dot(on(bounds, *at), width + 4.0, look::EDGE_DARK, 1.0, window);
+        dot(on(bounds, *at), width + 4.0, DARK, 1.0, window);
         dot(on(bounds, *at), width, colour, 1.0, window);
     }
 }
@@ -274,13 +370,13 @@ pub fn paint_corners(corners: &[[f64; 2]], bounds: Bounds<Pixels>, window: &mut 
 /// Width of the first corner of a drawn shape. A click this near closes the shape.
 pub const CORNER: f32 = 16.0;
 
-fn dot(at: Point<Pixels>, width: f32, colour: u32, alpha: f32, window: &mut Window) {
+fn dot(at: Point<Pixels>, width: f32, colour: Colour, alpha: f32, window: &mut Window) {
     let half = px(width / 2.0);
     let bounds = Bounds {
         origin: at - point(half, half),
         size: size(px(width), px(width)),
     };
-    window.paint_quad(fill(bounds, grey(colour).alpha(alpha)).corner_radii(half));
+    window.paint_quad(fill(bounds, Rgba::from(colour).alpha(alpha)).corner_radii(half));
 }
 
 /// A stroke of the brush whose outline is still being worked out.
@@ -288,11 +384,7 @@ pub fn paint_mark(mark: &Mark, bounds: Bounds<Pixels>, window: &mut Window) {
     const ALPHA: f32 = 0.6;
     let longer = bounds.size.width.max(bounds.size.height).as_f32();
     let width = mark.radius as f32 * 2.0 * longer;
-    let colour = if mark.adds {
-        look::EDGE_LIGHT
-    } else {
-        look::EDGE_DARK
-    };
+    let colour = if mark.adds { LIGHT } else { DARK };
     let mut path = PathBuilder::stroke(px(width));
     for (index, at) in mark.points.iter().enumerate() {
         if index == 0 {
@@ -304,7 +396,7 @@ pub fn paint_mark(mark: &Mark, bounds: Bounds<Pixels>, window: &mut Window) {
     if mark.points.len() > 1
         && let Ok(path) = path.build()
     {
-        window.paint_path(path, grey(colour).alpha(ALPHA));
+        window.paint_path(path, Rgba::from(colour).alpha(ALPHA));
     } else if let Some(at) = mark.points.first() {
         dot(on(bounds, *at), width, colour, ALPHA, window);
     }
@@ -326,11 +418,11 @@ fn paint_cross(at: Point<Pixels>, window: &mut Window) {
         }
         path
     };
-    paint_line(arms, look::ACCENT, window);
+    paint_line(arms, ACCENT, window);
 }
 
 impl Desk {
-    /// A picture to choose places in, and the buttons that enlarge it.
+    /// A picture to choose places in, with the tools and the buttons that enlarge it in a bar.
     pub(crate) fn drawing(&self, drawing: Drawing, window: &Window, cx: &mut Context<Self>) -> Div {
         let Drawing {
             id,
@@ -340,6 +432,7 @@ impl Desk {
             on_press,
             on_stroke,
             on_key,
+            tools,
         } = drawing;
         let view = &self.view;
         let has_focus = look::focus_of(&id.into(), cx).is_focused(window);
@@ -353,10 +446,11 @@ impl Desk {
             adds,
         });
         let desk = cx.weak_entity();
+        let room = view.room.clone();
         let is_stroking = !view.stroke.is_empty();
         let picture = canvas(
             move |space, _, _| {
-                let bounds = fitted(space, own);
+                let bounds = fitted(above(space, room.get()), own);
                 drawn.set(bounds);
                 bounds
             },
@@ -435,13 +529,10 @@ impl Desk {
             let bar = bar
                 .id(name)
                 .mode(ScrollbarMode::Always)
-                .styles(|bar| bar.thumb(|s| s.bg(grey(look::FRAME)).radius(px(3.0))));
+                .styles(|bar| bar.thumb(|s| s.bg(EDGE).radius(CORNER_SMALL)));
             div().absolute().inset_0().child(bar)
         });
-        let control = look::control(id, label, cx)
-            .flex_1()
-            .min_h_0()
-            .w_full()
+        let control = work_picture(id, label, cx)
             .cursor_crosshair()
             .child(
                 div()
@@ -498,21 +589,17 @@ impl Desk {
             }));
         let zooming = |key, icon, larger, is_possible: bool| {
             is_possible.then(|| {
-                look::icon_button(key, icon, self.words.get(key), cx)
+                quiet_button(key, icon, self.words.get(key), cx)
                     .on_click(cx.listener(move |desk, _, _, cx| desk.enlarge(larger, cx)))
             })
         };
         let larger = zooming("larger", IconName::ZoomIn, true, view.can_enlarge());
         let smaller = zooming("smaller", IconName::ZoomOut, false, view.can_reduce());
-        let buttons = div().flex().flex_none().justify_center().gap_2();
-        div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .min_h_0()
-            .gap_2()
+        let mut buttons = tools.buttons;
+        buttons.extend(larger.into_iter().chain(smaller));
+        picture_panel()
             .child(control)
-            .child(buttons.children(smaller).children(larger))
+            .child(view.room.under(bar(tools.choices, buttons)))
     }
 
     pub fn enlarge(&mut self, larger: bool, cx: &mut Context<Self>) {
@@ -525,6 +612,8 @@ impl Desk {
 mod tests {
     use super::*;
 
+    const NONE: Pixels = px(0.0);
+
     fn at(x: f32, y: f32) -> Point<Pixels> {
         point(px(x), px(y))
     }
@@ -533,22 +622,66 @@ mod tests {
     fn enlarging_keeps_the_place_at_the_anchor() {
         // A square picture in a wide space: 200 points of nothing on both sides.
         let (space, picture) = (size(px(800.0), px(400.0)), size(px(100.0), px(100.0)));
-        let middle = scrolled([0.5, 0.5], at(400.0, 200.0), 2.0, space, picture);
+        let middle = scrolled([0.5, 0.5], at(400.0, 200.0), 2.0, space, picture, NONE);
         assert_eq!(middle, at(-400.0, -200.0));
         // The picture starts at 400 and is 800 wide, so its quarter is at 600.
-        let quarter = scrolled([0.25, 0.25], at(300.0, 100.0), 2.0, space, picture);
+        let quarter = scrolled([0.25, 0.25], at(300.0, 100.0), 2.0, space, picture, NONE);
         assert_eq!(quarter, at(-300.0, -100.0));
     }
 
     #[test]
     fn nothing_is_scrolled_beyond_the_edge() {
         let (space, picture) = (size(px(400.0), px(400.0)), size(px(100.0), px(100.0)));
-        let corner = |p| scrolled(p, at(200.0, 200.0), 4.0, space, picture);
+        let corner = |p| scrolled(p, at(200.0, 200.0), 4.0, space, picture, NONE);
         assert_eq!(corner([0.0, 0.0]), at(0.0, 0.0));
         assert_eq!(corner([1.0, 1.0]), at(-1200.0, -1200.0));
         assert_eq!(
-            scrolled([0.3, 0.9], at(0.0, 0.0), 1.0, space, picture),
+            scrolled([0.3, 0.9], at(0.0, 0.0), 1.0, space, picture, NONE),
             at(0.0, 0.0)
         );
+    }
+
+    #[test]
+    fn a_whole_picture_ends_above_the_bar() {
+        let space = Bounds {
+            origin: at(10.0, 20.0),
+            size: size(px(300.0), px(460.0)),
+        };
+        let picture = size(px(100.0), px(200.0));
+        for room in [52.0, 90.0].map(px) {
+            let shown = fitted(above(space, room), picture);
+            assert_eq!(shown.top(), space.top());
+            assert_eq!(shown.bottom(), space.bottom() - room);
+        }
+    }
+
+    #[test]
+    fn the_end_of_an_enlarged_picture_is_scrolled_free_of_the_bar() {
+        let (space, picture) = (size(px(400.0), px(452.0)), size(px(100.0), px(200.0)));
+        let room = px(52.0);
+        let offset = scrolled([0.5, 1.0], at(200.0, 0.0), 2.0, space, picture, room);
+        let whole = Bounds {
+            origin: offset,
+            size: size(space.width * 2.0, space.height * 2.0),
+        };
+        let shown = fitted(above(whole, room), picture);
+        let end = shown.bottom() - (space.height - room);
+        assert!(end.abs() < px(0.01), "{shown:?}");
+    }
+
+    #[test]
+    fn enlarging_above_a_bar_keeps_the_place_at_the_anchor() {
+        let (space, picture) = (size(px(400.0), px(452.0)), size(px(100.0), px(100.0)));
+        let (room, anchor) = (px(52.0), at(150.0, 220.0));
+        for zoom in [2.0, 4.0] {
+            let offset = scrolled([0.4, 0.55], anchor, zoom, space, picture, room);
+            let whole = Bounds {
+                origin: offset,
+                size: size(space.width * zoom, space.height * zoom),
+            };
+            let shown = on(fitted(above(whole, room), picture), [0.4, 0.55]);
+            assert!((shown.x - anchor.x).abs() < px(0.01), "{shown:?}");
+            assert!((shown.y - anchor.y).abs() < px(0.01), "{shown:?}");
+        }
     }
 }

@@ -105,7 +105,7 @@ fn shows_the_wanted_colour_only_if_it_cannot_be_reached(cx: &mut TestAppContext)
     let knight = knight();
     let plain = save_areas(&knight, "Plain", json!([colour("cloak", "#2F6F73")]));
     let screen = open(cx, &knight, &plain);
-    screen.sees_not(cx, &["Wanted", "Less vivid", "As close as"]);
+    screen.sees_not(cx, &["Colour #2F6F73", "Less vivid", "As close as"]);
 
     let duller = save_areas(&knight, "Duller", json!([colour("cloak", "#2F6F73")]));
     let duller = change(&knight, &duller, |p| {
@@ -113,12 +113,15 @@ fn shows_the_wanted_colour_only_if_it_cannot_be_reached(cx: &mut TestAppContext)
     });
     let screen = open(cx, &knight, &duller);
     let less = "Less vivid than the picture. Your paints cannot reach it.";
-    screen.sees(cx, &["This mix", "Wanted", "Colour #00828C", less]);
+    screen.sees(cx, &["This mix", "Wanted", less]);
+
+    assert!(screen.mentions(cx, "Wanted: Colour #00828C"));
 
     let far = save_areas(&knight, "Far", json!([colour("cloak", "#8000FF")]));
     assert_eq!(only(&far.project).advice, Advice::NotReachable);
     let screen = open(cx, &knight, &far);
-    screen.sees(cx, &["This mix", "Wanted", "Colour #8000FF"]);
+    screen.sees(cx, &["This mix", "Wanted"]);
+    assert!(screen.mentions(cx, "Wanted: Colour #8000FF"));
     let labels = screen.labels(cx);
     assert!(
         labels

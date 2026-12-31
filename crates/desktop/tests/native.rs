@@ -15,7 +15,7 @@ use gpui_kit::{
 use paint_desktop::{
     Start,
     chrome::{BAR, Chrome, size_button},
-    look::CONTROL,
+    look::foundation::PRESS,
     menus::{CloseWindow, FullScreen, NewProject, OpenProject, Paste, ShowShelf, ShowShopping},
     state::Place,
 };
@@ -98,7 +98,7 @@ fn the_bar_has_room_for_the_buttons_of_the_window(cx: &mut TestAppContext) {
     }
     screen.sees(cx, &["Minimise", "Maximise", "Close"]);
     for (index, (_, bounds)) in shown(cx, &screen, &BUTTONS).into_iter().enumerate() {
-        assert_eq!(bounds.size, size(px(46.0), px(BAR)));
+        assert_eq!(bounds.size, size(px(46.0), BAR));
         assert_eq!(bounds.top(), px(0.0));
         let right = px(1440.0 - 46.0 * (2 - index) as f32);
         assert_eq!(bounds.right(), right);
@@ -126,7 +126,7 @@ fn nothing_in_the_bar_is_covered(cx: &mut TestAppContext) {
             assert_eq!(parts.len(), 4, "{chrome:?} {width}");
             parts.extend(shown(cx, &screen, &BUTTONS));
             if chrome == Chrome::Mac {
-                let lights = Bounds::new(point(px(0.0), px(0.0)), size(px(84.0), px(BAR)));
+                let lights = Bounds::new(point(px(0.0), px(0.0)), size(px(84.0), BAR));
                 parts.push(("lights".into(), lights));
             }
             for (index, (name, bounds)) in parts.iter().enumerate() {
@@ -139,7 +139,7 @@ fn nothing_in_the_bar_is_covered(cx: &mut TestAppContext) {
                     assert!(is_free, "{chrome:?} {width}: {name} and {other}");
                 }
                 let is_wide = width > 900;
-                let is_one = bounds.bottom() <= px(BAR);
+                let is_one = bounds.bottom() <= BAR;
                 assert!(is_one || !is_wide, "{width}: {name} is in a second row");
             }
         }
@@ -164,7 +164,7 @@ fn only_free_places_of_the_bar_move_the_window(cx: &mut TestAppContext) {
         assert_eq!(*moved.borrow(), 0, "{id}");
         assert_eq!(place(&screen, cx), Place::Project);
     }
-    let from = point(px(700.0), px(BAR / 2.0));
+    let from = point(px(700.0), BAR / 2.0);
     let to = from + point(px(30.0), px(4.0));
     screen.update(cx, |window, cx| window.drag(from, to, cx));
     assert_eq!(*moved.borrow(), 1);
@@ -537,5 +537,5 @@ fn the_files_of_a_project_are_shown(cx: &mut TestAppContext) {
     let after = knight.store.find("Knight").unwrap();
     assert_eq!(after.revision, before.revision, "nothing is saved");
     let button = screen.find(cx, "show-in-folder").bounds();
-    assert!(button.size.height >= px(CONTROL));
+    assert!(button.size.height >= PRESS);
 }

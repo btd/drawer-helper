@@ -1,26 +1,25 @@
 //! A 3D model to turn, its parts, and the pictures taken of it.
 
-use gpui_kit::{AnyElement, Context, Div, ObjectFit, Role, Window, div, img, prelude::*, px};
+use gpui_kit::{AnyElement, Context, Div, Role, Window, div, prelude::*};
 use paint_core::{colour::Colour, message::ModelProblem, model::ModelView, stl::Model};
 
-use super::{column, row, split, told, warning};
+use super::{buttons, column, group, in_the_middle, one_panel, row, split, warning};
 use crate::{
-    Desk, Shown,
+    Desk,
     icons::IconName,
-    look::{self, grey},
+    look::{
+        self,
+        colours::{dot, thumbnail},
+        elements::{
+            bar, bare_button, button, button_shown_as, choice, choices, heading, main_button,
+            normal, note, picture_panel, quiet_button, scrolled_panel, small, toggle,
+        },
+        foundation::*,
+    },
     state::{LARGER, ModelPlace, OpenProblem, OpenedModel, STEP, Stage, TakeProblem},
     turning::{MODEL, ModelFiles, SIDES},
     words::Told,
-    work::PictureSize,
 };
-
-const PANEL: f32 = 420.0;
-/// Share of the height for the model when it is above its parts.
-const HEIGHT: f32 = 0.62;
-/// Width of what is asked before a model is shown.
-const WIDTH: f32 = 640.0;
-const TAKEN: f32 = 96.0;
-const PART_SAMPLE: f32 = 32.0;
 
 impl Desk {
     pub(crate) fn model_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -31,20 +30,19 @@ impl Desk {
             Stage::Empty(problem) => self.model_choice(problem.as_ref(), cx),
             Stage::Reading(read, of) => self.model_reading(*read, *of, cx),
             Stage::Open(opened) => {
-                let picture = column()
-                    .gap_2()
-                    .p_4()
+                let shown = picture_panel()
+                    .flex_1()
                     .child(self.model_shown(opened, cx))
-                    .child(self.model_turns(opened, cx))
+                    .child(self.view.room.under(self.model_bar(opened, cx)));
+                let picture = group()
+                    .child(shown)
                     .child(self.model_takes(model, opened, cx));
                 let panel = self.model_panel(model, opened, cx);
-                let panel = look::scroller("model-panel", &self.model_panel, panel);
-                return split(picture, panel, PANEL, HEIGHT, window).into_any_element();
+                let panel = scrolled_panel("model-panel", &self.model_panel, panel);
+                return split(picture, panel, 0.62, window).into_any_element();
             }
         };
-        let page = page.gap_4().p_6().max_w(px(WIDTH));
-        let page = look::scroller("model-panel", &self.model_panel, page);
-        page.flex_1().into_any_element()
+        one_panel("model-panel", &self.model_panel, page).into_any_element()
     }
 
     /// Asks for the folder or the files of a model.
@@ -55,7 +53,7 @@ impl Desk {
                 let buttons = below.iter().map(|(name, count)| {
                     let args = [("name", name.as_str().into()), ("count", (*count).into())];
                     let path = std::path::Path::new(folder).join(name);
-                    look::icon_button(
+                    button(
                         format!("below-{name}"),
                         IconName::Folder,
                         words.with("folder-below", args),
@@ -65,32 +63,33 @@ impl Desk {
                         desk.read_model(path.clone(), None, cx);
                     }))
                 });
-                column().items_start().gap_2().children(buttons)
+                column().items_start().gap(GROUP).children(buttons)
             }
             _ => column(),
         };
         let problem = problem.map(|problem| {
-            warning(told(match problem {
-                OpenProblem::Model(problem) => words.model_problem(problem),
-                OpenProblem::NoDialog(detail) => Told {
-                    text: words.get("no-dialog"),
-                    detail: Some(detail.clone()),
+            warning(
+                match problem {
+                    OpenProblem::Model(problem) => words.model_problem(problem),
+                    OpenProblem::NoDialog(detail) => Told {
+                        text: words.get("no-dialog"),
+                        detail: Some(detail.clone()),
+                    },
                 },
-            }))
+                vec![],
+            )
         });
         let button = |key: &'static str, icon: IconName, what: ModelFiles| {
-            look::icon_button(key, icon, words.get(key), cx).on_click(
+            button(key, icon, words.get(key), cx).on_click(
                 cx.listener(move |desk, _, window, cx| desk.choose_model(what, window, cx)),
             )
         };
         column()
             .children(problem)
             .child(below)
-            .child(look::text(words.get("model-how")))
+            .child(normal(words.get("model-how")))
             .child(
-                row()
-                    .flex_wrap()
-                    .gap_2()
+                buttons()
                     .child(button(
                         "choose-folder",
                         IconName::Folder,
@@ -108,18 +107,16 @@ impl Desk {
             let args = [("read", read.into()), ("of", of.into())];
             words.with("model-reading", args)
         };
-        let cancel = look::button("cancel", words.get("cancel"), cx)
+        let cancel = button("cancel", IconName::X, words.get("cancel"), cx)
             .on_click(cx.listener(|desk, _, _, cx| desk.cancel_model(cx)));
-        column().child(look::text(text)).child(row().child(cancel))
+        column().child(normal(text)).child(row().child(cancel))
     }
 
     fn model_shown(&self, opened: &OpenedModel, cx: &mut Context<Self>) -> AnyElement {
         let words = &self.words;
         if opened.shown() == 0 {
-            let empty = div().flex_1().min_h_0().w_full().flex();
-            let text = look::text(words.get("all-hidden"));
-            let empty = empty.items_center().justify_center().child(text);
-            return empty.into_any_element();
+            let empty = in_the_middle(normal(words.get("all-hidden")));
+            return empty.pb(self.view.room.get()).into_any_element();
         }
         let side = words.side(opened.view.side()).to_lowercase();
         let label = words.with("model-canvas", [("side", side.into())]);
@@ -128,11 +125,11 @@ impl Desk {
     }
 
     /// The buttons that turn the model and make it larger.
-    fn model_turns(&self, opened: &OpenedModel, cx: &mut Context<Self>) -> Div {
+    fn model_bar(&self, opened: &OpenedModel, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
         let sides = SIDES.map(|side| {
             let id = format!("side-{}", side.name());
-            look::choice(id, words.side(side), opened.is_at(side), cx)
+            choice(id, words.side(side), opened.is_at(side), cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.change_view(cx, |o| o.show(side))))
         });
         let turns = [
@@ -142,9 +139,7 @@ impl Desk {
             ("turn-down", IconName::ArrowDown, [0.0, STEP]),
         ];
         let turns = turns.map(|(key, arrow, by)| {
-            look::control(key, words.get(key), cx)
-                .flex()
-                .child(look::framed().justify_center().child(look::icon(arrow)))
+            bare_button(key, arrow, words.get(key), cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.change_view(cx, |o| o.turn(by))))
         });
         let sizes = [
@@ -152,38 +147,31 @@ impl Desk {
             ("larger", IconName::ZoomIn, LARGER),
         ];
         let sizes = sizes.map(|(key, icon, by)| {
-            look::icon_button(key, icon, words.get(key), cx).on_click(cx.listener(
+            quiet_button(key, icon, words.get(key), cx).on_click(cx.listener(
                 move |desk, _, _, cx| {
                     desk.change_view(cx, |o| o.enlarge(by, [0.5; 2]));
                 },
             ))
         });
         let fit = (!opened.is_whole()).then(|| {
-            look::icon_button("fit", IconName::Maximize, words.get("fit"), cx).on_click(
-                cx.listener(|desk, _, window, cx| {
+            quiet_button("fit", IconName::Maximize, words.get("fit"), cx).on_click(cx.listener(
+                |desk, _, window, cx| {
                     desk.change_view(cx, OpenedModel::fit);
                     look::focus_of(&MODEL.into(), cx).focus(window, cx);
-                }),
-            )
+                },
+            ))
         });
-        row()
-            .flex_none()
-            .w_full()
-            .flex_wrap()
-            .justify_center()
-            .gap_2()
-            .child(look::named_choices(words.get("side"), sides).justify_center())
-            .child(row().gap_2().children(turns))
-            .child(row().gap_2().children(sizes).children(fit))
+        let turns = turns.into_iter().chain(sizes).chain(fit).collect();
+        bar(Some(choices(words.get("side"), sides)), turns)
     }
 
     fn model_takes(&self, model: &ModelPlace, opened: &OpenedModel, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
         let take = if self.is_taking_view() {
-            Some(look::dim(words.get("taking-picture")).into_any_element())
+            Some(note(words.get("taking-picture")).into_any_element())
         } else {
             (opened.shown() > 0).then(|| {
-                look::main_button(
+                main_button(
                     "take-picture",
                     IconName::Camera,
                     words.get("take-picture"),
@@ -194,14 +182,14 @@ impl Desk {
             })
         };
         let done = (!model.taken.is_empty()).then(|| {
-            look::icon_button("model-done", IconName::Check, words.get("model-done"), cx)
+            button("model-done", IconName::Check, words.get("model-done"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.go_back(window, cx)))
         });
         row()
             .flex_none()
-            .min_h(px(look::CONTROL))
+            .min_h(PRESS)
             .justify_center()
-            .gap_2()
+            .gap(GROUP)
             .children(take)
             .children(done)
     }
@@ -209,27 +197,35 @@ impl Desk {
     fn model_panel(&self, model: &ModelPlace, opened: &OpenedModel, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
         let problem = model.problem.as_ref().map(|problem| {
-            warning(told(match problem {
-                TakeProblem::Same(name) => {
-                    let args = [("name", name.as_str().into())];
-                    words.with("view-taken", args).into()
-                }
-                TakeProblem::Data(error) => words.data_error(error),
-            }))
+            warning(
+                match problem {
+                    TakeProblem::Same(name) => {
+                        let args = [("name", name.as_str().into())];
+                        words.with("view-taken", args).into()
+                    }
+                    TakeProblem::Data(error) => words.data_error(error),
+                },
+                vec![],
+            )
         });
         let printing = opened.model.for_printing;
-        let printing = printing.then(|| look::dim(words.get("for-printing")));
+        let printing = printing.then(|| note(words.get("for-printing")));
         let position = [
-            look::button("stand-upright", words.get("stand-upright"), cx)
-                .on_click(cx.listener(|desk, _, _, cx| desk.change_view(cx, OpenedModel::stand_up)))
-                .into_any_element(),
-            look::button("is-front", words.get("is-front"), cx)
+            button(
+                "stand-upright",
+                IconName::ArrowUp,
+                words.get("stand-upright"),
+                cx,
+            )
+            .on_click(cx.listener(|desk, _, _, cx| desk.change_view(cx, OpenedModel::stand_up)))
+            .into_any_element(),
+            button("is-front", IconName::Eye, words.get("is-front"), cx)
                 .on_click(
                     cx.listener(|desk, _, _, cx| desk.change_view(cx, |o| o.view.set_front())),
                 )
                 .into_any_element(),
         ];
-        let other = look::icon_button(
+        let other = button(
             "other-files",
             IconName::Folder,
             words.get("other-files"),
@@ -237,18 +233,16 @@ impl Desk {
         )
         .on_click(cx.listener(|desk, _, window, cx| desk.other_model(window, cx)));
         column()
-            .gap_5()
-            .p_4()
+            .gap(AROUND)
             .children(problem)
             .children(self.taken_pictures(model, cx))
-            .child(row().flex_wrap().gap_2().children(position))
+            .child(buttons().children(position))
             .children(printing)
             .children(self.unread_files(&opened.model))
             .child(self.model_parts(opened, cx))
             .child(
-                column()
-                    .gap_2()
-                    .child(look::dim(opened.view.folder.display().to_string()))
+                group()
+                    .child(small(opened.view.folder.display().to_string()))
                     .child(row().child(other)),
             )
     }
@@ -260,29 +254,19 @@ impl Desk {
         let can_undo = !is_busy && self.state.can_take_back().is_some();
         let newest = model.taken.len().checked_sub(1)?;
         let lines = model.taken.iter().enumerate().rev().map(|(index, taken)| {
-            let shown = self.pictures.get(&(taken.id.clone(), PictureSize::Small));
-            let small = match shown {
-                Some(Shown::Ready(image)) => Some(
-                    img(image.clone())
-                        .size_full()
-                        .object_fit(ObjectFit::Contain),
-                ),
-                _ => None,
-            };
             let undo = (index == newest && can_undo).then(|| {
-                look::icon_button("undo-picture", IconName::Undo2, words.get("undo"), cx)
+                button("undo-picture", IconName::Undo2, words.get("undo"), cx)
                     .on_click(cx.listener(|desk, _, window, cx| desk.take_back(window, cx)))
             });
-            let frame = div().flex_none().size(px(TAKEN)).rounded(px(6.0));
             row()
-                .gap_3()
-                .child(frame.overflow_hidden().children(small))
-                .child(look::text(taken.label.clone()).flex_1())
+                .gap(INSIDE)
+                .child(thumbnail(self.small_picture(&taken.id)))
+                .child(normal(taken.label.clone()).flex_1())
                 .children(undo)
         });
         let lines: Vec<_> = lines.collect();
-        let title = look::text(words.get("taken-pictures"));
-        Some(column().gap_2().child(title).children(lines))
+        let title = heading(words.get("taken-pictures"));
+        Some(group().child(title).children(lines))
     }
 
     fn unread_files(&self, model: &Model) -> Option<Div> {
@@ -290,16 +274,17 @@ impl Desk {
         let lines = model.unread.iter().map(|unread| {
             let about = words.stl_problem(&unread.problem);
             let args = [("file", unread.file.as_str().into())];
-            told(Told {
+            let about = Told {
                 text: words.with("file-left-out", args),
                 detail: Some(match about.detail {
                     Some(detail) => format!("{} {detail}", about.text),
                     None => about.text,
                 }),
-            })
+            };
+            warning(about, vec![])
         });
         let lines: Vec<_> = lines.collect();
-        (!lines.is_empty()).then(|| warning(column().gap_2().children(lines)))
+        (!lines.is_empty()).then(|| group().children(lines))
     }
 
     fn model_parts(&self, opened: &OpenedModel, cx: &mut Context<Self>) -> Div {
@@ -311,19 +296,18 @@ impl Desk {
             let is_shown = opened.is_shown(index);
             let colour = has_colours.then(|| {
                 let colour = is_shown.then(|| Colour::Rgb(opened.colours[index].rgb).lab());
-                look::sample(words, colour, PART_SAMPLE)
+                dot(colour, Surface::Panel)
             });
             // The same words for every part, so screen readers get its name too.
-            let button = |key: &'static str, label: &'static str| {
+            let button = |key: &'static str, icon: IconName, label: &'static str| {
                 let args = [("part", part.name.as_str().into())];
-                look::control(format!("{key}-{}", part.name), words.with(label, args), cx)
-                    .flex()
-                    .child(look::framed().px_3().child(words.get(key)))
+                let id = format!("{key}-{}", part.name);
+                button_shown_as(id, icon, words.with(label, args), words.get(key), cx)
             };
             let hide = if is_shown {
-                (shown > 1).then(|| button("hide-part", "hide-named"))
+                (shown > 1).then(|| button("hide-part", IconName::EyeOff, "hide-named"))
             } else {
-                Some(button("show-part", "show-named"))
+                Some(button("show-part", IconName::Eye, "show-named"))
             };
             let hide = hide.map(|hide| {
                 let next = if is_shown { "show-part" } else { "hide-part" };
@@ -335,7 +319,7 @@ impl Desk {
             });
             let is_only = is_shown && shown == 1;
             let only = (!is_only).then(|| {
-                button("only-part", "only-named").on_click(cx.listener(
+                button("only-part", IconName::Focus, "only-named").on_click(cx.listener(
                     move |desk, _, window, cx| {
                         desk.change_view(cx, |o| o.only(index));
                         look::focus_of(&MODEL.into(), cx).focus(window, cx);
@@ -343,15 +327,12 @@ impl Desk {
                 ))
             });
             let name = if is_shown {
-                look::text(part.name.clone()).into_any_element()
+                normal(part.name.clone()).into_any_element()
             } else {
-                look::dim(part.name.clone()).into_any_element()
+                note(part.name.clone()).into_any_element()
             };
             row()
-                .gap_2()
-                .py_1()
-                .border_b_1()
-                .border_color(grey(look::LINE))
+                .gap(GROUP)
                 .children(colour)
                 .child(div().flex_1().min_w_0().child(name))
                 .children(hide)
@@ -363,20 +344,21 @@ impl Desk {
         }
         let args = [("shown", shown.into()), ("total", parts.len().into())];
         let title = words.with("model-parts", args);
-        let colours = look::toggle("part-colours", words.get("part-colours"), has_colours, cx)
-            .on_click(cx.listener(move |desk, _, _, cx| {
+        let colours = toggle("part-colours", words.get("part-colours"), has_colours, cx).on_click(
+            cx.listener(move |desk, _, _, cx| {
                 desk.change_view(cx, |o| o.view.part_colours = !has_colours);
-            }));
+            }),
+        );
         let all = (shown < parts.len()).then(|| {
-            look::icon_button("show-all", IconName::Eye, words.get("show-all"), cx)
+            button("show-all", IconName::Eye, words.get("show-all"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.change_view(cx, OpenedModel::show_all)))
         });
-        column()
-            .gap_2()
-            .child(look::text(title.clone()))
-            .child(row().flex_wrap().gap_2().child(colours).children(all))
+        group()
+            .child(heading(title.clone()))
+            .child(buttons().child(colours).children(all))
             .child(
                 column()
+                    .gap(TIGHT)
                     .id("parts")
                     .role(Role::List)
                     .aria_label(title)
@@ -386,7 +368,7 @@ impl Desk {
 
     /// Leads to the place where pictures of a model are taken.
     pub(super) fn model_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        look::icon_button(
+        button(
             "from-model",
             IconName::Box,
             self.words.get("from-model"),
@@ -408,7 +390,7 @@ impl Desk {
             words.with("shows-model-without", [side, parts])
         };
         column()
-            .child(look::text(text))
-            .child(look::dim(view.folder.clone()))
+            .child(normal(text))
+            .child(small(view.folder.clone()))
     }
 }

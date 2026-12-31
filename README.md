@@ -174,6 +174,13 @@ first. The window library is left out and updated by hand, because it needs new 
 
 GitHub does not draw the screens, so run `cargo test -p paint-desktop --test screens` yourself after a change of the window.
 
+Colours, sizes and distances are defined in `crates/desktop/src/look/foundation.rs`. To see all of them with every button, field and card, draw the sheet and open
+`target/screens/sheet-foundation.png`, `sheet-elements.png` and `sheet-colours.png`:
+
+```sh
+SCREENS_LANGUAGE=sheet cargo test -p paint-desktop --test screens
+```
+
 Checks and a walk-through are in
 the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 [swatches](specs/002-measure-swatch-colours/quickstart.md),

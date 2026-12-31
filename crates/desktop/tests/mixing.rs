@@ -456,3 +456,14 @@ fn both_colours_stay_in_view_in_a_narrow_window(cx: &mut TestAppContext) {
     }
     assert_eq!(top(&screen, cx), before);
 }
+
+#[gpui_kit::test]
+fn mix_and_wanted_colour_are_heard_with_their_names(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_armour(cx, &knight);
+    screen.reach_and_press(cx, "mix-own");
+    start_with(cx, &screen, FIRST);
+    let labels = screen.labels(cx);
+    let both = |l: &String| l.starts_with("Your mix: Colour #") && l.contains(". Wanted: Colour #");
+    assert_eq!(labels.iter().filter(|l| both(l)).count(), 1, "{labels:#?}");
+}

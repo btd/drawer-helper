@@ -3,8 +3,8 @@
 use std::cell::Cell;
 
 use gpui_kit::{
-    AnyView, App, Div, Entity, FocusHandle, Focusable as _, Role, SharedString, Stateful,
-    StyleRefinement, Svg, TestSupportExt as _, Window,
+    AnyView, App, Div, Entity, FocusHandle, Focusable as _, Role, ScrollHandle, SharedString,
+    Stateful, StyleRefinement, Svg, TestSupportExt as _, Window,
     base::ObservedElement,
     component::{
         input::{Input, InputState, Textarea, TextareaState},
@@ -15,7 +15,7 @@ use gpui_kit::{
     svg,
 };
 
-use super::{focus_of, followed, foundation::*, number, text};
+use super::{focus_of, followed, foundation::*, number, scroller, text};
 use crate::icons::IconName;
 
 /// What can be pressed. A page adds what happens then.
@@ -122,6 +122,29 @@ pub(super) fn pose() -> Option<State> {
     POSE.get()
 }
 
+/// Can have the focus, which is shown by a ring.
+fn focusable(id: SharedString, label: SharedString, ring: Option<Colour>, cx: &App) -> Pressable {
+    let focus = focus_of(&id, cx);
+    div()
+        .id(id)
+        .relative()
+        .flex()
+        .role(Role::Button)
+        .aria_label(label)
+        .test_support()
+        .track_focus(&focus)
+        .min_h(PRESS)
+        .min_w(PRESS)
+        .rounded(CORNER + RING)
+        .border(RING)
+        .map(|d| match ring {
+            Some(ring) => d.border_color(ring),
+            None => d.border_color(gpui_kit::transparent_black()),
+        })
+        .focus_visible(|s| s.border_color(ACCENT))
+        .child(followed(focus))
+}
+
 /// The ring of the focus with a face inside, which shows the pointer and the press. The ring lies
 /// outside of the element's place, so that faces line up with texts and keep the given distances.
 pub(super) fn pressable(
@@ -132,7 +155,6 @@ pub(super) fn pressable(
     face: Div,
     cx: &App,
 ) -> Pressable {
-    let focus = focus_of(&id, cx);
     let pose = POSE.get();
     let of = |state| faces(kind, state, is_selected);
     let shown = of(pose.unwrap_or(State::Rest));
@@ -144,29 +166,12 @@ pub(super) fn pressable(
             d.group_hover(id.clone(), |s| filled(s, of(State::Hovered)))
                 .group_active(id.clone(), |s| filled(s, of(State::Pressed)))
         });
-    div()
-        .id(id.clone())
+    focusable(id.clone(), label, shown.outer_ring, cx)
         .group(id)
-        .relative()
-        .flex()
-        .role(Role::Button)
-        .aria_label(label)
-        .test_support()
-        .track_focus(&focus)
-        .min_h(PRESS)
-        .min_w(PRESS)
-        .rounded(CORNER + RING)
         .cursor_pointer()
         // In a track, the rings are the distance to its edge.
         .when(kind != Kind::Choice, |d| d.m(-RING))
-        .border(RING)
-        .map(|d| match shown.outer_ring {
-            Some(ring) => d.border_color(ring),
-            None => d.border_color(gpui_kit::transparent_black()),
-        })
-        .focus_visible(|s| s.border_color(ACCENT))
         .child(face)
-        .child(followed(focus))
 }
 
 fn face() -> Div {
@@ -228,13 +233,14 @@ fn with_icon(
     id: impl Into<SharedString>,
     name: IconName,
     label: impl Into<SharedString>,
+    shown: Option<SharedString>,
     cx: &App,
 ) -> Pressable {
     let label = label.into();
     let colour = faces(kind, State::Rest, false).text;
     let face = face()
         .child(icon(name, colour))
-        .child(words(label.clone()))
+        .child(words(shown.unwrap_or_else(|| label.clone())))
         .when(kind == Kind::Main, |d| d.font_weight(STRONG));
     pressable(kind, id.into(), label, false, face, cx)
 }
@@ -246,7 +252,7 @@ pub fn main_button(
     label: impl Into<SharedString>,
     cx: &App,
 ) -> Pressable {
-    with_icon(Kind::Main, id, name, label, cx)
+    with_icon(Kind::Main, id, name, label, None, cx)
 }
 
 /// For everything that changes something.
@@ -256,7 +262,30 @@ pub fn button(
     label: impl Into<SharedString>,
     cx: &App,
 ) -> Pressable {
-    with_icon(Kind::Button, id, name, label, cx)
+    with_icon(Kind::Button, id, name, label, None, cx)
+}
+
+/// A normal button with a shorter text than what screen readers hear, for one of several lines.
+pub fn button_shown_as(
+    id: impl Into<SharedString>,
+    name: IconName,
+    label: impl Into<SharedString>,
+    shown: impl Into<SharedString>,
+    cx: &App,
+) -> Pressable {
+    with_icon(Kind::Button, id, name, label, Some(shown.into()), cx)
+}
+
+/// Plus or minus.
+pub fn sign_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    sign: impl Into<SharedString>,
+    cx: &App,
+) -> Pressable {
+    let face = Style::Large.on(face().px(TIGHT).size(SIGN));
+    let face = face.child(words(sign.into()));
+    pressable(Kind::Button, id.into(), label.into(), false, face, cx).flex_none()
 }
 
 /// Only in the top bar, in the heading of a panel, in the bar on a picture and in a message.
@@ -266,7 +295,7 @@ pub fn quiet_button(
     label: impl Into<SharedString>,
     cx: &App,
 ) -> Pressable {
-    with_icon(Kind::Quiet, id, name, label, cx)
+    with_icon(Kind::Quiet, id, name, label, None, cx)
 }
 
 /// Without a text. The label appears under the pointer.
@@ -485,6 +514,65 @@ pub fn panel() -> Div {
         .bg(PANEL)
 }
 
+/// An area whose content scrolls.
+pub fn scrolled_panel(id: &'static str, handle: &ScrollHandle, content: Div) -> Div {
+    let content = content.flex().flex_col().min_w_0().gap(AROUND).p(AROUND);
+    scroller(id, handle, content)
+        .rounded(CORNER_LARGE)
+        .bg(PANEL)
+}
+
+/// For a picture that reaches the edges, and the bar on it.
+pub fn picture_panel() -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .min_h_0()
+        // With the ring of the focus, enough for a picture not to stick out of the round corners.
+        .p(THIN)
+        .rounded(CORNER_LARGE)
+        .bg(PANEL)
+}
+
+/// A picture to work in. A page adds the picture and what happens when it is pressed.
+pub fn work_picture(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    cx: &App,
+) -> Pressable {
+    let ring = POSE.get().filter(|s| *s == State::Focused).map(|_| ACCENT);
+    focusable(id.into(), label.into(), ring, cx)
+        .flex_1()
+        .min_h_0()
+        .w_full()
+}
+
+/// Over the whole window, while files are dragged over it.
+pub fn cover(name: IconName, content: impl Into<SharedString>) -> Div {
+    const HIDES: f32 = 0.9;
+    let card = div()
+        .flex()
+        .items_center()
+        .min_w_0()
+        .gap(INSIDE)
+        .p(APART)
+        .rounded(CORNER_LARGE)
+        .bg(OVER_ALL)
+        .child(icon(name, TEXT))
+        .child(large(content));
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(AROUND)
+        .bg(gpui_kit::Hsla::from(GROUND).alpha(HIDES))
+        .child(card)
+}
+
 /// The name of a panel with what can be done with it.
 pub fn panel_heading(name: impl Into<SharedString>, buttons: Vec<Pressable>) -> Div {
     div()
@@ -535,6 +623,6 @@ pub fn mark(content: impl Into<SharedString>) -> impl IntoElement {
         .flex_none()
         .px(GROUP)
         .rounded(CORNER_SMALL)
-        .bg(CONTROL)
+        .bg(SELECTED)
         .child(Style::Small.on(text(content)))
 }

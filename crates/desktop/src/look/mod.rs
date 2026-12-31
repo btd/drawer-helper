@@ -3,7 +3,6 @@
 pub mod colours;
 pub mod elements;
 pub mod foundation;
-mod old;
 
 use std::{
     cell::{Cell, RefCell},
@@ -11,8 +10,8 @@ use std::{
 };
 
 use gpui_kit::{
-    App, Div, FocusHandle, Pixels, Role, ScrollHandle, SharedString, TestSupportExt as _, Window,
-    canvas,
+    App, Bounds, Div, FocusHandle, Pixels, Role, ScrollHandle, SharedString, TestSupportExt as _,
+    Window, canvas,
     component::{
         Theme,
         scroll::{Scrollbar, ScrollbarMode},
@@ -22,12 +21,11 @@ use gpui_kit::{
     px,
 };
 
-pub use old::*;
+use foundation as f;
 
 /// Gives the parts that the kit draws the colours and corners of the foundation. Call it after the
 /// kit has chosen its own.
 pub fn dress_kit(cx: &mut App) {
-    use foundation as f;
     Theme::update(cx, |theme| {
         theme.background = f::GROUND.into();
         theme.foreground = f::TEXT.into();
@@ -72,9 +70,10 @@ pub fn follow_focus() {
 
 /// Reports the place of a control that the keyboard has just moved to.
 fn followed(focus: FocusHandle) -> impl IntoElement + use<> {
-    let report = move |bounds, window: &mut Window, _: &mut App| {
+    let report = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
         if focus.is_focused(window) && FOLLOW.take() {
-            window.request_autoscroll(bounds);
+            // It is measured inside the ring.
+            window.request_autoscroll(bounds.dilate(foundation::RING));
         }
     };
     canvas(report, |_, (), _, _| ()).absolute().inset_0()
@@ -82,17 +81,16 @@ fn followed(focus: FocusHandle) -> impl IntoElement + use<> {
 
 /// Scrolls vertically, follows the focus, and has a bar whenever there is more than fits.
 pub fn scroller(id: &'static str, handle: &ScrollHandle, content: impl IntoElement) -> Div {
-    const SPACE: Pixels = px(8.0);
     let own = handle.clone();
     let follow = move |_, window: &mut Window, cx: &mut App| {
         let Some(target) = window.take_autoscroll() else {
             return;
         };
         let (view, mut offset) = (own.bounds(), own.offset());
-        if target.top() < view.top() + SPACE {
-            offset.y += view.top() + SPACE - target.top();
-        } else if target.bottom() > view.bottom() - SPACE {
-            offset.y -= target.bottom() + SPACE - view.bottom();
+        if target.top() < view.top() + f::GROUP {
+            offset.y += view.top() + f::GROUP - target.top();
+        } else if target.bottom() > view.bottom() - f::GROUP {
+            offset.y -= target.bottom() + f::GROUP - view.bottom();
         } else {
             return;
         }
@@ -122,9 +120,9 @@ pub fn scroller(id: &'static str, handle: &ScrollHandle, content: impl IntoEleme
                     .id(SharedString::from(format!("{id}-bar")))
                     .mode(ScrollbarMode::Always)
                     .styles(|bar| {
-                        bar.thumb(|s| s.bg(grey(FRAME)).radius(px(3.0)))
-                            .thumb_hover(|s| s.bg(grey(DIM)).radius(px(3.0)))
-                            .thumb_active(|s| s.bg(grey(TEXT)).radius(px(3.0)))
+                        bar.thumb(|s| s.bg(f::EDGE).radius(f::CORNER_SMALL))
+                            .thumb_hover(|s| s.bg(f::QUIET).radius(f::CORNER_SMALL))
+                            .thumb_active(|s| s.bg(f::TEXT).radius(f::CORNER_SMALL))
                     }),
             ),
         )

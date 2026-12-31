@@ -24,11 +24,12 @@ styles or sizes.
 
 ## 3. The bar on the picture
 
-**Decision**: the picture's space fills the whole panel. The place of the bar is reserved at the lower end of what is scrolled, not of the panel: the height is
-`(space − bar) × zoom + bar`. The bar's height is measured when it is drawn, because it can have two lines. The bar takes all presses that hit it.
+**Decision**: the picture's space fills the whole panel. The picture is fitted into `space × zoom` without the room of the bar at its lower end. The bar's height is measured
+when it is drawn, because it can have two lines. The bar takes all presses that hit it.
 
 **Rationale**: shown whole, the picture ends above the bar. Enlarged, it goes on behind the bar, and its last part can still be scrolled free. One formula covers
-both, so nothing jumps when the zoom changes. `fitted` and `scrolled` in `drawing.rs` have unit tests that get the new case.
+both, so nothing jumps when the zoom changes. Unit tests in `drawing.rs` cover it. At zoom 4 the picture is up to a third larger than four times, because the room does not
+grow; that is not noticed.
 
 **Alternatives**: the bar below the picture instead of on it: enlarged pictures lose the strip. The bar over the picture without room: it hides the base of a
 miniature, which is what the owner agreed to avoid.
@@ -42,12 +43,12 @@ Window 1440 × 900, height of an upright picture in points:
 | | Eleven pictures | Two pictures |
 | :---- | ---: | ---: |
 | Today, measured | 570 | 677 |
-| New, calculated | 664 | 664 |
+| New, measured | 655 | 655 |
 
-New: 900 − 52 top bar − 36 bottom line − 88 previews − 8 gap − 52 for the bar. This holds only if the picture reaches the edges of its panel and its name does not take a
+New: 900 − 52 top bar − 36 bottom line − 96 previews with their scroll bar − 8 gap − 52 for the bar. This holds only if the picture reaches the edges of its panel and its name does not take a
 line of its own. Therefore the name stands in the top bar.
 
-**Decision**: SC-004 names the project with eleven pictures: 664 / 570 gives 36 % more area. With two pictures the height is 2 % less.
+**Decision**: SC-004 names the project with eleven pictures: 655 / 570 gives 32 % more area. With two pictures the height is 3 % less.
 
 **Alternatives**: previews in a column at the left, which gives more height but takes width from wide pictures and is a second list beside the areas.
 

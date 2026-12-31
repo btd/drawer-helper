@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{
     App, ClipboardEntry, ClipboardItem, Context, DispatchPhase, Div, ExternalPaths, Image,
-    ImageFormat, MouseUpEvent, Window, canvas, component::input, div, prelude::*, px,
+    ImageFormat, MouseUpEvent, Window, canvas, component::input, prelude::*,
 };
 use paint_core::project::LONGEST_NAME;
 
 use crate::{
     Desk,
     icons::IconName,
-    look::{self, grey},
+    look::{self, elements::cover},
     outlining::Files,
     state::{NameProblem, Place},
     turning::MODEL,
@@ -280,23 +280,7 @@ impl Desk {
             Landing::Model => (IconName::Box, words.get("drop-model")),
             Landing::Nothing => (IconName::X, words.get("drop-nothing")),
         };
-        let is_useful = landing != Landing::Nothing;
-        let frame = if is_useful { look::ACCENT } else { look::FRAME };
-        let card = div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .p_4()
-            .rounded(px(12.0))
-            .border_2()
-            .border_dashed()
-            .border_color(grey(frame))
-            .child(look::icon(icon))
-            .child(look::big(text).min_w_0());
-        let ground = grey(look::GROUND).alpha(0.92);
-        let cover = div().absolute().inset_0().p_4().bg(ground).child(card);
+        let cover = cover(icon, text);
         // `on_drop` ignores files after a key was pressed, until the mouse has moved.
         let desk = cx.weak_entity();
         let listen = move |_, (), window: &mut Window, _: &mut App| {

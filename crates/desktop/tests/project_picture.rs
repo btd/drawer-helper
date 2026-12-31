@@ -6,18 +6,13 @@ use common::{
     core::knight::{ARMOUR, CLOAK, on},
     *,
 };
-use gpui_kit::{TestAppContext, point, test::TestWindowExt as _};
+use gpui_kit::{TestAppContext, point, px, test::TestWindowExt as _};
 use paint_core::plan::PictureInput;
 use serde_json::json;
 
 /// Clicks a place of the shown picture. The pictures are square.
-fn click_at(screen: &Screen, cx: &mut TestAppContext, x: f32, y: f32) {
-    let space = screen.find(cx, "picture").bounds().size;
-    let side = space.width.min(space.height);
-    let at = |place: f32, whole| (whole - side) / 2.0 + side * place;
-    let offset = point(at(x, space.width), at(y, space.height));
-    screen.update(cx, |window, cx| window.click_at("picture", offset, cx));
-    screen.refresh(cx);
+fn click_at(screen: &Screen, cx: &mut TestAppContext, x: f64, y: f64) {
+    screen.click_in(cx, "picture", x, y);
 }
 
 #[gpui_kit::test]
@@ -89,8 +84,8 @@ fn another_picture_keeps_the_recipes_and_has_no_outline(cx: &mut TestAppContext)
     for (id, label) in [("picture-back", "back"), ("picture-my model", "my model")] {
         screen.click(cx, id);
         screen.wait_until(cx, label, |s, cx| {
-            // The button and the picture.
-            s.labels(cx).iter().filter(|l| *l == label).count() == 2
+            // The top bar, the button and the picture.
+            s.labels(cx).iter().filter(|l| *l == label).count() == 3
         });
         assert_eq!(recipes(screen.labels(cx)), before);
         assert!(screen.is_current(cx, "area-0"));
@@ -116,14 +111,7 @@ fn an_area_without_a_picture_keeps_the_one_before(cx: &mut TestAppContext) {
 fn a_missing_or_damaged_picture_is_explained_beside_the_recipe(cx: &mut TestAppContext) {
     let knight = knight();
     let stored = knight.save();
-    let file = |at: usize| {
-        let folder = knight.projects().join(stored.folder());
-        let name = &stored.project.pictures[at].file;
-        [folder.join("pictures").join(name), folder.join(name)]
-            .into_iter()
-            .find(|p| p.exists())
-            .unwrap()
-    };
+    let file = |at| picture_file(&knight, &stored, at);
     fs::remove_file(file(0)).unwrap();
     fs::write(file(1), "not a picture").unwrap();
     let screen = open(cx, &knight, &stored);
@@ -157,11 +145,22 @@ fn many_pictures_stay_beside_the_areas_and_the_recipes(cx: &mut TestAppContext) 
     screen.wait_for(cx, "front, with cloak outlined");
     let space = screen.find(cx, "picture").bounds();
     let labels = (1..=10).map(|n| format!("Turntable picture {n}"));
-    for label in labels.chain(["front".into(), "back".into()]) {
-        let button = screen.find(cx, &format!("picture-{label}")).bounds();
-        assert!(button.left() >= space.left(), "{label}: {button:?}");
-        assert!(button.right() <= space.right(), "{label}: {button:?}");
+    let mut tops = vec![];
+    for label in ["front".into(), "back".into()].into_iter().chain(labels) {
+        let id = format!("picture-{label}");
+        screen.reach(cx, &id);
+        // The row follows the focus one frame later.
+        screen.refresh(cx);
+        let button = screen.find(cx, &id).bounds();
+        let row = screen.find(cx, "previews").bounds();
+        assert!(button.left() >= row.left(), "{label}: {button:?}");
+        assert!(button.right() <= row.right(), "{label}: {button:?}");
+        assert!(button.top() >= space.bottom(), "{label}: {button:?}");
+        tops.push(button.top());
     }
+    // One line, however many there are.
+    tops.dedup();
+    assert_eq!(tops.len(), 1, "{tops:?}");
 }
 
 #[gpui_kit::test]
@@ -236,4 +235,97 @@ fn the_overview_has_areas_without_a_picture_too(cx: &mut TestAppContext) {
     screen.sees(cx, &["gem"]);
     let ids = screen.update(cx, |window, _| window.try_find("overview-front").is_some());
     assert!(!ids);
+}
+
+const VIEWS: [&str; 4] = [
+    "painted-picture",
+    "original-picture",
+    "grey-picture",
+    "grey-plan",
+];
+
+#[gpui_kit::test]
+fn the_views_lie_on_the_picture_and_choose_no_area(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.wait_for(cx, "front, with cloak outlined");
+    let panel = screen.find(cx, "picture").bounds();
+    let square = screen.square_in(cx, "picture");
+    for id in VIEWS {
+        let button = screen.find(cx, id).bounds();
+        assert!(button.bottom() <= panel.bottom(), "{id}: {button:?}");
+        assert!(button.top() >= square.bottom(), "{id}: {button:?}");
+    }
+    for (index, id) in VIEWS.into_iter().enumerate() {
+        if index % 2 == 0 {
+            screen.reach_and_press(cx, id);
+        } else {
+            screen.click(cx, id);
+        }
+        screen.settle(cx);
+        assert!(screen.is_current(cx, id));
+        assert!(screen.is_current(cx, "area-0"));
+    }
+}
+
+#[gpui_kit::test]
+fn previews_start_with_the_overview_and_end_with_a_new_one(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    let ids = ["overview", "picture-front", "picture-back", "add-picture"];
+    let places = ids.map(|id| screen.find(cx, id).bounds());
+    for pair in places.windows(2) {
+        assert!(pair[0].right() <= pair[1].left() + px(16.0), "{places:?}");
+        assert_eq!(pair[0].top(), pair[1].top());
+    }
+    assert!(places[0].top() >= screen.find(cx, "picture").bounds().bottom());
+    for id in &ids[..3] {
+        screen.reach_and_press(cx, id);
+        screen.settle(cx);
+        let current: Vec<_> = ids.iter().filter(|i| screen.is_current(cx, i)).collect();
+        assert_eq!(current, [id]);
+    }
+}
+
+#[gpui_kit::test]
+fn without_areas_there_is_no_overview(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = change(&knight, &knight.save(), |p| p.areas.clear());
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    screen.click(cx, &format!("project-{}", stored.folder()));
+    screen.settle(cx);
+    let has = |cx: &mut TestAppContext, id: &'static str| {
+        screen.update(cx, |window, _| window.try_find(id).is_some())
+    };
+    assert!(has(cx, "picture-front") && !has(cx, "overview"));
+}
+
+#[gpui_kit::test]
+fn a_damaged_picture_can_still_be_chosen(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    fs::write(picture_file(&knight, &stored, 1), "no picture").unwrap();
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+    screen.click(cx, "picture-back");
+    screen.wait_until(cx, "the problem", |s, cx| s.mentions(cx, "cannot be shown"));
+    assert!(screen.is_current(cx, "picture-back"));
+}
+
+#[gpui_kit::test]
+fn the_name_of_the_picture_stands_in_the_top_bar(cx: &mut TestAppContext) {
+    let knight = knight();
+    let long = "Photo_2026-12-30_at_the_desk_with_the_new_lamp_left_0815.jpg";
+    let pictures = json!([{ "label": long, "file": knight.file("front.png") }]);
+    let request = knight.request(pictures, json!([on(long, "cloak", CLOAK)]));
+    let screen = open(cx, &knight, &knight.save_as("Long", &request).unwrap());
+    screen.settle(cx);
+    let labels = screen.labels(cx);
+    let short = labels.iter().find(|l| l.contains('…'));
+    let short = short.unwrap_or_else(|| panic!("{labels:#?}"));
+    assert!(short.starts_with("Photo_2026-12-30_at"), "{short}");
+    assert!(short.ends_with("left_0815.jpg"), "{short}");
+    assert_eq!(short.chars().count(), 40);
 }

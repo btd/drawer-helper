@@ -19,7 +19,7 @@ use std::{
 
 use common::core::{cell, knight::Knight};
 use gpui_kit::{
-    Entity, ExternalPaths, FileDropEvent, HeadlessAppContext, InputEvent as _, Pixels, Role,
+    App, Entity, ExternalPaths, FileDropEvent, HeadlessAppContext, InputEvent as _, Pixels, Role,
     WindowHandle,
     component::Root,
     platform, point, px, size,
@@ -32,7 +32,7 @@ use paint_desktop::{
     chrome::Chrome,
     drawing::Press,
     icons::Icons,
-    look::{CONTROL, dress_kit},
+    look::foundation::PRESS,
     prepare,
     state::{Choice, Choosing, Neutral, Place, Shade, Tool},
     work::{ListFor, PaintId},
@@ -47,17 +47,22 @@ struct Camera {
     checked: usize,
 }
 
-const SHEET_PREVIEWS: [&str; 7] = [
-    "overview", "front", "left", "right", "loading", "damaged", "more",
+const PREVIEWS: [&str; 11] = [
+    "overview",
+    "front",
+    "left",
+    "right",
+    "loading",
+    "damaged",
+    "more",
+    "add-picture",
+    "step-shadow",
+    "step-base",
+    "step-highlight",
 ];
 
-/// What a window is made of.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Look {
-    /// Frames around controls, and colours on grey tiles.
-    Old,
-    Elements,
-}
+/// How the names of buttons start that show a picture or a colour.
+const COLOURED: [&str; 2] = ["picture-", "colour-of-"];
 
 /// What is wrong in the pictures.
 #[derive(Default)]
@@ -115,8 +120,6 @@ impl Camera {
     /// Values and elements, before any page is made of them.
     fn sheet(&mut self) {
         let knight = common::knight();
-        // The parts of the kit, too. The pages do not have these colours yet.
-        self.cx.update(dress_kit);
         for part in Part::ALL {
             let (paints, height) = (knight.paints.clone(), px(part.height()));
             let window = self
@@ -128,7 +131,7 @@ impl Camera {
                 })
                 .unwrap();
             self.cx.run_until_parked();
-            let elements = self.capture(window, part.name(), Look::Elements, |_| true);
+            let elements = self.capture(window, part.name(), |_| true);
             for element in elements {
                 let end = element.bounds().bottom();
                 assert!(end <= height, "{:?} is below {end:?}", element.label());
@@ -171,14 +174,13 @@ impl Camera {
     /// Checks only the elements with these labels.
     fn save_with(&mut self, shot: &Shot, name: &str, is_checked: impl Fn(&str) -> bool) {
         self.settle(shot);
-        self.capture(shot.window, name, Look::Old, is_checked);
+        self.capture(shot.window, name, is_checked);
     }
 
     fn capture(
         &mut self,
         window: WindowHandle<Root>,
         name: &str,
-        look: Look,
         is_checked: impl Fn(&str) -> bool,
     ) -> Vec<ElementSnapshot> {
         let picture = self.cx.capture_screenshot(window.into()).unwrap();
@@ -190,7 +192,7 @@ impl Camera {
         });
         let (mut elements, scale) = read.unwrap();
         elements.retain(|e| is_checked(e.label().unwrap_or_default()));
-        self.checked += self.faults.check(name, &picture, &elements, scale, look);
+        self.checked += self.faults.check(name, &picture, &elements, scale);
         elements
     }
 }
@@ -226,10 +228,11 @@ fn best_contrast(pixels: impl Iterator<Item = Rgba<u8>>) -> f64 {
         .fold(1.0, f64::max)
 }
 
-/// Whether it shows nothing but a picture.
+/// Whether it shows nothing but a picture or a colour.
 fn is_preview(element: &ElementSnapshot) -> bool {
     let id = element.path().last().map(ToString::to_string);
-    id.is_some_and(|id| id.starts_with("Picture-") || SHEET_PREVIEWS.contains(&id.as_str()))
+    let has_start = |id: &str| COLOURED.iter().any(|start| id.starts_with(start));
+    id.is_some_and(|id| has_start(&id) || PREVIEWS.contains(&id.as_str()))
 }
 
 impl Faults {
@@ -240,7 +243,6 @@ impl Faults {
         picture: &RgbaImage,
         elements: &[ElementSnapshot],
         scale: f32,
-        look: Look,
     ) -> usize {
         let (width, height) = picture.dimensions();
         let mut checked = 0;
@@ -250,7 +252,7 @@ impl Faults {
         let middle = language.map_or(end, |e| e.bounds().center().y);
         let footer = middle - (end - middle);
         // What is scrolled partly behind the top bar.
-        let bar = px(CONTROL + 16.0);
+        let bar = PRESS + px(16.0);
         for element in elements {
             let bounds = element.bounds();
             let label = element.label().unwrap_or_default();
@@ -259,13 +261,17 @@ impl Faults {
                 [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()]
                     .map(|v| (v.as_f32() * scale).round());
             if left < 0.0 || right > width as f32 {
+                // Previews scroll sideways.
+                if is_preview(element) {
+                    continue;
+                }
                 fault(format!("is outside: {bounds:?}"));
                 continue;
             }
             let role = element.role();
             let is_control = role == Some(Role::Button);
             let small = bounds.size.width.min(bounds.size.height).as_f32();
-            if is_control && small < CONTROL {
+            if is_control && small < PRESS.as_f32() {
                 fault(format!("is only {small} points"));
             }
             // What is scrolled away has no pixels.
@@ -295,15 +301,6 @@ impl Faults {
                     fault(format!("has a contrast of {best:.1}"));
                 }
             }
-            if look == Look::Old && is_control && !is_picture {
-                // From the ring of the focus to the inside of the frame.
-                let middle = (top + bottom) / 2.0;
-                let line = area(left + scale, middle, left + 5.0 * scale, middle + 1.0);
-                let frame = best_contrast(line);
-                if frame > 1.3 && frame < 3.0 {
-                    fault(format!("has a frame with a contrast of {frame:.1}"));
-                }
-            }
             // Text is never clipped, so what does not fit continues outside. A last letter may lean
             // out by less than a point.
             let start = right + scale;
@@ -314,25 +311,13 @@ impl Faults {
                     fault("does not fit".into());
                 }
             }
-            if look == Look::Elements && role == Some(Role::Image) && label.contains('#') {
+            if role == Some(Role::Image) && label.contains('#') {
                 checked += 1;
                 let middle = ((top + bottom) / 2.0) as u32;
                 let at = |points: f32| *picture.get_pixel((left + points * scale) as u32, middle);
                 let (around, edge, inside) = (at(-1.0), at(0.5), at(4.0));
                 if contrast(around, inside) < 1.5 && contrast(around, edge) < 3.0 {
                     fault("cannot be seen".into());
-                }
-                continue;
-            }
-            // From outside to inside: middle grey, a light edge, a dark edge, the colour.
-            let is_square = (bounds.size.width - bounds.size.height).abs() < px(0.5);
-            if role == Some(Role::Image) && is_square && label.contains('#') {
-                checked += 1;
-                let middle = ((top + bottom) / 2.0) as u32;
-                let at = |points: f32| *picture.get_pixel((left + points * scale) as u32, middle);
-                let (tile, bright, dark) = (at(-2.0), at(1.0), at(3.0));
-                if contrast(tile, bright) < 3.0 || contrast(bright, dark) < 3.0 {
-                    fault("has no visible edge".into());
                 }
             }
         }
@@ -441,7 +426,6 @@ fn main() {
         }
     }
     outline_on_greys(&mut camera);
-    // Last, because it changes the colours of the kit for all windows.
     if is_wanted("en") || is_wanted("sheet") {
         camera.sheet();
     }
@@ -682,7 +666,9 @@ fn outline_on_greys(camera: &mut Camera) {
     let read = camera.cx.update_window(shot.window.into(), |_, window, _| {
         (window.find("canvas").bounds(), window.scale_factor())
     });
-    let (space, scale) = read.unwrap();
+    let (mut space, scale) = read.unwrap();
+    let room = |desk: &Desk, _: &App| desk.view.room.get();
+    space.size.height -= shot.desk.read_with(&camera.cx, room);
     let side = space.size.width.min(space.size.height).as_f32();
     let on = |x: f32, y: f32| {
         let at = |middle: Pixels, part: f32| (middle.as_f32() + side * (part - 0.5)) * scale;

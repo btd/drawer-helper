@@ -14,8 +14,8 @@ use common::{
     core::{Card, cell},
     data, knight, mark, start_in, take_off,
 };
-use gpui_kit::{OwnedMenuItem, TestAppContext, px};
-use paint_desktop::{NAME, chrome::Chrome, state::Place};
+use gpui_kit::{OwnedMenuItem, Role, TestAppContext, px, test::ElementSnapshot};
+use paint_desktop::{NAME, chrome::Chrome, look::foundation::PREVIEW, state::Place};
 use serde_json::json;
 
 /// Names that are the same in every language.
@@ -25,11 +25,22 @@ const OWN: [&str; 3] = ["Vallejo", "English", "Русский"];
 fn check(cx: &mut TestAppContext, screen: &Screen, own: &[String], width: f32) {
     let elements = screen.elements(cx);
     assert!(!elements.is_empty());
+    // The previews of a project scroll sideways.
+    let is_row = |e: &&ElementSnapshot| e.role() == Some(Role::RadioGroup);
+    let rows = elements
+        .iter()
+        .filter(is_row)
+        .filter(|e| e.bounds().size.height > PREVIEW);
+    let rows: Vec<_> = rows.map(|e| e.bounds()).collect();
     for element in elements {
         let bounds = element.bounds();
         let label = element.label().unwrap_or_default();
+        let is_scrolled = rows.iter().any(|row| {
+            let is_in = bounds.top() >= row.top() && bounds.bottom() <= row.bottom();
+            is_in && *row != bounds
+        });
         assert!(
-            bounds.left() >= px(0.0) && bounds.right() <= px(width),
+            is_scrolled || bounds.left() >= px(0.0) && bounds.right() <= px(width),
             "{label} does not fit into {width}: {bounds:?}"
         );
         let is_own = own.iter().any(|o| o == label) || OWN.iter().any(|o| label.contains(o));
@@ -457,7 +468,7 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
                 check(cx, &screen, &own, width);
                 screen.press(cx, "escape");
                 screen.press(cx, "escape");
-                screen.click(cx, "paint-Vallejo-72.021");
+                screen.reach_and_press(cx, "paint-Vallejo-72.021");
                 check(cx, &screen, &own, width);
                 screen.click(cx, "correct");
                 check(cx, &screen, &own, width);

@@ -51,10 +51,11 @@ pub mod words;
 pub mod work;
 
 use choosing::{MIX_OWN, POINT};
-use chrome::Chrome;
+use chrome::{Chrome, FIRST_SIZE};
 use correcting::NOTE_BUTTON;
 use drawing::View;
 pub use dropping::Landing;
+use look::foundation::{GROUND, SMALLEST, Style, TEXT};
 use memory::{Frame, Memory, MemoryFile, MemoryProblem, Remember};
 use menus::{
     CloseWindow, EditArea, Enlarge, FullScreen, HideApp, HideOthers, Minimise, NewProject,
@@ -76,7 +77,6 @@ use work::{
 pub const NAME: &str = "Paint Helper";
 /// The button that opens the correction of a paint.
 const CORRECT: &str = "correct";
-const SMALLEST: f32 = 480.0;
 /// How long the window must rest before its place is remembered.
 const REST: Duration = Duration::from_millis(500);
 
@@ -106,6 +106,7 @@ pub struct Desk {
     recipes: ScrollHandle,
     area_list: ScrollHandle,
     overview: ScrollHandle,
+    previews: ScrollHandle,
     project_list: ScrollHandle,
     paint_list: ScrollHandle,
     side: ScrollHandle,
@@ -367,6 +368,7 @@ impl Desk {
             recipes: ScrollHandle::new(),
             area_list: ScrollHandle::new(),
             overview: ScrollHandle::new(),
+            previews: ScrollHandle::new(),
             project_list: ScrollHandle::new(),
             paint_list: ScrollHandle::new(),
             side: ScrollHandle::new(),
@@ -511,12 +513,18 @@ impl Desk {
                     }
                 }
                 Told::Picture(key, picture) => {
+                    let has = |key| self.pictures.get(&(key, PictureSize::Small));
+                    let is_small = key.1 == PictureSize::Small;
+                    if is_small && matches!(has(key.0.clone()), Some(Shown::Ready(_))) {
+                        continue;
+                    }
                     let shown = match picture {
                         Ok(picture) => Shown::Ready(Arc::new(on_screen(&picture))),
                         Err(problem) => Shown::Failed(problem),
                     };
                     // Not kept if the project was left in the meantime.
-                    if self.pictures.contains_key(&key) {
+                    let large = (key.0.clone(), PictureSize::Large);
+                    if self.pictures.contains_key(&key) || self.pictures.contains_key(&large) {
                         self.pictures.insert(key, shown);
                     }
                 }
@@ -566,6 +574,12 @@ impl Desk {
     }
 
     /// Whether something that is shown is still being read.
+    /// How many pictures can be shown now.
+    pub fn ready_pictures(&self) -> usize {
+        let is_ready = |shown: &&Shown| matches!(shown, Shown::Ready(_));
+        self.pictures.values().filter(is_ready).count()
+    }
+
     pub fn is_waiting(&self) -> bool {
         let is_open = |o: &state::Open| o.is_compared() || o.error.is_some();
         let is_loading = match self.state.place {
@@ -1101,7 +1115,7 @@ impl Desk {
 impl Render for Desk {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         look::start();
-        let width = f32::from(window.viewport_size().width);
+        let width = window.viewport_size().width;
         let place: AnyElement = match self.state.place {
             Place::Projects => self.projects_page(cx).into_any_element(),
             Place::Shelf => self.shelf_page(width, window, cx),
@@ -1117,7 +1131,8 @@ impl Render for Desk {
             Place::Mixing => self.mixing_page(window, cx).into_any_element(),
         };
         let cover = self.drop_cover(cx);
-        div()
+        Style::Normal
+            .on(div())
             .relative()
             .size_full()
             .flex()
@@ -1133,10 +1148,8 @@ impl Render for Desk {
                     desk.dragged(&paths, cx);
                 }),
             )
-            .bg(look::grey(look::GROUND))
-            .text_color(look::grey(look::TEXT))
-            .text_size(px(look::SMALL_TEXT))
-            .line_height(px(look::SMALL_TEXT + 6.0))
+            .bg(GROUND)
+            .text_color(TEXT)
             .child(self.top_bar(window, cx))
             .children(self.notices(cx))
             .child(place)
@@ -1175,14 +1188,13 @@ fn window_bounds(frame: Option<Frame>, cx: &App) -> WindowBounds {
         })
         .collect();
     let Some(frame) = frame.filter(|f| f.is_on(&screens)) else {
-        let usual = size(px(1400.0), px(900.0));
-        return WindowBounds::Windowed(Bounds::centered(None, usual, cx));
+        return WindowBounds::Windowed(Bounds::centered(None, FIRST_SIZE, cx));
     };
     let bounds = Bounds::<Pixels> {
         origin: point(px(frame.x), px(frame.y)),
         size: size(
-            px(frame.width.max(SMALLEST)),
-            px(frame.height.max(SMALLEST)),
+            px(frame.width).max(SMALLEST),
+            px(frame.height).max(SMALLEST),
         ),
     };
     if frame.maximised {
@@ -1196,6 +1208,7 @@ fn window_bounds(frame: Option<Frame>, cx: &App) -> WindowBounds {
 pub fn prepare(cx: &mut App) {
     gpui_kit::init(cx);
     Theme::change(ThemeMode::Dark, None, cx);
+    look::dress_kit(cx);
     cx.bind_keys([
         KeyBinding::new("tab", Next, None),
         KeyBinding::new("shift-tab", Previous, None),
@@ -1317,7 +1330,7 @@ fn open(
     let chrome = Chrome::own();
     let options = WindowOptions {
         window_bounds: Some(window_bounds(start.memory.window, cx)),
-        window_min_size: Some(size(px(SMALLEST), px(SMALLEST))),
+        window_min_size: Some(size(SMALLEST, SMALLEST)),
         titlebar: Some(chrome.title_bar()),
         app_owns_titlebar_drag: chrome.is_merged(),
         ..Default::default()
