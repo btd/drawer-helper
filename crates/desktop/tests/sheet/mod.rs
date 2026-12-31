@@ -52,7 +52,7 @@ impl Part {
     pub fn height(self) -> f32 {
         match self {
             Self::Foundation => 1460.0,
-            Self::Elements => 2260.0,
+            Self::Elements => 1800.0,
             Self::Colours => 2260.0,
         }
     }

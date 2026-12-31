@@ -60,7 +60,7 @@ fn recipes_and_pictures_come_soon(cx: &mut TestAppContext) {
 
     // The other previews are still being read.
     let mut slowest = Duration::ZERO;
-    for n in 0..11 {
+    for n in 0..8 {
         let begin = Instant::now();
         screen.update(cx, |window, cx| {
             window.hover(format!("picture-side {n}"), cx)

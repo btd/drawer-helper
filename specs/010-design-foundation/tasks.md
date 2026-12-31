@@ -110,8 +110,8 @@
 - [X] T028 [P] Extend `crates/desktop/tests/languages.rs`: nothing cut off or left in English in bar, previews and tooltips, also in the artificial language
 - [X] T029 [P] Extend `crates/desktop/tests/performance.rs`: a project with eleven pictures shows the first one as soon as before, and moving the pointer over the previews keeps the window answering
 - [X] T030 [P] Update `README.md` where it names places of buttons, and add how to see the sheet
-- [ ] T031 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
-- [ ] T032 Go through quickstart.md, "In the real app", with a copy of the data, in both languages, with the agent's step. Compare the black-and-white screenshots with SC-007
+- [X] T031 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
+- [X] T032 Go through quickstart.md, "In the real app", with a copy of the data, in both languages, with the agent's step. Compare the black-and-white screenshots with SC-007
 - [ ] T033 (owner) Use the app for a real project, on Windows too, and say whether it looks like one modern app (SC-001) and whether the pictures are found without names (SC-005)
 
 ---
