@@ -14,7 +14,7 @@ use paint_core::{
     reference::{Outline, STEP_LIMIT},
 };
 use serde_json::{Value, json};
-use shapes::{Seen, everything, slanted};
+use shapes::{Seen, everything, seen, slanted};
 
 /// An area with a given colour, so nothing of the picture counts.
 fn planned(fields: Value) -> AreaPlan {
@@ -192,6 +192,18 @@ fn surfaces_are_recognised_at_every_zoom() {
                 "{name} at {zoom}: {found:?}"
             );
         }
+    }
+}
+
+/// The groove beside an area does not make the area itself textured.
+#[test]
+fn a_smooth_part_in_a_hollow_is_not_textured() {
+    for zoom in [1.0, 2.0] {
+        let seen = seen(shapes::eye_in_socket(), [0.0, 0.0], zoom);
+        let found = Found::of(&seen.shape, zoom, &seen.eye()).unwrap();
+        assert_ne!(found.surface, Surface::Textured, "at {zoom}: {found:?}");
+        let suggestion = Suggestion::of(false, None, None, Some(found));
+        assert_eq!(suggestion.reason, Reason::Small, "at {zoom}: {found:?}");
     }
 }
 

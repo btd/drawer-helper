@@ -104,6 +104,24 @@ pub fn panels() -> Triangles {
     shape
 }
 
+/// Radius of the eye, and half the side of the plate that it lies in.
+const EYE: [f32; 2] = [3.5, 20.0];
+
+/// A smooth eye in its socket in a plate, as deep as the eye is high.
+pub fn eye_in_socket() -> Triangles {
+    let [eye, half] = EYE;
+    grid(600, 600, |u, v| {
+        let [x, z] = [u, v].map(|v| (v - 0.5) * 2.0 * half);
+        let from_middle = x.hypot(z) / eye;
+        let up = if from_middle < 1.0 {
+            2.0 * (1.0 - from_middle * from_middle)
+        } else {
+            (8.0 * (from_middle - 1.0)).min(2.0)
+        };
+        [x, -up, z]
+    })
+}
+
 pub struct Seen {
     pub drawn: Drawn,
     pub shape: Shape,
@@ -147,6 +165,22 @@ pub fn everything() -> Vec<Outline> {
 }
 
 impl Seen {
+    /// The eye of `eye_in_socket`, seen from the front, up to its socket.
+    pub fn eye(&self) -> Vec<Outline> {
+        let width = self.shape.width;
+        let covered = self.shape.depths.iter().enumerate();
+        let columns = covered.filter_map(|(at, d)| d.map(|_| at % width));
+        let (left, right) = columns.fold((width, 0), |(l, r), x| (l.min(x), r.max(x)));
+        let radius = (right - left) as f32 / 2.0 * EYE[0] / EYE[1];
+        let sizes = [width, self.shape.height].map(|v| v as f32);
+        let corner = |n: u8| {
+            let around = f32::from(n) / 40.0 * TAU;
+            let at = [radius * around.cos(), radius * around.sin()];
+            [0, 1].map(|i| f64::from(0.5 + at[i] / sizes[i])).to_vec()
+        };
+        vec![(0..40).map(corner).collect()]
+    }
+
     fn side(&self, at: usize) -> Option<usize> {
         self.shape.depths[at]?;
         // Slanted, each side of a box points to another of these.

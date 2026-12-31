@@ -338,6 +338,19 @@ impl Seen<'_> {
         Some((at, *self.shape.depths.get(at)?.as_ref()?))
     }
 
+    /// The places at this distance that a bend is made of. `None` for those beside the picture.
+    pub fn around(&self, x: usize, y: usize, distance: f32) -> impl Iterator<Item = Option<usize>> {
+        let distance = (distance * self.zoom as f32).max(LEAST_DISTANCE);
+        let (width, height) = (self.shape.width as i32, self.shape.height as i32);
+        (0..8).map(move |direction| {
+            let (sin, cos) = (direction as f32 * TAU / 8.0).sin_cos();
+            let x = x as i32 + (cos * distance).round() as i32;
+            let y = y as i32 + (sin * distance).round() as i32;
+            let is_inside = (0..width).contains(&x) && (0..height).contains(&y);
+            is_inside.then(|| (y * width + x) as usize)
+        })
+    }
+
     /// `None` where nothing is, or when no two opposite places belong to the same surface.
     pub fn bend(&self, x: usize, y: usize, distance: f32) -> Option<Bend> {
         const DIRECTIONS: i32 = 4;

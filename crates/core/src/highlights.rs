@@ -117,7 +117,14 @@ impl Found {
     pub fn of(shape: &Shape, zoom: f64, outlines: &[Outline]) -> Option<Self> {
         let (width, height) = (shape.width, shape.height);
         let seen = Seen { shape, zoom };
-        let (mut pixels, mut looked_at) = (0, 0);
+        let mut own = vec![false; width * height];
+        each_pixel(outlines, (width as u32, height as u32), |at| own[at] = true);
+        // The groove beside an area is not part of it.
+        let is_within = |x: usize, y: usize| {
+            let mut around = seen.around(x, y, BENT.0);
+            around.all(|at| at.is_some_and(|at| own[at]))
+        };
+        let (mut pixels, mut looked_at, mut within) = (0, 0, 0);
         let (mut sharp, mut bent, mut hollow, mut even) = (0, 0, 0, 0);
         each_pixel(outlines, (width as u32, height as u32), |at| {
             if shape.depths[at].is_none() {
@@ -134,7 +141,10 @@ impl Found {
             let near = bend(BENT.0).unwrap_or(0.0);
             sharp += usize::from(bend(SHARP.0).is_some_and(|b| b > SHARP.1));
             bent += usize::from(near > BENT.1);
-            hollow += usize::from(near < -BENT.1);
+            if is_within(x, y) {
+                within += 1;
+                hollow += usize::from(near < -BENT.1);
+            }
             let wide = EVEN.0.into_iter().find_map(bend);
             even += usize::from(wide.is_some_and(|b| b.abs() < EVEN.1));
         });
@@ -142,9 +152,10 @@ impl Found {
             return None;
         }
         let share = |count: usize| count as f64 / looked_at as f64;
+        let hollow = hollow as f64 / within.max(1) as f64;
         let has_hard_edges =
             share(bent) > HARD_EDGES.0 && sharp as f64 >= HARD_EDGES.1 * bent as f64;
-        let surface = if share(hollow) >= TEXTURED[usize::from(has_hard_edges)] {
+        let surface = if hollow >= TEXTURED[usize::from(has_hard_edges)] {
             Surface::Textured
         } else if share(even) > FLAT {
             Surface::Flat

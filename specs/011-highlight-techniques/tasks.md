@@ -112,8 +112,8 @@
 - [X] T031 [P] Extend `crates/desktop/tests/keyboard.rs` and `crates/desktop/tests/languages.rs`: tick cards without the mouse; nothing cut off or left in English at every width, also in the artificial language
 - [X] T032 [P] Add an area with dry brush and edges to the project that `crates/desktop/tests/screens.rs` shows, and look at project, outlining, overview and black and white at 480, 700, 1100 and 1440 in both languages
 - [X] T033 [P] Update `README.md`: the rules about textured, small and flat areas, how to choose highlights, and that all computers need the new version to open projects with dry brush or edges
-- [ ] T034 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
-- [ ] T035 Go through quickstart.md, "In the real app", with a copy of the data, in both languages, with the agent's steps, and compare with spec.md, "User Experience"
+- [X] T034 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
+- [X] T035 Go through quickstart.md, "In the real app", with a copy of the data, in both languages, with the agent's steps, and compare with spec.md, "User Experience"
 - [ ] T036 (owner) Use it for a real miniature, on Windows too, and say whether the suggestions are seldom in the way (SC-008)
 
 ---

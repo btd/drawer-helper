@@ -26,7 +26,7 @@ Pixels seen almost from the side and pairs across a jump in depth are left out.
 | :---- | :---- |
 | sharp | Share of pixels that bend more than 0.45 within 2 |
 | bent | Share that bend more than 0.35 within 8 |
-| hollow | Share that bend more than 0.35 inwards within 8 |
+| hollow | Share that bend more than 0.35 inwards within 8, of the pixels whose surroundings within 8 belong to the area. Otherwise the groove beside a smooth part, such as an eye in its socket, would make it textured |
 | even | Share that bend less than 0.10 within 70, or within the largest of 40, 24, 12 and 6 that still fits on the part |
 
 | Order | Rule | Surface |
@@ -80,6 +80,8 @@ armour into "textured" at zoom 3; that is why distances follow the zoom.
 | Troopers | 16 to 24 % | edges | edges and one more | yes, one is enough |
 | Lightsaber | 0.5 to 2.2 % | none, because it is small | layers | no |
 | Eyes | below 2 %, estimated | none, because they are small | none | yes |
+
+In the real app, brushed on by hand: smoke 10.7 % dry brush; one half of the helmet 4.3 %, the visible part of the cape with the blade 4.7 % and an eye 0.4 % one colour, because they are below the limit of 5 %.
 
 **SC-002 is not met: 5 of 7.** The surface of the lightsaber is found as round, but areas below 5 % get one colour. The eyes are about as small, so no
 limit for the size separates the two. "Show highlights" and one press give it layers.
