@@ -184,7 +184,8 @@ Ground, panel, control, over all. A higher layer is lighter. Panels are separate
 | Choices | One dark track with the values in it; the chosen one is filled | Always with the name of the setting before it, unless the values explain themselves, such as EN and RU |
 | On or off | A box that is ticked or empty, and text | Never filled like a button |
 | Text field | Darker than its surroundings | An icon before it says what it is for |
-| Row | Dot of colour and text; the chosen one is filled | For lists such as the areas |
+| Row | A small colour (44) and text, 56 high; the chosen one is filled | For lists such as the areas |
+| Bar on the picture | One dark track that floats at the bottom of the picture's panel, in the middle | Holds the views. While something is painted, it holds the tools of the brush and "Undo" instead. Saving stays in the side panel, next to the name and the colour. At most one per picture |
 | Colour | The colour up to the edge, with corners of 8 | A thin edge only when it has less than 1.5:1 to what surrounds it |
 | Pair of colours | Two colours that touch, each with its name | For mix and wanted, and for chart and own colour |
 | Paint | Name, code, then manufacturer, range and type in small text | The same everywhere. Drops before it in a recipe |
@@ -202,7 +203,9 @@ chosen in a list or a setting has quiet text. **Focused** is always the accent r
 
 - The top bar lies on the ground: back and the name of the place on the left, quiet buttons on the right.
 - Below it lie panels. The panel with the picture or the paints takes all the room that the side panels leave.
-- What changes how a picture is shown lies on the picture's panel. The previews lie below it.
+- What changes how a picture is shown, and the tools to paint on it, lie in the bar on the picture. The previews lie below the panel with the picture.
+- A picture that is shown whole ends above the bar. The bar covers a part of it only when the user has made the picture larger.
+- When the bar is wider than the picture's panel, its values wrap to a second line. None is hidden.
 - Each screen has at most one main button. It stands at the top of what it adds to.
 - Explanations that are needed only once are shown where something is empty, not all the time next to a full list.
 
@@ -251,6 +254,8 @@ stay valid and no tool changes (constitution VII, presentational actions).
 - **FR-014**: The page with all projects MUST show each as a card with a large picture.
 - **FR-015**: Mix and wanted colour, and chart and own colour, MUST touch each other.
 - **FR-016**: Everything that could be done before MUST still be possible, with the keyboard too, and with no more steps.
+- **FR-019**: The views, and the tools while painting, MUST be in one bar on the picture. A picture that is shown whole MUST NOT be covered by it.
+- **FR-020**: Each area in the list MUST show its colour at 44 × 44.
 
 **Sheet and checks**
 
