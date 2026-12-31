@@ -132,9 +132,9 @@ painters start with. Each value stands in one place, for the owner to change aft
 
 ## 10. Areas saved before
 
-**Decision**: when an area without chosen steps is planned again, and neither outline, picture, surface nor size changed, it keeps the steps it has, with their "optional" marks. Suggestions are worked out for new areas and changed outlines.
+**Decision**: when an area without chosen steps is planned again, and neither outline, picture, surface nor a given share changed, it keeps the steps it has, with their "optional" marks. Suggestions are worked out for new areas and changed outlines.
 
-**Rationale**: otherwise "Update these steps" after buying a paint would change the look of an old project (FR-022).
+**Rationale**: otherwise "Update these steps" after buying a paint would change the look of an old project (FR-022). The size alone does not count: it shifts when other areas are added.
 
 ## 11. Metallic and other special paints
 
@@ -142,3 +142,12 @@ painters start with. Each value stands in one place, for the owner to change aft
 
 **Decision**: it starts with none, because it shines by itself, and all are reachable. A highlight is worked out from the paint's known colour. Without a known colour, the user gives one. For this,
 `paint` may be combined with `colours` of the other steps; only `colours.base` still excludes it.
+
+## 12. Whether an area is small
+
+**Finding**: today the size is the share of all outlined areas together. The first area has all of it, so an eye that is outlined first is not small.
+
+**Decision**: in a picture of a 3D model, an area is small if it covers less than 5 % of the model that the picture shows, divided by the square of the zoom. A share that was given wins. Other pictures keep today's rule. The share for
+the plan and the scheme does not change.
+
+**Limit**: in an enlarged view the visible part of the model fills more of the picture than the whole model would, so an area can count as small up to about twice the limit.

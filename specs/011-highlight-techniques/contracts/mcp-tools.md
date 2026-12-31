@@ -7,13 +7,13 @@ Everything not named here stays as in features 001 to 009. No new tool; there ar
 In `reference_plan`, `project_save` and `project_replan`:
 
 ```json
-{ "name": "smoke", "outlines": [ … ], "surface": "textured", "steps": ["shadow", "base", "dry_brush"], "colours": { "edges": "#c4ae88" } }
+{ "name": "smoke", "outlines": [ … ], "surface": "textured", "steps": ["shadow", "base", "dry_brush", "edges"], "colours": { "edges": "#c4ae88" } }
 ```
 
 | Input | Meaning |
 | :---- | :---- |
 | `steps` | In any order: `shadow`, `base`, `highlight` (layers), `dry_brush`, `edges`. Only if the user chose. `["base"]` is one colour. Left out: suggested by size and surface. `null` in `project_replan`: suggested again |
-| `colours.dry_brush`, `colours.edges` | As the other colours |
+| `colours.dry_brush`, `colours.edges` | As the other colours. Without `steps`, a colour adds its step to the suggested ones |
 | `colours` with `paint` | Allowed for all steps but `base` |
 | `surface` | `textured` (fur, folds, scales, smoke), `flat` (smooth plates and panels), `round` (smooth cloth, skin), `hard_edges` (armour with details). In a view of a 3D model it is worked out and may be left out |
 
@@ -25,6 +25,7 @@ Each step has `how`, one sentence on how to put the paint on.
 | :---- | :---- |
 | `steps` empty | Area, all five values, and that `["base"]` is one colour |
 | Unknown step or surface | Area and the allowed values |
+| A colour for a step that is not in `steps` | Area, step, and that it must be added to `steps` or the colour removed |
 | `colours.base` with `paint` | Area, and that one must be removed |
 | A highlight of a paint without a known colour | Area, step, and that `colours.<step>` can be given |
 
@@ -45,7 +46,7 @@ The image has a small picture for each of the three highlights, also those not o
 | :---- | :---- |
 | `project_picture`, `reference_plan` | Painted pictures show the highlights. The overview has up to five colours for each area |
 | `project_update` | `step` takes the new values |
-| `project_open`, `project_replan` | Show and compare the new steps |
+| `project_open`, `project_replan` | Show and compare the new steps, and name those that do not show. `project_open` does not return suggestions: they are in the image of the choices |
 
 ## Instructions of the agent
 

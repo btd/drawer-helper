@@ -43,7 +43,7 @@ Order: name and "Save", colour, **"Highlight"**, name field, "Remove area". "Sur
 | :---- | :---- | :---- |
 | `shadow` | Shadow | Cover the whole area. |
 | `base` | Base | Over the shadow. Leave the hollows dark. |
-| `base`, only step | Base | Cover the whole area. |
+| `base`, no shadow before it | Base | Cover the whole area. |
 | `highlight` | Highlight · layers | Thin coats where light falls, each on a smaller place. |
 | `dry_brush` | Highlight · dry brush | Wipe the brush almost dry, then brush lightly over raised parts. |
 | `edges` | Highlight · edges | Draw a thin line along the edges. |
@@ -54,10 +54,11 @@ Russian:
 | :---- | :---- | :---- |
 | `shadow` | Тень | Покройте всю область. |
 | `base` | Основа | Поверх тени. Углубления оставьте тёмными. |
+| `base`, no shadow before it | Основа | Покройте всю область. |
 | `highlight` | Высветление · слои | Тонкими слоями там, куда падает свет, каждый меньше прежнего. |
 | `dry_brush` | Высветление · сухая кисть | Вытрите кисть почти досуха и легко проведите по выступам. |
 | `edges` | Высветление · грани | Проведите тонкую линию по граням. |
 
-"Missing" steps: only the shadow can be added there, as today. Highlights are added on the page of the area. A highlight that was left out because it does not show has the line "Will not show on this colour".
+A step that was left out because it does not show is named in one line: "Would not show on this colour: Highlight · edges." Other missing steps are not mentioned. Highlights are added on the page of the area.
 
 The bars with an area's colours, in the overview and in the list of areas, show up to five; the base takes the most room.

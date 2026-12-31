@@ -216,7 +216,7 @@ choices "Surface" and "Colours" are gone.
 
 ### Measurable Outcomes
 
-- **SC-001**: The user gets from an outlined area to a saved combination of two highlights with at most three presses.
+- **SC-001**: The user gets from an outlined area to a saved combination of two highlights with at most three presses, if both are offered at once.
 - **SC-002**: On the owner's 3D model, the suggestions for armour, cape, smoke, fighter, troopers, lightsaber and eyes match those of the agreed sketch in at least 6 of 7 areas. Of the troopers, whose sketch combines two, one match is enough. The fighter, whose sketch combines two as well, is the one that may miss.
 - **SC-003**: For test shapes with a known surface (ball, box, rough ball, small box), the suggestion follows the table in every test.
 - **SC-004**: The large picture shows a switched highlight within half a second, and all small pictures are there within one second, on the owner's Mac with a picture of a 3D model.

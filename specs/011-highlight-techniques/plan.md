@@ -103,7 +103,7 @@ Each leaves a working program.
 2. **Agent (US2, US4 in part)**: `steps` and colours. Before the app, as the constitution asks.
 3. **App (US1, US2)**: tick cards, large picture, steps with how to do them. The owner looks at the sheet and at real pictures here, because the look is a matter of taste.
 4. **Suggestions (US3)** in both, with "Show the others" and "Show highlights".
-5. **Image of the choices and instructions for the agent (US4)**.
+5. **"Suggested" in the image of the choices, and instructions for the agent (US4)**. The image itself comes with step 3, before the app gets its small pictures.
 6. README, screenshots in both languages, release build, walk through both clients.
 
 Until step 4 a new area starts with layers, or with one colour if it is small, as today.

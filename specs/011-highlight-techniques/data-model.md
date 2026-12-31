@@ -10,14 +10,16 @@ The version stays 1. Nothing is converted.
 | `areas[].input.steps` | The same values. Missing: suggested. Given: chosen, at least one |
 | `areas[].input.colours` | New: `dry_brush`, `edges`, each a colour or a point |
 | `areas[].input.surface` | New values `round` and `hard_edges`, beside `textured` and `flat`. Only what the agent said, never what was worked out |
+| `areas[].not_visible` | New, optional: steps that were suggested or chosen and left out, because they cannot be told apart from the step before |
 
 `highlight` means layers. `optional` is no longer set for new steps, and is kept where it is saved.
 
 **Rules**
 
+- A colour of a step without `input.steps` adds that step to the suggested ones. A colour of a step that is not in `input.steps` is an error. Colours saved before stay readable.
 - `paint` and `colours.base` exclude each other. `paint` with other `colours` is allowed.
 - A chosen list may leave out any step, also the shadow. The app always sends shadow and base with a highlight, and only the base without one.
-- An area is planned again with the steps it has if `input.steps` is missing and outline, picture, surface and size are unchanged ([research.md](./research.md#10-areas-saved-before)).
+- An area is planned again with the steps it has if `input.steps` is missing and outline, picture, surface and given share are unchanged ([research.md](./research.md#10-areas-saved-before)).
 
 ## In the core, not saved
 
@@ -31,7 +33,7 @@ The version stays 1. Nothing is converted.
 
 | Field | Meaning |
 | :---- | :---- |
-| `size` | small or normal, as today |
+| `size` | small or normal, by [research.md](./research.md#12-whether-an-area-is-small) |
 | `surface` | Found, or said by the agent. What the agent said wins |
 | `suggested` | Set of highlights by FR-012 |
 | `offered` | Those shown at once |
