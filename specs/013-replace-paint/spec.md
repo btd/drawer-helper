@@ -7,7 +7,7 @@
 **Input**: "I use purely Vallejo Game Color, and do not mix different types or series of paints, I do not even add Model Color of the same. Not all paints are always available in shops, so even with a
 bulk order I sometimes need several." "Never should paints of different vendors be mixed." From three sizes of this feature the owner chose the smallest: stay with Vallejo, with Warpaints as a
 replacement. They may move to Warpaints later, step by step.
-Later the same day: "Can't I get several suggestions using different paints? I believe the same colour can be achieved with different combinations."
+Later the same day: "Can't I get several suggestions using different paints? I believe the same colour can be achieved with different combinations." And: "I need to disable some categories of paints to avoid them, for example speedpaints or airbrush. They must not be mixed with brush paints, and for speedpaints I have no use at all."
 
 ## What changes
 
@@ -19,6 +19,7 @@ A **series** is the maker and range of a paint, such as Vallejo Game Color or Wa
 | A paint is sold out | No help | "Can't get it" shows what to do without it: own mix, another paint of the series, or a Warpaints Fanatic paint used pure |
 | Recipes | May mix all matte paints that are owned | Drops of one recipe always come from one series |
 | Advice to buy | Any Vallejo paint, also Model Color | Only the series the user paints with |
+| Kinds of paint the user never uses | Found in every search, and can be suggested | Switched off once, then never offered. Speedpaints and airbrush paints are off from the start |
 | A pot of Warpaints was bought | It cannot be found on the shelf | It is on the shelf like every other paint |
 
 ## User Scenarios & Testing *(mandatory)*
@@ -90,13 +91,30 @@ The replacement arrived. The user types its name on the shelf and adds it.
 
 ---
 
-### User Story 5 - The same through the agent (Priority: P1)
+### User Story 5 - Kinds of paint I don't use (Priority: P1)
+
+The user paints with a brush and has no use for speedpaints. They switch these kinds off once. From then on nothing offers them.
+
+**Why this priority**: With The Army Painter, the lists gain 115 speedpaints and 126 airbrush paints, many with names and colours like those of the brush paints.
+
+**Independent Test**: Switch a kind off and on, and look for its paints in the search, the advice, the replacements and the recipes.
+
+**Acceptance Scenarios**:
+
+1. **Given** a new shelf, **When** the user opens it, **Then** speedpaints and airbrush paints are off, and all other kinds are on.
+2. **Given** a kind is off, **When** the user searches for a paint, **Then** its paints are not among the results, and one line says how many were left out. A press on the line shows them.
+3. **Given** a kind is off, **When** advice to buy or a replacement is worked out, **Then** it never names a paint of this kind.
+4. **Given** the user switches a kind on, **When** they search again, **Then** its paints are found. Airbrush paints and speedpaints still never enter a mix.
+
+---
+
+### User Story 6 - The same through the agent (Priority: P1)
 
 "They are out of Beasty Brown, what now?" The agent asks the program, shows the colours side by side, and puts the chosen one into the plan.
 
 **Why this priority**: The app and the agent have to be able to do the same.
 
-**Independent Test**: Do stories 1 to 4 through the agent only, then open the app.
+**Independent Test**: Do stories 1 to 5 through the agent only, then open the app.
 
 **Acceptance Scenarios**:
 
@@ -108,6 +126,8 @@ The replacement arrived. The user types its name on the shelf and adds it.
 - **Metallics, washes, varnish and primer**: they are used as they are and never mixed, so any maker is fine. They are replaced only by a paint of the same type, and there is no own mix for them.
 - **A step of an area uses Warpaints, the others Game Color**: allowed. Layers over dry paint are not a mix.
 - **The sold out paint was one part of a mix**: the whole colour of the step is replaced, not the part.
+- **An owned paint is of a kind that is switched off**: it stays on the shelf and is shown as not used. Steps that are done keep it. Nothing new uses it.
+- **An airbrush paint is metallic**: it counts as an airbrush paint, so it is off with them.
 - **The marked paint is owned**: it stays in recipes. The mark only stops advice to buy more.
 - **A replacement is marked as well**: the next one is shown.
 - **A saved recipe with two series**: it stays as the user made it. A new one is not offered with two.
@@ -124,7 +144,7 @@ into the wanted colour and the offered one, with the paints and the difference i
 
 **A colour** shows its recipes where "Other recipes and colours" shows them today. There are more of them, and nothing else is added.
 
-**The shelf** stays as it is. Each paint shows its maker and range already.
+**The shelf** shows each paint with its maker and range already. New is one row, "Kinds I use", with the names of the kinds flowing like text: matte, metallic, wash, ink, speedpaint, airbrush and so on. A press switches one on or off.
 
 | State | What is shown |
 |---|---|
@@ -141,6 +161,7 @@ into the wanted colour and the offered one, with the paints and the difference i
 | What to do without a paint | "Can't get it" | Ask for replacements, with an image |
 | Take a replacement | Press it | Choose it for the steps |
 | Mark a paint as available again | Press "Can't get it" again | Say so |
+| Switch a kind of paint off or on | "Kinds I use" on the shelf | Say so |
 | Put a Warpaints paint on the shelf | Type its name or code | Add it, as today |
 | Correct or measure its colour | "Correct", "Refine colours with a photo" | The same tools as today |
 
@@ -162,6 +183,13 @@ Nothing is missing on either side.
 - **FR-014**: For a colour, both clients MUST offer up to four recipes from owned paints. Two of them MUST have different main paints (the one with the most drops) and share at most half of the paints of the smaller one.
 - **FR-015**: A further recipe MUST be about as close as the best one. The limit is the one that exists for sharing paints between areas. The limits of a recipe stay: at most 3 paints and 6 drops, and a third paint only if it is clearly closer.
 - **FR-016**: The recommended recipe MUST be chosen as today. Further recipes MUST NOT change it.
+
+**Kinds of paint**
+
+- **FR-017**: The user MUST be able to switch each kind of paint off and on, for the whole shelf. The choice MUST be saved. Speedpaints and airbrush paints MUST be off at the start.
+- **FR-018**: Paints of a kind that is off MUST NOT be used in new recipes, advice to buy or replacements. A search MUST leave them out and say how many.
+- **FR-019**: Speedpaint MUST cover the same kind of paint of every maker, so also Xpress Color of Vallejo. Airbrush MUST cover every paint of a range made for the airbrush, also where the source list calls it acrylic (Warpaints Air) or metallic.
+- **FR-020**: Airbrush paints and speedpaints MUST NOT enter a mix, also when they are on.
 
 **Buying**
 
@@ -193,6 +221,7 @@ Nothing is missing on either side.
 ### Key Entities
 
 - **Series**: maker and range.
+- **Kind in use**: for each kind of paint, whether the user uses it.
 - **Not available**: a mark at a paint, set and removed by the user.
 - **Replacement**: a mix or a paint that stands in for another, with the difference in words. It is worked out each time and not saved.
 
@@ -205,6 +234,7 @@ Nothing is missing on either side.
 - **SC-003**: With the owner's shelf of today, all recommended recipes stay the same. Advice to buy differs only where it named a paint outside of Game Color.
 - **SC-004**: Each of the 700 paints of The Army Painter can be found by name, put on the shelf and taken off.
 - **SC-006**: With the owner's shelf of today, at least 40 % of the 235 test colours (the Game Color paints they do not own, and all of Warpaints Fanatic) have two or more clearly different recipes. Measured before the plan: 46 %.
+- **SC-007**: With speedpaints and airbrush paints off, none of them is named in advice, replacements or recipes for the 235 test colours.
 - **SC-005**: The owner tries ten Game Color paints they do not own and says that the offered ways make sense.
 
 ## Assumptions
