@@ -21,11 +21,11 @@
 | Tool | Change |
 | :---- | :---- |
 | `swatch_measure` | `references` and `tiles` are optional. Without tiles, the photo is searched for a printed sheet, and its boxes are measured. With references, those are used instead of the primer places |
-| | New input `leave_out` and `painted`, lists of paints, only for a sheet: boxes to skip, and boxes that look empty but are painted |
+| | New input `leave_out` and `painted`, lists of paints, only for a sheet: boxes to skip, and boxes that look empty or count as empty but are painted |
 | | The result has `sheet: { "primer", "empty": [paints], "is_painted": [paints] }`, and `references` with their areas. `is_painted` are those to ask the user about |
 | `swatch_save` | The same inputs in the same way. Saves all measured boxes. With `tiles` and `references` as returned by `swatch_measure`, the paint of a box can be changed |
 
-**Errors of both**, each with what to do: no sheet found ("give the tiles and references"), a corner missing, several sheets, a damaged code, made by a newer version, no primer place painted ("give something neutral as a reference").
+**Errors of both**, each with what to do: no sheet found ("give the tiles and references"), a corner missing, several sheets, a sheet that cannot be read ("take a closer photo in focus"), made by a newer version, no primer place painted ("give something neutral as a reference").
 
 ## Instructions of the agent
 
@@ -33,6 +33,7 @@ In the server and in the skill `measure-swatches`:
 
 - If the photo shows a printed sheet with boxes, call `swatch_measure` with only the photo. Do not read codes or areas yourself.
 - Ask about each paint in `is_painted`. Save only after the user confirmed.
+- If the photo was saved before, start from its saved input in `swatch_list`, as for any correction. Measuring the sheet again would undo corrections.
 - Make a sheet only when the user asks for one. Say that the primer places are needed.
 
 ## Parity
@@ -43,6 +44,6 @@ In the server and in the skill `measure-swatches`:
 | Other paints, another primer | Press them | `paints`, `primer` | Same page |
 | See it before printing | On the right | Picture in the result | Same page |
 | Measure a photo of a sheet | Open or drop it | `swatch_measure` | Same colours and boxes |
-| Leave out a box, say that it is painted | In the list | `leave_out`, `painted` | Same readings |
+| Leave out a box, bring it back, say that it is painted | In the list, press it in the photo | `leave_out`, `painted` | Same readings |
 | Change the paint of a box | Press it in the photo | `swatch_save` with `tiles` | Same readings |
 | Save | "Save" | `swatch_save` | Same file |

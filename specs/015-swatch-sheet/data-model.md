@@ -44,14 +44,15 @@ What is found in a photo. Not saved.
 
 `state`: `painted`, `empty`, `unsure` (the user is asked).
 
-A paint that is not on the shelf or not known stays in `boxes`. It is shown with the code and not saved.
+A known paint is measured and saved, also if it is not on the shelf. An unknown one stays in `boxes`: it is shown with its code and not saved.
 
 ## SheetProblem
 
 | Problem | When |
 | :---- | :---- |
-| `NoSheet` | No code of this program in the photo |
+| `NoSheet` | No code of this program in the photo, and no discs of a page |
 | `CornerMissing` | A code, but not all four discs |
-| `SeveralSheets` | More than one code of this program |
-| `NewerSheet`, `DamagedCode` | As above |
+| `SeveralSheets` | More than one readable code of this program. If only one is readable, that sheet is measured |
+| `NewerSheet` | As above |
+| `Unreadable` | A damaged code, or no readable code but four discs that fit the corners of a page |
 | `NoPrimer` | No primer place can be used |

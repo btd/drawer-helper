@@ -10,7 +10,7 @@ Button "Swatch sheet" directly after "Refine colours with a photo", with the ico
 
 | Part | Shown |
 | :---- | :---- |
-| Left | Group "Worth a swatch", then "Other paints": first those with a catalogue colour, then the others. Cards as on the shelf, all of one size. A card is pressed to choose it or to take it out, and the chosen ones are marked as everywhere |
+| Left | Group "Worth a swatch", then "Other paints": first those with a catalogue colour, then the others, without the types that the user switched off. Cards as on the shelf, all of one size. A card is pressed to choose it or to take it out, and the chosen ones are marked as everywhere |
 | Above the groups | "Primer for the light" with the grey paints that fit, as named choices. With only one, its card |
 | Right | The page. With several pages, small ones below it, which are pressed to see them large |
 | Main button | "Save as PDF" |
@@ -30,11 +30,12 @@ A photo is searched for a sheet when it is opened, here and when it is dropped o
 | Photo | The places as if the user had pressed them |
 | List | As today: both colours side by side, and a button that removes the place |
 | "Is this painted?" | Above the list, for each box that may be empty: the part of the photo, the name, and the button "Yes". Without an answer it is left out |
+| A box that was left out, or that counts as empty | Pressing it in the photo measures it with its paint, without asking for a name |
 | Left out | "Not painted: Black, Dead White" in one line |
 | Not measured | As today, with the reason |
 | "Save" | As today. Can be pressed at once |
 
-If a corner or the primer is missing, its sentence is shown above the page for refining as it is today. A photo without a code shows no message.
+If a corner or the primer is missing, its sentence is shown above the page for refining as it is today. If the discs of a page are there but its code is not readable: "The sheet cannot be read. …". Any other photo has no message.
 
 When only one paint is refined, which starts from the page of a paint, only its box is taken from the sheet.
 

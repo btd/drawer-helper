@@ -49,7 +49,7 @@ The sheet is painted and dry. The user takes a photo of it and gives it to the p
 
 1. **Given** a photo of a painted sheet, **When** the user opens it, **Then** the program recognises the sheet, marks the boxes in the photo and shows each measured colour beside the catalogue colour, without a click in the photo.
 2. **Given** the result, **When** the user has not confirmed, **Then** nothing is saved.
-3. **Given** the result, **When** the user leaves out a box, **Then** only the others are saved.
+3. **Given** the result, **When** the user leaves out a box, **Then** only the others are saved. Pressing that box in the photo brings it back with its paint.
 4. **Given** the photo is upside down, sideways or at an angle, **When** it is opened, **Then** each box still belongs to its paint.
 5. **Given** some boxes are not painted, **When** the photo is measured, **Then** they are left out and named as empty.
 6. **Given** the sheet was printed on one computer, **When** its photo is opened on another one, **Then** it is recognised there too.
@@ -91,10 +91,12 @@ The photo is blurred, a corner is missing or a lamp shines on the sheet. The pro
 - **A white or very light paint**: its box can look like an empty one. Then the program does not decide. It asks whether the box is painted, and leaves it out until the user says so.
 - **Only one primer place is painted, or none**: with one, the sheet is measured with it and the user is told that light cannot be checked. With none, the user is asked to paint one, or to click something neutral as today.
 - **The primer does not belong to the shelf any more, or its colour was corrected**: the colours follow the primer, as for every reference today.
-- **The paint left the shelf between printing and the photo**: it is shown, and not saved. The user can add it.
+- **The paint left the shelf between printing and the photo**: it is measured and saved, as any known paint today. A paint that the program does not know is shown with its code and not saved.
 - **The same sheet is photographed again**, for example after more boxes were painted: it is another photo with its own readings, and the colours are combined as today. The same file is recognised as the same photo.
 - **No grey primer on the shelf**: the sheet cannot be made. The program says which kind of paint is needed.
-- **The page is small in the photo, or blurred**: it may not be recognised. Then it is measured by clicking, or the user takes a closer photo.
+- **The page is small in the photo, or blurred**: its paints may not be readable. If the program still sees that it is a sheet, it asks for a closer photo. If not, the photo is measured by clicking.
+- **A box counts as empty, but it is painted**: the user presses it in the photo, and it is measured.
+- **The photo was saved before**: what was saved counts, with its corrections, and not the sheet.
 - **Two sheets in one photo**: the user is asked to take one photo of each.
 - **A page is printed smaller or larger than A4**: it is measured all the same.
 - **A wrong paint in a box**: the user changes the paint of the box before saving. After saving, it is corrected as today.
@@ -114,7 +116,7 @@ The photo is blurred, a corner is missing or a lamp shines on the sheet. The pro
 
 One main button: "Save as PDF". Then a message says where the file is, with "Open", to print it, and "Show in folder".
 
-**The printed page**: boxes of one size in a grid. Name and code stand below each box, and no print is inside it. The four corner boxes are for the primer, with its name. At the top: "Paint each box so that no paper shows through. Let it dry. Take a photo of the whole page in even light." It is in the language of the app, and uses little ink.
+**The printed page**: boxes of one size in a grid. The name stands below each box, and maker and code below the name, and no print is inside it. The four corner boxes are for the primer, with its name. At the top: "Paint each box so that no paper shows through. Let it dry. Take a photo of the whole page in even light." It is in the language of the app, and uses little ink.
 
 **The photo**: the user opens it as any other photo of swatches, or drops it into the window. If it is a sheet, the page for refining shows at once: the photo with the marked boxes, and the list of paints, each with "before" and "now" colours side by side, large. Each can be left out. "Save" saves the rest.
 
@@ -125,6 +127,7 @@ One main button: "Save as PDF". Then a message says where the file is, with "Ope
 | A box that may be empty | "Is this painted?" at the box, left out until it is answered |
 | A box that cannot be measured | Its name with the reason |
 | Corner missing | "One corner of the sheet is not in the photo. Take it again with the whole page." |
+| A sheet that cannot be read | "The sheet cannot be read. Take a closer photo in focus." |
 | Not a sheet | The page for refining as it is today |
 | Saved | What changed. The photo can be removed again, as today |
 
@@ -137,6 +140,7 @@ One main button: "Save as PDF". Then a message says where the file is, with "Ope
 | See the page before printing | On the right | The agent shows the picture |
 | Measure a photo of the sheet | Open or drop it | Send it |
 | Leave out or correct a box | In the list | Say it |
+| Bring back a box, or measure one that counts as empty | Press it in the photo | Say it |
 | Save | "Save" | Confirm |
 
 Nothing is missing on either side.
@@ -159,7 +163,7 @@ Nothing is missing on either side.
 - **FR-007**: The program MUST measure with the painted primer places, and MUST correct for light that differs between them.
 - **FR-008**: Only the middle of each box MUST be measured, so that paint that misses the edge or goes over it does not matter.
 - **FR-009**: Boxes without paint MUST be recognised and left out. If that is not certain, the user MUST be asked.
-- **FR-010**: Nothing MUST be saved before the user confirms. The user MUST be able to leave out a box or change its paint before.
+- **FR-010**: Nothing MUST be saved before the user confirms. The user MUST be able to leave out a box, to bring it back, and to change its paint before.
 - **FR-011**: What is saved MUST be the same as for a photo that was measured by clicking: a reading for each paint with its photo. It MUST be possible to correct and to remove it in the same way.
 - **FR-012**: If the sheet or one of its corners is not found, the program MUST say what is missing and how to take a better photo, and MUST NOT guess. Measuring by clicking MUST stay possible.
 

@@ -16,7 +16,7 @@ cargo test -p paint-desktop
 | :---- | :---- |
 | Codes of all paints in the catalogue, in any order | The same paints after reading |
 | 50 photos | At least 48 recognised, no wrong paint, 95 % of the colours within 2 |
-| One disc covered, two sheets, no code, damaged code | Its problem, no areas |
+| One disc covered, two sheets, no code, unreadable code | Its problem, no areas |
 | Empty boxes of dark and of light paints | Empty, and asked |
 | 12 megapixels | Within 5 s |
 
