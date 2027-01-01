@@ -31,7 +31,7 @@ that does not suit. Seen from above the length gets shorter by the angle of the 
 
 **Decision**: for each effect and picture the pattern is fixed by the place in the picture. Strokes only decide where it is seen.
 
-**Rationale**: brushing on cannot change what is there (FR-006), both clients draw the same, nothing lies outside the strokes (SC-004), and after a stroke only its rectangle has to be drawn again.
+**Rationale**: brushing on cannot change what is there (FR-006), both clients draw the same, nothing lies outside the strokes (SC-004), and a stroke costs only the effects on it, because the picture below them is kept.
 
 **Effect**: a drop at the end of a stroke is cut off there. Another stroke uncovers the rest.
 
@@ -129,7 +129,7 @@ One thread, about 1300 × 1400 pixels, whole picture:
 | Glaze, chips, mud, rust | 4 to 30 ms each |
 | Blood, looking up all drops for each pixel | 240 to 375 ms |
 
-**Decision**: blood goes through the drops instead of the pixels. All effects draw only the rectangle that changed, on several threads. The painted picture without effects and the maps stay in memory. The goal of half a second (SC-002) is checked with a performance test.
+**Decision**: blood goes through the drops instead of the pixels. All effects draw on several threads, 1 to 6 ms for each. The painted picture without effects and the maps stay in memory. The goal of half a second (SC-002) is checked with a performance test.
 
 ## 10. Highlights in places
 

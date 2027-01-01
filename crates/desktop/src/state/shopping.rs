@@ -68,7 +68,7 @@ impl State {
     pub fn open_shopping(&mut self) {
         let is_in_project = matches!(
             self.place,
-            Place::Project | Place::Settings | Place::Outline | Place::Step
+            Place::Project | Place::Settings | Place::Outline | Place::Effect | Place::Step
         );
         let open = self.open.as_ref().filter(|_| is_in_project);
         let from = open.map_or(Place::Projects, |_| Place::Project);

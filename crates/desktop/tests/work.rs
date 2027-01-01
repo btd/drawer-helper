@@ -17,6 +17,7 @@ use common::*;
 use paint_core::{
     colour::Lab,
     edit::{Did, NoteInput, ProjectEdit},
+    effects::{Effect, HowMuch},
     highlights::Reason,
     message::{ModelProblem, Problem},
     model::View,
@@ -24,12 +25,15 @@ use paint_core::{
     project::{StepAt, StepRef},
     projects::{DataError, Stored},
     stl::Model,
+    strokes::Stroke,
+    weathering::{Layer, Shows},
 };
 use paint_desktop::{
     memory::{MemoryFile, Remember},
+    state::Brushing,
     work::{
-        AreaLook, Ask, Change, Changed, HighlightAsk, Known, ModelAsk, Outcome, PictureSize,
-        ProjectChange, Told, Touched, Work,
+        AreaLook, Ask, Change, Changed, DrawnKey, EffectAsk, EffectLook, HighlightAsk, Known,
+        ModelAsk, Outcome, PictureSize, PlanAsk, ProjectChange, SmallPictures, Told, Touched, Work,
     },
 };
 use serde_json::json;
@@ -602,4 +606,118 @@ fn highlights_take_their_colour_from_the_picture_or_have_none() {
     work.highlights(highlights_of(&stored, 2, Known::Nothing));
     assert!(matches!(next(&work), Told::Suggested(2, _, None)));
     assert!(matches!(next(&work), Told::HighlightsDrawn(2, None)));
+}
+
+fn brown(effect: Effect) -> Layer {
+    Layer {
+        effect,
+        how_much: HowMuch::Some,
+        colour: Lab::new(25.0, 20.0, 25.0),
+        second: None,
+        shows: vec![Shows::Yes],
+        strokes: None,
+    }
+}
+
+fn effects_of(stored: &Arc<Stored>, number: u64, wanted: SmallPictures) -> EffectAsk {
+    let blue = Tones::plain(Lab::new(60.0, -5.0, -30.0));
+    EffectAsk {
+        number,
+        stored: stored.clone(),
+        look: EffectLook {
+            picture: stored.project.pictures[0].clone(),
+            coats: vec![(blue, vec![core::outline([0.0, 0.0, 1.0, 1.0])])],
+            wanted,
+        },
+    }
+}
+
+#[test]
+fn effects_come_in_small_pictures_and_only_the_newest() {
+    let knight = knight();
+    let stored = Arc::new(knight.save_simple("Knight"));
+    let (work, _) = begin(&data(&knight));
+    for number in 0..20 {
+        let wanted = SmallPictures::Amounts(brown(Effect::Mud));
+        work.effects(effects_of(&stored, number, wanted));
+    }
+    let each = [Effect::Chips, Effect::Mud].map(brown).to_vec();
+    work.effects(effects_of(&stored, 20, SmallPictures::Each(each)));
+    let mut count = 0;
+    let drawn = loop {
+        match next(&work) {
+            Told::EffectsDrawn(20, drawn) => break drawn,
+            Told::EffectsDrawn(..) => count += 1,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(count < 20, "all were drawn");
+    assert_eq!(drawn.len(), 2);
+    assert!(drawn[0].is_some() && drawn[0] != drawn[1]);
+}
+
+#[test]
+fn a_picture_is_drawn_with_its_effects() {
+    let knight = knight();
+    let stored = Arc::new(knight.save_simple("Knight"));
+    let (work, _) = begin(&data(&knight));
+    let picture = stored.project.pictures[0].clone();
+    let look = effects_of(&stored, 0, SmallPictures::Each(Vec::new())).look;
+    let mut key = DrawnKey {
+        picture: picture.id.clone(),
+        is_grey: false,
+        coats: look.coats,
+        layers: Vec::new(),
+        above: picture.above(),
+    };
+    let draw = |key: &DrawnKey| {
+        work.ask_drawn(&stored, vec![(picture.clone(), key.clone())]);
+        match next(&work) {
+            Told::Drawn(own, Ok(drawn)) if own == *key => drawn,
+            other => panic!("{other:?}"),
+        }
+    };
+    let clean = draw(&key);
+    let line = Stroke::line(&[[0.2, 0.3], [0.2, 0.7]], 0.1, false).unwrap();
+    key.layers = vec![Layer {
+        strokes: Some(vec![line]),
+        ..brown(Effect::Mud)
+    }];
+    let muddy = draw(&key);
+    let (width, _) = clean.dimensions();
+    let changed = clean.enumerate_pixels();
+    let changed = changed.filter(|(x, y, p)| muddy.get_pixel(*x, *y) != *p);
+    let changed: Vec<_> = changed.map(|(x, ..)| x).collect();
+    assert!(!changed.is_empty());
+    assert!(changed.iter().all(|x| *x < width / 2));
+    key.layers.clear();
+    assert!(draw(&key) == clean);
+}
+
+#[test]
+fn an_effect_is_planned_while_it_is_brushed() {
+    let knight = knight();
+    let stored = Arc::new(knight.save());
+    let (work, _) = begin(&data(&knight));
+    let mut own = Brushing::new(Effect::Mud, &stored.project.pictures[0].id, &stored);
+    own.stroke(&[[0.2, 0.3], [0.2, 0.7]], 0.1);
+    let change = own.wants_plan(&stored, 7).unwrap();
+    assert!(own.wants_plan(&stored, 8).is_none());
+    work.plan_effect(PlanAsk {
+        number: 7,
+        stored: stored.clone(),
+        paints: Arc::new(knight.paints.clone()),
+        effect: Effect::Mud,
+        change,
+    });
+    let planned = match next(&work) {
+        Told::EffectPlanned(7, Ok(planned)) => planned,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(planned.plan.steps.len(), 1);
+    assert_eq!(planned.lies.on, ["cloak"]);
+    own.planned(6, Err("old".into()));
+    assert!(own.is_planning());
+    own.planned(7, Ok(planned));
+    assert!(!own.is_planning() && own.planned.is_some());
 }

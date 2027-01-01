@@ -18,7 +18,7 @@ use paint_core::{
 use crate::{
     Desk, Shown,
     choosing::ADD_TO_MIX,
-    drawing::{CORNER, Press},
+    drawing::{BRUSH, CORNER, Press},
     look, on_screen,
     state::{
         AreaColour, Around, Choosing, ColourProblem, Create, FileProblem, Mixing, NameProblem,
@@ -138,6 +138,8 @@ impl Desk {
         } else if let Some(step) = &mut self.state.step {
             step.problem = problem.map(StepProblem::File);
         } else if let Some(own) = self.state.outlining_mut() {
+            own.problem = problem.map(OutlineProblem::File);
+        } else if let Some(own) = self.state.brushing_mut() {
             own.problem = problem.map(OutlineProblem::File);
         } else {
             self.state.keeping.file_problem = problem;
@@ -341,10 +343,11 @@ impl Desk {
                 Choosing::Paint | Choosing::Mix => return None,
             }
         } else {
-            let own = self.state.outlining()?;
-            match &own.choosing {
-                Some(Choosing::Point(id)) => id,
-                _ => &own.picture,
+            let outlined = self.state.outlining().map(|o| (&o.choosing, &o.picture));
+            let brushed = || self.state.brushing().map(|o| (&o.choosing, &o.picture));
+            match outlined.or_else(brushed)? {
+                (Some(Choosing::Point(id)), _) => id,
+                (_, picture) => picture,
             }
         };
         let open = self.state.open.as_ref()?;
@@ -382,6 +385,17 @@ impl Desk {
             }
             return;
         }
+        if let Some(own) = self.state.brushing_mut() {
+            if let Some(Choosing::Point(shown)) = &mut own.choosing {
+                id.clone_into(shown);
+            } else {
+                id.clone_into(&mut own.picture);
+            }
+            self.view.reset();
+            self.ask_pictures();
+            cx.notify();
+            return;
+        }
         let Some(own) = self.state.outlining_mut() else {
             let picture = stored.project.pictures.iter().find(|p| p.id == id);
             if let Some((open, picture)) = self.state.open.as_mut().zip(picture) {
@@ -417,7 +431,7 @@ impl Desk {
     }
 
     pub(crate) fn mark_picture(&mut self, points: Vec<[f64; 2]>, cx: &mut Context<Self>) {
-        let radius = self.view.radius();
+        let radius = self.view.radius(BRUSH);
         self.sketch(cx, |own| own.mark(points, radius));
     }
 
@@ -431,6 +445,9 @@ impl Desk {
     ) {
         if self.state.step.is_some() {
             return self.point_step_at(at, cx);
+        }
+        if self.state.place == Place::Effect {
+            return self.press_effect(at, window, cx);
         }
         let Some(own) = self.state.outlining() else {
             return;
@@ -494,6 +511,9 @@ impl Desk {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.state.place == Place::Effect {
+            return self.choose_effect_colour(choosing, window, cx);
+        }
         let Some(own) = self.state.outlining_mut() else {
             return;
         };
@@ -557,10 +577,14 @@ impl Desk {
 
     /// The colour of the mix that is put together for the area.
     pub(crate) fn area_mix(&self, own: &Outlining) -> Option<Mix> {
+        self.mix_of(own.mixing.as_ref())
+    }
+
+    pub(crate) fn mix_of(&self, mixing: Option<&Mixing>) -> Option<Mix> {
         let Some(Ok(paints)) = &self.state.shelf.paints else {
             return None;
         };
-        own.mixing.as_ref()?.result(paints, None)
+        mixing?.result(paints, None)
     }
 
     pub(crate) fn take_area_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {

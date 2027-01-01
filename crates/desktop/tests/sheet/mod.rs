@@ -22,8 +22,8 @@ use paint_desktop::{
     look::{
         colours::{
             Picture, card, colour, colour_button, dot, needs_edge, paint, paint_card, paint_to_buy,
-            pair, preview, preview_row, project_card, row, thumbnail, tick_card, tones,
-            wide_colour,
+            pair, picture_card, preview, preview_row, project_card, row, thumbnail, tick_card,
+            tones, wide_colour,
         },
         elements::*,
         foundation::*,
@@ -54,7 +54,7 @@ impl Part {
         match self {
             Self::Foundation => 1460.0,
             Self::Elements => 1800.0,
-            Self::Colours => 2700.0,
+            Self::Colours => 2900.0,
         }
     }
 }
@@ -808,6 +808,21 @@ impl Sheet {
                 false,
             ))
             .child(tick(State::Rest, "Edges", None, Picture::Waiting, false));
+        let amount = |state: State, title: &'static str, number, is| {
+            let id = format!("amount-{title}-{state:?}-{is}");
+            posed(state, || {
+                picture_card(id, title, None, self.picture(number), is, cx)
+            })
+        };
+        let amounts = across()
+            .items_start()
+            .gap(AROUND)
+            .child(amount(State::Rest, "A little", 0, false))
+            .child(amount(State::Hovered, "A little", 0, false))
+            .child(amount(State::Focused, "A little", 0, false))
+            .child(amount(State::Rest, "Some", 1, true))
+            .child(amount(State::Focused, "Some", 1, true))
+            .child(amount(State::Rest, "A lot", 2, false));
         let inside = across()
             .gap(APART)
             .child(value("Colours to press", "One is chosen", used))
@@ -837,6 +852,7 @@ impl Sheet {
                     .child(previews("Picture", &|| self.picture(0))),
             ))
             .child(group("Highlights to switch on or off", ticks))
+            .child(group("How much of an effect", amounts))
             .child(group("Paints on the shelf", shelf).bg(GROUND))
             .child(group("Projects", projects).bg(GROUND))
     }

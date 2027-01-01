@@ -5,6 +5,7 @@ use paint_core::{
     advice::Wanted,
     colour::{Lab, delta_e},
     highlights::{Reason, Suggestion},
+    outline::Mark,
     plan::{AreaPlan, Step},
     project::ProjectPicture,
 };
@@ -12,7 +13,9 @@ use paint_core::{
 use super::{beside, buttons, column, group, in_the_middle, named, row, told, warning};
 use crate::{
     CANVAS, Desk, Shown,
-    drawing::{Drawing, Tools, paint_corners, paint_mark, paint_outline},
+    drawing::{
+        BRUSH, Brush, Drawing, EFFECT_BRUSH, Tools, paint_corners, paint_mark, paint_outline,
+    },
     icons::IconName,
     look::{
         colours::{self, Picture, colour, colour_button, tick_card},
@@ -22,10 +25,27 @@ use crate::{
         },
         foundation::*,
     },
-    state::{AreaColour, Choosing, OutlineProblem, Outlining, SAME_COLOUR, Tool},
+    state::{AreaColour, Brushing, Choosing, Mixing, OutlineProblem, Outlining, SAME_COLOUR, Tool},
     words::Told,
     work::PictureSize,
 };
+
+/// What the mouse does in the picture.
+#[derive(Clone, Copy)]
+pub(super) enum Hand<'a> {
+    /// Points at a colour.
+    Point,
+    Outline(&'a Outlining),
+    Brush(&'a Brushing),
+}
+
+/// A colour that is being chosen for an area or an effect.
+#[derive(Clone, Copy)]
+pub(super) struct Chooser<'a> {
+    pub choosing: &'a Choosing,
+    pub mixing: Option<&'a Mixing>,
+    pub problem: Option<&'a OutlineProblem>,
+}
 
 impl Desk {
     pub(crate) fn outline_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -34,27 +54,37 @@ impl Desk {
         };
         let shades = (!own.is_pointing()).then(|| self.named_shades(cx));
         let picture = group()
-            .child(self.canvas(Some(own), window, cx))
+            .child(self.canvas(Hand::Outline(own), window, cx))
             .child(self.canvas_pictures(cx));
         let panel = match &own.choosing {
             None => self.outline_panel(own, window, cx),
-            Some(choosing) => self.colour_panel(own, choosing, window, cx),
+            Some(choosing) => {
+                let chooser = Chooser {
+                    choosing,
+                    mixing: own.mixing.as_ref(),
+                    problem: own.problem.as_ref(),
+                };
+                self.colour_panel(chooser, window, cx)
+            }
         };
         let panel = panel.children(shades);
         let panel = scrolled_panel("outlining", &self.outline_panel, panel);
         beside(picture, panel, window).into_any_element()
     }
 
-    /// The shown picture. Without an area, a colour is pointed at in it.
-    pub(super) fn canvas(
-        &self,
-        own: Option<&Outlining>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// The shown picture.
+    pub(super) fn canvas(&self, hand: Hand, window: &Window, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        let tools = own.filter(|o| !o.is_pointing() && o.saving.is_none() && !o.wants_save);
-        let tools = tools.map(|own| self.tools(own, cx)).unwrap_or_default();
+        let hand = match hand {
+            Hand::Outline(own) if own.is_pointing() => Hand::Point,
+            Hand::Brush(own) if own.is_pointing() => Hand::Point,
+            hand => hand,
+        };
+        let tools = match hand {
+            Hand::Outline(own) if own.saving.is_none() && !own.wants_save => self.tools(own, cx),
+            Hand::Brush(own) if own.saving.is_none() => self.effect_tools(own, cx),
+            _ => Tools::default(),
+        };
         let room = &self.view.room;
         let instead = |content: AnyElement, tools: Tools| {
             let bar = tools
@@ -82,19 +112,41 @@ impl Desk {
             }
             _ => return instead(note(words.get("loading")).into_any_element(), tools),
         };
-        let tool = own.filter(|o| !o.is_pointing()).map(|o| o.tool);
-        let sheet = own.filter(|o| o.picture == picture.id);
-        let sheet = sheet.and_then(Outlining::sheet);
+        let sheet = match hand {
+            Hand::Outline(own) if own.picture == picture.id => own.sheet(),
+            _ => None,
+        };
         let outlines = sheet.map(|s| s.outlines.clone()).unwrap_or_default();
         let corners = sheet.map(|s| s.corners.clone()).unwrap_or_default();
-        let pending = sheet.map(|s| s.pending.clone()).unwrap_or_default();
-        let args = [("picture", picture.label.as_str().into())];
-        let label = match tool {
-            None => words.with("canvas-point", args),
-            Some(Tool::Draw) => words.with("canvas-draw", args),
-            Some(Tool::Add | Tool::TakeAway) => words.with("canvas-brush", args),
+        let marks: Vec<Mark> = match hand {
+            Hand::Brush(own) => self.strokes_to_come(own),
+            _ => {
+                let pending = sheet.map(|s| s.pending.as_slice()).unwrap_or_default();
+                pending.iter().map(|(_, mark)| mark.clone()).collect()
+            }
         };
-        let brushes = tool.is_some_and(|t| t != Tool::Draw);
+        let args = [("picture", picture.label.as_str().into())];
+        let (label, brush) = match hand {
+            Hand::Point => ("canvas-point", None),
+            Hand::Outline(own) if own.tool == Tool::Draw => ("canvas-draw", None),
+            Hand::Outline(own) => {
+                let brush = Brush {
+                    width: BRUSH,
+                    adds: own.tool == Tool::Add,
+                    on_stroke: |desk, points, _, cx| desk.mark_picture(points, cx),
+                };
+                ("canvas-brush", Some(brush))
+            }
+            Hand::Brush(own) => {
+                let brush = Brush {
+                    width: EFFECT_BRUSH,
+                    adds: !own.erases,
+                    on_stroke: |desk, points, _, cx| desk.brush_stroke(&points, cx),
+                };
+                ("canvas-effect", Some(brush))
+            }
+        };
+        let label = words.with(label, args);
         let drawing = Drawing {
             id: CANVAS,
             label,
@@ -103,16 +155,22 @@ impl Desk {
                 for outline in &outlines {
                     paint_outline(outline, bounds, window);
                 }
-                for (_, mark) in &pending {
+                for mark in &marks {
                     paint_mark(mark, bounds, window);
                 }
                 paint_corners(&corners, bounds, window);
             }),
             on_press: |desk, (at, press), window, cx| desk.press_canvas(at, press, window, cx),
-            on_stroke: brushes.then_some((tool == Some(Tool::Add), |desk, points, _, cx| {
-                desk.mark_picture(points, cx);
-            })),
+            brush,
             on_key: Some(|desk, key, _, cx| {
+                if desk.state.brushing().is_some() {
+                    match key.as_str() {
+                        "b" => desk.erase(false, cx),
+                        "e" => desk.erase(true, cx),
+                        _ => {}
+                    }
+                    return;
+                }
                 let tool = match key.as_str() {
                     "a" => Tool::Add,
                     "t" => Tool::TakeAway,
@@ -130,11 +188,12 @@ impl Desk {
         let shown = self.outline_picture().map(|p| p.id.as_str());
         let open = self.state.open.as_ref();
         let pictures = open.map(|o| o.pictures()).unwrap_or_default();
-        let own = self.state.outlining();
-        let is_outlining = own.is_some_and(|o| !o.is_pointing());
+        let is_outlining = self.state.outlining().is_some_and(|o| !o.is_pointing());
+        let is_brushing = self.state.brushing().is_some_and(|o| !o.is_pointing());
+        let is_working = is_outlining || is_brushing;
         // A colour is not in a picture of a model.
         let offered = pictures.iter();
-        let offered = offered.filter(|p| is_outlining || p.model.is_none());
+        let offered = offered.filter(|p| is_working || p.model.is_none());
         let previews = offered.map(|picture| {
             let id = picture.id.clone();
             self.preview_of(picture, shown, cx)
@@ -142,7 +201,7 @@ impl Desk {
         });
         let previews: Vec<_> = previews.collect();
         let previews = self.previews(previews, cx).flex_1();
-        let model = is_outlining.then(|| div().flex_none().child(self.model_button(cx)));
+        let model = is_working.then(|| div().flex_none().child(self.model_button(cx)));
         row()
             .flex_none()
             .gap(AROUND)
@@ -150,9 +209,9 @@ impl Desk {
             .children(model)
     }
 
-    fn outline_problem(&self, own: &Outlining) -> Option<Div> {
+    pub(super) fn outline_problem(&self, problem: Option<&OutlineProblem>) -> Option<Div> {
         let words = &self.words;
-        let text: Told = match own.problem.as_ref()? {
+        let text: Told = match problem? {
             OutlineProblem::NothingOutlined => words.get("nothing-outlined").into(),
             OutlineProblem::NoColour => words.get("model-no-colour").into(),
             OutlineProblem::Data(error) => words.data_error(error),
@@ -202,7 +261,7 @@ impl Desk {
             .child(top)
             .child(self.area_colour(own, cx))
             .child(self.tool_how(own))
-            .children(self.outline_problem(own))
+            .children(self.outline_problem(own.problem.as_ref()))
             .child(self.highlight(own, cx))
             .child(name)
             .children(self.no_paints(cx))
@@ -486,14 +545,14 @@ impl Desk {
         })
     }
 
-    /// The mix for the area. Its colour is on the miniature at once.
-    fn area_mixing(&self, own: &Outlining, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The mix for the area or effect. Its colour is on the miniature at once.
+    fn own_mixing(&self, mixing: Option<&Mixing>, window: &Window, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
         let panel = column().gap(AROUND);
-        let Some(mixing) = &own.mixing else {
+        let Some(mixing) = mixing else {
             return panel;
         };
-        let mix = self.area_mix(own);
+        let mix = self.mix_of(Some(mixing));
         let take = mix.as_ref().filter(|_| !mixing.is_choosing).map(|_| {
             main_button("use-mix", IconName::Check, words.get("use-mix"), cx)
                 .on_click(cx.listener(|desk, _, window, cx| desk.use_mix(window, cx)))
@@ -514,10 +573,9 @@ impl Desk {
             .child(self.mix_parts(mixing, mix.as_ref(), window, cx))
     }
 
-    fn colour_panel(
+    pub(super) fn colour_panel(
         &self,
-        own: &Outlining,
-        choosing: &Choosing,
+        own: Chooser,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -525,8 +583,8 @@ impl Desk {
         let cancel = button("cancel", IconName::X, words.get("cancel"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.choose_colour(None, window, cx)));
         let panel = column().gap(AROUND);
-        let problem = self.outline_problem(own);
-        match choosing {
+        let problem = self.outline_problem(own.problem);
+        match own.choosing {
             Choosing::Point(_) => panel
                 .child(heading(words.get("point-title")))
                 .children(
@@ -540,7 +598,7 @@ impl Desk {
                 .children(problem)
                 .child(row().child(cancel))
                 .child(self.paint_chooser(window, cx)),
-            Choosing::Mix => self.area_mixing(own, window, cx),
+            Choosing::Mix => self.own_mixing(own.mixing, window, cx),
         }
     }
 }

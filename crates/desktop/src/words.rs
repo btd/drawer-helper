@@ -7,7 +7,7 @@ use paint_core::{
     catalogue::{ProductType, ResolvedPaint},
     colour::{Difference, Direction, Strength},
     edit::Did,
-    effects::Effect,
+    effects::{Effect, Material, Unsuited},
     measure::TileWarning,
     message::{
         AreaProblem, MeasureWarning, Missing, ModelProblem, NoMatch, PictureProblem, Problem,
@@ -216,6 +216,44 @@ impl Words {
             Step::Edges => "how-edges",
             Step::Main | Step::Dark | Step::Metal | Step::Light => return String::new(),
         })
+    }
+
+    /// How to put an effect on.
+    pub fn how_effect(&self, effect: Effect, step: Step, has_gloss: bool) -> String {
+        self.get(match (effect, step) {
+            (Effect::Glaze, _) => "how-glaze",
+            (Effect::Chips, Step::Metal) => "how-chips-metal",
+            (Effect::Chips, _) => "how-chips-dark",
+            (Effect::Rust, Step::Light) => "how-rust-light",
+            (Effect::Rust, _) => "how-rust-dark",
+            (Effect::Mud, _) => "how-mud",
+            (Effect::Blood, _) if has_gloss => "how-blood-gloss",
+            (Effect::Blood, _) => "how-blood",
+        })
+    }
+
+    pub fn material(&self, material: Option<Material>) -> String {
+        self.get(match material {
+            Some(Material::Metal) => "material-metal",
+            Some(Material::Plastic) => "material-plastic",
+            Some(Material::Wood) => "material-wood",
+            Some(Material::Cloth) => "material-cloth",
+            Some(Material::Leather) => "material-leather",
+            Some(Material::Skin) => "material-skin",
+            Some(Material::Fur) => "material-fur",
+            Some(Material::Stone) => "material-stone",
+            Some(Material::Glass) => "material-glass",
+            Some(Material::Light) => "material-light",
+            None => "material-not-said",
+        })
+    }
+
+    /// Why an effect does not go on an area, inside a sentence.
+    pub fn unsuited(&self, why: Unsuited) -> String {
+        match why {
+            Unsuited::Material(material) => self.material(Some(material)).to_lowercase(),
+            Unsuited::TooDark => self.get("too-dark"),
+        }
     }
 
     pub fn product_type(&self, product_type: ProductType) -> String {

@@ -1,14 +1,14 @@
 //! What the user does with one step: another recipe, another colour, or an own mix.
 
 use gpui_kit::{Context, Focusable as _, Window};
-use paint_core::{plan::Step, project::StepAt};
-use serde_json::Value;
+use paint_core::project::{Owner, StepAt};
 
 use crate::{
     Desk, look,
     state::{
-        Choosing, Mixing, Part, Place, StepProblem, StepView, Unfit, colour_at, colour_change,
-        colour_of, is_in_use, parts_of, ready_recipes, recipe_change, waits_for_paint,
+        Choosing, Mixing, Part, Place, StepColour, StepProblem, StepView, Unfit, colour_at,
+        colour_change, colour_of, effect_colour_change, is_in_use, parts_of, ready_recipes,
+        recipe_change, waits_for_paint,
     },
     work::PaintId,
 };
@@ -22,16 +22,9 @@ pub(crate) fn plus_id(paint: &PaintId) -> String {
 }
 
 impl Desk {
-    pub fn open_step(
-        &mut self,
-        area: &str,
-        step: Step,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn open_step(&mut self, at: StepAt, window: &mut Window, cx: &mut Context<Self>) {
         self.finish_note(window, cx);
-        let area = area.to_owned();
-        self.state.open_step(StepAt::area(&area, step));
+        self.state.open_step(at);
         self.step_page.set_offset(Default::default());
         self.shown_changed(window, cx);
     }
@@ -107,13 +100,18 @@ impl Desk {
         look::follow_focus();
     }
 
-    fn save_colour(&mut self, colour: Value, cx: &mut Context<Self>) {
+    fn save_colour(&mut self, colour: StepColour, cx: &mut Context<Self>) {
         let Some(stored) = self.stored() else { return };
         let Some(step) = self.free_step() else { return };
         step.problem = None;
-        let Some(change) = colour_change(&stored, &step.at, colour) else {
-            return;
+        let change = match (&step.at.of, colour) {
+            (Owner::Effect(effect), colour) => {
+                Some(effect_colour_change(&stored, *effect, &step.at, colour))
+            }
+            (Owner::Area(_), StepColour::Given(colour)) => colour_change(&stored, &step.at, colour),
+            (Owner::Area(_), StepColour::Paint(_)) => None,
         };
+        let Some(change) = change else { return };
         let number = self.change_project(change, cx);
         if let Some(step) = &mut self.state.step {
             step.saving = number;
@@ -123,16 +121,19 @@ impl Desk {
     /// The colour at this place of the shown picture.
     pub(crate) fn point_step_at(&mut self, at: [f64; 2], cx: &mut Context<Self>) {
         if let Some(colour) = self.outline_picture().map(|p| colour_at(p, at)) {
-            self.save_colour(colour, cx);
+            self.save_colour(StepColour::Given(colour), cx);
         }
     }
 
     pub(crate) fn take_step_paint(&mut self, paint: &PaintId, cx: &mut Context<Self>) {
+        if self.state.is_step_of_effect() {
+            return self.save_colour(StepColour::Paint(paint.to_ref()), cx);
+        }
         let Some(colour) = self.state.paint(paint).map(colour_of) else {
             return;
         };
         match colour {
-            Ok(colour) => self.save_colour(colour, cx),
+            Ok(colour) => self.save_colour(StepColour::Given(colour), cx),
             Err(problem) => self.step_problem(Some(problem), cx),
         }
     }
@@ -241,6 +242,9 @@ impl Desk {
     pub fn use_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.state.place == Place::Outline {
             return self.take_area_mix(window, cx);
+        }
+        if self.state.place == Place::Effect {
+            return self.take_effect_mix(window, cx);
         }
         if self.state.is_free_mix() {
             return;

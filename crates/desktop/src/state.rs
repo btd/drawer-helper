@@ -12,6 +12,7 @@ use paint_core::{
     },
     colour::delta_e,
     edit::Did,
+    effects::Effect,
     message::{Missing, Problem},
     plan::{AreaPlan, PlanStep, Step},
     project::{Owner, ProjectArea, ProjectPicture, StepAt},
@@ -22,13 +23,14 @@ use paint_core::{
 
 use crate::{
     memory::MemoryProblem,
-    work::{Changed, Loaded, Outcome, PaintId, Touched, can_be_replaced},
+    work::{Changed, Loaded, Outcome, PaintId, Planned, Touched, can_be_replaced},
 };
 
 mod colour;
 mod correct;
 mod create;
 mod draft;
+mod effect;
 mod mixing;
 mod model;
 mod offers;
@@ -41,6 +43,7 @@ pub use colour::*;
 pub use correct::*;
 pub use create::*;
 pub use draft::*;
+pub use effect::*;
 pub use mixing::*;
 pub use model::*;
 pub use offers::offer_change;
@@ -60,6 +63,8 @@ pub enum Place {
     Model,
     /// An area is outlined.
     Outline,
+    /// An effect is brushed on.
+    Effect,
     /// Name, note and areas of the open project.
     Settings,
     /// The recipes and the colour of one step.
@@ -250,6 +255,14 @@ pub struct State {
     outlinings: HashMap<OutliningKey, Outlining>,
     /// The one that is shown.
     outlined: Option<OutliningKey>,
+    /// Effects that are being brushed on, also those that the user left without saving.
+    brushings: HashMap<BrushingKey, Brushing>,
+    /// The one that is shown.
+    brushed: Option<BrushingKey>,
+    /// Effects can be chosen to add one.
+    pub adds_effect: bool,
+    /// The pictures of the project are shown without effects.
+    pub is_clean: bool,
     /// The step that is shown, also while the user looks at the shelf in between.
     pub step: Option<StepView>,
     /// It was opened because the project has no areas, not by the user.
@@ -456,6 +469,11 @@ fn changed_steps(before: &Loaded, after: &Loaded, area: &str) -> Vec<Step> {
     changed
 }
 
+/// Whether someone else changed the same.
+fn is_outdated(error: &DataError) -> bool {
+    matches!(error, DataError::Request(Problem::ProjectChanged(_)))
+}
+
 /// Colours that differ less than this are one colour to the eye.
 pub const SAME_COLOUR: f64 = 0.5;
 
@@ -485,6 +503,8 @@ impl State {
         if self.open.as_ref().is_none_or(|o| o.folder != folder) {
             self.drafts.clear();
             self.shade = Shade::default();
+            self.is_clean = false;
+            self.adds_effect = false;
             self.open = Some(Open {
                 folder: folder.to_owned(),
                 ..Default::default()
@@ -496,6 +516,7 @@ impl State {
     pub fn go(&mut self, place: Place) {
         if self.place != place {
             self.place = place;
+            self.adds_effect = false;
             match (place, &mut self.step) {
                 (Place::Mixing | Place::Shelf | Place::Colour | Place::Refine, _) => {}
                 (Place::Step, Some(step)) => step.mixing = None,
@@ -526,8 +547,17 @@ impl State {
         own.filter(|o| o.choosing == Some(Choosing::Mix))
     }
 
+    /// The effect that gets a mix.
+    fn mixes_for_effect(&self) -> Option<&Brushing> {
+        let own = self.brushing().filter(|_| self.place == Place::Effect);
+        own.filter(|o| o.choosing == Some(Choosing::Mix))
+    }
+
     /// The mix that is put together.
     pub fn mixing(&self) -> Option<&Mixing> {
+        if let Some(own) = self.mixes_for_effect() {
+            return own.mixing.as_ref();
+        }
         if let Some(own) = self.mixes_for_area() {
             return own.mixing.as_ref();
         }
@@ -537,6 +567,9 @@ impl State {
 
     /// Not while it is being saved.
     pub fn mixing_mut(&mut self) -> Option<&mut Mixing> {
+        if self.mixes_for_effect().is_some() {
+            return self.brushing_mut()?.mixing.as_mut();
+        }
         if self.mixes_for_area().is_some() {
             return self.outlining_mut()?.mixing.as_mut();
         }
@@ -559,7 +592,7 @@ impl State {
             Place::Model => Some(self.model.as_ref().map_or(Place::Projects, |m| m.from)),
             Place::Refine | Place::Colour => Some(Place::Shelf),
             Place::Mixing if self.is_free_mix() => Some(Place::Colour),
-            Place::Settings | Place::Step => Some(Place::Project),
+            Place::Settings | Place::Step | Place::Effect => Some(Place::Project),
             Place::Mixing => Some(Place::Step),
             Place::Shopping => Some(self.before_shopping()),
             Place::Shelf if self.shopping.is_some() => Some(Place::Shopping),
@@ -572,6 +605,7 @@ impl State {
                 })
             }
             Place::Shelf if self.outlined.is_some() => Some(Place::Outline),
+            Place::Shelf if self.brushed.is_some() => Some(Place::Effect),
             Place::Shelf if self.open.is_some() => Some(Place::Project),
             Place::Outline if self.open.as_ref().is_some_and(|o| !o.areas().is_empty()) => {
                 Some(Place::Project)
@@ -685,6 +719,80 @@ impl State {
         self.outlinings.remove(&key).map(|o| o.id)
     }
 
+    // Effects
+
+    pub fn brushing(&self) -> Option<&Brushing> {
+        self.brushings.get(self.brushed.as_ref()?)
+    }
+
+    pub fn brushing_mut(&mut self) -> Option<&mut Brushing> {
+        self.brushings.get_mut(self.brushed.as_ref()?)
+    }
+
+    /// Opens this effect of the open project, or a new one. Goes on where the user left it.
+    pub fn brush(&mut self, effect: Effect) {
+        let Some(open) = &self.open else { return };
+        let Some(loaded) = &open.loaded else { return };
+        let project = &loaded.stored.project;
+        let own = project.effects.iter().find(|e| e.effect == effect);
+        // The shown picture, unless the effect is only in others or nothing is painted there.
+        let has_it = |label: &str| own.is_some_and(|e| e.places.iter().any(|p| p.picture == label));
+        let has_areas = |label: &str| !project.areas_in(label).is_empty();
+        let shown = open.picture().filter(|_| !open.is_overview());
+        let fits = |p: &&ProjectPicture| match own {
+            Some(_) => has_it(&p.label),
+            None => has_areas(&p.label),
+        };
+        let picture = shown.filter(fits);
+        let picture = picture.or_else(|| project.pictures.iter().find(fits));
+        let Some(picture) = picture.or(shown) else {
+            return;
+        };
+        let key = (open.folder.clone(), effect);
+        let new = || Brushing::new(effect, &picture.id, &loaded.stored);
+        self.brushings.entry(key.clone()).or_insert_with(new);
+        self.brushed = Some(key);
+        self.go(Place::Effect);
+    }
+
+    /// Forgets the shown effect if nothing would be lost.
+    pub fn leave_brushing(&mut self) {
+        let Some(key) = self.brushed.take() else {
+            return;
+        };
+        let is_kept = |o: &Brushing| o.is_touched() || o.saving.is_some();
+        if !self.brushings.get(&key).is_some_and(is_kept) {
+            self.brushings.remove(&key);
+        }
+    }
+
+    pub fn effect_planned(&mut self, number: u64, planned: Result<Box<Planned>, String>) {
+        if let Some(own) = self.brushing_mut() {
+            own.planned(number, planned);
+        }
+    }
+
+    /// Whether this change belongs to an effect, which is told what became of it.
+    fn brushing_saved(&mut self, number: u64, outcome: &Outcome<Box<Changed>>) -> bool {
+        let mut all = self.brushings.iter_mut();
+        let Some((key, own)) = all.find(|(_, o)| o.saving == Some(number)) else {
+            return false;
+        };
+        if let Err(error) = outcome {
+            own.refused(error.clone(), is_outdated(error));
+            return true;
+        }
+        let key = key.clone();
+        self.brushings.remove(&key);
+        if self.brushed.as_ref() == Some(&key) {
+            self.brushed = None;
+            if self.place == Place::Effect {
+                self.place = Place::Project;
+            }
+        }
+        true
+    }
+
     /// A project without areas is ready for the first one. If someone else adds one in the
     /// meantime, the project is shown. Whether the place is another one now.
     pub fn lead(&mut self) -> bool {
@@ -723,8 +831,7 @@ impl State {
         };
         let key = key.clone();
         if let Err(error) = outcome {
-            let is_outdated = matches!(&**error, DataError::Request(Problem::ProjectChanged(_)));
-            own.refused(error.clone(), is_outdated);
+            own.refused(error.clone(), is_outdated(error));
             return (true, None);
         }
         let (id, name) = (own.id, own.name.clone());
@@ -758,6 +865,7 @@ impl State {
         };
         let is_own = self.view_saved(number, view)
             || is_outlining
+            || self.brushing_saved(number, &outcome)
             || self.draft_saved(number, &outcome)
             || self.step_saved(number, &outcome);
         self.notices
@@ -799,6 +907,11 @@ impl State {
         let at = &self.step.as_ref()?.at;
         let plan = &self.open.as_ref()?.loaded.as_ref()?.view.plan;
         plan.step(at)
+    }
+
+    pub fn is_step_of_effect(&self) -> bool {
+        let step = self.step.as_ref();
+        step.is_some_and(|s| matches!(s.at.of, Owner::Effect(_)))
     }
 
     /// A step that is gone cannot be shown.
@@ -976,7 +1089,9 @@ impl State {
     fn only_needed(&self) -> Option<HashSet<PaintId>> {
         let loaded = self.open.as_ref()?.loaded.as_ref()?;
         self.shelf.only_project.then(|| {
-            let steps = loaded.view.plan.areas.iter().flat_map(|a| &a.steps);
+            let plan = &loaded.view.plan;
+            let areas = plan.areas.iter().flat_map(|a| &a.steps);
+            let steps = areas.chain(plan.effects.iter().flat_map(|e| &e.steps));
             steps.flat_map(paints_of).map(PaintId::of).collect()
         })
     }
@@ -996,6 +1111,9 @@ impl State {
 
     pub fn shelf_read(&mut self, paints: Outcome<Arc<Vec<ResolvedPaint>>>) {
         self.shelf.paints = Some(paints);
+        for own in self.brushings.values_mut() {
+            own.forget_plan();
+        }
         let is_gone = matches!(self.shelf.paints, Some(Ok(_)))
             && self
                 .shelf
@@ -1175,13 +1293,15 @@ impl State {
         self.open = None;
         let was_shown = matches!(
             self.place,
-            Place::Project | Place::Outline | Place::Settings
+            Place::Project | Place::Outline | Place::Effect | Place::Settings
         ) || self.needs_step()
             || (self.place == Place::Model && self.model.as_ref().is_some_and(|m| !m.is_new()));
         self.step = None;
         self.drafts.clear();
         self.outlined = None;
         self.outlinings.retain(|key, _| key.0 != folder);
+        self.brushed = None;
+        self.brushings.retain(|key, _| key.0 != folder);
         self.leave_lost_list(folder);
         if was_shown {
             self.place = Place::Projects;

@@ -717,7 +717,7 @@ impl Outlining {
     }
 }
 
-fn lab(colour: Lab) -> Value {
+pub(super) fn lab(colour: Lab) -> Value {
     json!(Colour::Lab([colour.l, colour.a, colour.b]))
 }
 

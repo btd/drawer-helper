@@ -29,6 +29,7 @@ use paint_core::{
     shelf::{Details, NewPaint, Updated},
 };
 
+mod brushing;
 mod buying;
 mod choosing;
 pub mod chrome;
@@ -51,6 +52,7 @@ mod views;
 pub mod words;
 pub mod work;
 
+use brushing::EffectPictures;
 use choosing::{MIX_OWN, POINT};
 use chrome::{Chrome, FIRST_SIZE};
 use correcting::NOTE_BUTTON;
@@ -106,6 +108,7 @@ pub struct Desk {
     drawn: Vec<(DrawnKey, Shown)>,
     drawn_asked: Vec<DrawnKey>,
     highlights: Highlights,
+    effects: EffectPictures,
     recipes: ScrollHandle,
     area_list: ScrollHandle,
     overview: ScrollHandle,
@@ -126,6 +129,7 @@ pub struct Desk {
     /// Number of the change that adds a picture while outlining.
     adding: Option<u64>,
     outline_panel: ScrollHandle,
+    effect_panel: ScrollHandle,
     create_page: ScrollHandle,
     /// Texts of the open project.
     new_name: Entity<InputState>,
@@ -369,6 +373,7 @@ impl Desk {
             drawn: Vec::new(),
             drawn_asked: Vec::new(),
             highlights: Highlights::default(),
+            effects: EffectPictures::default(),
             recipes: ScrollHandle::new(),
             area_list: ScrollHandle::new(),
             overview: ScrollHandle::new(),
@@ -384,6 +389,7 @@ impl Desk {
             previewing: VecDeque::new(),
             adding: None,
             outline_panel: ScrollHandle::new(),
+            effect_panel: ScrollHandle::new(),
             create_page: ScrollHandle::new(),
             new_name,
             project_note,
@@ -520,6 +526,8 @@ impl Desk {
                     self.suggested(number, suggestion, tones);
                 }
                 Told::HighlightsDrawn(number, drawn) => self.highlights_drawn(number, drawn),
+                Told::EffectsDrawn(number, drawn) => self.effects_drawn(number, drawn),
+                Told::EffectPlanned(number, planned) => self.state.effect_planned(number, planned),
                 Told::Picture(key, picture) => {
                     let has = |key| self.pictures.get(&(key, PictureSize::Small));
                     let is_small = key.1 == PictureSize::Small;
@@ -598,7 +606,7 @@ impl Desk {
                 .shopping
                 .as_ref()
                 .is_some_and(|s| s.list.is_none()),
-            Place::Settings | Place::Step | Place::Mixing => false,
+            Place::Settings | Place::Step | Place::Mixing | Place::Effect => false,
             Place::Model => self
                 .state
                 .model
@@ -630,6 +638,7 @@ impl Desk {
             || !self.previewing.is_empty()
             || self.is_drawing()
             || self.is_looking_at_highlights()
+            || self.is_working_on_effects()
             || self.pictures.values().any(|p| matches!(p, Shown::Asked))
     }
 
@@ -657,6 +666,7 @@ impl Desk {
         self.follow_drafts(window, cx);
         self.ask_pictures();
         self.release_highlights(window, cx);
+        self.release_effects(window, cx);
         window.set_window_title(&self.title());
         cx.notify();
     }
@@ -668,7 +678,12 @@ impl Desk {
                 format!("{} – {NAME}", self.words.get("mix-colour"))
             }
             Place::Colour => format!("{} – {NAME}", self.words.get("mix-colour")),
-            Place::Project | Place::Outline | Place::Settings | Place::Step | Place::Mixing => {
+            Place::Project
+            | Place::Outline
+            | Place::Effect
+            | Place::Settings
+            | Place::Step
+            | Place::Mixing => {
                 format!("{} – {NAME}", self.open_name())
             }
             Place::Create => format!("{} – {NAME}", self.words.get("new-project")),
@@ -683,6 +698,7 @@ impl Desk {
     /// shown one first.
     fn ask_pictures(&mut self) {
         self.ask_highlights();
+        self.ask_effects();
         self.ask_drawn();
         let asked =
             |p: &HashMap<PictureKey, Shown>, id: &str, size| p.contains_key(&(id.to_owned(), size));
@@ -764,6 +780,9 @@ impl Desk {
         }
         if self.state.place == Place::Outline && !matches!(place, Place::Shelf | Place::Model) {
             self.close_outlining();
+        }
+        if self.state.place == Place::Effect && !matches!(place, Place::Shelf | Place::Model) {
+            self.state.leave_brushing();
         }
         if self.state.place == Place::Colour && !matches!(place, Place::Colour | Place::Mixing) {
             self.work.ask(Ask::Recipes(None));
@@ -852,6 +871,9 @@ impl Desk {
                 self.undo_mark(cx);
             }
             return;
+        }
+        if self.state.place == Place::Effect {
+            return self.undo_stroke(cx);
         }
         self.undo_change(window, cx);
     }
@@ -1056,6 +1078,7 @@ impl Desk {
         match self.state.place {
             Place::Refine => return self.leave_place(window, cx),
             Place::Outline => return self.leave_outline(window, cx),
+            Place::Effect => return self.leave_effect(window, cx),
             Place::Step | Place::Mixing => return self.leave_step(window, cx),
             Place::Create => return self.go(Place::Projects, window, cx),
             Place::Model => return self.go_back(window, cx),
@@ -1069,6 +1092,9 @@ impl Desk {
             Place::Settings => return self.go(Place::Project, window, cx),
             Place::Project if self.state.note_draft().is_some() => {
                 return self.cancel_note(window, cx);
+            }
+            Place::Project if self.state.adds_effect => {
+                return self.choose_effect(false, window, cx);
             }
             Place::Projects | Place::Project => return,
             Place::Colour => return self.leave_colour(window, cx),
@@ -1137,6 +1163,7 @@ impl Render for Desk {
             Place::Create => self.create_page(window, cx).into_any_element(),
             Place::Model => self.model_page(window, cx),
             Place::Outline => self.outline_page(window, cx),
+            Place::Effect => self.effect_page(window, cx),
             Place::Step => self.step_page(window, cx),
             Place::Shopping => self.shopping_page(cx).into_any_element(),
             Place::Mixing => self.mixing_page(window, cx).into_any_element(),

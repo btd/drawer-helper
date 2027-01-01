@@ -267,7 +267,6 @@ fn from_line(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (to[0] - share * along[0]).hypot(to[1] - share * along[1])
 }
 
-/// Whether anything of them can be seen. What was erased completely still counts.
 /// Whether anything can be seen of strokes, and not all was erased again.
 pub fn leaves_any(strokes: &[Stroke]) -> bool {
     if !strokes.iter().any(|s| s.erases) {
@@ -279,6 +278,7 @@ pub fn leaves_any(strokes: &[Stroke]) -> bool {
     (0..SIDE).any(|y| (0..SIDE).any(|x| cover.at(x, y) >= 0.5))
 }
 
+/// Whether anything was brushed on. What was erased completely still counts.
 pub fn adds_any(strokes: &[Stroke]) -> bool {
     strokes.iter().any(|s| !s.erases)
 }

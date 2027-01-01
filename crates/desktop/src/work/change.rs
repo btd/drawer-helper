@@ -5,10 +5,11 @@ use std::sync::Arc;
 use paint_core::{
     catalogue::ResolvedPaint,
     edit::{Did, ProjectEdit, compare},
+    effects::Effect,
     message::Problem,
     mixer::KubelkaMunk,
     plan::Pictures,
-    project::{OwnRecipe, Project, Shelf, StepAt, StepRef},
+    project::{OwnRecipe, Owner, Project, Shelf, StepAt, StepRef},
     projects::{DataError, Deleted, Stored},
     replan::{Replan, replan},
 };
@@ -32,6 +33,8 @@ pub enum Touched {
     Area(String),
     AreaNote(String),
     Step(StepAt),
+    /// For a new effect, that there is none yet.
+    Effect(Effect),
 }
 
 impl Touched {
@@ -45,9 +48,8 @@ impl Touched {
             Self::Picture(id) => json!(project.pictures.iter().find(|p| p.id == *id)),
             Self::Area(name) => json!(area(name).map(|a| &a.input)),
             Self::AreaNote(name) => json!(area(name).map(|a| &a.note)),
-            Self::Step(at) => {
-                json!(project.saved_step(at))
-            }
+            Self::Step(at) => json!(project.saved_step(at)),
+            Self::Effect(own) => json!(project.effects.iter().find(|e| e.effect == *own)),
         }
     }
 }
@@ -115,11 +117,16 @@ impl Change {
                 recipes,
             } => {
                 let mut start = now.clone();
-                for area in &mut start.project.areas {
-                    let name = area.input.name.clone();
-                    for step in &mut area.steps {
-                        let at = StepAt::area(&name, step.step);
-                        step.done &= !repainted.iter().any(|r| r.is(&at));
+                let project = &mut start.project;
+                let areas = project.areas.iter_mut();
+                let areas = areas.map(|a| (Owner::Area(a.input.name.clone()), &mut a.steps));
+                let effects = project.effects.iter_mut();
+                let effects = effects.map(|e| (Owner::Effect(e.effect), &mut e.steps));
+                for (of, steps) in areas.chain(effects) {
+                    for own in steps {
+                        let (of, step) = (of.clone(), own.step);
+                        let at = StepAt { of, step };
+                        own.done &= !repainted.iter().any(|r| r.is(&at));
                     }
                 }
                 let new = replan(&KubelkaMunk, paints, &start, plan)?;

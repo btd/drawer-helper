@@ -31,8 +31,10 @@ use crate::{
 pub const DARK: Colour = Colour(0x11_11_11);
 pub const LIGHT: Colour = Colour(0xff_ff_ff);
 
-/// Width of the brush on screen, however far the picture is enlarged.
+/// Width of the brush for outlines on screen, however far the picture is enlarged.
 pub const BRUSH: f32 = 16.0;
+/// That for effects, which cover larger places.
+pub const EFFECT_BRUSH: f32 = 64.0;
 const ZOOMS: [f32; 3] = [1.0, 2.0, 4.0];
 /// The cross keeps this distance from the edge of an enlarged picture.
 const MARGIN: f32 = 40.0;
@@ -118,11 +120,19 @@ pub struct Drawing {
     /// A press with the mouse, or at the cross.
     pub on_press: Act<([f64; 2], Press)>,
     /// With a brush, the mouse makes strokes instead of presses.
-    pub on_stroke: Option<(bool, Act<Vec<[f64; 2]>>)>,
+    pub brush: Option<Brush>,
     /// Other keys.
     pub on_key: Option<Act<String>>,
     /// In the bar on the picture, before the buttons that enlarge it.
     pub tools: Tools,
+}
+
+#[derive(Clone, Copy)]
+pub struct Brush {
+    /// On screen.
+    pub width: f32,
+    pub adds: bool,
+    pub on_stroke: Act<Vec<[f64; 2]>>,
 }
 
 #[derive(Default)]
@@ -228,11 +238,11 @@ impl View {
         self.zoom > 0
     }
 
-    /// Radius of the brush as a fraction of the longer side of the picture.
-    pub fn radius(&self) -> f64 {
+    /// Radius of a brush with this width on screen, as a fraction of the longer side of the picture.
+    pub fn radius(&self, width: f32) -> f64 {
         let shown = self.place.get().size;
         let longer = shown.width.max(shown.height).as_f32();
-        f64::from(BRUSH / 2.0 / longer.max(1.0))
+        f64::from(width / 2.0 / longer.max(1.0))
     }
 
     /// Between two places of the picture, in points on screen.
@@ -430,7 +440,7 @@ impl Desk {
             image,
             overlay,
             on_press,
-            on_stroke,
+            brush,
             on_key,
             tools,
         } = drawing;
@@ -440,10 +450,10 @@ impl Desk {
         let own = size_of(&image);
         let place = view.place.clone();
         let drawn = place.clone();
-        let live = on_stroke.map(|(adds, _)| Mark {
+        let live = brush.map(|brush| Mark {
             points: view.stroke.clone(),
-            radius: view.radius(),
-            adds,
+            radius: view.radius(brush.width),
+            adds: brush.adds,
         });
         let desk = cx.weak_entity();
         let room = view.room.clone();
@@ -464,7 +474,7 @@ impl Desk {
                 if let Some(cross) = cross {
                     paint_cross(on(bounds, cross), window);
                 }
-                let Some((_, act)) = on_stroke.filter(|_| is_stroking) else {
+                let Some(Brush { on_stroke: act, .. }) = brush.filter(|_| is_stroking) else {
                     return;
                 };
                 // For the whole window, because a stroke may leave the picture.
@@ -499,7 +509,7 @@ impl Desk {
             .w(relative(zoom))
             .h(relative(zoom))
             .child(picture.size_full())
-            .when(on_stroke.is_some(), |d| {
+            .when(brush.is_some(), |d| {
                 d.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |desk, event: &MouseDownEvent, _, cx| {
@@ -582,7 +592,7 @@ impl Desk {
                     return on_press(desk, (desk.view.cross.0, press), window, cx);
                 }
                 let at = within(place.get(), event.position());
-                if on_stroke.is_none() && is_inside(at) {
+                if brush.is_none() && is_inside(at) {
                     desk.view.cross = Cross(at);
                     on_press(desk, (at, Press::Click), window, cx);
                 }

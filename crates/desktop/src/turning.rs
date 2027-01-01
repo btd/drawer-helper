@@ -226,7 +226,9 @@ impl Desk {
             cx.drop_image(image, Some(window));
         }
         let newest = model.taken.last();
-        if let Some(newest) = newest.filter(|_| self.state.place == Place::Outline) {
+        if let Some(newest) =
+            newest.filter(|_| matches!(self.state.place, Place::Outline | Place::Effect))
+        {
             self.show_picture(&newest.id, cx);
         }
     }

@@ -219,10 +219,16 @@ impl Desk {
         if self.state.place == Place::Outline && self.state.mixing().is_none() {
             return self.take_area_paint(paint, window, cx);
         }
+        if self.state.place == Place::Effect && self.state.mixing().is_none() {
+            return self.take_effect_paint(paint, window, cx);
+        }
         if self.state.place == Place::Step {
             return self.take_step_paint(&paint, cx);
         }
-        if matches!(self.state.place, Place::Mixing | Place::Outline) {
+        if matches!(
+            self.state.place,
+            Place::Mixing | Place::Outline | Place::Effect
+        ) {
             return self.more_of(&paint, window, cx);
         }
         if self.state.place == Place::Colour {

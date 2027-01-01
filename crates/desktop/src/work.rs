@@ -1,6 +1,7 @@
 //! Background threads: one reads, saves and calculates in order, one decodes pictures, one works out
-//! outlines, one looks at highlights, one reads and draws a 3D model, and one compares the open project with the shelf. The
-//! window never waits for any of them.
+//! outlines, one looks at highlights, one draws small pictures of effects and one plans an effect,
+//! one reads and draws a 3D model, and one compares the open project with the shelf. The window
+//! never waits for any of them.
 
 use std::{
     collections::VecDeque,
@@ -20,13 +21,14 @@ use paint_core::{
     advice::{Target, TargetResult, Wanted, answer, find_paint},
     catalogue::{PaintRef, ResolvedPaint, built_in},
     colour::{Lab, screen_hex},
+    ground::Ground,
     highlights::{Choices, Suggestion},
     measure::{Measurement, ReferenceInput, TileInput},
     message::{ModelProblem, PictureProblem, Problem},
     mix::{self, Mix},
     mixer::KubelkaMunk,
     model::Drawn,
-    painting::{grey_copy, painted},
+    painting::{Coats, grey_copy},
     photo::Picture,
     plan::{DrawnInput, PictureInput, Pictures, Tones},
     point::read_colour,
@@ -39,12 +41,14 @@ use paint_core::{
     stl::Model,
     swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto},
     watch::Watch,
+    weathering::{Layer, Paintwork, weathered},
 };
 
 use crate::memory::{MemoryFile, MemoryProblem, Remember};
 
 mod change;
 mod correct;
+mod effects;
 mod highlights;
 mod model;
 mod offers;
@@ -52,6 +56,7 @@ mod sketch;
 
 pub use change::{Change, Changed, ProjectChange, Touched};
 pub use correct::{Correction, by_hand};
+pub use effects::{EffectAsk, EffectLook, PlanAsk, Planned, SmallPictures};
 pub use highlights::{AreaLook, HighlightAsk, Known, Pictures as HighlightPictures};
 pub use model::ModelAsk;
 pub use sketch::{SheetKey, Sketch};
@@ -267,6 +272,10 @@ pub enum Told {
     Suggested(u64, Suggestion, Option<Tones>),
     /// A small picture of each highlight on it. `None` if there is nothing to draw.
     HighlightsDrawn(u64, Option<Box<(Choices, HighlightPictures)>>),
+    /// Small pictures of effects, in the order they were asked for. `None` where it shows nowhere.
+    EffectsDrawn(u64, Vec<Option<RgbImage>>),
+    /// The effect that was asked for with this number. Fails with the reason of the core.
+    EffectPlanned(u64, Result<Box<Planned>, String>),
     Picture(PictureKey, Result<RgbImage, PictureProblem>),
     Drawn(DrawnKey, Result<RgbImage, PictureProblem>),
     /// Every known paint, also those that the user does not have.
@@ -307,6 +316,15 @@ pub struct DrawnKey {
     pub is_grey: bool,
     /// The areas that are shown in their planned colours, the later ones on top.
     pub coats: Vec<(Tones, Vec<Outline>)>,
+    /// Effects on them, the later ones on top.
+    pub layers: Vec<Layer>,
+    /// How far from above the picture is seen, in degrees.
+    pub above: f64,
+}
+
+/// As the core takes them.
+fn coats(own: &[(Tones, Vec<Outline>)]) -> Vec<(Tones, &[Outline])> {
+    own.iter().map(|(t, o)| (*t, o.as_slice())).collect()
 }
 
 impl DrawnKey {
@@ -315,12 +333,51 @@ impl DrawnKey {
         self.picture == other.picture && self.is_grey == other.is_grey
     }
 
-    fn draw(&self, picture: &RgbImage, relief: Option<&Relief>) -> RgbImage {
-        let coats: Vec<_> = self.coats.iter().map(|(t, o)| (*t, o.as_slice())).collect();
-        if self.is_grey {
-            return grey_copy(picture, &coats, relief);
+    /// Whether they differ only in their effects.
+    fn has_same_ground(&self, other: &Self) -> bool {
+        self.is_like(other) && self.coats == other.coats && self.above == other.above
+    }
+}
+
+/// A picture that is drawn again and again while the user paints.
+struct Canvas {
+    picture: RgbImage,
+    relief: Option<Relief>,
+    /// What was drawn last without effects, and what effects lie on. A stroke changes neither.
+    clean: Option<(DrawnKey, RgbImage, Option<Ground>)>,
+}
+
+impl Canvas {
+    fn draw(&mut self, key: &DrawnKey) -> RgbImage {
+        let coats: &Coats = &coats(&key.coats);
+        let work = Paintwork {
+            coats,
+            layers: &[],
+            relief: self.relief.as_ref(),
+            above: key.above,
+        };
+        let picture = &self.picture;
+        let old = self.clean.take();
+        let old = old.filter(|(old, ..)| old.has_same_ground(key));
+        let (_, clean, ground) = self.clean.insert(old.unwrap_or_else(|| {
+            let clean = if key.is_grey {
+                grey_copy(picture, coats, self.relief.as_ref())
+            } else {
+                work.clean(picture)
+            };
+            (key.clone(), clean, None)
+        }));
+        if key.layers.is_empty() {
+            return clean.clone();
         }
-        painted(picture, &coats, relief)
+        let ground = ground.get_or_insert_with(|| work.ground(picture));
+        let layers = key.layers.iter().cloned();
+        let layers: Vec<_> = if key.is_grey {
+            layers.map(Layer::grey).collect()
+        } else {
+            layers.collect()
+        };
+        weathered(clean, ground, &layers)
     }
 }
 
@@ -349,6 +406,8 @@ pub struct Work {
     asks: Option<Sender<Ask>>,
     sketches: Sender<Sketch>,
     highlights: Sender<HighlightAsk>,
+    effects: Sender<EffectAsk>,
+    plans: Sender<PlanAsk>,
     models: model::Models,
     core: Option<thread::JoinHandle<()>>,
     told: Receiver<Told>,
@@ -373,12 +432,20 @@ impl Work {
         let (highlights, to_highlight) = channel();
         let own = answers.clone();
         thread::spawn(move || highlights::run(&to_highlight, &own));
+        let (effects, to_effect) = channel();
+        let own = answers.clone();
+        thread::spawn(move || effects::draw(&to_effect, &own));
+        let (plans, to_plan) = channel();
+        let own = answers.clone();
+        thread::spawn(move || effects::plan(&to_plan, &own));
         let models = model::Models::start(answers.clone());
         thread::spawn(move || open_pictures(&waiting, &answers));
         Self {
             asks: Some(asks),
             sketches,
             highlights,
+            effects,
+            plans,
             models,
             core: Some(core),
             told,
@@ -402,6 +469,18 @@ impl Work {
     pub fn highlights(&self, ask: HighlightAsk) {
         // Fails only if the thread panicked.
         let _ = self.highlights.send(ask);
+    }
+
+    /// Only the last ones that were asked for are drawn.
+    pub fn effects(&self, ask: EffectAsk) {
+        // Fails only if the thread panicked.
+        let _ = self.effects.send(ask);
+    }
+
+    /// Only the last one that was asked for is planned.
+    pub fn plan_effect(&self, ask: PlanAsk) {
+        // Fails only if the thread panicked.
+        let _ = self.plans.send(ask);
     }
 
     pub fn model(&self, ask: ModelAsk) {
@@ -496,7 +575,7 @@ fn as_png(bytes: &[u8]) -> Option<Vec<u8>> {
 
 fn open_pictures(waiting: &Waiting, answers: &Answers) {
     // While the user paints, the same picture is drawn again and again.
-    let mut last: Option<(String, (RgbImage, Option<Relief>))> = None;
+    let mut last: Option<(String, Canvas)> = None;
     loop {
         let mut asks = waiting.asks.lock().expect("no thread panics with it");
         let ask = loop {
@@ -530,13 +609,17 @@ fn open_pictures(waiting: &Waiting, answers: &Answers) {
                 if last.as_ref().is_none_or(|(id, _)| *id != key.picture) {
                     last = None;
                 }
-                let picture = match last.take() {
+                let canvas = match last.take() {
                     Some((_, seen)) => Ok(seen),
-                    None => open().map(|p| (p.reduced(LARGE), ask.stored.relief(&ask.picture))),
+                    None => open().map(|picture| Canvas {
+                        picture: picture.reduced(LARGE),
+                        relief: ask.stored.relief(&ask.picture),
+                        clean: None,
+                    }),
                 };
-                let copy = picture.map(|(picture, relief)| {
-                    let copy = key.draw(&picture, relief.as_ref());
-                    last = Some((key.picture.clone(), (picture, relief)));
+                let copy = canvas.map(|mut canvas| {
+                    let copy = canvas.draw(&key);
+                    last = Some((key.picture.clone(), canvas));
                     copy
                 });
                 Told::Drawn(key, copy)

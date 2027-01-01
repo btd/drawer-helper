@@ -17,7 +17,7 @@ use paint_core::{
     colour::Lab, mixer::KubelkaMunk, project::Project, projects::Stored, replan::replan,
 };
 use paint_desktop::{
-    drawing::Cross,
+    drawing::{BRUSH, Cross},
     state::{Outlining, Place},
 };
 use serde_json::json;
@@ -520,7 +520,7 @@ fn a_failed_save_keeps_what_was_entered(cx: &mut TestAppContext) {
 fn an_enlarged_picture_follows_the_cross(cx: &mut TestAppContext) {
     let knight = knight();
     let screen = begin(cx, &knight, &["front.png"]);
-    let radius = |cx: &TestAppContext| cx.read(|cx| screen.desk.read(cx).view.radius());
+    let radius = |cx: &TestAppContext| cx.read(|cx| screen.desk.read(cx).view.radius(BRUSH));
     let whole = radius(cx);
     screen.click(cx, "larger");
     screen.click(cx, "larger");

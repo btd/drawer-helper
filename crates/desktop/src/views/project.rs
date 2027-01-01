@@ -9,8 +9,8 @@ use gpui_kit::{
 };
 use paint_core::{
     advice::{Recipe, Wanted},
-    plan::{AreaPlan, PlanStep, Step},
-    project::{ProjectArea, ProjectPicture, ShelfChange},
+    plan::{AreaPlan, PlanStep},
+    project::{ProjectArea, ProjectPicture, ShelfChange, StepAt},
     render::overview_columns,
 };
 
@@ -22,7 +22,7 @@ use crate::{
     icons::IconName,
     look::{
         self,
-        colours::{self, Picture, colour, colour_button, preview, preview_row, tones},
+        colours::{self, Picture, colour, preview, preview_row, tones},
         elements::{
             Pressable, bar, bare_button, button, choice, choices, heading, large, line,
             main_button, mark, named_choices, normal, note, picture_panel, quiet_button,
@@ -38,20 +38,6 @@ use crate::{
 
 fn area_id(index: usize) -> SharedString {
     format!("area-{index}").into()
-}
-
-fn more_id(step: Step) -> &'static str {
-    match step {
-        Step::Shadow => "step-shadow",
-        Step::Base => "step-base",
-        Step::Highlight => "step-highlight",
-        Step::DryBrush => "step-dry-brush",
-        Step::Edges => "step-edges",
-        Step::Main => "step-main",
-        Step::Dark => "step-dark",
-        Step::Metal => "step-metal",
-        Step::Light => "step-light",
-    }
 }
 
 impl Desk {
@@ -87,7 +73,11 @@ impl Desk {
                 .into_any_element();
         }
         let picture = self.picture_part(open, false, cx).flex_none();
-        let recipes = look::elements::panel().flex_none().child(recipes);
+        let is_narrow = width < MIDDLE;
+        let effects = is_narrow.then(|| self.effect_list(cx)).flatten();
+        let recipes = look::elements::panel()
+            .flex_none()
+            .child(recipes.children(effects));
         let both = column().gap(GROUP).child(recipes).child(picture);
         let below = look::scroller("recipes", &self.recipes, both).flex_1();
         page()
@@ -130,7 +120,12 @@ impl Desk {
         } else {
             column().gap(GROUP).children(rows)
         };
-        let list = column().child(row().child(add)).children(how).child(rows);
+        let list = column()
+            .child(row().child(add))
+            .children(how)
+            .child(rows)
+            // Where the list is low, they stand below the recipes.
+            .children((!is_narrow).then(|| self.effect_list(cx)).flatten());
         scrolled_panel("areas-inside", &self.area_list, list)
             .id("areas")
             .role(Role::List)
@@ -180,7 +175,11 @@ impl Desk {
                 (false, false) => d.h(PICTURE_LOW),
             })
             .child(picture)
-            .child(self.view.room.under(bar(Some(views), vec![])));
+            .child(
+                self.view
+                    .room
+                    .under(bar(Some(views), vec![]).children(self.clean_choices(cx))),
+            );
         let all = (!open.areas().is_empty()).then(|| {
             let picture = Picture::Icon(IconName::Layers);
             preview(
@@ -466,6 +465,7 @@ impl Desk {
         let project_note = loaded.view.note.as_deref().map(about).map(note);
         let list = column()
             .gap(AROUND)
+            .children(self.effect_cards(cx))
             .children(self.last_change(open, cx))
             .children(self.offers(open, cx));
         let Some(area) = plan.areas.get(open.chosen()) else {
@@ -479,7 +479,7 @@ impl Desk {
             column()
                 .gap(AROUND)
                 .when(index > 0, |d| d.child(line()))
-                .child(self.step(loaded, area, step, is_only, cx))
+                .child(self.area_step(loaded, area, step, is_only, cx))
         });
         let steps: Vec<_> = steps.collect();
         let name = area.name.clone();
@@ -498,6 +498,7 @@ impl Desk {
             .children(steps)
             .children(missing)
             .children(self.area_buttons(area, cx))
+            .children(self.effect_recipes(loaded, cx))
             .children(project_note)
     }
 
@@ -565,7 +566,7 @@ impl Desk {
         Some(done(text, undo.into_iter().collect()))
     }
 
-    fn step(
+    fn area_step(
         &self,
         loaded: &Loaded,
         area: &AreaPlan,
@@ -573,8 +574,23 @@ impl Desk {
         is_only: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let words = &self.words;
         let is_first = area.steps.first().is_some_and(|s| s.step == step.step);
+        let how = self.words.how(step.step, is_first);
+        let at = StepAt::area(&area.name, step.step);
+        self.step(loaded, &at, step, how, is_only, cx)
+    }
+
+    /// A step of an area or an effect.
+    pub(super) fn step(
+        &self,
+        loaded: &Loaded,
+        own_at: &StepAt,
+        step: &PlanStep,
+        how: String,
+        is_only: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let words = &self.words;
         let optional = step.optional.then(|| mark(words.get("optional")));
         let title = row()
             .gap(GROUP)
@@ -584,9 +600,7 @@ impl Desk {
             .children(optional);
 
         let changes = &loaded.view.shelf_changes;
-        let own = changes
-            .iter()
-            .filter(|(at, _)| at.of.is_area(&area.name) && at.step == step.step);
+        let own = changes.iter().filter(|(at, _)| at == own_at);
         let is_used = |change: &ShelfChange| match change {
             ShelfChange::PaintBought(paint) => paints_of(step).any(|p| p.label() == paint.label()),
             _ => false,
@@ -598,35 +612,31 @@ impl Desk {
         column()
             .gap(INSIDE)
             .child(title)
-            .child(note(words.how(step.step, is_first)))
-            .child(self.painted_with(&area.name, step, is_only, cx))
+            .child(note(how))
+            .child(self.painted_with(own_at, step, is_only, cx))
             .children(changes)
             .child(alternatives)
     }
 
     /// The colour of a step, and what it is painted with. The colour leads to other ones.
-    fn painted_with(
+    pub(super) fn painted_with(
         &self,
-        area: &str,
+        at: &StepAt,
         step: &PlanStep,
         is_only: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let words = &self.words;
         let result = &step.result;
-        let (name, own) = (area.to_owned(), step.step);
         let label = words.get("other-recipes");
         let label = if is_only {
             label
         } else {
-            format!("{}. {label}", words.step(own))
+            format!("{}. {label}", words.step(at.step))
         };
         let more = |colours: AnyElement| {
-            colour_button(more_id(own), label, false, colours, cx)
+            self.square_of_step(at, label, colours, cx)
                 .w(COLOUR_LARGE + (RING + RING_GAP + RING) * 2.0)
-                .on_click(cx.listener(move |desk, _, window, cx| {
-                    desk.open_step(&name, own, window, cx);
-                }))
         };
         let one = |shown| colour(words, shown, COLOUR_LARGE, Surface::Panel).into_any_element();
         let beside = |colours, paints: Div| {

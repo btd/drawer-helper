@@ -44,7 +44,11 @@ fn made(area: &ProjectArea, plan: &PaintPlan) -> Made {
 }
 
 /// The colours of an effect as it is planned, or else the usual ones.
-fn colours(effect: Effect, planned: Option<&EffectPlan>, glaze: Option<Lab>) -> [Option<Lab>; 2] {
+fn colours(
+    effect: Effect,
+    planned: Option<&EffectPlan>,
+    glaze: impl FnOnce() -> Option<Lab>,
+) -> [Option<Lab>; 2] {
     let of = |step: Step| {
         let own = planned.and_then(|p| p.steps.iter().find(|s| s.step == step));
         match own {
@@ -56,7 +60,7 @@ fn colours(effect: Effect, planned: Option<&EffectPlan>, glaze: Option<Lab>) -> 
         }
     };
     let mut steps = effect.steps().iter();
-    let first = steps.next().and_then(|s| of(*s)).or(glaze);
+    let first = steps.next().and_then(|s| of(*s)).or_else(glaze);
     [first, steps.next().and_then(|s| of(*s))]
 }
 
@@ -93,12 +97,15 @@ impl Project {
     ) -> Option<Layer> {
         let own = self.effects.iter().find(|e| e.effect == effect);
         let planned = plan.effects.iter().find(|p| p.effect == effect);
+        // Only if it is not planned, because counting what lies below takes its time.
         let glaze = || {
+            if effect != Effect::Glaze {
+                return None;
+            }
             let areas = self.outlined(label);
             let base = self.largest(plan, &areas, effect, strokes)?;
             Some(glaze_over(plan_of(plan, base)?.base_colour()?))
         };
-        let glaze = (effect == Effect::Glaze).then(glaze).flatten();
         let [colour, second] = colours(effect, planned, glaze);
         Some(Layer {
             effect,

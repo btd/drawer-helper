@@ -91,8 +91,9 @@ impl Desk {
     /// Whether the paint can be used for what is chosen now.
     fn fits(&self, paint: &ResolvedPaint) -> bool {
         match self.state.place {
+            Place::Step if self.state.is_step_of_effect() => paint.colour().is_some(),
             Place::Step | Place::Colour => colour_of(paint).is_ok(),
-            Place::Mixing | Place::Outline if self.state.mixing().is_some() => {
+            Place::Mixing | Place::Outline | Place::Effect if self.state.mixing().is_some() => {
                 let is_new = self.state.mixing().is_none_or(|m| !m.has(paint));
                 is_new && Unfit::of(paint).is_none()
             }

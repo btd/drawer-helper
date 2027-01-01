@@ -3,12 +3,12 @@
 use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
 use paint_core::{
     advice::{Recipe, TargetResult, Wanted},
-    colour::{Lab, difference},
+    colour::{Lab, delta_e, difference},
     plan::PlanStep,
     solver::Verdict,
 };
 
-use super::{beside, buttons, column, group, one_panel, row, warning};
+use super::{beside, buttons, column, group, one_panel, outline::Hand, row, warning};
 use crate::{
     Desk,
     choosing::{MIX_OWN, POINT},
@@ -18,7 +18,7 @@ use crate::{
         elements::{button, heading, mark, normal, note, scrolled_panel},
         foundation::*,
     },
-    state::{Choosing, StepProblem, StepView, ready_recipes, waits_for_paint},
+    state::{Choosing, SAME_COLOUR, StepProblem, StepView, ready_recipes, waits_for_paint},
 };
 
 impl Desk {
@@ -54,7 +54,7 @@ impl Desk {
         match &own.choosing {
             Some(Choosing::Point(_)) => {
                 let picture = group()
-                    .child(self.canvas(None, window, cx))
+                    .child(self.canvas(Hand::Point, window, cx))
                     .child(self.canvas_pictures(cx));
                 let panel = self.step_colour(own, true, window, cx);
                 let panel = scrolled_panel("step", &self.step_page, panel);
@@ -190,7 +190,7 @@ impl Desk {
     /// The colour of a mix, and touching it the wanted one if there is one.
     pub(super) fn compared(&self, mix: Lab, wanted: Option<Lab>, on: Surface) -> Div {
         let words = &self.words;
-        let Some(wanted) = wanted else {
+        let Some(wanted) = wanted.filter(|w| delta_e(mix, *w) >= SAME_COLOUR) else {
             return colour(words, Some(mix), COLOUR_LARGE, on);
         };
         let halves = [(words.get("predicted"), mix), (words.get("wanted"), wanted)];

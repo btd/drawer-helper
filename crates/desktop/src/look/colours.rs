@@ -471,29 +471,72 @@ pub fn tick_card(
     is_on: bool,
     cx: &App,
 ) -> Pressable {
-    let title = title.into();
+    titled_card(
+        id.into(),
+        title.into(),
+        about,
+        picture,
+        Some(is_on),
+        is_on,
+        cx,
+    )
+    .role(Role::CheckBox)
+    .aria_toggled(is_on.into())
+}
+
+/// The same without a tick, for one of several or to open something.
+pub fn picture_card(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    about: Option<SharedString>,
+    picture: Picture,
+    is_selected: bool,
+    cx: &App,
+) -> Pressable {
+    titled_card(
+        id.into(),
+        title.into(),
+        about,
+        picture,
+        None,
+        is_selected,
+        cx,
+    )
+}
+
+fn titled_card(
+    id: SharedString,
+    title: SharedString,
+    about: Option<SharedString>,
+    picture: Picture,
+    tick: Option<bool>,
+    is_selected: bool,
+    cx: &App,
+) -> Pressable {
     let label = match &about {
         Some(about) => format!("{title}. {about}").into(),
         None => title.clone(),
     };
-    let tick = if is_on {
-        IconName::SquareCheck
-    } else {
-        IconName::Square
-    };
-    let tick = div()
-        .absolute()
-        .top(TIGHT)
-        .left(TIGHT)
-        .p(TIGHT)
-        .rounded(CORNER_SMALL)
-        .bg(PANEL)
-        .child(icon(tick, TEXT));
+    let tick = tick.map(|is_on| {
+        let tick = if is_on {
+            IconName::SquareCheck
+        } else {
+            IconName::Square
+        };
+        div()
+            .absolute()
+            .top(TIGHT)
+            .left(TIGHT)
+            .p(TIGHT)
+            .rounded(CORNER_SMALL)
+            .bg(PANEL)
+            .child(icon(tick, TEXT))
+    });
     let picture = div()
         .relative()
         .size(TICK_CARD)
         .child(filling(picture, CORNER))
-        .child(tick);
+        .children(tick);
     let below = div()
         .p(TIGHT)
         .child(normal(title))
@@ -504,10 +547,7 @@ pub fn tick_card(
         .w(TICK_CARD)
         .child(picture)
         .child(below);
-    ringed(id.into(), label, is_on, content, CORNER, cx)
-        .flex_none()
-        .role(Role::CheckBox)
-        .aria_toggled(is_on.into())
+    ringed(id, label, is_selected, content, CORNER, cx).flex_none()
 }
 
 /// Colours that can be pressed.

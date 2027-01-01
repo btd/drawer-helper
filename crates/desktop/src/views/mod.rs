@@ -22,6 +22,7 @@ use crate::{
 mod choose;
 mod colour;
 mod create;
+mod effect;
 mod mixing;
 mod model;
 mod offers;
@@ -139,6 +140,7 @@ impl Desk {
                 Place::Step | Place::Mixing => self.step_name(),
                 Place::Projects => self.words.get("projects"),
                 Place::Project | Place::Outline => self.open_name(),
+                Place::Effect => self.effect_name(),
                 Place::Shelf => self.words.get("shelf"),
                 Place::Colour => self.words.get("mix-colour"),
                 Place::Refine => self.words.get("refine-colours"),
@@ -153,7 +155,7 @@ impl Desk {
         });
         let name = match self.state.place {
             Place::Projects => self.words.get("projects"),
-            Place::Project | Place::Outline => self.open_name(),
+            Place::Project | Place::Outline | Place::Effect => self.open_name(),
             Place::Create => self.words.get("new-project"),
             Place::Model => self.words.get("model"),
             Place::Settings => self.words.get("edit-project"),
@@ -173,6 +175,7 @@ impl Desk {
             Place::Projects
                 | Place::Project
                 | Place::Outline
+                | Place::Effect
                 | Place::Step
                 | Place::Mixing
                 | Place::Shopping
@@ -230,13 +233,18 @@ impl Desk {
         self.moves_window(bar, cx)
     }
 
+    fn effect_name(&self) -> String {
+        let own = self.state.brushing();
+        own.map(|o| self.words.effect(o.effect)).unwrap_or_default()
+    }
+
     /// Of the shown picture of a project, because there is no text at its preview.
     fn name_of_picture(&self) -> Option<String> {
         let open = self.state.open.as_ref()?;
         match self.state.place {
             Place::Project if open.is_overview() => Some(self.words.get("overview")),
             Place::Project => open.picture().map(|p| p.label.clone()),
-            Place::Outline => self.outline_picture().map(|p| p.label.clone()),
+            Place::Outline | Place::Effect => self.outline_picture().map(|p| p.label.clone()),
             _ => None,
         }
     }

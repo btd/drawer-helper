@@ -11,6 +11,7 @@ use paint_core::{
     plan::{AreaPlan, PictureKind, Tones},
     project::ProjectPicture,
     reference::Outline,
+    weathering::Layer,
 };
 
 use crate::{
@@ -227,6 +228,10 @@ impl Desk {
                 let own = self.state.outlining()?;
                 self.outline_picture().filter(|_| !own.is_pointing())
             }
+            Place::Effect => {
+                let own = self.state.brushing()?;
+                self.outline_picture().filter(|_| !own.is_pointing())
+            }
             _ => None,
         }
     }
@@ -241,7 +246,7 @@ impl Desk {
     }
 
     /// The areas in a picture with their colours, also while one of them is being painted.
-    fn coats(&self, picture: &ProjectPicture) -> Vec<(Tones, Vec<Outline>)> {
+    pub(crate) fn coats(&self, picture: &ProjectPicture) -> Vec<(Tones, Vec<Outline>)> {
         let Some(stored) = self.stored() else {
             return Vec::new();
         };
@@ -294,17 +299,46 @@ impl Desk {
         pictures.filter_map(|p| self.drawn_key(p)).collect()
     }
 
+    /// An effect is always brushed on a painted picture.
+    fn shade(&self) -> Shade {
+        match (self.state.place, self.state.shade) {
+            (Place::Effect, Shade::Grey | Shade::Planned) => Shade::Planned,
+            (Place::Effect, _) => Shade::Painted,
+            (_, shade) => shade,
+        }
+    }
+
+    fn layers(&self, picture: &ProjectPicture) -> Vec<Layer> {
+        let loaded = self.state.open.as_ref().and_then(|o| o.loaded.as_ref());
+        match (self.state.place, self.state.brushing(), loaded) {
+            (Place::Effect, Some(own), _) if own.picture == picture.id => own.layers.clone(),
+            (Place::Project, _, Some(loaded)) if !self.state.is_clean => {
+                let project = &loaded.stored.project;
+                project.layers(&loaded.view.plan, &picture.label)
+            }
+            _ => Vec::new(),
+        }
+    }
+
     fn drawn_key(&self, picture: &ProjectPicture) -> Option<DrawnKey> {
-        let coats = match self.state.shade {
+        let shade = self.shade();
+        let coats = match shade {
             Shade::Original => return None,
             Shade::Grey => Vec::new(),
             Shade::Painted | Shade::Planned => self.coats(picture),
         };
-        let is_grey = self.state.shade != Shade::Painted;
+        let is_grey = shade != Shade::Painted;
+        let layers = if coats.is_empty() {
+            Vec::new()
+        } else {
+            self.layers(picture)
+        };
         (is_grey || !coats.is_empty()).then(|| DrawnKey {
             picture: picture.id.clone(),
             is_grey,
             coats,
+            layers,
+            above: picture.above(),
         })
     }
 

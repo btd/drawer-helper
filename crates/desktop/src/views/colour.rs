@@ -57,7 +57,7 @@ impl Desk {
             image: self.colour_picture.clone()?,
             overlay: Box::new(|_, _| ()),
             on_press: |desk, (at, _), window, cx| desk.want_point(at, window, cx),
-            on_stroke: None,
+            brush: None,
             on_key: None,
             tools: Tools::default(),
         };

@@ -8,13 +8,14 @@ Below the areas, only if at least one area is outlined and has a colour:
 
 | When | Shown |
 | :---- | :---- |
-| No effects | Heading "Effects" with the button "Add effect" |
-| Effects | The same, and below for each: large colour squares of its steps, name, and for each step title, how, recipe. As steps of areas. A press on the name opens its page |
+| No effects | Heading "Effects" with the button "Add effect", below the list of areas |
+| Effects | The same, and a row for each with colour and name. A press opens its page. Below the recipes of the area: for each effect its name with a pencil, and for each step large colour, title, how and recipe, as steps of areas |
+| Window narrower than 700 | The list of effects stands below the recipes |
 | All five are there | No button |
 
 With effects, the bar at the picture gets the choice "With effects" / "Clean". It starts with "With effects" and is not saved. It is there for a single picture and for the overview.
 
-**"Add effect"** opens cards for the effects that are not there yet:
+**"Add effect"** opens, at the top of the recipes and with "Cancel", cards for the effects that are not there yet:
 
 | Card | Second line |
 | :---- | :---- |
@@ -44,7 +45,7 @@ Bar at the picture: choice "Brush on" / "Erase", and the button "Undo". Pictures
 | :---- | :---- |
 | While brushing | A light trace of the brush follows the pointer. The effect appears after the stroke ends |
 | The effect is being worked out | The trace stays until then. Brushing on is possible |
-| Leaving with changes that are not saved | Asks, as the page of an area does |
+| Leaving with changes that are not saved | Does not ask. What was brushed is still there when the page is opened again, as on the page of an area |
 | Saved by someone else meanwhile | As the page of an area |
 | No shape | Help text: "It is guessed from light and dark." |
 | It hardly differs | "Hardly differs from the colour below." at the colour |

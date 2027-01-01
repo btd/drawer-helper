@@ -10,6 +10,7 @@ use common::{core::knight::Knight, *};
 use gpui_kit::{ScrollDelta, TestAppContext, point, px, test::TestWindowExt as _};
 use paint_core::{
     model::{ModelView, Side},
+    project::StepAt,
     projects::Stored,
     stl::Direction,
 };
@@ -704,9 +705,9 @@ fn the_colour_comes_from_another_picture(cx: &mut TestAppContext) {
     // The colour of a step is not pointed at in the model either.
     screen.update(cx, |window, cx| {
         let base = paint_core::plan::Step::Base;
-        screen
-            .desk
-            .update(cx, |desk, cx| desk.open_step("cloak", base, window, cx));
+        screen.desk.update(cx, |desk, cx| {
+            desk.open_step(StepAt::area("cloak", base), window, cx)
+        });
     });
     screen.settle(cx);
     screen.click(cx, "step-point");

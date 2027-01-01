@@ -29,7 +29,12 @@ use gpui_kit::{
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use image::{Rgba, RgbaImage};
-use paint_core::{plan::Step, projects::Stored};
+use paint_core::{
+    effects::{Effect, HowMuch},
+    plan::Step,
+    project::StepAt,
+    projects::Stored,
+};
 use paint_desktop::{
     Desk,
     chrome::Chrome,
@@ -68,7 +73,7 @@ const PREVIEWS: [&str; 13] = [
 ];
 
 /// How the names of buttons start that show a picture or a colour.
-const COLOURED: [&str; 2] = ["picture-", "colour-of-"];
+const COLOURED: [&str; 4] = ["effect-mud-", "effect-rust-", "picture-", "colour-of-"];
 
 /// What is wrong in the pictures.
 #[derive(Default)]
@@ -441,6 +446,7 @@ fn main() {
             begin(&mut camera, language, width);
             correct(&mut camera, language, width);
             choose(&mut camera, language, width);
+            effects(&mut camera, language, width);
             buy(&mut camera, language, width);
             mix_any(&mut camera, language, width);
             model(&mut camera, language, width);
@@ -774,7 +780,7 @@ fn choose(camera: &mut Camera, language: &str, width: f32) {
     });
     camera.settle(&shot);
     camera.update(&shot, |desk, window, cx| {
-        desk.open_step("cloak", Step::Base, window, cx)
+        desk.open_step(StepAt::area("cloak", Step::Base), window, cx)
     });
     camera.settle(&shot);
     camera.save(&shot, &name("step"));
@@ -793,6 +799,49 @@ fn choose(camera: &mut Camera, language: &str, width: f32) {
         desk.start_mixing(window, cx);
     });
     camera.save(&shot, &name("mixing"));
+}
+
+/// Effects to add, one that is being brushed on, and a project with two.
+fn effects(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    let mut areas = [on("front", "cloak", CLOAK), on("front", "armour", ARMOUR)];
+    areas[0]["material"] = "cloth".into();
+    areas[1]["material"] = "metal".into();
+    let folder = common::save_areas(&knight, "Knight", json!(areas)).folder();
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_project(&folder, window, cx)
+    });
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.choose_effect(true, window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("effects-add"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_effect(Effect::Glaze, window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("effect-new"));
+    for effect in [Effect::Mud, Effect::Rust] {
+        camera.update(&shot, |desk, window, cx| {
+            desk.open_effect(effect, window, cx)
+        });
+        camera.update(&shot, |desk, _, cx| {
+            let own = desk.state.brushing_mut().unwrap();
+            own.stroke(&[[0.2, 0.8], [0.9, 0.5]], 0.12);
+            own.step = Some(own.effect.steps()[0]);
+            own.area = Some("armour".into());
+            desk.choose_amount(HowMuch::Lot, cx);
+        });
+        camera.settle(&shot);
+        camera.save(&shot, &name(&format!("effect-{}", effect.name())));
+        camera.update(&shot, Desk::save_effect);
+        camera.settle(&shot);
+    }
+    camera.save(&shot, &name("effects"));
 }
 
 /// Takes pictures of a model for a new project. `PAINT_HELPER_MODEL` may name the folder of one.

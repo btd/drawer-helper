@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use paint_core::{
     advice::{Advice, Recipe},
-    catalogue::ResolvedPaint,
+    catalogue::{PaintRef, ResolvedPaint},
     edit::ProjectEdit,
+    effects::Effect,
     plan::{PlanStep, RecipeFrom, Source, Step},
     project::{OwnRecipe, ProjectPicture, StepAt, StepRef},
     projects::{DataError, Stored},
-    replan::Replan,
+    replan::{EffectChange, Replan},
 };
 use serde_json::{Value, json};
 
@@ -157,6 +158,48 @@ pub fn colour_change(now: &Arc<Stored>, at: &StepAt, colour: Value) -> Option<Pr
             recipes: Vec::new(),
         },
     })
+}
+
+/// Another colour for a step of an effect.
+#[derive(Clone, Debug)]
+pub enum StepColour {
+    Given(Value),
+    /// Used as it is if it cannot be mixed.
+    Paint(PaintRef),
+}
+
+/// Gives a step of an effect another colour. Its other step stays.
+pub fn effect_colour_change(
+    now: &Arc<Stored>,
+    effect: Effect,
+    at: &StepAt,
+    colour: StepColour,
+) -> ProjectChange {
+    let mut change = EffectChange::new(effect);
+    match colour {
+        StepColour::Given(colour) => {
+            change.colours.insert(at.step, colour);
+        }
+        StepColour::Paint(paint) => {
+            change.paints.insert(at.step, Some(paint));
+        }
+    }
+    let plan = Replan {
+        effects: vec![change],
+        ..Default::default()
+    };
+    ProjectChange {
+        seen: now.clone(),
+        touches: vec![Touched::Effect(effect), Touched::Step(at.clone())],
+        change: Change::Paint {
+            plan: Box::new(plan),
+            repainted: vec![StepRef {
+                of: at.of.clone(),
+                step: Some(at.step),
+            }],
+            recipes: Vec::new(),
+        },
+    }
 }
 
 #[cfg(test)]

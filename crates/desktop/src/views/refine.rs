@@ -151,7 +151,7 @@ impl Desk {
                 }
             }),
             on_press: |desk, (at, _), window, cx| desk.press_photo(at, window, cx),
-            on_stroke: None,
+            brush: None,
             on_key: None,
             tools: Tools::default(),
         };

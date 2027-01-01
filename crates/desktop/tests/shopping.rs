@@ -2,7 +2,10 @@
 
 mod common;
 
-use common::{core::knight::Knight, *};
+use common::{
+    core::knight::{CLOAK, Knight, on},
+    *,
+};
 use gpui_kit::TestAppContext;
 use paint_core::projects::ProjectShopping;
 use paint_desktop::state::Place;
@@ -171,4 +174,19 @@ fn the_list_of_a_deleted_project_becomes_that_of_all(cx: &mut TestAppContext) {
     screen.sees_not(cx, &["Only Orc", "Orc: ring"]);
     screen.press(cx, "escape");
     assert_eq!(place(&screen, cx), Place::Projects);
+}
+
+#[gpui_kit::test]
+fn a_paint_for_an_effect_is_listed_with_it(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = save_areas(&knight, "Knight", json!([on("front", "cloak", CLOAK)]));
+    let gold = json!({ "effect": "mud", "on": [{ "areas": ["cloak"] }],
+        "paints": { "main": { "code": "72.056" } } });
+    let replanned = knight.replan(&stored, json!({ "effects": [gold] }));
+    let stored = change(&knight, &stored, |p| *p = replanned.project);
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+    screen.click(cx, "shopping-list");
+    screen.settle(cx);
+    screen.sees(cx, &["Glorious Gold", "Knight: Mud"]);
 }

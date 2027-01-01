@@ -8,6 +8,7 @@ use common::*;
 use paint_core::{
     catalogue::built_in,
     edit::Did,
+    effects::{Effect, HowMuch},
     mixer::KubelkaMunk,
     plan::Step,
     project::Shelf,
@@ -15,7 +16,7 @@ use paint_core::{
 };
 use paint_desktop::{
     memory::MemoryProblem,
-    state::{Notice, Place, State},
+    state::{Notice, Place, Ready, State},
     work::{Changed, Loaded},
 };
 
@@ -203,4 +204,35 @@ fn a_deleted_project_that_is_not_shown_moves_nobody() {
     state.loaded(&stored.folder(), Ok(None));
     assert_eq!(state.place, Place::Projects);
     assert_eq!(state.notices, [Notice::ProjectGone("Knight".into())]);
+}
+
+#[test]
+fn an_effect_is_a_draft_until_it_is_done() {
+    let knight = knight();
+    let stored = knight.save();
+    let now = Arc::new(stored.clone());
+    let mut state = opened(&stored);
+    state.brush(Effect::Mud);
+    assert_eq!(state.place, Place::Effect);
+    assert_eq!(state.back(), Some(Place::Project));
+    let own = state.brushing_mut().unwrap();
+    assert!(own.is_empty() && !own.can_undo());
+    assert!(matches!(own.ready(&now), Ready::Unchanged));
+    own.erases = true;
+    own.stroke(&[[0.5, 0.5]], 0.1);
+    assert!(own.strokes().is_empty(), "nothing to erase");
+    own.erases = false;
+    own.stroke(&[[0.2, 0.2], [0.4, 0.4]], 0.1);
+    own.stroke(&[[0.6, 0.6]], 0.1);
+    own.undo();
+    assert_eq!(own.strokes().len(), 1);
+    own.how_much = HowMuch::Lot;
+    assert!(matches!(own.ready(&now), Ready::Save(_)));
+
+    state.leave_brushing();
+    state.brush(Effect::Mud);
+    let own = state.brushing_mut().unwrap();
+    assert_eq!((own.strokes().len(), own.how_much), (1, HowMuch::Lot));
+    own.undo();
+    assert!(own.is_empty());
 }
