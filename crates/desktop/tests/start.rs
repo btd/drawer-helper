@@ -148,7 +148,7 @@ fn single_clicks_are_enough(cx: &mut TestAppContext) {
     screen.settle(cx);
     assert_eq!(outlines(&screen, cx), 1);
     name_area(cx, &screen, "cloak");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "cloak");
 }
 
@@ -249,7 +249,7 @@ fn a_grey_render_gets_its_colours_from_paints(cx: &mut TestAppContext) {
     screen.press(cx, "enter");
     assert_eq!(outlines(&screen, cx), 1, "the outline stays");
     name_area(cx, &screen, "cloak");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "cloak");
     screen.sees(cx, &["Shadow", "Base", "Highlight · layers"]);
 
@@ -261,7 +261,7 @@ fn a_grey_render_gets_its_colours_from_paints(cx: &mut TestAppContext) {
     screen.input(cx, "72.056");
     screen.press(cx, "enter");
     name_area(cx, &screen, "trim");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "trim");
     screen.sees(cx, &["Use it as it is, without mixing."]);
     screen.sees_not(cx, &["Shadow", "Left out"]);
@@ -301,7 +301,7 @@ fn a_picture_is_added_while_choosing_a_colour(cx: &mut TestAppContext) {
         before
     );
     name_area(cx, &screen, "cloak");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "cloak");
     let project = saved(&knight).project;
     let area = &project.areas[0];
@@ -340,7 +340,7 @@ fn a_colour_out_of_reach_names_the_paint_that_would_help(cx: &mut TestAppContext
     create(cx, &screen, "Sun", &[red]);
     screen.click_in(cx, "canvas", 0.5, 0.5);
     name_area(cx, &screen, "sun");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "sun");
     screen.sees(
         cx,
@@ -380,7 +380,7 @@ fn what_is_wrong_is_told_where_it_is_wrong(cx: &mut TestAppContext) {
     screen.wait_for(cx, "New area");
     screen.settle(cx);
 
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     screen.sees(
         cx,
         &["Nothing is outlined yet. Brush over the part, or give it a colour."],
@@ -415,7 +415,7 @@ fn an_unfinished_area_is_kept(cx: &mut TestAppContext) {
     screen.settle(cx);
     assert_eq!(outlines(&screen, cx), 1);
     assert_eq!(own(&screen, cx, |o| o.name.clone()), "strap");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "strap");
 }
 
@@ -426,7 +426,7 @@ fn an_empty_shelf_is_told(cx: &mut TestAppContext) {
     screen.sees(cx, &["Your shelf is empty, so there are no recipes yet."]);
     screen.click_in(cx, "canvas", 0.2, 0.5);
     name_area(cx, &screen, "cloak");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "cloak");
     screen.sees(cx, &["Your shelf is empty, so there are no recipes yet."]);
     screen.click(cx, "to-shelf");
@@ -457,7 +457,7 @@ fn the_agent_changes_the_project_meanwhile(cx: &mut TestAppContext) {
         cx.read(|cx| s.desk.read(cx).state.open.as_ref().unwrap().areas().len() == 1)
     });
     assert_eq!(place(&screen, cx), Place::Outline, "what is outlined stays");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "cloak");
     assert_eq!(names(&saved(&knight).project), ["base", "cloak"]);
 
@@ -468,12 +468,12 @@ fn the_agent_changes_the_project_meanwhile(cx: &mut TestAppContext) {
     screen.settle(cx);
     name_area(cx, &screen, "armour");
     agent_adds(&knight, "armour");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     screen.settle(cx);
     assert_eq!(place(&screen, cx), Place::Outline);
     assert_eq!(outlines(&screen, cx), 1);
     name_area(cx, &screen, "plate");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "plate");
     assert_eq!(
         names(&saved(&knight).project),
@@ -503,7 +503,7 @@ fn a_failed_save_keeps_what_was_entered(cx: &mut TestAppContext) {
     let folder = knight.projects().join(saved(&knight).folder());
     let may = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
     may(0o555);
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     screen.settle(cx);
     may(0o755);
     assert!(
@@ -512,7 +512,7 @@ fn a_failed_save_keeps_what_was_entered(cx: &mut TestAppContext) {
         screen.labels(cx)
     );
     assert_eq!(outlines(&screen, cx), 1);
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "cloak");
 }
 

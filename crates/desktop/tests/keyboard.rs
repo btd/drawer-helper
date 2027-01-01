@@ -419,10 +419,11 @@ fn an_area_is_outlined_and_gets_a_colour(cx: &mut TestAppContext) {
     let is_ticked = |cx: &TestAppContext, step: Step| {
         screen.desk.read_with(cx, |desk, _| {
             let own = desk.state.outlining().unwrap();
-            desk.chosen_highlights(own).contains(&step)
+            desk.chosen_steps(own).contains(&step)
         })
     };
     for (card, step) in [
+        ("shadow", Step::Shadow),
         ("layers", Step::Highlight),
         ("dry-brush", Step::DryBrush),
         ("edges", Step::Edges),

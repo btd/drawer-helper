@@ -61,7 +61,7 @@ The brush is 64 wide on the screen, four times the brush for outlines, because e
 
 The group "Highlight" becomes **"Shadow and highlight"** and starts with the card of the shadow. It is drawn alone on the base, as the others.
 
-- Shadow and highlights are switched independently. The first highlight brings the shadow with it, unless the user switched it off on this page or it is saved without one.
+- Shadow and highlights are switched independently. The first highlight brings the shadow with it, unless the user switched it off on this page or the area is saved with a highlight and without a shadow. An area that is saved with one colour gets it.
 - With all off, the area gets one colour.
 - A highlight that is on has below its name a quiet button with a brush and "Only in places". It turns the brush at the picture to this highlight: "Brush on" / "Erase", with "Back to the outline" beside it.
 - After strokes, the second line of the card is "In places".
@@ -83,7 +83,7 @@ The group "Highlight" becomes **"Shadow and highlight"** and starts with the car
 | Switch | With effects, Clean | С эффектами, Чисто |
 | Brush | Brush on, Erase | Нанести, Стереть |
 | Shadow and highlight | Shadow and highlight | Тень и высветление |
-| Only in places | Only in places | Только местами |
+| Only in places | Only in places | Не везде |
 
 **How to put it on**, in the core for the agent and in the texts of the app, at most 12 words:
 

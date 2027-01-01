@@ -298,6 +298,19 @@ pub fn quiet_button(
     with_icon(Kind::Quiet, id, name, label, None, cx)
 }
 
+/// Below a small picture, and not wider than it.
+pub fn card_button(
+    id: impl Into<SharedString>,
+    name: IconName,
+    label: impl Into<SharedString>,
+    cx: &App,
+) -> Pressable {
+    let label = label.into();
+    let face = Style::Small.on(face().justify_start().gap(TIGHT).px(TIGHT));
+    let face = face.child(icon(name, TEXT)).child(words(label.clone()));
+    pressable(Kind::Quiet, id.into(), label, false, face, cx).max_w(TICK_CARD + RING * 2.0)
+}
+
 /// Without a text. The label appears under the pointer.
 pub fn bare_button(
     id: impl Into<SharedString>,

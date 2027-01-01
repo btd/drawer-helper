@@ -1,18 +1,24 @@
-//! The highlights of the area that is outlined: which suit it, small pictures of each, and what the
-//! user chooses.
+//! The shadow and the highlights of the area that is outlined: which suit it, small pictures of
+//! each, what the user chooses, and where a highlight is taken away.
 
 use std::sync::Arc;
 
 use gpui_kit::{Context, RenderImage, Window};
 use paint_core::{
     highlights::{Choices, Suggestion, wanted},
+    outline::Mark,
     plan::{AreaPlan, Step, Tones},
+    shows::Spread,
 };
 
 use crate::{
-    Desk, on_screen,
+    Desk, Shown,
+    brushing::marks_after,
+    drawing::BRUSH,
+    look, on_screen,
+    outlining::CANVAS,
     state::{AreaColour, Choosing, Outlining, Place},
-    work::{AreaLook, HighlightAsk, HighlightPictures, Known},
+    work::{AreaLook, HighlightAsk, HighlightPictures, Known, PictureSize},
 };
 
 /// What is known about the highlights of the area that is outlined. The old answer stays until the
@@ -48,15 +54,6 @@ impl Highlights {
             ..Default::default()
         };
     }
-}
-
-/// The steps that are painted with these highlights.
-fn steps_with(highlights: &[Step]) -> Vec<Step> {
-    if highlights.is_empty() {
-        return vec![Step::Base];
-    }
-    let used = |step: &Step| !step.is_highlight() || highlights.contains(step);
-    Step::ALL.into_iter().filter(used).collect()
 }
 
 impl Desk {
@@ -190,20 +187,20 @@ impl Desk {
             && self.is_special(own) == was_special
     }
 
-    /// The highlights that are on.
-    pub fn chosen_highlights(&self, own: &Outlining) -> Vec<Step> {
+    /// The shadow and the highlights that are on.
+    pub fn chosen_steps(&self, own: &Outlining) -> Vec<Step> {
         if let Some(steps) = &own.steps {
-            let chosen = Step::HIGHLIGHTS.into_iter();
+            let chosen = Step::CHOICES.into_iter();
             return chosen.filter(|s| steps.contains(s)).collect();
         }
         let area = own.opened.as_ref().map(|o| o.area.name());
         if let Some(plan) = area.and_then(|a| self.plan_of(a))
             && self.is_as_planned(own)
         {
-            return plan.highlights();
+            return plan.chosen();
         }
         let suggestion = self.highlights.suggestion.as_ref();
-        suggestion.map(|s| s.suggested.clone()).unwrap_or_default()
+        suggestion.map(Suggestion::steps).unwrap_or_default()
     }
 
     /// The colours that the area is planned with.
@@ -242,25 +239,99 @@ impl Desk {
             return self.saved_tones(own);
         }
         let known = self.known_tones(own)?;
-        Some(wanted(known, &steps_with(&self.chosen_highlights(own))).0)
+        Some(wanted(known, &self.chosen_steps(own)).0)
     }
 
-    /// Turns a highlight on or off. From then on, the user has chosen.
-    pub fn switch_highlight(&mut self, step: Step, cx: &mut Context<Self>) {
+    /// Turns the shadow or a highlight on or off. From then on, the user has chosen.
+    pub fn switch_step(&mut self, step: Step, cx: &mut Context<Self>) {
         let Some(own) = self.state.outlining() else {
             return;
         };
-        let mut chosen = self.chosen_highlights(own);
-        if chosen.contains(&step) {
-            chosen.retain(|s| *s != step);
-        } else {
-            chosen.push(step);
-        }
+        let chosen = self.chosen_steps(own);
         self.sketch(cx, |own| {
-            own.steps = Some(steps_with(&chosen));
+            own.switch(step, &chosen);
             None
         });
         self.ask_pictures();
+    }
+
+    // A highlight only in places
+
+    /// The highlight that the brush takes away in the shown picture.
+    pub(crate) fn brushed_highlight(&self, own: &Outlining) -> Option<Step> {
+        let (picture, _) = own.used()?;
+        let step = own.brushed.filter(|_| *picture == own.picture)?;
+        self.chosen_steps(own).contains(&step).then_some(step)
+    }
+
+    /// Takes the brush for a highlight, in the picture that the area is outlined in. `None` leads
+    /// back to the outline.
+    pub fn brush_highlight(
+        &mut self,
+        step: Option<Step>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let used = self.state.outlining().and_then(Outlining::used);
+        let Some(picture) = used.map(|(id, _)| id.clone()) else {
+            return;
+        };
+        if step.is_some() && self.state.outlining().is_some_and(|o| o.picture != picture) {
+            self.show_picture(&picture, cx);
+        }
+        self.sketch(cx, |own| {
+            own.brush_highlight(step);
+            None
+        });
+        look::focus_of(&CANVAS.into(), cx).focus(window, cx);
+    }
+
+    pub(crate) fn brush_over(&mut self, points: &[[f64; 2]], cx: &mut Context<Self>) {
+        let radius = self.view.radius(BRUSH);
+        self.sketch(cx, |own| {
+            own.brush_over(points, radius);
+            None
+        });
+        self.ask_pictures();
+    }
+
+    /// The strokes over this highlight that are not in the drawn picture yet.
+    pub(crate) fn strokes_over(&self, own: &Outlining, step: Step) -> Vec<Mark> {
+        let Some((picture, outlines)) = own.used().filter(|_| self.is_drawing()) else {
+            return Vec::new();
+        };
+        let mut drawn = self.drawn.iter().map(|(key, _)| key);
+        let drawn = drawn.find(|key| key.picture == *picture);
+        let coat = drawn.and_then(|key| key.coats.iter().find(|c| c.outlines == *outlines));
+        let count = coat.map_or(0, |c| c.leave_out.of(step).len());
+        let strokes = own.left_out(picture).map(|l| l.of(step));
+        // What takes a highlight away erases.
+        let marks = marks_after(strokes.unwrap_or_default(), count).into_iter();
+        let marks = marks.map(|mark| Mark {
+            adds: !mark.adds,
+            ..mark
+        });
+        marks.collect()
+    }
+
+    /// Where a highlight of the area is painted.
+    pub fn spread_of(&self, own: &Outlining, step: Step) -> Spread {
+        /// Sides of the picture that is looked at. Enough to tell whether anything is left.
+        const SIDE: f64 = 500.0;
+        let Some((picture, outlines)) = own.used() else {
+            return Spread::Everywhere;
+        };
+        let strokes = own.left_out(picture).map(|l| l.of(step));
+        let Some(strokes) = strokes.filter(|s| !s.is_empty()) else {
+            return Spread::Everywhere;
+        };
+        let size = match self.pictures.get(&(picture.clone(), PictureSize::Large)) {
+            Some(Shown::Ready(image)) => image.size(0).map(|side| f64::from(side.0)),
+            _ => gpui_kit::size(SIDE, SIDE),
+        };
+        let by = SIDE / size.width.max(size.height);
+        let side = |own: f64| ((own * by).round() as u32).max(1);
+        Spread::of(outlines, strokes, (side(size.width), side(size.height)))
     }
 
     /// Shows all highlights until the page is left.

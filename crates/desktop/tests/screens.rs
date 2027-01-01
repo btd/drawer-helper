@@ -737,6 +737,20 @@ fn correct(camera: &mut Camera, language: &str, width: f32) {
     });
     camera.settle(&shot);
     camera.save(&shot, &name("edit-area"));
+    camera.update(&shot, |desk, window, cx| {
+        let own = desk.state.outlining().unwrap();
+        if !desk.chosen_steps(own).contains(&Step::Edges) {
+            desk.switch_step(Step::Edges, cx);
+        }
+        desk.brush_highlight(Some(Step::Edges), window, cx);
+        for at in [[0.6, 0.3], [0.65, 0.35], [0.7, 0.4]] {
+            desk.press_canvas(at, Press::Click, window, cx);
+        }
+    });
+    camera.save(&shot, &name("edit-area-places"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.brush_highlight(None, window, cx)
+    });
     camera.update(&shot, |desk, window, cx| desk.go_back(window, cx));
     for (shade, what) in [
         (Shade::Painted, "painted-picture"),

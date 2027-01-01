@@ -62,13 +62,17 @@ fn an_area_is_changed_and_the_others_stay(cx: &mut TestAppContext) {
     let screen = open(cx, &knight, &saved(&knight));
 
     edit(cx, &screen, ARMOUR);
-    screen.sees(cx, &["armour", "Highlight", "You can combine them."]);
+    screen.sees(
+        cx,
+        &["armour", "Shadow and highlight", "You can combine them."],
+    );
     screen.brush(cx, [0.5, 0.1], [0.5, 0.3]);
-    screen.click(cx, "area-name");
+    screen.reach(cx, "area-name");
     screen.replace(cx, "plate");
     screen.settle(cx);
     assert!(screen.is_current(cx, "layers"));
     screen.reach_and_press(cx, "layers");
+    screen.reach_and_press(cx, "shadow");
     screen.sees(cx, &["This area gets one colour."]);
     save(cx, &screen, "armour is called plate now. plate is changed.");
     let after = saved(&knight).project;
@@ -274,7 +278,7 @@ fn both_sides_change_the_same_area(cx: &mut TestAppContext) {
     let stored = knight.save();
     let screen = open(cx, &knight, &stored);
     edit(cx, &screen, ARMOUR);
-    screen.click(cx, "area-name");
+    screen.reach(cx, "area-name");
     screen.replace(cx, "plate");
     agent_changes(&knight, "armour", Surface::Flat, None);
     screen.reach_and_press(cx, "save-area");
@@ -314,7 +318,7 @@ fn a_change_of_another_area_is_no_conflict(cx: &mut TestAppContext) {
     let stored = knight.save();
     let screen = open(cx, &knight, &stored);
     edit(cx, &screen, ARMOUR);
-    screen.click(cx, "area-name");
+    screen.reach(cx, "area-name");
     screen.replace(cx, "plate");
     agent_changes(&knight, "cloak", Surface::Flat, None);
     save(cx, &screen, "armour is called plate now.");

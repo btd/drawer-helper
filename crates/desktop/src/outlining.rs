@@ -455,6 +455,9 @@ impl Desk {
         if let Some(Choosing::Point(_)) = own.choosing {
             return self.point_at(at, window, cx);
         }
+        if self.brushed_highlight(own).is_some() {
+            return self.brush_over(&[at], cx);
+        }
         if own.tool != Tool::Draw {
             return self.mark_picture(vec![at], cx);
         }
@@ -728,7 +731,7 @@ impl Desk {
         }
     }
 
-    /// Escape: closes the choice of a colour, or leads back.
+    /// Escape: closes the choice of a colour, puts the brush for a highlight away, or leads back.
     pub(crate) fn leave_outline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let own = self.state.outlining();
         let mixing = own.and_then(|o| o.mixing.as_ref());
@@ -736,6 +739,8 @@ impl Desk {
             self.keep_mix(window, cx);
         } else if own.is_some_and(|o| o.choosing.is_some()) {
             self.choose_colour(None, window, cx);
+        } else if own.is_some_and(|o| self.brushed_highlight(o).is_some()) {
+            self.brush_highlight(None, window, cx);
         } else if let Some(back) = self.state.back() {
             self.go(back, window, cx);
         }

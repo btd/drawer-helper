@@ -11,6 +11,7 @@ use paint_core::{
     projects::{DataError, Stored},
     reference::Outline,
     replan::{AreaRename, Replan},
+    strokes::{LeaveOut, Stroke, adds_any, leaves_any},
 };
 use serde_json::{Map, Value, json};
 
@@ -159,8 +160,18 @@ pub struct Outlining {
     pub name: String,
     /// `None` as long as the user leaves the highlights to what suits the area.
     pub steps: Option<Vec<Step>>,
+    /// The user switched the shadow off.
+    is_without_shadow: bool,
     /// Also highlights that do not suit it.
     pub shows_all: bool,
+    /// Where its highlights are not painted, in the picture with this id.
+    left_out: LeaveOut,
+    left_in: Option<String>,
+    /// What was left out before the user brushed.
+    started: LeaveOut,
+    /// The highlight that the brush takes away in places. Otherwise it outlines.
+    pub brushed: Option<Step>,
+    pub erases: bool,
     pub colour: AreaColour,
     pub choosing: Option<Choosing>,
     /// The mix that its colour is made of.
@@ -193,7 +204,13 @@ impl Outlining {
             tool: Tool::Add,
             name: String::new(),
             steps: None,
+            is_without_shadow: false,
             shows_all: false,
+            left_out: LeaveOut::default(),
+            left_in: None,
+            started: LeaveOut::default(),
+            brushed: None,
+            erases: true,
             colour: AreaColour::Outlined,
             choosing: None,
             mixing: None,
@@ -210,18 +227,22 @@ impl Outlining {
 
     pub fn of(id: u64, picture: &str, seen: &Arc<Stored>, area: &ProjectArea) -> Self {
         let input = &area.input;
+        let opened = Opened {
+            seen: seen.clone(),
+            area: area.clone(),
+        };
         Self {
             name: area.name().to_owned(),
             steps: input.steps.clone(),
+            left_out: area.leave_out.clone(),
+            left_in: opened.picture().cloned(),
+            started: area.leave_out.clone(),
             colour: if has_colour(input) {
                 AreaColour::Saved
             } else {
                 AreaColour::Outlined
             },
-            opened: Some(Opened {
-                seen: seen.clone(),
-                area: area.clone(),
-            }),
+            opened: Some(opened),
             ..Self::new(id, picture)
         }
     }
@@ -239,7 +260,7 @@ impl Outlining {
                 colour && self.name.trim() == area.name() && self.steps == area.input.steps
             }
         };
-        !as_opened || self.sheets.values().any(Sheet::can_undo)
+        !as_opened || self.left_out != self.started || self.sheets.values().any(Sheet::can_undo)
     }
 
     pub fn sheet(&self) -> Option<&Sheet> {
@@ -262,6 +283,9 @@ impl Outlining {
     pub fn show(&mut self, stored: &Arc<Stored>, picture: &ProjectPicture) -> Option<Sketch> {
         self.picture.clone_from(&picture.id);
         self.problem = None;
+        if self.used().is_some_and(|(id, _)| *id != picture.id) {
+            self.brushed = None;
+        }
         if self.sheets.contains_key(&picture.id) {
             self.draw_if_lost();
             return None;
@@ -479,6 +503,102 @@ impl Outlining {
         self.colour = AreaColour::Outlined;
     }
 
+    // Shadow and highlights
+
+    /// Turns a step on or off. `chosen` are those that were on until now.
+    pub fn switch(&mut self, step: Step, chosen: &[Step]) {
+        let was_on = chosen.contains(&step);
+        let mut steps = chosen.to_vec();
+        steps.retain(|s| *s != step);
+        if !was_on {
+            steps.push(step);
+        }
+        if step == Step::Shadow {
+            self.is_without_shadow = was_on;
+        }
+        let is_first = step.is_highlight() && !chosen.iter().any(|s| s.is_highlight());
+        if is_first && !self.goes_without_shadow() {
+            steps.push(Step::Shadow);
+        }
+        if was_on && self.brushed == Some(step) {
+            self.brushed = None;
+        }
+        steps.push(Step::Base);
+        let used = Step::ALL.into_iter().filter(|s| steps.contains(s));
+        self.steps = Some(used.collect());
+    }
+
+    /// Whether highlights come without a shadow, because the user wanted it so.
+    fn goes_without_shadow(&self) -> bool {
+        let saved = self.opened.as_ref();
+        let saved = saved.and_then(|o| o.area.input.steps.as_ref());
+        self.is_without_shadow
+            || saved.is_some_and(|steps| {
+                steps.iter().any(|s| s.is_highlight()) && !steps.contains(&Step::Shadow)
+            })
+    }
+
+    /// Takes the brush for a highlight, or back for the outline.
+    pub fn brush_highlight(&mut self, step: Option<Step>) {
+        self.brushed = step;
+        self.erases = true;
+    }
+
+    /// Where highlights are not painted in this picture.
+    pub fn left_out(&self, picture: &str) -> Option<&LeaveOut> {
+        let is_here = self.left_in.as_deref() == Some(picture);
+        is_here.then_some(&self.left_out)
+    }
+
+    /// Takes the brushed highlight away, or brings it back.
+    pub fn brush_over(&mut self, points: &[[f64; 2]], radius: f64) {
+        let Some((step, picture)) = self.brushed.zip(self.used().map(|(id, _)| id.clone())) else {
+            return;
+        };
+        self.problem = None;
+        if self.left_in.as_ref() != Some(&picture) {
+            self.left_in = Some(picture);
+            self.left_out = LeaveOut::default();
+            self.started = LeaveOut::default();
+        }
+        let strokes = self.left_out.of_mut(step);
+        if self.erases || adds_any(strokes) {
+            // Fails only for a stroke without points or without a width.
+            strokes.extend(Stroke::line(points, radius, !self.erases));
+        }
+    }
+
+    pub fn can_undo_brush(&self) -> bool {
+        self.brushed
+            .is_some_and(|step| self.left_out.of(step).len() > self.started.of(step).len())
+    }
+
+    /// Takes back the last stroke over the brushed highlight.
+    pub fn undo_brush(&mut self) {
+        if let Some(step) = self.brushed.filter(|_| self.can_undo_brush()) {
+            self.left_out.of_mut(step).pop();
+        }
+    }
+
+    /// What is left out from now on, if that is something else than what is saved.
+    fn newly_left_out(&self) -> Option<LeaveOut> {
+        let (picture, _) = self.used()?;
+        let saved = self.opened.as_ref();
+        let saved = saved.filter(|o| o.picture() == Some(picture));
+        let saved = saved.map(|o| o.area.leave_out.clone()).unwrap_or_default();
+        let mut own = self.left_out(picture).cloned().unwrap_or_default();
+        if own == saved {
+            return None;
+        }
+        for step in Step::HIGHLIGHTS {
+            let strokes = own.of_mut(step);
+            if !leaves_any(strokes) {
+                strokes.clear();
+            }
+        }
+        (own != saved).then_some(own)
+    }
+
     /// The picture and the outlines that the area gets: from the shown picture, unless only another
     /// one has some.
     pub(crate) fn used(&self) -> Option<(&String, &Vec<Outline>)> {
@@ -538,6 +658,11 @@ impl Outlining {
         if let Some(area) = areas.find(|a| a.name() == opened.area.name()) {
             opened.area = area.clone();
             opened.seen = now.clone();
+            if self.left_out == self.started {
+                self.left_out.clone_from(&area.leave_out);
+                self.started.clone_from(&area.leave_out);
+                self.left_in = opened.picture().cloned();
+            }
             return;
         }
         self.opened = None;
@@ -602,6 +727,7 @@ impl Outlining {
         if self.steps.as_ref() != old.and_then(|o| o.steps.as_ref()) {
             set("steps", json!(self.steps));
         }
+        let left_out = self.newly_left_out();
         let (colours, paint) = match &self.colour {
             AreaColour::Saved | AreaColour::Outlined => (Value::Null, Value::Null),
             AreaColour::Point(point) => {
@@ -633,7 +759,7 @@ impl Outlining {
             }
         }
         let is_renamed = self.opened.as_ref().is_some_and(|o| o.area.name() != name);
-        if old.is_some() && fields.is_empty() && !is_renamed {
+        if old.is_some() && fields.is_empty() && !is_renamed && left_out.is_none() {
             return Ready::Unchanged;
         }
         let old_name = self.opened.as_ref().map(|o| o.area.name().to_owned());
@@ -649,6 +775,8 @@ impl Outlining {
             });
         }
         let own_name = old_name.unwrap_or_else(|| name.clone());
+        plan.leave_out
+            .extend(left_out.map(|own| (own_name.clone(), own)));
         let mut repainted = Vec::new();
         if !fields.is_empty() {
             fields.insert("name".into(), json!(own_name));

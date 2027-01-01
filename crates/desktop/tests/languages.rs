@@ -15,6 +15,7 @@ use common::{
     data, knight, mark, start_in, take_off,
 };
 use gpui_kit::{OwnedMenuItem, Role, TestAppContext, px, test::ElementSnapshot};
+use paint_core::plan::Step;
 use paint_desktop::{NAME, chrome::Chrome, look::foundation::PREVIEW, state::Place};
 use serde_json::json;
 
@@ -269,6 +270,20 @@ fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
             screen.reach_and_press(cx, card);
             screen.settle(cx);
             check(cx);
+        }
+        let chosen = screen.desk.read_with(cx, |desk, _| {
+            desk.chosen_steps(desk.state.outlining().unwrap())
+        });
+        for (step, places) in [
+            (Step::Highlight, "layers-places"),
+            (Step::DryBrush, "dry-brush-places"),
+            (Step::Edges, "edges-places"),
+        ] {
+            if chosen.contains(&step) {
+                screen.reach_and_press(cx, places);
+                screen.settle(cx);
+                check(cx);
+            }
         }
         screen.reach_and_press(cx, "save-area");
         screen.settle(cx);

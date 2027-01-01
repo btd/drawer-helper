@@ -45,12 +45,24 @@ fn saved(knight: &Knight) -> Stored {
     knight.store.list().unwrap().projects.remove(0)
 }
 
-/// The highlights that are ticked.
-fn ticked(screen: &Screen, cx: &TestAppContext) -> Vec<Step> {
+/// The shadow and the highlights that are ticked.
+fn chosen(screen: &Screen, cx: &TestAppContext) -> Vec<Step> {
     cx.read(|cx| {
         let desk = screen.desk.read(cx);
-        desk.chosen_highlights(desk.state.outlining().unwrap())
+        desk.chosen_steps(desk.state.outlining().unwrap())
     })
+}
+
+/// The highlights that are ticked.
+fn ticked(screen: &Screen, cx: &TestAppContext) -> Vec<Step> {
+    let chosen = chosen(screen, cx).into_iter();
+    chosen.filter(|s| s.is_highlight()).collect()
+}
+
+fn steps_of(knight: &Knight, name: &str) -> Vec<Step> {
+    let project = saved(knight).project;
+    let steps = area(&project, name).steps.iter();
+    steps.map(|s| s.step).collect()
 }
 
 /// The cards that can be seen.
@@ -132,7 +144,7 @@ fn edit(cx: &mut TestAppContext, screen: &Screen, index: usize) {
 fn first_comes_the_part_then_the_colour_then_the_highlights(cx: &mut TestAppContext) {
     let knight = knight();
     let screen = on_a_model(cx, &knight, 0);
-    screen.sees(cx, &["Highlight", "Brush over the part first."]);
+    screen.sees(cx, &["Shadow and highlight", "Brush over the part first."]);
     assert!(cards(&screen, cx).is_empty());
     screen.click_in(cx, "canvas", 0.3, 0.3);
     screen.settle(cx);
@@ -182,7 +194,9 @@ fn highlights_are_combined_and_seen_on_the_picture(cx: &mut TestAppContext) {
     assert_eq!(ticked(&screen, cx), [Step::DryBrush, Step::Edges]);
     switch(cx, &screen, "dry-brush");
     switch(cx, &screen, "edges");
-    assert!(ticked(&screen, cx).is_empty());
+    assert_eq!(chosen(&screen, cx), [Step::Shadow], "it is switched alone");
+    switch(cx, &screen, "shadow");
+    assert!(chosen(&screen, cx).is_empty());
     screen.sees(cx, &[ONE_COLOUR, "Suggested"]);
     screen.sees_not(cx, &[COMBINE]);
     assert_eq!(tones(&screen, cx), Tones::plain(all.base));
@@ -202,14 +216,7 @@ fn what_is_ticked_becomes_the_recipe_and_is_taken_back(cx: &mut TestAppContext) 
     let screen = open(cx, &knight, &stored);
     screen.settle(cx);
     edit(cx, &screen, 0);
-    let steps = |knight: &Knight| -> Vec<Step> {
-        let project = saved(knight).project;
-        area(&project, "cloak")
-            .steps
-            .iter()
-            .map(|s| s.step)
-            .collect()
-    };
+    let steps = |knight: &Knight| steps_of(knight, "cloak");
     let before = steps(&knight);
     switch(cx, &screen, "layers");
     switch(cx, &screen, "dry-brush");
@@ -227,7 +234,7 @@ fn what_is_ticked_becomes_the_recipe_and_is_taken_back(cx: &mut TestAppContext) 
     edit(cx, &screen, 0);
     assert_eq!(ticked(&screen, cx), [Step::DryBrush, Step::Edges]);
     assert_eq!(used(tones(&screen, cx)), used(after));
-    for card in ["dry-brush", "edges"] {
+    for card in ["shadow", "dry-brush", "edges"] {
         switch(cx, &screen, card);
     }
     save(cx, &screen);
@@ -400,4 +407,188 @@ fn without_its_shape_the_highlights_are_guessed(cx: &mut TestAppContext) {
     screen.sees(cx, &["It is guessed from light and dark."]);
     assert_eq!(ticked(&screen, cx), [Step::Highlight]);
     assert_eq!(cards(&screen, cx), Step::HIGHLIGHTS);
+}
+
+// The shadow
+
+#[gpui_kit::test]
+fn the_shadow_is_switched_alone(cx: &mut TestAppContext) {
+    let knight = knight();
+    let flat = |steps: &[&str]| {
+        let mut cloak = on("front", "cloak", CLOAK);
+        cloak["steps"] = json!(steps);
+        json!([cloak])
+    };
+    let stored = save_areas(&knight, "Knight", flat(&["base"]));
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+    edit(cx, &screen, 0);
+    assert!(chosen(&screen, cx).is_empty());
+    assert!(tones(&screen, cx).shadow.is_none());
+    switch(cx, &screen, "shadow");
+    assert!(tones(&screen, cx).shadow.is_some());
+    save(cx, &screen);
+    assert_eq!(steps_of(&knight, "cloak"), [Step::Shadow, Step::Base]);
+
+    // Off again, and it stays off when a highlight comes.
+    edit(cx, &screen, 0);
+    switch(cx, &screen, "shadow");
+    switch(cx, &screen, "edges");
+    assert_eq!(chosen(&screen, cx), [Step::Edges]);
+    save(cx, &screen);
+    assert_eq!(steps_of(&knight, "cloak"), [Step::Base, Step::Edges]);
+    edit(cx, &screen, 0);
+    for card in ["edges", "dry-brush"] {
+        switch(cx, &screen, card);
+    }
+    assert_eq!(chosen(&screen, cx), [Step::DryBrush], "saved without one");
+}
+
+#[gpui_kit::test]
+fn the_first_highlight_brings_the_shadow(cx: &mut TestAppContext) {
+    let knight = knight();
+    let mut cloak = on("front", "cloak", CLOAK);
+    cloak["steps"] = json!(["base"]);
+    let stored = save_areas(&knight, "Knight", json!([cloak]));
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+    edit(cx, &screen, 0);
+    switch(cx, &screen, "edges");
+    assert_eq!(chosen(&screen, cx), [Step::Shadow, Step::Edges]);
+    // The highlight stays without it.
+    switch(cx, &screen, "shadow");
+    assert_eq!(chosen(&screen, cx), [Step::Edges]);
+    switch(cx, &screen, "dry-brush");
+    assert_eq!(chosen(&screen, cx), [Step::DryBrush, Step::Edges]);
+}
+
+// Only in places
+
+/// What is left out of the cloak on the shown picture.
+fn left_out(screen: &Screen, cx: &TestAppContext, step: Step) -> usize {
+    let coat = cx.read(|cx| screen.desk.read(cx).painted().remove(0));
+    coat.leave_out.of(step).len()
+}
+
+/// The cloak with edges, and the brush on them.
+fn over_the_edges(cx: &mut TestAppContext, knight: &Knight) -> Screen {
+    let mut cloak = on("front", "cloak", CLOAK);
+    cloak["steps"] = json!(["shadow", "base", "edges"]);
+    let stored = save_areas(knight, "Knight", json!([cloak]));
+    let screen = open(cx, knight, &stored);
+    screen.settle(cx);
+    edit(cx, &screen, 0);
+    screen.sees(cx, &["Only in places"]);
+    screen.reach_and_press(cx, "edges-places");
+    screen.settle(cx);
+    screen
+}
+
+#[gpui_kit::test]
+fn a_highlight_is_erased_and_brushed_on_in_places(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = over_the_edges(cx, &knight);
+    screen.sees(cx, &["Brush on", "Erase", "Back to the outline"]);
+    screen.sees_not(cx, &["In places", "Undo"]);
+    assert!(screen.is_current(cx, "erase"), "it is everywhere until now");
+    let outlines =
+        |cx: &TestAppContext| cx.read(|cx| screen.desk.read(cx).painted()[0].outlines.clone());
+    let outline = outlines(cx);
+
+    screen.brush(cx, [0.15, 0.2], [0.35, 0.2]);
+    assert_eq!(left_out(&screen, cx, Step::Edges), 1);
+    screen.sees(cx, &["In places"]);
+    screen.click(cx, "brush-on");
+    screen.brush(cx, [0.15, 0.2], [0.35, 0.2]);
+    assert_eq!(left_out(&screen, cx, Step::Edges), 2);
+    screen.reach_and_press(cx, "undo-stroke");
+    screen.settle(cx);
+    assert_eq!(left_out(&screen, cx, Step::Edges), 1);
+    assert_eq!(outlines(cx), outline, "the outline stays");
+
+    // Switched off and on, it has the same places.
+    for _ in 0..2 {
+        switch(cx, &screen, "edges");
+    }
+    assert_eq!(left_out(&screen, cx, Step::Edges), 1);
+    screen.sees(cx, &["In places", "Add"]);
+    let before = steps_of(&knight, "cloak");
+    save(cx, &screen);
+    let project = saved(&knight).project;
+    assert_eq!(area(&project, "cloak").leave_out.edges.len(), 1);
+    assert_eq!(steps_of(&knight, "cloak"), before);
+
+    // It opens as it was left, and is taken back with the other changes.
+    edit(cx, &screen, 0);
+    assert_eq!(left_out(&screen, cx, Step::Edges), 1);
+    screen.sees(cx, &["In places"]);
+    screen.press(cx, "escape");
+    screen.settle(cx);
+    screen.click(cx, "undo");
+    screen.settle(cx);
+    let project = saved(&knight).project;
+    assert!(area(&project, "cloak").leave_out.is_empty());
+}
+
+#[gpui_kit::test]
+fn a_highlight_that_is_erased_everywhere_shows_nowhere(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = over_the_edges(cx, &knight);
+    for row in 0..60 {
+        let y = 0.005 + 0.99 * f64::from(row) / 59.0;
+        screen.brush(cx, [0.6, y], [0.002, y]);
+    }
+    screen.settle(cx);
+    screen.sees(cx, &["Shows nowhere"]);
+    screen.sees_not(cx, &["In places"]);
+    save(cx, &screen);
+    assert!(
+        steps_of(&knight, "cloak").contains(&Step::Edges),
+        "the recipe stays"
+    );
+}
+
+#[gpui_kit::test]
+fn the_brush_goes_back_to_the_outline(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = over_the_edges(cx, &knight);
+    // Nothing comes back where nothing was erased.
+    screen.press(cx, "b");
+    assert!(screen.is_current(cx, "brush-on"));
+    screen.click_in(cx, "canvas", 0.2, 0.2);
+    screen.settle(cx);
+    assert_eq!(left_out(&screen, cx, Step::Edges), 0);
+    screen.reach_and_press(cx, "back-to-outline");
+    screen.settle(cx);
+    screen.sees_not(cx, &["Brush on", "Back to the outline"]);
+    screen.sees(cx, &["Brush over the part you want to paint."]);
+
+    // Escape does the same.
+    screen.reach_and_press(cx, "edges-places");
+    screen.press(cx, "escape");
+    screen.settle(cx);
+    assert_eq!(place(&screen, cx), Place::Outline);
+    screen.sees_not(cx, &["Back to the outline"]);
+}
+
+/// Only the picture with the outline can be brushed over.
+#[gpui_kit::test]
+fn the_brush_stays_with_the_picture_of_the_area(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    edit(cx, &screen, 0);
+    if !chosen(&screen, cx).contains(&Step::Edges) {
+        switch(cx, &screen, "edges");
+    }
+    screen.reach_and_press(cx, "edges-places");
+    screen.sees(cx, &["Back to the outline"]);
+    screen.click(cx, "picture-back");
+    screen.settle(cx);
+    screen.sees_not(cx, &["Back to the outline"]);
+    screen.reach_and_press(cx, "edges-places");
+    screen.settle(cx);
+    screen.sees(cx, &["Back to the outline"]);
+    screen.brush(cx, [0.15, 0.2], [0.35, 0.2]);
+    assert_eq!(left_out(&screen, cx, Step::Edges), 1);
 }

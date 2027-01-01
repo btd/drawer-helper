@@ -268,6 +268,7 @@ impl Desk {
         let alike = alike.map(|a| self.state.alike(a)).unwrap_or_default();
         let mut coats = Vec::new();
         let mut own_outlines = own.outlines_in(&picture.id).cloned();
+        let leave_out = own.left_out(&picture.id).cloned().unwrap_or_default();
         for (name, mut coat) in saved {
             if Some(name) != area {
                 let is_alike = alike.iter().any(|a| a == name);
@@ -277,13 +278,17 @@ impl Desk {
             } else if let Some(tones) = tones {
                 coat.tones = tones;
                 coat.outlines = own_outlines.take().unwrap_or(coat.outlines);
+                coat.leave_out.clone_from(&leave_out);
                 coats.push(coat);
             } else {
                 own_outlines = None;
             }
         }
         let own = tones.zip(own_outlines.filter(|o| !o.is_empty()));
-        coats.extend(own.map(|(tones, outlines)| Coat::new(tones, &outlines)));
+        coats.extend(own.map(|(tones, outlines)| Coat {
+            leave_out,
+            ..Coat::new(tones, &outlines)
+        }));
         coats
     }
 

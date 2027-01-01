@@ -8,6 +8,7 @@ use paint_core::{
     outline::Mark,
     plan::{AreaPlan, Step},
     project::ProjectPicture,
+    shows::Spread,
 };
 
 use super::{beside, buttons, column, group, in_the_middle, named, row, told, warning};
@@ -20,7 +21,7 @@ use crate::{
     look::{
         colours::{self, Picture, colour, colour_button, tick_card},
         elements::{
-            Pressable, bar, button, choice, choices, field, heading, main_button, named_choices,
+            bar, button, card_button, choice, choices, field, heading, main_button, named_choices,
             normal, note, panel_heading, picture_panel, quiet_button, scrolled_panel,
         },
         foundation::*,
@@ -80,9 +81,15 @@ impl Desk {
             Hand::Brush(own) if own.is_pointing() => Hand::Point,
             hand => hand,
         };
+        let highlight = match hand {
+            Hand::Outline(own) => self.brushed_highlight(own),
+            _ => None,
+        };
         let tools = match hand {
             Hand::Outline(own) if own.saving.is_none() && !own.wants_save => self.tools(own, cx),
-            Hand::Brush(own) if own.saving.is_none() => self.effect_tools(own, cx),
+            Hand::Brush(own) if own.saving.is_none() => {
+                self.brush_tools(own.erases, own.can_undo(), cx)
+            }
             _ => Tools::default(),
         };
         let room = &self.view.room;
@@ -118,8 +125,9 @@ impl Desk {
         };
         let outlines = sheet.map(|s| s.outlines.clone()).unwrap_or_default();
         let corners = sheet.map(|s| s.corners.clone()).unwrap_or_default();
-        let marks: Vec<Mark> = match hand {
-            Hand::Brush(own) => self.strokes_to_come(own),
+        let marks: Vec<Mark> = match (hand, highlight) {
+            (Hand::Brush(own), _) => self.strokes_to_come(own),
+            (Hand::Outline(own), Some(step)) => self.strokes_over(own, step),
             _ => {
                 let pending = sheet.map(|s| s.pending.as_slice()).unwrap_or_default();
                 pending.iter().map(|(_, mark)| mark.clone()).collect()
@@ -128,6 +136,14 @@ impl Desk {
         let args = [("picture", picture.label.as_str().into())];
         let (label, brush) = match hand {
             Hand::Point => ("canvas-point", None),
+            Hand::Outline(own) if highlight.is_some() => {
+                let brush = Brush {
+                    width: BRUSH,
+                    adds: !own.erases,
+                    on_stroke: |desk, points, _, cx| desk.brush_over(&points, cx),
+                };
+                ("canvas-effect", Some(brush))
+            }
             Hand::Outline(own) if own.tool == Tool::Draw => ("canvas-draw", None),
             Hand::Outline(own) => {
                 let brush = Brush {
@@ -163,7 +179,9 @@ impl Desk {
             on_press: |desk, (at, press), window, cx| desk.press_canvas(at, press, window, cx),
             brush,
             on_key: Some(|desk, key, _, cx| {
-                if desk.state.brushing().is_some() {
+                let own = desk.state.outlining();
+                let is_over = own.is_some_and(|own| desk.brushed_highlight(own).is_some());
+                if is_over || desk.state.brushing().is_some() {
                     match key.as_str() {
                         "b" => desk.erase(false, cx),
                         "e" => desk.erase(true, cx),
@@ -272,10 +290,11 @@ impl Desk {
             }))
     }
 
-    /// Which highlights the area gets, chosen from small pictures of the area itself.
+    /// Whether the area gets a shadow and which highlights, chosen from small pictures of the area
+    /// itself.
     fn highlight(&self, own: &Outlining, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
-        let page = group().child(normal(words.get("highlight")));
+        let page = group().child(normal(words.get("shadow-and-highlight")));
         if own.used().is_none() {
             return page.child(note(words.get("highlight-outline-first")));
         }
@@ -285,11 +304,15 @@ impl Desk {
         let Some(suggestion) = &self.highlights.suggestion else {
             return page.child(note(words.get("measuring")));
         };
-        let chosen = self.chosen_highlights(own);
+        let chosen = self.chosen_steps(own);
         let is_shown = |step: &Step| {
-            own.shows_all || suggestion.offered.contains(step) || chosen.contains(step)
+            let is_offered = match step {
+                Step::Shadow => !suggestion.offered.is_empty(),
+                _ => suggestion.offered.contains(step),
+            };
+            own.shows_all || is_offered || chosen.contains(step)
         };
-        let shown: Vec<_> = Step::HIGHLIGHTS.into_iter().filter(is_shown).collect();
+        let shown: Vec<_> = Step::CHOICES.into_iter().filter(is_shown).collect();
         let line = match suggestion.reason {
             Reason::SpecialPaint if shown.is_empty() => "highlight-special",
             _ if shown.is_empty() => "highlight-small",
@@ -297,7 +320,7 @@ impl Desk {
             _ => "highlight-combine",
         };
         // A highlight of a paint whose colour is not known cannot be worked out.
-        let has_more = shown.len() < Step::HIGHLIGHTS.len() && self.highlights.has_colour;
+        let has_more = shown.len() < Step::CHOICES.len() && self.highlights.has_colour;
         let more = has_more.then(|| {
             let key = if shown.is_empty() {
                 "show-highlights"
@@ -317,42 +340,63 @@ impl Desk {
         });
         let cards = shown.iter().map(|step| {
             let is_on = chosen.contains(step);
-            self.highlight_card(*step, is_on, suggestion, cx)
+            self.highlight_card(own, *step, is_on, suggestion, cx)
         });
         let cards: Vec<_> = cards.collect();
+        let how = self.brushed_highlight(own);
+        let how = how.map(|_| note(words.get("highlight-brush-how")));
         page.child(note(words.get(line)))
             .children(
                 (!cards.is_empty()).then(|| div().flex().flex_wrap().gap(INSIDE).children(cards)),
             )
+            .children(how)
             .children(more)
             .children(help)
     }
 
     fn highlight_card(
         &self,
+        own: &Outlining,
         step: Step,
         is_on: bool,
         suggestion: &Suggestion,
         cx: &mut Context<Self>,
-    ) -> Pressable {
+    ) -> Div {
         let words = &self.words;
-        let key = match step {
-            Step::DryBrush => "dry-brush",
-            Step::Edges => "edges",
-            _ => "layers",
+        let (key, title, places) = match step {
+            Step::Shadow => ("shadow", "step-shadow", "shadow-places"),
+            Step::DryBrush => ("dry-brush", "dry-brush", "dry-brush-places"),
+            Step::Edges => ("edges", "edges", "edges-places"),
+            _ => ("layers", "layers", "layers-places"),
         };
-        let about = if self.highlights.not_visible.contains(&step) {
-            Some("highlight-not-visible")
-        } else {
-            let is_suggested = suggestion.suggested.contains(&step);
-            is_suggested.then_some("highlight-suggested")
+        let about = match self.spread_of(own, step) {
+            Spread::InPlaces if is_on => Some("highlight-in-places"),
+            Spread::Nowhere if is_on => Some("highlight-nowhere"),
+            _ if self.highlights.not_visible.contains(&step) => Some("highlight-not-visible"),
+            _ => {
+                let is_suggested = suggestion.steps().contains(&step);
+                is_suggested.then_some("highlight-suggested")
+            }
         };
         let mut pictures = Step::CHOICES.iter().zip(&self.highlights.pictures);
         let picture = pictures.find(|(own, _)| **own == step);
         let picture = picture.map_or(Picture::Waiting, |(_, p)| Picture::Shown(p.clone()));
         let about = about.map(|key| words.get(key).into());
-        tick_card(key, words.get(key), about, picture, is_on, cx)
-            .on_click(cx.listener(move |desk, _, _, cx| desk.switch_highlight(step, cx)))
+        let card = tick_card(key, words.get(title), about, picture, is_on, cx)
+            .on_click(cx.listener(move |desk, _, _, cx| desk.switch_step(step, cx)));
+        let brush = (is_on && step.is_highlight()).then(|| {
+            card_button(places, IconName::Brush, words.get("only-in-places"), cx).on_click(
+                cx.listener(move |desk, _, window, cx| {
+                    desk.brush_highlight(Some(step), window, cx);
+                }),
+            )
+        });
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(card)
+            .children(brush)
     }
 
     /// Without paints there are no recipes.
@@ -377,11 +421,24 @@ impl Desk {
         let failed = own
             .lost_shape()
             .map(|p| warning(words.picture_problem(p), vec![]));
-        group().child(note(words.get(how))).children(failed)
+        let is_outlining = self.brushed_highlight(own).is_none();
+        group()
+            .children(is_outlining.then(|| note(words.get(how))))
+            .children(failed)
     }
 
     fn tools(&self, own: &Outlining, cx: &mut Context<Self>) -> Tools {
         let words = &self.words;
+        if self.brushed_highlight(own).is_some() {
+            let mut tools = self.brush_tools(own.erases, own.can_undo_brush(), cx);
+            let label = words.get("back-to-outline");
+            tools.buttons.push(
+                quiet_button("back-to-outline", IconName::Lasso, label, cx).on_click(
+                    cx.listener(|desk, _, window, cx| desk.brush_highlight(None, window, cx)),
+                ),
+            );
+            return tools;
+        }
         let tools = [
             ("tool-add", Tool::Add),
             ("tool-take-away", Tool::TakeAway),

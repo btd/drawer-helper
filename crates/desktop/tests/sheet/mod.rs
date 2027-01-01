@@ -54,7 +54,7 @@ impl Part {
         match self {
             Self::Foundation => 1460.0,
             Self::Elements => 1800.0,
-            Self::Colours => 2900.0,
+            Self::Colours => 2980.0,
         }
     }
 }
@@ -779,6 +779,16 @@ impl Sheet {
             })
         };
         let hidden = "Will not show on this colour";
+        let below = [State::Rest, State::Hovered, State::Pressed, State::Focused].map(|state| {
+            posed(state, || {
+                card_button(
+                    format!("below-{state:?}"),
+                    IconName::Brush,
+                    "Only in places",
+                    cx,
+                )
+            })
+        });
         let ticks = across()
             .items_start()
             .gap(AROUND)
@@ -852,6 +862,10 @@ impl Sheet {
                     .child(previews("Picture", &|| self.picture(0))),
             ))
             .child(group("Highlights to switch on or off", ticks))
+            .child(group(
+                "Below a small picture",
+                across().gap(AROUND).children(below),
+            ))
             .child(group("How much of an effect", amounts))
             .child(group("Paints on the shelf", shelf).bg(GROUND))
             .child(group("Projects", projects).bg(GROUND))

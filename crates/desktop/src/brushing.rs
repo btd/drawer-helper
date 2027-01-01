@@ -9,7 +9,7 @@ use paint_core::{
     outline::Mark,
     plan::{PaintPlan, Step},
     project::{Project, ProjectPicture},
-    strokes::Form,
+    strokes::{Form, Stroke},
     weathering::Layer,
 };
 
@@ -26,6 +26,20 @@ pub(crate) const ADD_EFFECT: &str = "add-effect";
 
 pub(crate) fn effect_id(effect: Effect) -> String {
     format!("effect-{}", effect.name())
+}
+
+/// The lines of the brush after the first `count` strokes.
+pub(crate) fn marks_after(strokes: &[Stroke], count: usize) -> Vec<Mark> {
+    let new = strokes.iter().skip(count);
+    let marks = new.filter_map(|stroke| match &stroke.form {
+        Form::Line { points, radius } => Some(Mark {
+            points: points.clone(),
+            radius: *radius,
+            adds: !stroke.erases,
+        }),
+        Form::Shape(_) => None,
+    });
+    marks.collect()
 }
 
 /// Small pictures of effects. The old ones stay until the new ones are there.
@@ -132,11 +146,25 @@ impl Desk {
         }
     }
 
+    /// Chooses whether the brush takes the effect or the highlight away.
     pub fn erase(&mut self, erases: bool, cx: &mut Context<Self>) {
+        if self.state.place == Place::Outline {
+            return self.sketch(cx, |own| {
+                own.erases = erases;
+                None
+            });
+        }
         self.with_brushing(cx, |own| own.erases = erases);
     }
 
     pub fn undo_stroke(&mut self, cx: &mut Context<Self>) {
+        if self.state.place == Place::Outline {
+            self.sketch(cx, |own| {
+                own.undo_brush();
+                None
+            });
+            return self.ask_pictures();
+        }
         self.with_brushing(cx, Brushing::undo);
     }
 
@@ -160,16 +188,7 @@ impl Desk {
         if !self.is_drawing() {
             return Vec::new();
         }
-        let new = own.strokes().iter().skip(count);
-        let marks = new.filter_map(|stroke| match &stroke.form {
-            Form::Line { points, radius } => Some(Mark {
-                points: points.clone(),
-                radius: *radius,
-                adds: !stroke.erases,
-            }),
-            Form::Shape(_) => None,
-        });
-        marks.collect()
+        marks_after(own.strokes(), count)
     }
 
     // Materials

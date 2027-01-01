@@ -53,14 +53,20 @@ impl Desk {
         beside(picture, panel, window).into_any_element()
     }
 
-    pub(super) fn effect_tools(&self, own: &Brushing, cx: &mut Context<Self>) -> Tools {
+    /// For the brush of an effect or a highlight.
+    pub(super) fn brush_tools(
+        &self,
+        erases: bool,
+        can_undo: bool,
+        cx: &mut Context<Self>,
+    ) -> Tools {
         let words = &self.words;
         let tools = [("brush-on", false), ("erase", true)];
-        let tools = tools.map(|(key, erases)| {
-            choice(key, words.get(key), own.erases == erases, cx)
-                .on_click(cx.listener(move |desk, _, _, cx| desk.erase(erases, cx)))
+        let tools = tools.map(|(key, own)| {
+            choice(key, words.get(key), own == erases, cx)
+                .on_click(cx.listener(move |desk, _, _, cx| desk.erase(own, cx)))
         });
-        let undo = own.can_undo().then(|| {
+        let undo = can_undo.then(|| {
             quiet_button("undo-stroke", IconName::Undo2, words.get("undo"), cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.undo_stroke(cx)))
         });
