@@ -108,8 +108,8 @@
 - [X] T020 [P] Extend `crates/desktop/tests/keyboard.rs` and `crates/desktop/tests/languages.rs`: everything new without the mouse; nothing cut off or left in English at every width
 - [X] T021 [P] Add a colour that is not reached, with three ways and a mix to buy, and the line of the shelf to `crates/desktop/tests/screens.rs`, and look at step, colour and shelf at 480, 700, 1100 and 1440 in both languages
 - [X] T022 [P] Update `README.md`: what happens when nothing is close, paints to buy for a mix, catalogue colours and swatches, and what the agent can be asked
-- [ ] T023 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh` (needs T017 to T022)
-- [ ] T024 Go through quickstart.md, "In the real app" and "Through the agent", with a copy of the data (also the three names of SC-004), in both languages, and compare with spec.md, "User Experience" (needs T023)
+- [X] T023 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh` (needs T017 to T022)
+- [X] T024 Go through quickstart.md, "In the real app" and "Through the agent", with a copy of the data (also the three names of SC-004), in both languages, and compare with spec.md, "User Experience" (needs T023)
 - [ ] T025 (owner) Look at five colours that nothing is close to, and say which way you would take (SC-007) (needs T024)
 
 ---
