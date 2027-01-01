@@ -7,6 +7,7 @@ data at the same time.
 - "How do I mix #2F6F73?" gives a recipe in whole drops, with a picture.
 - "Plan these: cloak #2F6F73, trim #C9A227" gives a shopping list and a recipe per colour.
 - "Add these", with photos of your paint pots, puts them on your shelf after you confirm.
+- "Make me a swatch sheet" gives an A4 page to print, with a box for each paint.
 - "Measure these", with a photo of painted swatches, saves the real colours of your paints after you confirm.
 - "I want to paint this", with a picture of a miniature, gives recipes for each area from dark to light,
   one shopping list and a black-and-white contrast check.
@@ -129,6 +130,16 @@ The window is in English or Russian. "EN" and "RU" at the bottom right of every 
 ## Measuring swatches
 
 Recipes use measured colours instead of the vendor's chart. They improve with every photo you add.
+
+The easy way is a printed sheet:
+
+1. Open "Swatch sheet" on the shelf, or ask the agent. The paints worth a swatch are chosen already. Save the PDF and
+   print it on A4. You need a grey primer on your shelf.
+2. Paint the boxes so that no paper shows through, and the four corner boxes with the primer. Let it dry.
+3. Take one photo of the whole page in even light, and open it under "Refine colours", drop it on the shelf, or give it
+   to the agent. All boxes are measured at once. Boxes that you did not paint are left out.
+
+The PDFs are in `.paint-helper/swatch-sheets` in your home folder. Your own cards work too:
 
 - Paint swatches, let them dry, and write the article code beside each.
 - Have something neutral grey, white or black in the photo whose colour is known: a primed tile, a grey card.

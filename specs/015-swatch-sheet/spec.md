@@ -2,7 +2,7 @@
 
 **Created**: 2027-01-01
 
-**Status**: Draft
+**Status**: Implemented
 
 **Input**: "I do not really want to spend time on doing a swatch of every paint I have, but it seems it is unavoidable." "Maybe the program can generate me a template for A4 paper that I can print and paint small areas as swatch? It can literally put names of paints in cells and I will add it." On a trial sheet made by hand: "Seems OK, but you repeated colours."
 

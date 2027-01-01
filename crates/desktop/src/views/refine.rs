@@ -403,6 +403,8 @@ impl Desk {
                 words.with("click-this", [("paint", self.paint_name(paint).into())])
             }
             (None, true) => words.get("click-paint"),
+            // A printed page is complete.
+            (None, false) if photo.sheet.is_some() => return None,
             (None, false) => words.get("click-next"),
         };
         Some(heading(text))
@@ -464,7 +466,7 @@ impl Desk {
             .w(size(width))
             .h(size(height));
         let part = div().relative().flex_none().size(COLOUR_MEDIUM);
-        Some(part.overflow_hidden().rounded(CORNER).child(image))
+        Some(part.overflow_hidden().child(image))
     }
 
     fn not_painted(&self, photo: &OpenPhoto) -> Option<impl IntoElement + use<>> {
@@ -473,7 +475,7 @@ impl Desk {
             paint.map_or_else(|| self.paint_name(id), |p| p.name.clone())
         });
         let names: Vec<_> = names.collect();
-        let args = [("paints", names.join(", ").into())];
+        let args = [("paints", self.words.list(&names).into())];
         (!names.is_empty()).then(|| note(self.words.with("not-painted", args)))
     }
 

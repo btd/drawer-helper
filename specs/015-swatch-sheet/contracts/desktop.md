@@ -31,7 +31,7 @@ A photo is searched for a sheet when it is opened, here and when it is dropped o
 | List | As today: both colours side by side, and a button that removes the place |
 | "Is this painted?" | Above the list, for each box that may be empty: the part of the photo, the name, and the button "Yes". Without an answer it is left out |
 | A box that was left out, or that counts as empty | Pressing it in the photo measures it with its paint, without asking for a name |
-| Left out | "Not painted: Black, Dead White" in one line |
+| Left out | "Not painted: Black and Dead White" in one line |
 | Not measured | As today, with the reason |
 | "Save" | As today. Can be pressed at once |
 

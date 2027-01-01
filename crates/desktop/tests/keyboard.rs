@@ -7,7 +7,11 @@ mod shapes;
 use std::{fs, path::Path};
 
 use common::{
-    core::{self, Card, cell, paint, store_in},
+    core::{
+        self, Card, cell, paint,
+        photo_of::{self, Shot, photo_of_sheet},
+        store_in,
+    },
     *,
 };
 use gpui_kit::{TestAppContext, px, test::ElementSnapshot};
@@ -799,4 +803,35 @@ fn a_paint_to_buy_and_an_own_way_are_taken(cx: &mut TestAppContext) {
         assert_ne!(knight.store.find("Orc").unwrap().revision, revision, "{id}");
         focus(&screen, cx).unwrap_or_else(|| panic!("the focus is lost after {id}"));
     }
+}
+
+#[gpui_kit::test]
+fn a_sheet_is_printed_and_measured(cx: &mut TestAppContext) {
+    let knight = knight();
+    own(&knight, &["72.021", "72.001", "74.601"]);
+    let data = data(&knight);
+    let screen = shelf(cx, &data);
+    use_it(&screen, cx, "swatch-sheet", "enter");
+    screen.settle(cx);
+    use_it(&screen, cx, "box-Vallejo-72.021", "space");
+    screen.settle(cx);
+    use_it(&screen, cx, "save-sheet", "enter");
+    screen.settle(cx);
+    assert!(data.join("swatch-sheets").exists());
+    screen.press(cx, "escape");
+
+    let boxes = [("72.021", Some([40, 60, 150])), ("72.001", None)];
+    let photo = photo_of_sheet(&boxes, &Shot::plain(1));
+    let photo = photo_of::save(&photo, &data, "sheet.jpg");
+    use_it(&screen, cx, "refine", "enter");
+    reach(&screen, cx, "choose-photo");
+    screen.press(cx, "enter");
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| Some(vec![photo]));
+    screen.refresh(cx);
+    screen.settle(cx);
+    use_it(&screen, cx, "painted-0", "enter");
+    screen.settle(cx);
+    use_it(&screen, cx, "save-photo", "enter");
+    screen.wait_for(cx, "2 colours are saved.");
 }

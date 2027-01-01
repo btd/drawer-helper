@@ -11,7 +11,10 @@ use std::{
 
 use common::{
     FIND, Screen,
-    core::{self, Card, cell},
+    core::{
+        self, Card, cell,
+        photo_of::{self, Shot, photo_of_sheet, photo_with_primer},
+    },
     data, knight, mark, own, save_areas, sold_out, start_in, take_off,
 };
 use gpui_kit::{OwnedMenuItem, Role, TestAppContext, px, test::ElementSnapshot};
@@ -701,6 +704,58 @@ fn the_parts_for_the_system_are_translated_and_fit(cx: &mut TestAppContext) {
             if let OwnedMenuItem::Action { name, .. } = item {
                 assert!(name.contains('⟦'), "{name}");
             }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_printed_sheet_is_translated_and_fits(cx: &mut TestAppContext) {
+    let boxes = [
+        ("72.021", Some([40, 60, 150])),
+        ("72.051", None),
+        ("72.001", None),
+    ];
+    let plain = Shot::plain(1);
+    let photos = [
+        photo_of_sheet(&boxes, &plain),
+        photo_with_primer(None, &boxes, &plain),
+        photo_of_sheet(
+            &boxes,
+            &Shot {
+                covered: Some(([176.0, 30.0], 12.0)),
+                ..Shot::plain(1)
+            },
+        ),
+    ];
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let knight = knight();
+        own(&knight, &["72.021", "72.051", "72.001", "74.601"]);
+        let names: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        let mut names: Vec<_> = names.into_iter().chain(["Grey".into()]).collect();
+        names.extend(["Magic Blue", "Black", "Dead White"].map(String::from));
+        let data = data(&knight);
+        let screen = start_in(cx, &data, "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &names, width);
+        screen.click(cx, "shelf");
+        screen.settle(cx);
+        screen.reach_and_press(cx, "swatch-sheet");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "box-Vallejo-72.021");
+        screen.settle(cx);
+        screen.reach_and_press(cx, "save-sheet");
+        screen.settle(cx);
+        check(cx);
+        screen.press(cx, "escape");
+        screen.reach_and_press(cx, "refine");
+        for photo in &photos {
+            let file = photo_of::save(photo, &data, "sheet.jpg");
+            screen.update(cx, |_, cx| {
+                screen.desk.update(cx, |desk, cx| desk.open_photo(file, cx));
+            });
+            screen.refresh(cx);
+            screen.settle(cx);
+            check(cx);
         }
     }
 }

@@ -753,7 +753,9 @@ impl ServerHandler for PaintServer {
                  do not suggest it, and do not suggest paints of a type that the user does not use. If the user cannot \
                  get a paint, mark it with shelf_update and call paint_replacements. If nothing owned is close to a colour, \
                  say so first and let the user choose by eye from the image; a paint in closer is no match. Do not ask for \
-                 swatches. If the user asks which paints are worth one, name only those in worth_a_swatch of swatch_list.",
+                 swatches. If the user asks which paints are worth one, name only those in worth_a_swatch of swatch_list. \
+                 Make a sheet with swatch_sheet only when the user asks for one. If a photo shows such a printed sheet, call \
+                 swatch_measure with only the photo, ask about each paint in is_painted, and save after the user confirmed.",
             )
     }
 }

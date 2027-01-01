@@ -84,7 +84,7 @@
 **Independent test**: make the same sheet and measure the same photo in both clients, and compare.
 
 - [X] T016 [US3] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: same pages, boxes, colours and saved file (SC-006) (needs T015)
-- [ ] T017 [P] [US3] Change the instructions of the server in `crates/paint-helper/src/mcp.rs` and `plugin/skills/measure-swatches/SKILL.md`, following contracts/mcp-tools.md, "Instructions of the agent" (FR-013) (needs T012)
+- [X] T017 [P] [US3] Change the instructions of the server in `crates/paint-helper/src/mcp.rs` and `plugin/skills/measure-swatches/SKILL.md`, following contracts/mcp-tools.md, "Instructions of the agent" (FR-013) (needs T012)
 
 **Checkpoint**: commit after each task.
 
@@ -92,12 +92,12 @@
 
 ## Phase 7: Polish
 
-- [ ] T018 [P] Extend `crates/core/tests/performance.rs`: a photo of 12 megapixels with a sheet is measured within 5 s (SC-005), and the search adds less than 1 s to a photo without one
-- [ ] T019 [P] Extend `crates/desktop/tests/keyboard.rs` and `crates/desktop/tests/languages.rs`: everything new without the mouse; nothing cut off or left in English at every width
-- [ ] T020 [P] Add the page for the sheet, and a measured sheet with a question, to `crates/desktop/tests/screens.rs`, and look at them at 480, 700, 1100 and 1440 in both languages
-- [ ] T021 [P] Update `README.md`: how to make, paint and photograph a sheet, and what the agent can be asked
-- [ ] T022 Run all checks of quickstart.md, "Automatic", with the ignored ones, for `--no-default-features` too, and build with `packaging/mac.sh` (needs T016 to T021)
-- [ ] T023 Go through quickstart.md, "In the app" and "With the agent", with a copy of the data, in both languages, and compare with spec.md, "User Experience" (needs T022)
+- [X] T018 [P] Extend `crates/core/tests/performance.rs`: a photo of 12 megapixels with a sheet is measured within 5 s (SC-005), and the search adds less than 1 s to a photo without one
+- [X] T019 [P] Extend `crates/desktop/tests/keyboard.rs` and `crates/desktop/tests/languages.rs`: everything new without the mouse; nothing cut off or left in English at every width
+- [X] T020 [P] Add the page for the sheet, and a measured sheet with a question, to `crates/desktop/tests/screens.rs`, and look at them at 480, 700, 1100 and 1440 in both languages
+- [X] T021 [P] Update `README.md`: how to make, paint and photograph a sheet, and what the agent can be asked
+- [X] T022 Run all checks of quickstart.md, "Automatic", with the ignored ones, for `--no-default-features` too, and build with `packaging/mac.sh` (needs T016 to T021)
+- [X] T023 Go through quickstart.md, "In the app" and "With the agent", with a copy of the data, in both languages, and compare with spec.md, "User Experience" (needs T022)
 - [ ] T024 (owner) Print a sheet, paint it, take one photo with the phone, and open it. All painted boxes have the right paint (SC-007). Adjust the limit for empty boxes in `crates/core/src/sheet.rs` if an answer is wrong (needs T023)
 
 ---

@@ -630,10 +630,16 @@ fn a_printed_sheet_is_saved_with_one_press(cx: &mut TestAppContext) {
             "Dead White",
             "Vallejo 72.001 Dead White is painted",
             "Save 2 colours",
+        ],
+    );
+    screen.sees_not(
+        cx,
+        &[
+            "1. Correct the light",
+            "Which paint is this?",
             "Click the next paint",
         ],
     );
-    screen.sees_not(cx, &["1. Correct the light", "Which paint is this?"]);
     screen.click(cx, "save-photo");
     screen.wait_for(cx, "2 colours are saved.");
     assert_eq!(saved_codes(&data), ["72.010", "72.021"]);
@@ -666,7 +672,7 @@ fn boxes_are_answered_left_out_and_brought_back(cx: &mut TestAppContext) {
     screen.click_photo(cx, box_in(&shot, 0));
     screen.click(cx, "remove-place");
     screen.settle(cx);
-    screen.sees(cx, &["Save 2 colours", "Not painted: Magic Blue, Black"]);
+    screen.sees(cx, &["Save 2 colours", "Not painted: Magic Blue and Black"]);
     screen.click_photo(cx, box_in(&shot, 0));
     screen.sees(cx, &["Save 3 colours", "Not painted: Black"]);
     screen.sees_not(cx, &["Which paint is this?"]);

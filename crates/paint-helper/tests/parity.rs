@@ -4,8 +4,6 @@
 mod common;
 #[path = "../../core/tests/common/mod.rs"]
 mod core;
-#[path = "../../core/tests/common/painter.rs"]
-mod painter;
 #[path = "../../core/tests/models/mod.rs"]
 mod shapes;
 
@@ -2218,7 +2216,7 @@ async fn recipes_of_any_colour_are_the_same() {
 
 #[tokio::test]
 async fn waiting_for_a_paint_to_buy_is_the_same() {
-    let session = with_paints(&painter::PAINTER).await;
+    let session = with_paints(&core::PAINTER).await;
     let far = |name: &str, at: [f64; 4], colour: &str| {
         let more = json!({ "steps": ["base"], "colours": { "base": colour } });
         area(name, at, more)
@@ -2274,7 +2272,7 @@ async fn waiting_for_a_paint_to_buy_is_the_same() {
 
 #[tokio::test]
 async fn a_paint_that_the_agent_took_shows_in_the_open_app() {
-    let session = with_paints(&painter::PAINTER).await;
+    let session = with_paints(&core::PAINTER).await;
     let more = json!({ "steps": ["base"], "colours": { "base": "#130747" } });
     let plan = json!({ "name": "Vader", "picture": knight(&session),
         "areas": [area("night", CLOAK, more)] });
@@ -2324,13 +2322,13 @@ async fn the_paints_worth_a_swatch_are_the_same() {
 /// The same ways, names and paints to buy for colours that nothing owned is close to. 100 of them, in
 /// parts that run side by side.
 async fn far_colours_are_the_same(part: usize) {
-    let session = with_paints(&painter::PAINTER).await;
-    for (code, colour) in painter::MEASURED {
+    let session = with_paints(&core::PAINTER).await;
+    for (code, colour) in core::MEASURED {
         let measured = json!({ "paint": vallejo(code), "measured_colour": { "lab": colour } });
         session.call("shelf_update", measured).await;
     }
     let app = App::beside(&session);
-    let colours = painter::FAR.as_chunks::<20>().0[part];
+    let colours = core::FAR.as_chunks::<20>().0[part];
     let targets = colours.map(|c| json!({ "colour": c }));
     let answer = session.find(json!(targets)).await;
     let theirs = answer.data["results"].as_array().unwrap();

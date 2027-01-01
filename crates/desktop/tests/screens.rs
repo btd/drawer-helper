@@ -20,6 +20,7 @@ use std::{
 use common::core::{
     cell,
     knight::{ARMOUR, BELT, CLOAK, Knight, PACK, on},
+    photo_of::{self, Shot as PhotoShot, photo_of_sheet},
 };
 use gpui_kit::{
     App, Entity, ExternalPaths, FileDropEvent, HeadlessAppContext, InputEvent as _, Pixels, Role,
@@ -444,6 +445,7 @@ fn main() {
             });
             camera.save(&shot, &name("shelf-no-match"));
             refine(&mut camera, &shot, &photo, name);
+            swatch_sheet(&mut camera, language, width);
             begin(&mut camera, language, width);
             correct(&mut camera, language, width);
             choose(&mut camera, language, width);
@@ -1134,4 +1136,32 @@ fn refine(camera: &mut Camera, shot: &Shot, photo: &Path, name: impl Fn(&str) ->
     camera.update(shot, |desk, window, cx| desk.open_shelf(window, cx));
     camera.save(shot, &name("refine-leave"));
     camera.update(shot, Desk::discard);
+}
+
+/// The page to print, and a photo of it with a box that the user has to say something about.
+fn swatch_sheet(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    common::own(&knight, &["72.021", "72.010", "72.051", "72.001", "74.601"]);
+    let data = common::data(&knight);
+    let boxes = [
+        ("72.021", Some([40, 60, 150])),
+        ("72.010", Some([170, 40, 45])),
+        ("72.051", None),
+        ("72.001", None),
+    ];
+    let photo = photo_of_sheet(&boxes, &PhotoShot::new(4));
+    let photo = photo_of::save(&photo, &data, "sheet.jpg");
+    let shot = camera.open(&data, language, width);
+    camera.update(&shot, |desk, window, cx| desk.open_shelf(window, cx));
+    camera.settle(&shot);
+    camera.update(&shot, Desk::open_sheet);
+    camera.settle(&shot);
+    camera.save(&shot, &name("swatch-sheet"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.start_refining(None, window, cx);
+        desk.open_photo(photo, cx);
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("refine-sheet"));
 }

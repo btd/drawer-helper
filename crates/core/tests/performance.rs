@@ -3,11 +3,15 @@ mod common;
 #[path = "models/mod.rs"]
 mod models;
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use common::{
-    Card, FAR, cell, grey_reference, lab, outline, painter_with_swatches, paints_with, picture,
-    request, store_in, test_colours, tile, tones,
+    Card, FAR, cell, grey_reference, lab, outline, painter_with_swatches, paints_with,
+    photo_of::{self, Shot, photo_of_sheet},
+    picture, request, store_in, test_colours, tile, tones,
 };
 use paint_core::{
     advice::{Target, Wanted, answer},
@@ -20,6 +24,7 @@ use paint_core::{
     mixer::KubelkaMunk,
     model::View,
     painting::{Coat, DETAILS_FROM, details, painted},
+    photo::Picture,
     plan::{PlanRequest, Step, Tones, plan, plan_in},
     project::{OwnIngredient, Project, Shelf},
     projects::ProjectStore,
@@ -102,6 +107,34 @@ fn measures_a_large_photo_in_time() {
     println!("20 tiles in 12 megapixels: {time:?}");
     assert_eq!(measurement.tiles.len(), 20);
     assert!(time <= Duration::from_secs(5));
+}
+
+#[test]
+#[ignore = "needs a release build"]
+fn finds_and_measures_a_printed_sheet_in_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let boxes = ["72.001", "72.005", "72.008", "72.021", "72.023"];
+    let boxes = boxes.map(|code| (code, Some([40, 60, 150])));
+    let photo = photo_of_sheet(&boxes, &Shot::new(1));
+    let photo = photo_of::save(&photo, dir.path(), "sheet.jpg");
+    let store = store_in(dir.path());
+    let start = Instant::now();
+    let measurement = store.measure(&request(&photo, vec![], vec![])).unwrap();
+    check_picture(&measurement).unwrap();
+    let time = start.elapsed();
+    println!("a sheet in 12 megapixels: {time:?}");
+    assert_eq!(measurement.tiles.len(), 5);
+    assert!(time <= Duration::from_secs(5));
+
+    // What every other photo waits longer.
+    let mut card = Card::new();
+    card.size = (4000, 3000);
+    let card = Arc::new(Picture::open(&card.save(dir.path(), "card.jpg")).unwrap());
+    let start = Instant::now();
+    assert!(store.find_sheet(&card).is_err());
+    let time = start.elapsed();
+    println!("no sheet in 12 megapixels: {time:?}");
+    assert!(time < Duration::from_secs(1));
 }
 
 #[test]

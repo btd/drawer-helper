@@ -1,13 +1,29 @@
 ---
 name: measure-swatches
-description: Measure paint colours from photos of painted swatch cards, save them after the user confirms, and correct or remove what was saved. Use when the user sends a photo of painted swatches or tiles, says "measure these", asks how well a paint's colour is known, or says that a measured paint, code or reference was wrong. Not for pictures of a miniature to paint or of paint pots.
+description: Measure paint colours from photos of painted swatch cards, save them after the user confirms, and correct or remove what was saved. Use when the user sends a photo of painted swatches or tiles, says "measure these", wants a sheet to print for swatches, asks how well a paint's colour is known, or says that a measured paint, code or reference was wrong. Not for pictures of a miniature to paint or of paint pots.
 ---
 
 # Measure paint colours from swatch photos
 
 The tool measures the colours. Never estimate a colour yourself. Save nothing before the user confirms.
 
-## Measure and save
+## A printed sheet
+
+- **Make one** only when the user asks: `swatch_sheet`. Without `paints` it takes those worth a swatch. Write `note` in
+  the user's language. Give the path of the PDF, and say that the four corner boxes need the grey primer, because
+  they show the light.
+- **Measure one**: if the photo shows boxes with printed names and a square code, call `swatch_measure` with only
+  `photo`. Do not read codes or areas yourself.
+  - Show the pictures. Ask about each paint in `is_painted`, because white and clear paint can look like paper. Name
+    the paints in `empty`.
+  - After the user confirmed, call `swatch_save` with `photo`, the paints that are painted in `painted`, and those to
+    skip in `leave_out`.
+  - If another paint is in a box, take `input` of the answer, change that tile, and send it with `photo`.
+  - If the answer says that the sheet cannot be used, pass on what to do. Otherwise measure it like a card, below.
+- **Saved before**: start from its saved `input` in `swatch_list`, as in "Correct a mistake". Measuring the sheet again
+  would undo corrections.
+
+## Measure and save a card
 
 1. **Find the tiles.** Look at the photo. For each painted tile, note its area and read the code beside it.
    - Areas are `[left, top, right, bottom]` as fractions from 0 to 1 of the upright photo. Cover only the
