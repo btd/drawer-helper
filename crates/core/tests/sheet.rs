@@ -177,6 +177,9 @@ fn only_a_grey_paint_shows_the_light() {
     let blue = desk(&["72.021", "72.051", GREY]);
     let problem = blue.sheet(&["72.051"], Some("72.021")).unwrap_err();
     assert!(problem.contains("not neutral"), "{problem}");
+    let night = desk(&["72.019", "72.051", GREY]);
+    let problem = night.sheet(&["72.051"], Some("72.019")).unwrap_err();
+    assert!(problem.contains("too dark"), "{problem}");
     let gun = desk(&["72.054", "72.051", GREY]);
     let problem = gun.sheet(&["72.051"], Some("72.054")).unwrap_err();
     assert!(problem.contains("not a matt paint"), "{problem}");
@@ -184,7 +187,7 @@ fn only_a_grey_paint_shows_the_light() {
 
 #[test]
 fn the_primer_of_the_last_photo_is_proposed() {
-    let desk = desk(&["72.021", "72.050", GREY]);
+    let desk = desk(&["72.021", "72.019", "72.050", GREY]);
     let (fitting, proposed) = desk.store.sheet_primers().unwrap();
     assert_eq!(codes(&fitting), [GREY, "72.050"]);
     assert_eq!(proposed.unwrap().code, GREY);

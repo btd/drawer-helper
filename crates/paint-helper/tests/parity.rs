@@ -2306,14 +2306,15 @@ async fn the_paints_worth_a_swatch_are_the_same() {
     session.call("project_save", plan).await;
     let app = App::beside(&session);
     let own = app.ask(Ask::Shelf, |told| match told {
-        Told::WorthASwatch(names) => Some(names),
+        Told::ForSheet(can) => Some(can.worth),
         _ => None,
     });
     let theirs = session.call("swatch_list", json!({})).await;
     let theirs = theirs.data["worth_a_swatch"].as_array().unwrap();
-    let names: Vec<_> = theirs.iter().map(|w| &w["paint"]["name"]).collect();
+    let codes: Vec<_> = theirs.iter().map(|w| &w["paint"]["code"]).collect();
+    let own: Vec<_> = own.into_iter().map(|p| p.code).collect();
     assert!(!own.is_empty());
-    assert_eq!(json!(own), json!(names));
+    assert_eq!(json!(own), json!(codes));
 }
 
 /// The same ways, names and paints to buy for colours that nothing owned is close to. 100 of them, in

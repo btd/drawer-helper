@@ -93,7 +93,7 @@ impl Desk {
             }
             Place::Shelf if !is_model => Landing::Photo,
             Place::Colour if !is_model => Landing::Colour,
-            Place::Refine | Place::Shelf | Place::Colour => Landing::Nothing,
+            Place::Refine | Place::Shelf | Place::Colour | Place::Sheet => Landing::Nothing,
             Place::Shopping | Place::Mixing => Landing::Nothing,
             Place::Create if is_creating => Landing::Nothing,
             Place::Model if self.is_taking_view() => Landing::Nothing,

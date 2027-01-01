@@ -26,6 +26,8 @@ pub use page::MOST;
 
 /// A box with a lighter primer could not be told from an empty one.
 const LIGHTEST_PRIMER: f64 = 85.0;
+/// Little light comes back from a darker one, so a small error in the photo changes every colour.
+const DARKEST_PRIMER: f64 = 25.0;
 const FOLDER: &str = "swatch-sheets";
 pub const NOTE: &str = "Paint each box so that no paper shows through. Let it dry. Take a photo of the whole page in even light.";
 
@@ -59,8 +61,8 @@ fn primer_problem(paint: &ResolvedPaint, truth: &Truth<'_>) -> Option<String> {
         Ok((colour, _)) if colour.l >= LIGHTEST_PRIMER => {
             Some("is too light: a box with it looks like an empty one".into())
         }
-        Ok(_) => None,
-        Err(ReferenceProblem::TooDark) => Some("is too dark to show the light".into()),
+        Ok((colour, _)) if colour.l >= DARKEST_PRIMER => None,
+        Ok(_) | Err(ReferenceProblem::TooDark) => Some("is too dark to show the light".into()),
         Err(problem) => Some(problem.to_string()),
     }
 }

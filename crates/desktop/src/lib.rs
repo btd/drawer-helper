@@ -44,6 +44,7 @@ pub mod look;
 pub mod memory;
 pub mod menus;
 mod outlining;
+mod printing;
 mod refining;
 mod replacing;
 pub mod state;
@@ -150,6 +151,10 @@ pub struct Desk {
     /// The photo in which colours are measured.
     photo: Option<Arc<RenderImage>>,
     refining: ScrollHandle,
+    /// The pages of the swatch sheet.
+    sheet_pages: Vec<Arc<RenderImage>>,
+    sheet_list: ScrollHandle,
+    sheet_previews: ScrollHandle,
     /// The picture in which any colour is pointed at.
     colour_picture: Option<Arc<RenderImage>>,
     /// Name of the file of the next one.
@@ -410,6 +415,9 @@ impl Desk {
             shopping_list: ScrollHandle::new(),
             photo: None,
             refining: ScrollHandle::new(),
+            sheet_pages: Vec::new(),
+            sheet_list: ScrollHandle::new(),
+            sheet_previews: ScrollHandle::new(),
             colour_picture: None,
             opening: None,
             colour_code,
@@ -561,7 +569,9 @@ impl Desk {
                     }
                 }
                 Told::Shelf(paints) => self.state.shelf_read(paints),
-                Told::WorthASwatch(names) => self.state.shelf.worth_a_swatch = names,
+                Told::ForSheet(can) => self.state.shelf.for_sheet = can,
+                Told::SheetDrawn(number, pages) => self.sheet_drawn(number, pages, window, cx),
+                Told::SheetSaved(outcome) => self.state.sheet.saved(outcome),
                 Told::Added(outcome) => {
                     if self.state.added(outcome) && self.state.place == Place::Shelf {
                         self.focus_search(window, cx);
@@ -644,6 +654,7 @@ impl Desk {
                 .outlining()
                 .is_some_and(state::Outlining::is_waiting),
             Place::Shelf => self.state.shelf.paints.is_none(),
+            Place::Sheet => self.state.shelf.paints.is_none() || self.state.sheet.is_waiting(),
             Place::Refine => self.state.refine.as_ref().is_some_and(|r| r.is_waiting()),
             Place::Colour => {
                 let any = self.state.any.as_ref();
@@ -686,6 +697,7 @@ impl Desk {
         }
         self.follow_drafts(window, cx);
         self.follow_ways();
+        self.follow_sheet();
         self.ask_pictures();
         self.release_highlights(window, cx);
         self.release_effects(window, cx);
@@ -713,6 +725,7 @@ impl Desk {
             Place::Shelf => format!("{} – {NAME}", self.words.get("shelf")),
             Place::Shopping => format!("{} – {NAME}", self.words.get("shopping-list")),
             Place::Refine => format!("{} – {NAME}", self.words.get("refine-colours")),
+            Place::Sheet => format!("{} – {NAME}", self.words.get("swatch-sheet")),
         }
     }
 
@@ -1117,6 +1130,7 @@ impl Desk {
             Place::Effect => return self.leave_effect(window, cx),
             Place::Step | Place::Mixing => return self.leave_step(window, cx),
             Place::Create => return self.go(Place::Projects, window, cx),
+            Place::Sheet => return self.go(Place::Shelf, window, cx),
             Place::Model => return self.go_back(window, cx),
             Place::Shopping => return self.go_back(window, cx),
             Place::Settings if self.state.picture_draft().is_some() => {
@@ -1159,6 +1173,7 @@ impl Desk {
         self.search
             .update(cx, |search, cx| search.set_placeholder(find, window, cx));
         window.set_window_title(&self.title());
+        self.follow_sheet();
         self.show_menus(cx);
         let code = language.code.to_owned();
         self.work.ask(Ask::Remember(Remember::Language(code)));
@@ -1195,6 +1210,7 @@ impl Render for Desk {
             Place::Project => self.project_page(width, window, cx).into_any_element(),
             Place::Settings => self.settings_page(window, cx).into_any_element(),
             Place::Refine => self.refine_page(window, cx),
+            Place::Sheet => self.sheet_page(window, cx),
             Place::Colour => self.colour_page(window, cx),
             Place::Create => self.create_page(window, cx).into_any_element(),
             Place::Model => self.model_page(window, cx),

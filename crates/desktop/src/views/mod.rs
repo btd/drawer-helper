@@ -36,6 +36,7 @@ mod settings;
 mod shelf;
 mod shopping;
 mod step;
+mod swatch_sheet;
 mod ways;
 
 /// What was not possible, and below it what the system or the file reports.
@@ -93,9 +94,11 @@ fn one_panel(id: &'static str, handle: &ScrollHandle, content: Div) -> Div {
 fn cards(cards: Vec<Div>) -> Div {
     const MOST: usize = 6;
     let card = |card: Div| card.flex_1().min_w(CARD);
+    // Rows that only have these take no space, so the space between rows belongs to the cards.
     let fill = (0..MOST).map(|_| card(div()).h_0());
-    let all = div().flex().flex_wrap().gap(AROUND);
-    all.children(cards.into_iter().map(card)).children(fill)
+    let cards = cards.into_iter().map(|own| card(own).mb(AROUND));
+    let all = div().flex().flex_wrap().gap_x(AROUND).mb(-AROUND);
+    div().child(all.children(cards).children(fill))
 }
 
 fn in_the_middle(content: impl IntoElement) -> Div {
@@ -146,6 +149,7 @@ impl Desk {
                 Place::Shelf => self.words.get("shelf"),
                 Place::Colour => self.words.get("mix-colour"),
                 Place::Refine => self.words.get("refine-colours"),
+                Place::Sheet => self.words.get("swatch-sheet"),
                 Place::Create => self.words.get("new-project"),
                 Place::Model => self.words.get("model"),
                 Place::Settings => self.words.get("edit-project"),
@@ -164,6 +168,7 @@ impl Desk {
             Place::Shelf => self.words.get("shelf"),
             Place::Colour => self.words.get("mix-colour"),
             Place::Refine => self.refine_title(),
+            Place::Sheet => self.words.get("swatch-sheet"),
             Place::Step => self.step_name(),
             Place::Shopping => self.words.get("shopping-list"),
             Place::Mixing if self.state.is_free_mix() => self.words.get("mix-any"),

@@ -13,6 +13,8 @@ type MoveWindow = dyn Fn(&Window);
 pub struct System {
     /// Selects the file in the window for files.
     pub show_file: Rc<ShowFile>,
+    /// Opens the file in the program that the user has for it.
+    pub open_file: Rc<ShowFile>,
     pub pop_up: Rc<PopUp>,
     /// The window follows the mouse until its button is let go.
     pub move_window: Rc<MoveWindow>,
@@ -22,6 +24,7 @@ impl Default for System {
     fn default() -> Self {
         Self {
             show_file: Rc::new(|file, cx| cx.reveal_path(file)),
+            open_file: Rc::new(|file, cx| cx.open_with_system(file)),
             pop_up: Rc::new(|menu, at, window, cx| NativeMenu::from(menu).show(at, window, cx)),
             move_window: Rc::new(|window| window.start_window_move()),
         }

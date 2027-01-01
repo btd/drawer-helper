@@ -543,6 +543,23 @@ pub fn picture_card(
     ringed(id.into(), label, is_selected, content, CORNER, cx).flex_none()
 }
 
+/// In the corner of a card that is switched on or off.
+fn tick_mark(is_on: bool) -> Div {
+    let tick = if is_on {
+        IconName::SquareCheck
+    } else {
+        IconName::Square
+    };
+    div()
+        .absolute()
+        .top(TIGHT)
+        .left(TIGHT)
+        .p(TIGHT)
+        .rounded(CORNER_SMALL)
+        .bg(PANEL)
+        .child(icon(tick, TEXT))
+}
+
 /// What a card with a small picture is called, and what it shows.
 fn titled(
     title: SharedString,
@@ -555,21 +572,7 @@ fn titled(
         Some(about) => format!("{title}. {about}").into(),
         None => title.clone(),
     };
-    let tick = tick.map(|is_on| {
-        let tick = if is_on {
-            IconName::SquareCheck
-        } else {
-            IconName::Square
-        };
-        div()
-            .absolute()
-            .top(TIGHT)
-            .left(TIGHT)
-            .p(TIGHT)
-            .rounded(CORNER_SMALL)
-            .bg(PANEL)
-            .child(icon(tick, TEXT))
-    });
+    let tick = tick.map(tick_mark);
     let picture = div()
         .relative()
         .size(TICK_CARD)
@@ -674,4 +677,21 @@ pub fn paint_card(
         CORNER_LARGE,
         cx,
     )
+}
+
+/// A paint to switch on or off, in a panel.
+pub fn paint_tick_card(
+    words: &Words,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    shown: &ResolvedPaint,
+    is_on: bool,
+    cx: &App,
+) -> Pressable {
+    let top = wide_colour(words, shown.lab(), COLOUR_MEDIUM, Surface::Control);
+    let top = top.relative().child(tick_mark(is_on));
+    let content = framed(top, paint(words, shown, None)).bg(CONTROL);
+    ringed(id.into(), label.into(), is_on, content, CORNER_LARGE, cx)
+        .role(Role::CheckBox)
+        .aria_toggled(is_on.into())
 }

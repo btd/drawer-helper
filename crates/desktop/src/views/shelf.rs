@@ -157,12 +157,23 @@ impl Desk {
                     cx.listener(|desk, _, window, cx| desk.start_refining(None, window, cx)),
                 ),
             )
+            .child(
+                button(
+                    "swatch-sheet",
+                    IconName::Printer,
+                    self.words.get("swatch-sheet"),
+                    cx,
+                )
+                .on_click(cx.listener(|desk, _, window, cx| desk.open_sheet(window, cx))),
+            )
     }
 
     /// The few paints whose real colour matters most now.
     fn worth_a_swatch(&self) -> Option<Div> {
         const MOST: usize = 6;
-        let names = &self.state.shelf.worth_a_swatch;
+        let worth = self.state.shelf.for_sheet.worth.iter();
+        let names = worth.filter_map(|id| Some(self.state.paint(id)?.name.clone()));
+        let names: Vec<_> = names.collect();
         let mut paints = names[..names.len().min(MOST)].to_vec();
         if names.len() > MOST {
             let more = (names.len() - MOST).into();

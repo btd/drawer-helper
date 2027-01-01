@@ -45,7 +45,10 @@ use paint_core::{
     weathering::{Layer, Paintwork, weathered},
 };
 
-use crate::memory::{MemoryFile, MemoryProblem, Remember};
+use crate::{
+    memory::{MemoryFile, MemoryProblem, Remember},
+    state::{ForSheet, Wish},
+};
 
 mod change;
 mod correct;
@@ -54,6 +57,7 @@ mod highlights;
 mod model;
 mod offers;
 mod replace;
+mod sheet;
 mod sketch;
 
 pub use change::{Change, Changed, ProjectChange, Touched};
@@ -126,6 +130,9 @@ pub enum Ask {
     /// those of one paint.
     RemoveReadings(String, Part),
     Restore(Box<Removed>),
+    /// The number tells answers apart.
+    DrawSheet(u64, Wish),
+    SaveSheet(Wish),
     /// What to buy. Also answers again after every change, until none is asked for.
     Shopping(Option<ListFor>),
     Remember(Remember),
@@ -294,8 +301,11 @@ pub enum Told {
     Drawn(DrawnKey, Result<RgbImage, PictureProblem>),
     /// Every known paint, also those that the user does not have.
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
-    /// Names of the few paints for which a swatch makes the plans better.
-    WorthASwatch(Vec<String>),
+    ForSheet(ForSheet),
+    /// The pages of the sheet that was asked for with this number.
+    SheetDrawn(u64, Outcome<Vec<RgbImage>>),
+    /// Where the sheet is.
+    SheetSaved(Outcome<PathBuf>),
     Added(Outcome<Box<AddOutcome>>),
     Owned(Outcome<Box<Updated>>),
     /// Something that has no other answer was saved on the shelf.
@@ -821,6 +831,8 @@ impl Core {
                 self.wanted = wanted;
                 self.find_recipes();
             }
+            Ask::DrawSheet(number, wish) => self.draw_sheet(number, wish),
+            Ask::SaveSheet(wish) => self.save_sheet(wish),
             Ask::OpenPhoto(file) => {
                 let opened = Box::new(self.open_photo(&file));
                 self.answers.send(Told::PhotoOpened(opened));
@@ -1021,10 +1033,8 @@ impl Core {
     fn read_shelf(&self) {
         let paints = self.shelf.paints().map(Arc::new).map_err(Arc::new);
         if let Ok(paints) = &paints {
-            // Projects that cannot be read are told in their own place.
-            let worth = self.projects.worth_a_swatch(paints).unwrap_or_default();
-            let names = worth.into_iter().map(|w| w.paint.name).collect();
-            self.answers.send(Told::WorthASwatch(names));
+            let can = self.for_sheet(paints);
+            self.answers.send(Told::ForSheet(can));
         }
         self.answers.send(Told::Shelf(paints));
     }

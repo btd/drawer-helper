@@ -40,6 +40,7 @@ mod refine;
 mod replace;
 mod shopping;
 mod step;
+mod swatch_sheet;
 
 pub use colour::*;
 pub use correct::*;
@@ -54,6 +55,7 @@ pub use refine::*;
 pub use replace::*;
 pub use shopping::*;
 pub use step::*;
+pub use swatch_sheet::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Place {
@@ -81,6 +83,8 @@ pub enum Place {
     Colour,
     /// Colours are measured in a photo.
     Refine,
+    /// A sheet for swatches is put together.
+    Sheet,
 }
 
 /// A message that stays until it is closed, or until it no longer applies.
@@ -171,8 +175,7 @@ impl Side {
 #[derive(Debug, Default)]
 pub struct ShelfView {
     pub paints: Option<Outcome<Arc<Vec<ResolvedPaint>>>>,
-    /// Names of the few paints for which a swatch makes the plans better.
-    pub worth_a_swatch: Vec<String>,
+    pub for_sheet: ForSheet,
     pub query: String,
     /// Only paints of the open project.
     pub only_project: bool,
@@ -284,6 +287,7 @@ pub struct State {
     /// Any colour that is mixed without a project. Stays while the app runs.
     pub any: Option<AnyColour>,
     pub refine: Option<Refine>,
+    pub sheet: SheetView,
     pub model: Option<ModelPlace>,
     pub taking: Option<Taking>,
     pub notices: Vec<Notice>,
@@ -528,13 +532,21 @@ impl State {
             self.adds_effect = false;
             self.replacing = None;
             match (place, &mut self.step) {
-                (Place::Mixing | Place::Shelf | Place::Colour | Place::Refine, _) => {}
+                (
+                    Place::Mixing | Place::Shelf | Place::Colour | Place::Refine | Place::Sheet,
+                    _,
+                ) => {}
                 (Place::Step, Some(step)) => step.mixing = None,
                 _ => self.step = None,
             }
             let keeps_list = matches!(
                 place,
-                Place::Shopping | Place::Shelf | Place::Colour | Place::Mixing | Place::Refine
+                Place::Shopping
+                    | Place::Shelf
+                    | Place::Colour
+                    | Place::Mixing
+                    | Place::Refine
+                    | Place::Sheet
             );
             if !keeps_list {
                 self.shopping = None;
@@ -600,7 +612,7 @@ impl State {
         match self.place {
             Place::Projects => None,
             Place::Model => Some(self.model.as_ref().map_or(Place::Projects, |m| m.from)),
-            Place::Refine | Place::Colour => Some(Place::Shelf),
+            Place::Refine | Place::Colour | Place::Sheet => Some(Place::Shelf),
             Place::Mixing if self.is_free_mix() => Some(Place::Colour),
             Place::Settings | Place::Step | Place::Effect => Some(Place::Project),
             Place::Mixing => Some(Place::Step),

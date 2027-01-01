@@ -22,8 +22,9 @@ use paint_desktop::{
     look::{
         colours::{
             Picture, Room, card, colour, colour_button, dot, needs_edge, paint, paint_card,
-            paint_to_buy, paint_to_refine, pair, picture_card, preview, preview_row, project_card,
-            row, thumbnail, tick_card, tile, tones, wide_colour, with_button,
+            paint_tick_card, paint_to_buy, paint_to_refine, pair, picture_card, preview,
+            preview_row, project_card, row, thumbnail, tick_card, tile, tones, wide_colour,
+            with_button,
         },
         elements::*,
         foundation::*,
@@ -743,7 +744,12 @@ impl Sheet {
                 };
                 let label = format!("{}, {DIMMED}", unused.name);
                 paint_card(words, "unused", label, &unused, false, cx).w(CARD)
-            });
+            })
+            .children([false, true].map(|is| {
+                let shown = self.paint("72.021");
+                let id = format!("tick-paint-{is}");
+                paint_tick_card(words, id, shown.name.clone(), shown, is, cx).w(CARD)
+            }));
         let project =
             |id: &'static str, title: &'static str, about: Option<&'static str>, picture| {
                 project_card(id, title, title, about.map(Into::into), picture, cx).w(CARD)

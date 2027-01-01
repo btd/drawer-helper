@@ -8,7 +8,7 @@ What is printed.
 
 | Field | Rule |
 | :---- | :---- |
-| `primer` | An owned paint. Its colour is known, neutral, lightness below 85 and not too dark for a reference |
+| `primer` | An owned paint. Its colour is known, neutral, lightness from 25 to below 85 |
 | `paints` | 1 or more owned paints, without the primer, each once, in the order given. 32 on each page |
 | `note` | The text at the top. The app gives it in its language, the agent in the language of the user |
 

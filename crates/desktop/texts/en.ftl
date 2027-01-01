@@ -595,6 +595,21 @@ discard = Discard
 stay = Keep measuring
 load-saved = Load what is saved now
 
+# Swatch sheet
+swatch-sheet = Swatch sheet
+sheet-worth = Worth a swatch
+sheet-others = Other paints
+sheet-primer = Primer for the light
+sheet-which-primer = Choose the primer for the light.
+sheet-choose = Choose the paints for the sheet.
+save-pdf = Save as PDF
+sheet-saved = Saved as { $file }
+sheet-page = Page { $page } of { $pages }
+sheet-pages = Pages
+sheet-note = Paint each box so that no paper shows through. Let it dry. Take a photo of the whole page in even light.
+sheet-no-primer = You need a grey primer on your shelf. It shows the light in the photo.
+add-a-paint = Add a paint
+
 # Measuring
 spot-invalid = This place is outside the photo.
 spot-small = This place is too small to measure. Use a larger photo.
