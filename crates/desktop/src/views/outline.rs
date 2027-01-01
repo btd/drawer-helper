@@ -1,6 +1,6 @@
 //! An area is outlined in a picture, and gets its name and colour.
 
-use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
+use gpui_kit::{AnyElement, Context, Div, SharedString, Window, div, prelude::*};
 use paint_core::{
     advice::Wanted,
     colour::{Lab, delta_e},
@@ -19,7 +19,7 @@ use crate::{
     },
     icons::IconName,
     look::{
-        colours::{self, Picture, colour, colour_button, tick_card, with_button},
+        colours::{self, Picture, Room, colour, colour_button, tick_card, with_button},
         elements::{
             bar, button, card_button, choice, choices, field, heading, main_button, named_choices,
             normal, note, panel_heading, picture_panel, quiet_button, scrolled_panel,
@@ -338,9 +338,17 @@ impl Desk {
                 .child(note(words.get("highlight-help")))
                 .children(guessed)
         });
-        let cards = shown.iter().map(|step| {
+        let texts = shown.iter().map(|step| {
             let is_on = chosen.contains(step);
-            self.highlight_card(own, *step, is_on, suggestion, cx)
+            self.highlight_told(own, *step, is_on, suggestion)
+        });
+        let room = Room {
+            texts: texts.collect(),
+            has_button: shown.iter().any(|step| step.is_highlight()),
+        };
+        let cards = shown.iter().zip(&room.texts).map(|(step, told)| {
+            let is_on = chosen.contains(step);
+            self.highlight_card(*step, is_on, told.clone(), &room, cx)
         });
         let cards: Vec<_> = cards.collect();
         let how = self.brushed_highlight(own);
@@ -354,20 +362,20 @@ impl Desk {
             .children(help)
     }
 
-    fn highlight_card(
+    /// Its name, and what is to be known about it.
+    fn highlight_told(
         &self,
         own: &Outlining,
         step: Step,
         is_on: bool,
         suggestion: &Suggestion,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> (SharedString, Option<SharedString>) {
         let words = &self.words;
-        let (key, title, places) = match step {
-            Step::Shadow => ("shadow", "step-shadow", "shadow-places"),
-            Step::DryBrush => ("dry-brush", "dry-brush", "dry-brush-places"),
-            Step::Edges => ("edges", "edges", "edges-places"),
-            _ => ("layers", "layers", "layers-places"),
+        let title = match step {
+            Step::Shadow => "step-shadow",
+            Step::DryBrush => "dry-brush",
+            Step::Edges => "edges",
+            _ => "layers",
         };
         let about = match self.spread_of(own, step) {
             Spread::InPlaces if is_on => Some("highlight-in-places"),
@@ -378,10 +386,28 @@ impl Desk {
                 is_suggested.then_some("highlight-suggested")
             }
         };
+        let about = about.map(|key| words.get(key).into());
+        (words.get(title).into(), about)
+    }
+
+    fn highlight_card(
+        &self,
+        step: Step,
+        is_on: bool,
+        (title, about): (SharedString, Option<SharedString>),
+        room: &Room,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let words = &self.words;
+        let (key, places) = match step {
+            Step::Shadow => ("shadow", "shadow-places"),
+            Step::DryBrush => ("dry-brush", "dry-brush-places"),
+            Step::Edges => ("edges", "edges-places"),
+            _ => ("layers", "layers-places"),
+        };
         let mut pictures = Step::CHOICES.iter().zip(&self.highlights.pictures);
         let picture = pictures.find(|(own, _)| **own == step);
         let picture = picture.map_or(Picture::Waiting, |(_, p)| Picture::Shown(p.clone()));
-        let about = about.map(|key| words.get(key).into());
         let brush = (is_on && step.is_highlight()).then(|| {
             card_button(places, IconName::Brush, words.get("only-in-places"), cx).on_click(
                 cx.listener(move |desk, _, window, cx| {
@@ -389,8 +415,7 @@ impl Desk {
                 }),
             )
         });
-        let title = words.get(title);
-        let card = tick_card(key, title, about, picture, is_on, brush.is_some(), cx)
+        let card = tick_card(key, title, about, picture, is_on, room, cx)
             .on_click(cx.listener(move |desk, _, _, cx| desk.switch_step(step, cx)));
         with_button(card, brush)
     }

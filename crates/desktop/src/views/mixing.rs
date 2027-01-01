@@ -7,7 +7,7 @@ use paint_core::{
     solver::{MAX_DROPS, MAX_PAINTS},
 };
 
-use super::{buttons, column, group, page, row, warning};
+use super::{buttons, cards, column, group, page, row, warning};
 use crate::{
     Desk,
     choosing::{ADD_TO_MIX, plus_id},
@@ -208,8 +208,7 @@ impl Desk {
         let more: Vec<_> = more.collect();
         let more = (!more.is_empty()).then(|| {
             let title = normal(words.get("one-more"));
-            let more = div().flex().flex_wrap().gap(AROUND).children(more);
-            group().child(title).child(more)
+            group().child(title).child(cards(more))
         });
         page.child(row().child(add)).children(more)
     }
@@ -264,7 +263,7 @@ impl Desk {
     }
 
     /// The colour with one more drop. Pressing it adds the drop.
-    fn one_more(&self, more: &OneMore, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn one_more(&self, more: &OneMore, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
         let id = PaintId::of(&more.paint);
         let label = words.with("more-of", [("paint", more.paint.label().into())]);
@@ -277,8 +276,9 @@ impl Desk {
             .gap(INSIDE)
             .child(colour(words, shown, COLOUR_MEDIUM, Surface::Control))
             .child(about);
-        card(key, label, false, content, cx)
-            .max_w_full()
-            .on_click(cx.listener(move |desk, _, window, cx| desk.more_of(&id, window, cx)))
+        let card = card(key, label, false, content, cx)
+            .flex_1()
+            .on_click(cx.listener(move |desk, _, window, cx| desk.more_of(&id, window, cx)));
+        div().flex().child(card)
     }
 }

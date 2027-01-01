@@ -18,7 +18,7 @@ use crate::{
     drawing::Tools,
     icons::IconName,
     look::{
-        colours::{self, Picture, card, colour, colour_button, picture_card},
+        colours::{self, Picture, Room, card, colour, colour_button, picture_card},
         elements::{
             Pressable, bare_button, button, choice, choices, heading, large, line, main_button,
             normal, note, panel_heading, quiet_button, scrolled_panel,
@@ -137,15 +137,21 @@ impl Desk {
 
     fn amounts(&self, own: &Brushing, cx: &mut Context<Self>) -> Div {
         let words = &self.words;
+        let key = |how_much| match how_much {
+            HowMuch::Little => "a-little",
+            HowMuch::Some => "some",
+            HowMuch::Lot => "a-lot",
+        };
+        let texts = HowMuch::ALL.map(|own| (words.get(key(own)).into(), None));
+        let room = Room {
+            texts: texts.into(),
+            has_button: false,
+        };
         let cards = HowMuch::ALL.map(|how_much| {
-            let key = match how_much {
-                HowMuch::Little => "a-little",
-                HowMuch::Some => "some",
-                HowMuch::Lot => "a-lot",
-            };
+            let key = key(how_much);
             let picture = self.effect_picture(own.effect, Some(how_much));
             let is_chosen = own.how_much == how_much;
-            picture_card(key, words.get(key), None, picture, is_chosen, cx)
+            picture_card(key, words.get(key), None, picture, is_chosen, &room, cx)
                 .role(Role::RadioButton)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.choose_amount(how_much, cx)))
         });
@@ -349,7 +355,8 @@ impl Desk {
             return None;
         }
         let words = &self.words;
-        let cards = self.effects_to_add().into_iter().map(|effect| {
+        let all = self.effects_to_add();
+        let told = |effect| {
             let about = if self.effects.suits(effect) == Some(false) {
                 "nothing-suits"
             } else {
@@ -361,10 +368,17 @@ impl Desk {
                     Effect::Blood => "suits-blood",
                 }
             };
-            let about = Some(words.get(about).into());
+            (words.effect(effect).into(), Some(words.get(about).into()))
+        };
+        let room = Room {
+            texts: all.iter().map(|effect| told(*effect)).collect(),
+            has_button: false,
+        };
+        let cards = all.into_iter().map(|effect| {
+            let (name, about) = told(effect);
             let picture = self.effect_picture(effect, None);
             let id = format!("add-{}", effect.name());
-            picture_card(id, words.effect(effect), about, picture, false, cx).on_click(
+            picture_card(id, name, about, picture, false, &room, cx).on_click(
                 cx.listener(move |desk, _, window, cx| desk.open_effect(effect, window, cx)),
             )
         });

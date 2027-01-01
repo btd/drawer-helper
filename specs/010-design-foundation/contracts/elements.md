@@ -20,6 +20,10 @@ A mark such as "Not owned" is `SELECTED`, so it can be seen on panels and on car
 
 Focus: accent ring of 3 points outside, for all. Screen readers hear name, role and selected, as now.
 
+## Tiles
+
+Tiles with a picture or a colour that stand together in a row or grid have one width and one height, that of the largest. What belongs to a tile, such as its button, lies inside it. Choices with text only are as wide as their words and wrap like text.
+
 ## Bar on the picture
 
 | Screen | Choices | Buttons beside them |

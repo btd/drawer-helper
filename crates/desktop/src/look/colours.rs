@@ -8,6 +8,7 @@ use gpui_kit::{
     component::scroll::{Scrollbar, ScrollbarMode},
     div, img, point,
     prelude::*,
+    px,
 };
 use paint_core::{
     catalogue::ResolvedPaint,
@@ -290,24 +291,22 @@ pub fn paint_to_buy(words: &Words, paint: &ResolvedPaint) -> Div {
 fn about(words: &Words, paint: &ResolvedPaint, title: AnyElement, is_missing: bool) -> Div {
     let marks = [(is_missing, "not-owned"), (paint.rough, "rough")];
     let marks = marks.into_iter().filter(|(applies, _)| *applies);
-    let marks: Vec<_> = marks.map(|(_, key)| mark(words.get(key))).collect();
+    // Beside the code, so that a card with a mark is not higher than the others.
+    let code = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(GROUP)
+        .child(normal(paint.code.clone()))
+        .children(marks.map(|(_, key)| mark(words.get(key))));
     div()
         .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .child(title)
-        .child(normal(paint.code.clone()))
+        .child(code)
         .child(small(words.origin(paint)))
-        .when(!marks.is_empty(), |d| {
-            let marks = div()
-                .flex()
-                .flex_wrap()
-                .gap(TIGHT)
-                .pt(TIGHT)
-                .children(marks);
-            d.child(marks)
-        })
 }
 
 /// What a preview or a card shows of a picture.
@@ -462,26 +461,34 @@ pub fn card(
     ringed(id.into(), label.into(), is_selected, content, CORNER, cx)
 }
 
-/// A small picture to switch on or off, with its name and what is to be known about it. It can have
-/// room at the bottom for `with_button`.
+/// What small cards that stand together say. Each of them has room for the longest, so that all are
+/// of one size.
+#[derive(Clone, Debug, Default)]
+pub struct Room {
+    /// Name of each card, and what is to be known about it.
+    pub texts: Vec<(SharedString, Option<SharedString>)>,
+    /// Some of them can have a `card_button`.
+    pub has_button: bool,
+}
+
+/// A small picture to switch on or off, with its name and what is to be known about it.
 pub fn tick_card(
     id: impl Into<SharedString>,
     title: impl Into<SharedString>,
     about: Option<SharedString>,
     picture: Picture,
     is_on: bool,
-    has_button: bool,
+    room: &Room,
     cx: &App,
 ) -> Pressable {
-    let (label, content) = titled(title.into(), about, picture, Some(is_on));
-    let content = content.when(has_button, |d| d.pb(FACE));
+    let (label, content) = titled(title.into(), about, picture, Some(is_on), room);
     ringed(id.into(), label, is_on, content, CORNER, cx)
         .flex_none()
         .role(Role::CheckBox)
         .aria_toggled(is_on.into())
 }
 
-/// A `card_button` inside a card that has room for it. Each is pressed on its own.
+/// A `card_button` inside a card whose `Room` has one. Each is pressed on its own.
 pub fn with_button(card: Pressable, button: Option<Pressable>) -> Div {
     div()
         .relative()
@@ -499,9 +506,10 @@ pub fn picture_card(
     about: Option<SharedString>,
     picture: Picture,
     is_selected: bool,
+    room: &Room,
     cx: &App,
 ) -> Pressable {
-    let (label, content) = titled(title.into(), about, picture, None);
+    let (label, content) = titled(title.into(), about, picture, None, room);
     ringed(id.into(), label, is_selected, content, CORNER, cx).flex_none()
 }
 
@@ -511,6 +519,7 @@ fn titled(
     about: Option<SharedString>,
     picture: Picture,
     tick: Option<bool>,
+    room: &Room,
 ) -> (SharedString, Div) {
     let label = match &about {
         Some(about) => format!("{title}. {about}").into(),
@@ -536,16 +545,27 @@ fn titled(
         .size(TICK_CARD)
         .child(filling(picture, CORNER))
         .children(tick);
+    let others = room.texts.iter().map(|(title, about)| {
+        let about = about.clone();
+        let about = about.map(|about| Style::Small.on(div()).child(about));
+        let title = Style::Normal.on(div()).child(title.clone());
+        div().invisible().child(title).children(about)
+    });
+    let own = div().child(normal(title)).children(about.map(small));
+    let in_one_place = |d: Div| d.col_start(1).row_start(1);
     let below = div()
+        .grid()
+        .grid_cols(1)
         .p(TIGHT)
-        .child(normal(title))
-        .children(about.map(small));
+        .children(others.map(in_one_place))
+        .child(in_one_place(own));
     let content = div()
         .flex()
         .flex_col()
         .w(TICK_CARD)
         .child(picture)
-        .child(below);
+        .child(below)
+        .when(room.has_button, |d| d.pb(FACE));
     (label, content)
 }
 
@@ -594,7 +614,12 @@ pub fn project_card(
         .flex_col()
         .min_w_0()
         .child(heading(title))
-        .children(about.map(small));
+        // A card without it is as high as the others.
+        .child(
+            div()
+                .min_h(px(Style::Small.size()[1]))
+                .children(about.map(small)),
+        );
     let content = framed(top, below);
     ringed(id.into(), label.into(), false, content, CORNER_LARGE, cx)
 }

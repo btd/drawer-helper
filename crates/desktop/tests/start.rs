@@ -102,7 +102,7 @@ fn from_a_picture_to_recipes_with_the_brush(cx: &mut TestAppContext) {
     screen.brush(cx, [0.1, 0.2], [0.4, 0.8]);
     assert_eq!(outlines(&screen, cx), 1);
     name_area(cx, &screen, "cloak");
-    screen.click(cx, "save-area");
+    screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "cloak");
     screen.sees(cx, &["cloak", "Shadow", "Base", "Highlight · layers"]);
     let labels = screen.labels(cx);

@@ -290,3 +290,64 @@ fn the_picture_is_shown_with_effects_or_clean(cx: &mut TestAppContext) {
     screen.settle(cx);
     screen.sees(cx, &["With effects", "Clean"]);
 }
+
+/// Width and height of these tiles, which have to be the same.
+#[track_caller]
+fn are_even(cx: &mut TestAppContext, screen: &Screen, tiles: &[&str]) {
+    let sizes = tiles
+        .iter()
+        .map(|id| screen.find(cx, id).bounds().size)
+        .collect::<Vec<_>>();
+    let first = sizes[0];
+    for (id, size) in tiles.iter().zip(&sizes) {
+        let differs =
+            |a: gpui_kit::Pixels, b: gpui_kit::Pixels| (f32::from(a) - f32::from(b)).abs() > 0.5;
+        let is_even = !differs(size.width, first.width) && !differs(size.height, first.height);
+        assert!(is_even, "{id} is {size:?}, {} is {first:?}", tiles[0]);
+    }
+}
+
+/// Also with texts of different lengths, in several lines, and in the long words of another language.
+#[gpui_kit::test]
+fn tiles_that_stand_together_have_one_size(cx: &mut TestAppContext) {
+    for language in ["en", "ru"] {
+        let knight = knight();
+        let dragon = save_areas(&knight, "Dragon", made_of("cloth", "metal"));
+        change(&knight, &dragon, |p| p.finished = true);
+        let stored = save_areas(&knight, "Knight", made_of("cloth", "metal"));
+        let screen = start_in(cx, &data(&knight), language, (1100.0, 900.0));
+        screen.settle(cx);
+        let projects: Vec<_> = knight.store.list().unwrap().projects;
+        let projects = projects.iter().map(|p| format!("project-{}", p.folder()));
+        let projects: Vec<_> = projects.collect();
+        let projects: Vec<_> = projects.iter().map(String::as_str).collect();
+        are_even(cx, &screen, &projects);
+
+        screen.click(cx, &format!("project-{}", stored.folder()));
+        screen.settle(cx);
+        screen.reach_and_press(cx, "add-effect");
+        screen.settle(cx);
+        let effects = Effect::ALL.map(|e| format!("add-{}", e.name()));
+        are_even(cx, &screen, &effects.each_ref().map(String::as_str));
+        screen.reach_and_press(cx, "add-mud");
+        screen.settle(cx);
+        are_even(cx, &screen, &["a-little", "some", "a-lot"]);
+        screen.press(cx, "escape");
+        screen.settle(cx);
+        screen.press(cx, "escape");
+        screen.settle(cx);
+        screen.reach_and_press(cx, "edit-area");
+        screen.settle(cx);
+        let highlights = ["shadow", "layers", "dry-brush", "edges"];
+        if screen.shows(cx, "Show the others") || screen.shows(cx, "Показать остальные")
+        {
+            screen.reach_and_press(cx, "show-highlights");
+        }
+        are_even(cx, &screen, &highlights);
+        for id in ["layers", "edges"] {
+            screen.reach_and_press(cx, id);
+            screen.settle(cx);
+            are_even(cx, &screen, &highlights);
+        }
+    }
+}

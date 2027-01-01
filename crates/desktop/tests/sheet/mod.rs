@@ -21,9 +21,9 @@ use paint_desktop::{
     icons::IconName,
     look::{
         colours::{
-            Picture, card, colour, colour_button, dot, needs_edge, paint, paint_card, paint_to_buy,
-            pair, picture_card, preview, preview_row, project_card, row, thumbnail, tick_card,
-            tones, wide_colour, with_button,
+            Picture, Room, card, colour, colour_button, dot, needs_edge, paint, paint_card,
+            paint_to_buy, pair, picture_card, preview, preview_row, project_card, row, thumbnail,
+            tick_card, tones, wide_colour, with_button,
         },
         elements::*,
         foundation::*,
@@ -772,14 +772,22 @@ impl Sheet {
             let id = format!("recipe-{is_used}");
             card(id, "Recipe", is_used, content, cx).w(SIDE_WIDE)
         }));
+        let hidden = "Will not show on this colour";
+        let tick_room = Room {
+            texts: vec![("Edges".into(), Some(hidden.into()))],
+            has_button: false,
+        };
+        let button_room = Room {
+            texts: vec![("Edges".into(), Some("In places".into()))],
+            has_button: true,
+        };
         let tick = |state: State, title: &'static str, about: Option<&'static str>, picture, is| {
             let id = format!("tick-{title}-{state:?}-{is}");
             posed(state, || {
                 let about = about.map(Into::into);
-                tick_card(id, title, about, picture, is, false, cx)
+                tick_card(id, title, about, picture, is, &tick_room, cx)
             })
         };
-        let hidden = "Will not show on this colour";
         let below = [State::Rest, State::Hovered, State::Pressed, State::Focused].map(|state| {
             posed(state, || {
                 let id = format!("places-{state:?}");
@@ -789,7 +797,7 @@ impl Sheet {
         let below = below.into_iter().enumerate().map(|(number, button)| {
             let about = (number % 2 == 0).then(|| "In places".into());
             let id = format!("with-button-{number}");
-            let card = tick_card(id, "Edges", about, self.picture(0), true, true, cx);
+            let card = tick_card(id, "Edges", about, self.picture(0), true, &button_room, cx);
             with_button(card, Some(button))
         });
         let ticks = across()
@@ -824,7 +832,15 @@ impl Sheet {
         let amount = |state: State, title: &'static str, number, is| {
             let id = format!("amount-{title}-{state:?}-{is}");
             posed(state, || {
-                picture_card(id, title, None, self.picture(number), is, cx)
+                picture_card(
+                    id,
+                    title,
+                    None,
+                    self.picture(number),
+                    is,
+                    &Room::default(),
+                    cx,
+                )
             })
         };
         let amounts = across()
