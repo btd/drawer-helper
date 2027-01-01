@@ -83,6 +83,14 @@ The other series for "pure" is Warpaints Fanatic, or Game Color if the paint is 
 
 8 of them have no colour. That is allowed today.
 
+The 54 in the order of the printed overview, which gives the codes:
+
+| Codes | Names |
+| :---- | :---- |
+| WP3163 to WP3180, effects | Disgusting Slime, Dry Blood, True Blood, Dark Rust, Fresh Rust, Verdigris, Oil Stains, Oozing Vomit, Warpaints Stabilizer, Warpaints Retarder, Gloss Varnish, Matt Varnish, Brush-On Primer, Plasma Coil Glow, Data System Glow, Lens Flare Glow, Radiation Glow, Power Node Glow |
+| WP3181 to WP3198, metallics | Rough Iron, Red Copper, Weapon Bronze, True Copper, Evil Chrome, True Brass, Tainted Gold, Greedy Gold, Bright Gold, Mithril, Shining Silver, Plate Mail Metal, Gun Metal, Cobalt Metal, Death Metal, Dark Emerald, Glittering Green, Gemstone Red |
+| WP3199 to WP3216, washes | Dark Tone, Strong Tone, Soft Tone, Light Tone, Sepia Tone, Rust Tone, Dark Red Tone, Red Tone, Orange Tone, Green Tone, Military Shade, Blue Tone, Dark Blue Tone, Purple Tone, Magenta Tone, Strong Skin Shade, Dark Skin Shade, Wash Medium |
+
 ## 9. New tools
 
 **Decision**: two new tools, 24 in all: `paint_replacements` (only reads) and `shelf_kinds`. Marking goes into `shelf_update`, taking into `project_update`.

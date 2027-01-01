@@ -35,6 +35,7 @@ Mixing past the point where a new pot is the better answer wastes paint and time
 
 - Proportions MUST be whole drops, with at most 6 drops and at most 3 paints in total.
 - Ratios MUST be reduced to lowest terms (1:1, not 2:2).
+- All paints of a recipe MUST be of one series, which is a maker and its range.
 - A 3-paint recipe MUST be offered only when it beats the best option using fewer paints by a
   clearly visible delta E00 margin. That margin MUST be one named value, set from tests with real
   paint and recorded in the feature plan.
@@ -162,4 +163,4 @@ versions, belong in feature plans, not in this document.
   again before implementation. Any exception MUST be recorded in the plan with its reason and the
   simpler alternative that was rejected.
 
-**Version**: 1.6.2 | **Ratified**: 2026-12-29 | **Last Amended**: 2027-01-01
+**Version**: 1.7.0 | **Ratified**: 2026-12-29 | **Last Amended**: 2027-01-01

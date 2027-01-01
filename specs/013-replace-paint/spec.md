@@ -214,7 +214,7 @@ Nothing is missing on either side.
 |---|---|---|
 | 001, recipes | Any owned matte or satin paints | Those of one series |
 | 001, purchase | Any paint of the catalogue | The series the user paints with |
-| Constitution III | Nothing on series | One sentence: a recipe has paints of one series. To be confirmed with the plan |
+| Constitution III | Nothing on series | One sentence: a recipe has paints of one series. Confirmed with the plan |
 
 ### Key Entities
 

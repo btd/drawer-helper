@@ -43,7 +43,7 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | VII. The App and the Agent Can Do the Same | ✅ | ✅ | [Parity](./contracts/mcp-tools.md#parity), MCP first |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | Spec and [contract](./contracts/desktop.md) |
 
-### Proposed amendment 1.7.0, to be confirmed by the owner
+### Amendment 1.7.0, confirmed by the owner on 2027-01-01
 
 New sentence in principle III: "**All paints of a recipe MUST be of one series, which is a maker and its range.**" Effect: recipes of saved projects stay. All of the owner's matte paints are Game Color, so none of their recipes changes.
 
