@@ -23,7 +23,11 @@ that does not suit. Seen from above the length gets shorter by the angle of the 
 | :---- | :---- |
 | 3D model, zoom 1.5 and 3 | All five look right. Chips sit on edges, rust starts in hollows |
 | Light grey render | Usable. Fewer chips. Rust ran across borders of parts, because the trial had one area for everything; hence the stop at borders |
-| Dark render | Chips and rust weak. The trial's area was cut out badly, so this is not a measurement of real areas |
+| Light render, outlined helmet and pod | All five as intended. Rust skips the plastic pod |
+| Dark painted render, outlined helmet and pod | All five as intended, chips and rust included. A first trial showed them weak only because its area was cut out badly |
+| A picture without shape (flat noise) | Rust and chips show nothing, because there is no hollow and no edge |
+
+No value had to be changed for these pictures. In an optimised build with the owner's shelf and ten pictures, the small pictures and the recipe are there 300 ms after the press. A debug build needs several seconds.
 
 **Alternatives**: finished textures laid over the picture: they do not follow the shape. A generated image: needs a model or a network, and looks different every time (FR-006).
 
