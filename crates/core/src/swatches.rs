@@ -792,9 +792,12 @@ impl ShelfStore {
                 }
             }
             if readings.is_empty() {
-                return Err(ShelfError::Request(Problem::NothingToSave(reasons(
-                    &not_saved,
-                ))));
+                let why = if not_saved.is_empty() {
+                    "No box of the sheet is painted".into()
+                } else {
+                    reasons(&not_saved)
+                };
+                return Err(ShelfError::Request(Problem::NothingToSave(why)));
             }
             let id = measurement.picture.id.clone();
             let index = swatches.photos.iter().position(|p| p.id == id);

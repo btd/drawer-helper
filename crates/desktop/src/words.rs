@@ -11,7 +11,7 @@ use paint_core::{
     measure::TileWarning,
     message::{
         AreaProblem, MeasureWarning, Missing, ModelProblem, NoMatch, PictureProblem, Problem,
-        ReadingProblem, ReferenceProblem, StlProblem, TileProblem,
+        ReadingProblem, ReferenceProblem, SheetProblem, StlProblem, TileProblem,
     },
     model::Side,
     plan::Step,
@@ -576,6 +576,7 @@ impl Words {
                 .reference_problem(name.as_deref().unwrap_or("?"), problem)
                 .into(),
             Problem::NoMatch(problem) => self.no_match(problem).into(),
+            Problem::Sheet(problem) => self.sheet_problem(*problem).into(),
             Problem::NoTileMeasured(_) => self.get("no-tile-measured").into(),
             Problem::NothingToSave(_) => self.get("nothing-to-save").into(),
             Problem::ProjectChanged(name) => self
@@ -593,6 +594,17 @@ impl Words {
                 detail: Some(text.clone()),
             },
         }
+    }
+
+    pub fn sheet_problem(&self, problem: SheetProblem) -> String {
+        self.get(match problem {
+            SheetProblem::NoSheet => "no-sheet",
+            SheetProblem::CornerMissing => "sheet-corner-missing",
+            SheetProblem::SeveralSheets => "several-sheets",
+            SheetProblem::NewerSheet => "sheet-is-newer",
+            SheetProblem::Unreadable => "sheet-unreadable",
+            SheetProblem::NoPrimer => "sheet-without-primer",
+        })
     }
 
     pub fn no_match(&self, problem: &NoMatch) -> String {

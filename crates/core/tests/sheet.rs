@@ -2,15 +2,26 @@
 
 mod common;
 
-use common::*;
+use common::{
+    photo_of::{self, GREY_PRIMER, PRIMED, Painted, Shot, cell_of, take},
+    *,
+};
+use std::sync::Arc;
+
 use paint_core::{
     catalogue::{PaintRef, ResolvedPaint, built_in},
+    colour::{Colour, delta_e},
+    measure::{MeasureRequest, Measurement, Outcome, Tile},
+    message::{MeasureWarning, SheetProblem, TileProblem},
+    photo::Picture,
     projects::ProjectStore,
     sheet::{
         MOST, SheetRequest, SwatchSheet,
         code::{self, CodeProblem},
+        find,
+        found::{BoxState, FoundBox, FoundSheet},
     },
-    shelf::{NewPaint, ShelfStore},
+    shelf::{NewPaint, PaintChange, ShelfStore},
     swatches::PaintId,
 };
 
@@ -307,4 +318,474 @@ fn the_file_holds_the_pages() {
     let second = own.store.save_sheet(&sheet).unwrap();
     assert_ne!(file, second);
     assert_eq!(file.parent(), second.parent());
+}
+
+// A photo of a page
+
+/// A sheet with this many paints, painted in colours that are not those of the catalogue.
+struct Scene {
+    sheet: SwatchSheet,
+    page: image::GrayImage,
+    colours: [Option<[u8; 3]>; 36],
+}
+
+impl Scene {
+    fn new(seed: u64, paints: usize) -> Self {
+        let sheet = sheet_of(paints);
+        let page = sheet.page(0).unwrap();
+        let mut random = Random::new(seed + 77);
+        let mut colours = [None; 36];
+        for cell in PRIMED {
+            colours[cell] = Some(GREY_PRIMER);
+        }
+        for paint in 0..paints {
+            // Every fifth box is not painted.
+            let colour = [0; 3].map(|_: i32| (25.0 + 200.0 * random.unit()) as u8);
+            colours[cell_of(paint)] = (paint % 5 != 4).then_some(colour);
+        }
+        Self {
+            sheet,
+            page,
+            colours,
+        }
+    }
+
+    fn painted(&self) -> Painted<'_> {
+        Painted {
+            page: &self.page,
+            colours: self.colours,
+        }
+    }
+
+    fn photo(&self, shot: &Shot) -> image::RgbImage {
+        through_jpeg(&take(&[(shot, &self.painted())]))
+    }
+}
+
+fn through_jpeg(photo: &image::RgbImage) -> image::RgbImage {
+    let dir = tempfile::tempdir().unwrap();
+    let file = photo_of::save(photo, dir.path(), "photo.jpg");
+    image::open(file).unwrap().into_rgb8()
+}
+
+fn middle_of(area: &paint_core::photo::Area) -> [f64; 2] {
+    let [left, top, right, bottom] = area.0;
+    [(left + right) / 2.0, (top + bottom) / 2.0]
+}
+
+/// The corners of what is measured have to be on the box.
+fn is_on(shot: &Shot, cell: usize, area: &paint_core::photo::Area) -> bool {
+    let [x, y] = middle_of(area);
+    let [left, top, ..] = area.0;
+    let (wide, high) = ((x - left) * 0.6, (y - top) * 0.6);
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let mut corners = corners.iter().map(|(h, v)| [x + h * wide, y + v * high]);
+    corners.all(|at| shot.is_on_cell(cell, at))
+}
+
+/// Whether the sheet was found. Never a wrong paint or place.
+fn recognised(seed: u64) -> Result<(), String> {
+    let paints = [32, 20, 10, 3][seed as usize % 4];
+    let scene = Scene::new(seed, paints);
+    let shot = Shot::new(seed);
+    let found = find::find(&scene.photo(&shot)).map_err(|e| format!("{seed}: {e:?} {shot:?}"))?;
+    let read: Vec<_> = found.boxes.iter().map(|(paint, _)| paint.clone()).collect();
+    let printed: Vec<_> = scene.sheet.paints.iter().map(PaintId::of).collect();
+    is_same(&read, &printed);
+    assert_eq!(found.primer.code, GREY);
+    for (place, cell) in found.primer_places.iter().zip(PRIMED) {
+        assert!(is_on(&shot, cell, &place.area), "{seed} {cell} {shot:?}");
+    }
+    for (number, (_, place)) in found.boxes.iter().enumerate() {
+        let cell = cell_of(number);
+        assert!(is_on(&shot, cell, &place.area), "{seed} {cell} {shot:?}");
+    }
+    Ok(())
+}
+
+/// Runs each number on one of several threads.
+fn side_by_side<T: Send>(numbers: std::ops::Range<u64>, run: impl Fn(u64) -> T + Sync) -> Vec<T> {
+    let next = std::sync::atomic::AtomicU64::new(numbers.start);
+    let run = &run;
+    let mut all: Vec<(u64, T)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                let (next, end) = (&next, numbers.end);
+                scope.spawn(move || {
+                    let take = || next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let numbers = std::iter::repeat_with(take).take_while(|n| *n < end);
+                    numbers.map(|n| (n, run(n))).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect()
+    });
+    all.sort_by_key(|(number, _)| *number);
+    all.into_iter().map(|(_, result)| result).collect()
+}
+
+#[test]
+fn a_sheet_is_found_in_a_photo() {
+    let missed: Vec<_> = side_by_side(0..12, recognised);
+    let missed: Vec<_> = missed.into_iter().filter_map(Result::err).collect();
+    assert!(missed.len() <= 1, "{missed:#?}");
+}
+
+#[test]
+#[ignore = "takes long"]
+fn nearly_all_sheets_are_found() {
+    let missed: Vec<_> = side_by_side(0..50, recognised);
+    let missed: Vec<_> = missed.into_iter().filter_map(Result::err).collect();
+    println!("{missed:#?}");
+    assert!(missed.len() <= 2, "{missed:#?}");
+}
+
+// Problems
+
+fn problem_of(photo: &image::RgbImage) -> SheetProblem {
+    find::find(&through_jpeg(photo)).unwrap_err()
+}
+
+#[test]
+fn a_sheet_that_cannot_be_read_is_still_recognised() {
+    let problems = side_by_side(0..8, |seed| {
+        let scene = Scene::new(seed, 32);
+        let shot = Shot {
+            blurred: 3.5,
+            ..Shot::new(seed + 1)
+        };
+        find::find(&scene.photo(&shot)).err()
+    });
+    let problems: Vec<_> = problems.into_iter().flatten().collect();
+    assert!(problems.len() >= 2, "{problems:?}");
+    let mut all = problems.iter();
+    assert!(all.all(|p| *p == SheetProblem::Unreadable), "{problems:?}");
+}
+
+#[test]
+fn a_photo_without_a_sheet_is_none() {
+    let empty = sheet_of(1).page(0).unwrap();
+    let white = image::GrayImage::from_pixel(empty.width(), empty.height(), image::Luma([255]));
+    // Dots as on dice, and a page with the discs but nothing else.
+    let mut dots = white.clone();
+    let mut discs = white.clone();
+    for (x, y, pixel) in dots.enumerate_pixels_mut() {
+        if (x % 200).abs_diff(100).pow(2) + (y % 200).abs_diff(100).pow(2) < 35 * 35 {
+            pixel.0[0] = 0;
+        }
+    }
+    for (x, y, pixel) in discs.enumerate_pixels_mut() {
+        let is_edge = !(300..2180).contains(&x) && !(300..3208).contains(&y);
+        pixel.0[0] = if is_edge {
+            empty.get_pixel(x, y).0[0]
+        } else {
+            255
+        };
+    }
+    let problems = side_by_side(0..9, |number| {
+        let page = [&white, &dots, &discs][number as usize % 3];
+        let mut random = Random::new(number);
+        let colours = [(); 36].map(|()| {
+            let colour = [0; 3].map(|_: i32| (250.0 * random.unit()) as u8);
+            (random.unit() < 0.5).then_some(colour)
+        });
+        problem_of(&take(&[(&Shot::new(number), &Painted { page, colours })]))
+    });
+    assert_eq!(problems, [SheetProblem::NoSheet; 9]);
+}
+
+#[test]
+fn a_missing_corner_is_named() {
+    let scene = Scene::new(1, 20);
+    let corners = [[8.0, 8.0], [202.0, 8.0], [202.0, 289.0], [8.0, 289.0]];
+    let problems = side_by_side(0..4, |number| {
+        let shot = Shot {
+            covered: Some((corners[number as usize], 9.0)),
+            tilted: 10.0,
+            ..Shot::new(number)
+        };
+        problem_of(&take(&[(&shot, &scene.painted())]))
+    });
+    assert_eq!(problems, [SheetProblem::CornerMissing; 4]);
+}
+
+#[test]
+fn two_sheets_are_too_many() {
+    let (one, other) = (Scene::new(1, 10), Scene::new(2, 20));
+    let shot = |at: f64| Shot {
+        filled: 0.95,
+        at: [at, 0.0],
+        ..Shot::plain(1)
+    };
+    let (left, right) = (shot(-0.5), shot(0.5));
+    let both = [(&left, &one.painted()), (&right, &other.painted())];
+    assert_eq!(problem_of(&take(&both)), SheetProblem::SeveralSheets);
+}
+
+// Colours
+
+struct Opened {
+    dir: tempfile::TempDir,
+    store: ShelfStore,
+    request: MeasureRequest,
+}
+
+/// The photo in a folder with an empty shelf.
+fn opened(photo: &image::RgbImage) -> Opened {
+    let dir = tempfile::tempdir().unwrap();
+    Opened {
+        store: store_in(dir.path()),
+        request: request(&photo_of::save(photo, dir.path(), "1.jpg"), vec![], vec![]),
+        dir,
+    }
+}
+
+impl Opened {
+    fn sheet(&self) -> FoundSheet {
+        let picture = Picture::open(&self.request.photo).unwrap();
+        self.store.find_sheet(&Arc::new(picture)).unwrap()
+    }
+
+    fn measure(&self) -> Result<Measurement, String> {
+        self.store.measure(&self.request).map_err(|e| e.to_string())
+    }
+}
+
+/// How far the measured colours are from the true ones. Every box without paint was recognised.
+fn colours_are_off(seed: u64) -> Vec<f64> {
+    let scene = Scene::new(seed, [32, 20, 10, 6][seed as usize % 4]);
+    let shot = Shot::new(seed);
+    let photo = scene.photo(&shot);
+    if find::find(&photo).is_err() {
+        return Vec::new();
+    }
+    let measurement = opened(&photo).measure().unwrap();
+    let sheet = measurement.sheet.as_ref().unwrap();
+    for (number, own) in sheet.boxes.iter().enumerate() {
+        let is_painted = scene.colours[cell_of(number)].is_some();
+        let is_light = own
+            .known
+            .as_ref()
+            .unwrap()
+            .lab()
+            .is_none_or(|c| c.l >= 85.0);
+        let expected = match (is_painted, is_light) {
+            (true, _) => BoxState::Painted,
+            (false, true) => BoxState::Unsure,
+            (false, false) => BoxState::Empty,
+        };
+        assert_eq!(own.state, expected, "{seed} {number} {:?}", own.paint);
+    }
+    let of = |tile: &Tile| {
+        let paint = PaintId::of(tile.paint.as_ref().unwrap());
+        let number = sheet.boxes.iter().position(|b| b.paint == paint).unwrap();
+        delta_e(
+            tile.colour.unwrap(),
+            lab(scene.colours[cell_of(number)].unwrap()),
+        )
+    };
+    measurement.tiles.iter().map(of).collect()
+}
+
+fn check_colours(seeds: std::ops::Range<u64>) {
+    let all: Vec<f64> = side_by_side(seeds, colours_are_off).concat();
+    let good = all.iter().filter(|off| **off <= 2.0).count();
+    println!(
+        "{good} of {}, worst {:.1}",
+        all.len(),
+        all.iter().copied().fold(0.0, f64::max)
+    );
+    assert!(all.len() > 100);
+    assert!(
+        good as f64 >= 0.95 * all.len() as f64,
+        "{good} of {} {all:.1?}",
+        all.len()
+    );
+}
+
+#[test]
+fn the_colours_of_a_sheet_are_right() {
+    check_colours(0..12);
+}
+
+#[test]
+#[ignore = "takes long"]
+fn the_colours_of_all_sheets_are_right() {
+    check_colours(0..50);
+}
+
+// Measuring and saving
+
+const BLUE: [u8; 3] = [40, 60, 130];
+const RED: [u8; 3] = [150, 40, 40];
+const UNKNOWN: &str = "99.999";
+
+/// In this order: two painted ones, a dark one that is empty, and a white one, a wash and an unknown
+/// paint that are empty.
+fn mixed() -> Scene {
+    let codes = ["72.021", "72.051", "72.019", "72.001", "73.201"];
+    let mut owned = codes.to_vec();
+    owned.push(GREY);
+    let mut sheet = desk(&owned).sheet(&codes, None).unwrap();
+    sheet.paints.push(ResolvedPaint {
+        code: UNKNOWN.into(),
+        ..sheet.paints[0].clone()
+    });
+    let mut colours = [None; 36];
+    for cell in PRIMED {
+        colours[cell] = Some(GREY_PRIMER);
+    }
+    colours[cell_of(0)] = Some(RED);
+    colours[cell_of(1)] = Some(BLUE);
+    Scene {
+        page: sheet.page(0).unwrap(),
+        sheet,
+        colours,
+    }
+}
+
+fn names(boxes: &FoundSheet, state: BoxState) -> Vec<&str> {
+    boxes.with(state).map(|b| b.paint.code.as_str()).collect()
+}
+
+fn measured(measurement: &Measurement) -> Vec<&str> {
+    let tiles = measurement.with(Outcome::Measured);
+    tiles
+        .map(|t| t.paint.as_ref().unwrap().code.as_str())
+        .collect()
+}
+
+#[test]
+fn the_user_says_what_cannot_be_seen() {
+    let mut own = opened(&mixed().photo(&Shot::plain(1)));
+    let sheet = own.sheet();
+    assert_eq!(names(&sheet, BoxState::Painted), ["72.021", "72.051"]);
+    assert_eq!(names(&sheet, BoxState::Empty), ["72.019"]);
+    assert_eq!(
+        names(&sheet, BoxState::Unsure),
+        ["72.001", "73.201", UNKNOWN]
+    );
+    assert_eq!(sheet.primer_places.len(), 4);
+    let first = own.measure().unwrap();
+    assert_eq!(measured(&first), ["72.021", "72.051"]);
+    assert_eq!(first.references.len(), 4);
+
+    own.request.leave_out = vec![vallejo("72.051"), vallejo("73.201")];
+    own.request.painted = vec![vallejo("72.001"), vallejo("72.019")];
+    let second = own.measure().unwrap();
+    assert_eq!(measured(&second), ["72.021", "72.019", "72.001"]);
+    let sheet = second.sheet.unwrap();
+    assert!(names(&sheet, BoxState::Empty).is_empty());
+    assert_eq!(names(&sheet, BoxState::Unsure), [UNKNOWN]);
+
+    // An unknown paint is shown and not saved.
+    own.request.painted.push(vallejo(UNKNOWN));
+    let third = own.measure().unwrap();
+    let unsure: Vec<_> = third.with(Outcome::Unsure).collect();
+    assert_eq!(unsure.len(), 1);
+    assert!(unsure[0].name().contains(UNKNOWN));
+    let saved = own.store.save_photo(&own.request, None).unwrap();
+    assert_eq!((saved.saved.len(), saved.not_saved.len()), (3, 1));
+
+    own.request.leave_out = vec![vallejo("72.090")];
+    let problem = own.measure().unwrap_err();
+    assert!(problem.contains("72.090 is not on the sheet"), "{problem}");
+    own.request.tiles = vec![tile([0.1, 0.1, 0.2, 0.2], "72.021")];
+    let problem = own.measure().unwrap_err();
+    assert!(problem.contains("only allowed without tiles"), "{problem}");
+}
+
+#[test]
+fn a_sheet_is_saved_like_places_that_were_pressed() {
+    let photo = mixed().photo(&Shot::plain(1));
+    let (own, pressed) = (opened(&photo), opened(&photo));
+    let sheet = own.sheet();
+    own.store.save_photo(&own.request, None).unwrap();
+    let tiles: Vec<_> = sheet.with(BoxState::Painted).map(FoundBox::tile).collect();
+    let by_hand = request(&pressed.request.photo, sheet.references(), tiles);
+    pressed.store.save_photo(&by_hand, None).unwrap();
+    let file =
+        |own: &Opened| std::fs::read_to_string(own.dir.path().join("swatches.json")).unwrap();
+    assert_eq!(file(&own), file(&pressed));
+    // Another colour of the primer moves the readings, as for every reference.
+    let red = || paint(&own.store, "72.021").lab().unwrap();
+    let before = red();
+    let darker = PaintChange {
+        measured_colour: Some(Some(Colour::Hex("#909090".into()))),
+        ..Default::default()
+    };
+    own.store.update(&vallejo(GREY), darker).unwrap();
+    assert!(red().l < before.l - 3.0, "{before:?} {:?}", red());
+}
+
+#[test]
+fn only_good_places_of_the_primer_are_used() {
+    let mut scene = mixed();
+    // One is not painted, one shines.
+    scene.colours[PRIMED[1]] = None;
+    let shot = Shot {
+        glare: Some((photo_of::middle(PRIMED[2]), 9.0)),
+        light: [0.7, 0.1, 0.0],
+        ..Shot::plain(1)
+    };
+    let own = opened(&scene.photo(&shot));
+    assert_eq!(own.sheet().primer_places.len(), 2);
+    let measurement = own.measure().unwrap();
+    for (tile, colour) in measurement.tiles.iter().zip([RED, BLUE]) {
+        let off = delta_e(tile.colour.unwrap(), lab(colour));
+        assert!(off < 2.0, "{off}");
+    }
+
+    for cell in PRIMED {
+        scene.colours[cell] = None;
+    }
+    let mut own = opened(&scene.photo(&Shot::plain(1)));
+    assert!(own.sheet().primer_places.is_empty());
+    let problem = own.measure().unwrap_err();
+    assert!(problem.contains("no place for the primer"), "{problem}");
+    // Something else that is neutral, here the red box as if it were grey.
+    let red = own.sheet().boxes[0].area;
+    own.request.references = vec![grey_reference(red.0, 120)];
+    assert_eq!(measured(&own.measure().unwrap()), ["72.021", "72.051"]);
+}
+
+#[test]
+fn a_reflection_costs_only_its_box() {
+    let shot = Shot {
+        glare: Some((photo_of::middle(cell_of(0)), 8.0)),
+        ..Shot::plain(1)
+    };
+    let measurement = opened(&mixed().photo(&shot)).measure().unwrap();
+    assert_eq!(measured(&measurement), ["72.051"]);
+    let not_measured: Vec<_> = measurement.with(Outcome::NotMeasured).collect();
+    assert_eq!(not_measured.len(), 1);
+    assert_eq!(not_measured[0].message, Some(TileProblem::Overexposed));
+}
+
+#[test]
+fn strongly_uneven_light_is_told() {
+    let shot = Shot {
+        light: [0.6, 0.35, 0.0],
+        ..Shot::plain(1)
+    };
+    let measurement = opened(&mixed().photo(&shot)).measure().unwrap();
+    assert!(measurement.warnings.contains(&MeasureWarning::UnevenLight));
+}
+
+#[test]
+fn a_sheet_without_paint_has_nothing_to_save() {
+    let mut scene = mixed();
+    scene.colours[cell_of(0)] = None;
+    scene.colours[cell_of(1)] = None;
+    let own = opened(&scene.photo(&Shot::plain(1)));
+    assert!(own.measure().unwrap().tiles.is_empty());
+    let problem = own.store.save_photo(&own.request, None).unwrap_err();
+    assert!(
+        problem
+            .to_string()
+            .contains("No box of the sheet is painted")
+    );
 }

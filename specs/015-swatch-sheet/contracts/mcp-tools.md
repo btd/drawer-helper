@@ -22,8 +22,8 @@
 | :---- | :---- |
 | `swatch_measure` | `references` and `tiles` are optional. Without tiles, the photo is searched for a printed sheet, and its boxes are measured. With references, those are used instead of the primer places |
 | | New input `leave_out` and `painted`, lists of paints, only for a sheet: boxes to skip, and boxes that look empty or count as empty but are painted |
-| | The result has `sheet: { "primer", "empty": [paints], "is_painted": [paints] }`, and `references` with their areas. `is_painted` are those to ask the user about |
-| `swatch_save` | The same inputs in the same way. Saves all measured boxes. With `tiles` and `references` as returned by `swatch_measure`, the paint of a box can be changed |
+| | The result has `sheet: { "primer", "empty": [paints], "is_painted": [paints] }`, and `input`: the references and tiles with their areas, in the form `swatch_save` takes. `is_painted` are those to ask the user about |
+| `swatch_save` | The same inputs in the same way. Saves all measured boxes. With `tiles` and `references` from `input`, the paint of a box can be changed |
 
 **Errors of both**, each with what to do: no sheet found ("give the tiles and references"), a corner missing, several sheets, a sheet that cannot be read ("take a closer photo in focus"), made by a newer version, no primer place painted ("give something neutral as a reference").
 

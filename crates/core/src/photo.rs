@@ -323,6 +323,12 @@ pub(crate) fn reference_photo_problem(sample: &Sample) -> Option<ReferenceProble
     }
 }
 
+/// A colour as it would look if the other one were white. Both are uncorrected values.
+pub(crate) fn compared_with_white(own: [f64; 3], white: [f64; 3]) -> Lab {
+    let rgb: [f64; 3] = std::array::from_fn(|i| linear(own[i]) / linear(white[i].max(1.0)));
+    Lab::from_color_unclamped(LinSrgb::from(rgb))
+}
+
 fn linear(value: f64) -> f64 {
     let v = value / 255.0;
     Srgb::new(v, v, v).into_linear().red

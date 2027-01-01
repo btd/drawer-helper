@@ -8,8 +8,9 @@ use serde::Serialize;
 use crate::{
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
     colour::{Colour, Direction, Lab, delta_e},
-    message::{MeasureWarning, Problem, ReferenceProblem, TileProblem},
+    message::{MeasureWarning, Problem, ReferenceProblem, SheetProblem, TileProblem},
     photo::{Area, Light, Picture, reference_photo_problem, too_dark_to_measure},
+    sheet::found::{BoxState, FoundBox, FoundSheet, find_sheet},
     shelf::{ShelfError, ShelfStore, no_match},
     swatches::{PaintId, Photo, Reference, Source, Swatches, Truth, mean, reference_name},
 };
@@ -43,8 +44,14 @@ pub struct TileInput {
 #[derive(Clone, Debug, Default)]
 pub struct MeasureRequest {
     pub photo: PathBuf,
+    /// Without them, the places for the primer on a printed sheet.
     pub references: Vec<ReferenceInput>,
+    /// Without them, the photo is searched for a printed sheet.
     pub tiles: Vec<TileInput>,
+    /// Paints on a sheet to skip.
+    pub leave_out: Vec<PaintRef>,
+    /// Paints on a sheet whose boxes are painted, although they look like paper.
+    pub painted: Vec<PaintRef>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -105,6 +112,8 @@ pub struct Measurement {
     pub references: Vec<MeasuredReference>,
     pub tiles: Vec<Tile>,
     pub warnings: Vec<MeasureWarning>,
+    /// The printed sheet that was measured, without the boxes to skip.
+    pub sheet: Option<FoundSheet>,
     pub(crate) light: Light,
 }
 
@@ -160,16 +169,47 @@ pub(crate) fn measure(
     paints: &[ResolvedPaint],
     request: &MeasureRequest,
 ) -> Result<Measurement, Problem> {
+    if request.tiles.is_empty() {
+        return measure_sheet(swatches, paints, request);
+    }
+    if !(request.leave_out.is_empty() && request.painted.is_empty()) {
+        return Err(
+            "leave_out and painted are only allowed without tiles, for a printed sheet".into(),
+        );
+    }
     if request.references.is_empty() {
         return Err(no_reference(swatches, paints).into());
-    }
-    if request.tiles.is_empty() {
-        return Err("no tiles given. Example: {\"paint\": {\"vendor\": \"Vallejo\", \"code\": \"72.021\"}, \"area\": [0.41, 0.49, 0.56, 0.55]}".into());
     }
     let picture = Arc::new(Picture::open(&request.photo)?);
     let (references, tiles) = (&request.references, &request.tiles);
     let measurement = measure_picture(swatches, paints, picture, references, tiles)?;
     check_measured(&measurement)?;
+    Ok(measurement)
+}
+
+/// May have no tiles, if no box is painted or the user has to say which ones are.
+fn measure_sheet(
+    swatches: &Swatches,
+    paints: &[ResolvedPaint],
+    request: &MeasureRequest,
+) -> Result<Measurement, Problem> {
+    let picture = Arc::new(Picture::open(&request.photo)?);
+    let sheet = find_sheet(&picture, paints)?;
+    let sheet = sheet.answered(&request.leave_out, &request.painted, paints)?;
+    let references = if request.references.is_empty() {
+        sheet.references()
+    } else {
+        request.references.clone()
+    };
+    if references.is_empty() {
+        return Err(Problem::Sheet(SheetProblem::NoPrimer));
+    }
+    let tiles: Vec<_> = sheet.with(BoxState::Painted).map(FoundBox::tile).collect();
+    let mut measurement = measure_picture(swatches, paints, picture, &references, &tiles)?;
+    if !tiles.is_empty() {
+        check_measured(&measurement)?;
+    }
+    measurement.sheet = Some(sheet);
     Ok(measurement)
 }
 
@@ -271,6 +311,7 @@ pub(crate) fn measure_picture(
         references: measured,
         tiles,
         warnings,
+        sheet: None,
         light,
     })
 }

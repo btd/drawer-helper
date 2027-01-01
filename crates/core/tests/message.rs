@@ -9,6 +9,7 @@ use common::{knight::Knight, *};
 use paint_core::{
     colour::Colour,
     measure::{MeasureRequest, ReferenceInput, TileInput},
+    message::SheetProblem,
     mixer::KubelkaMunk,
     photo::Area,
     project::Shelf,
@@ -117,6 +118,15 @@ fn measuring(texts: &mut Texts, dir: &Path) {
         texts.measured(&case, &store, &request(&photo, references, vec![good()]));
     }
     texts.measured("no tiles", &store, &request(&photo, grey(), vec![]));
+    for problem in [
+        SheetProblem::CornerMissing,
+        SheetProblem::SeveralSheets,
+        SheetProblem::NewerSheet,
+        SheetProblem::Unreadable,
+        SheetProblem::NoPrimer,
+    ] {
+        texts.add(&format!("sheet: {problem:?}"), problem);
+    }
 
     fs::write(dir.join("photo.heic"), b"no picture").unwrap();
     let bytes = fs::read(&photo).unwrap();

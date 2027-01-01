@@ -2,6 +2,7 @@
 
 pub mod knight;
 mod painter;
+pub mod photo_of;
 
 pub use painter::{FAR, MEASURED, PAINTER};
 use std::path::{Path, PathBuf};
@@ -158,7 +159,7 @@ impl Card {
     }
 }
 
-fn linear(value: u8) -> f64 {
+pub fn linear(value: u8) -> f64 {
     let v = f64::from(value) / 255.0;
     if v <= 0.040_45 {
         v / 12.92
@@ -167,7 +168,7 @@ fn linear(value: u8) -> f64 {
     }
 }
 
-fn encode(linear: f64) -> u8 {
+pub fn encode(linear: f64) -> u8 {
     let v = linear.clamp(0.0, 1.0);
     let v = if v <= 0.003_130_8 {
         12.92 * v
@@ -218,6 +219,7 @@ pub fn request(
         photo: photo.to_owned(),
         references,
         tiles,
+        ..Default::default()
     }
 }
 

@@ -541,6 +541,12 @@ nothing-to-undo = There is no change of { $project } to take back.
 former-name-used = Another project is called { $project } now, so the change cannot be taken back. Rename that project first.
 nothing-to-save = There is nothing to save yet. Measure at least one paint.
 no-tile-measured = No place in the photo could be measured.
+no-sheet = There is no swatch sheet in the photo.
+sheet-corner-missing = One corner of the sheet is not in the photo. Take it again with the whole page.
+several-sheets = There are two sheets in the photo. Take one photo of each.
+sheet-is-newer = The sheet was made by a newer version of this program. Update it first.
+sheet-unreadable = The sheet cannot be read. Take a closer photo in focus.
+sheet-without-primer = No primer on the sheet. Press something neutral in the photo.
 
 # Details of a new paint
 missing-vendor = Manufacturer is missing.

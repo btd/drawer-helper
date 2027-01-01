@@ -112,6 +112,42 @@ impl Display for AreaProblem {
     }
 }
 
+/// Why a photo cannot be measured as a printed swatch sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SheetProblem {
+    NoSheet,
+    CornerMissing,
+    SeveralSheets,
+    NewerSheet,
+    /// It is a sheet, but its code cannot be read.
+    Unreadable,
+    /// None of the places for the primer can be used.
+    NoPrimer,
+}
+
+impl Display for SheetProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        f.write_str(match self {
+            Self::NoSheet => {
+                "no printed swatch sheet was found in the photo. Name the places instead, with references and tiles. Example of a tile: {\"paint\": {\"vendor\": \"Vallejo\", \"code\": \"72.021\"}, \"area\": [0.41, 0.49, 0.56, 0.55]}"
+            }
+            Self::CornerMissing => {
+                "one corner of the sheet is not in the photo, or its black disc is covered. Take the photo again with the whole page"
+            }
+            Self::SeveralSheets => "there are several sheets in the photo. Take one photo of each",
+            Self::NewerSheet => {
+                "the sheet was made by a newer version of this program. Update the program"
+            }
+            Self::Unreadable => {
+                "the code of the sheet cannot be read. Take the photo again from closer and in focus"
+            }
+            Self::NoPrimer => {
+                "no place for the primer on the sheet can be used. Paint one of the corner boxes with it, or give something neutral in the photo as a reference"
+            }
+        })
+    }
+}
+
 /// Why something cannot serve as the neutral reference of a photo.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReferenceProblem {
@@ -469,6 +505,7 @@ pub enum Problem {
         problem: ReferenceProblem,
     },
     NoMatch(NoMatch),
+    Sheet(SheetProblem),
     /// With the reason for each tile.
     NoTileMeasured(String),
     NothingToSave(String),
@@ -501,6 +538,7 @@ impl Display for Problem {
                 write!(f, "{between} {problem}")
             }
             Self::NoMatch(problem) => problem.fmt(f),
+            Self::Sheet(problem) => problem.fmt(f),
             Self::NoTileMeasured(reasons) => write!(f, "no tile can be measured.\n{reasons}"),
             Self::NothingToSave(reasons) => {
                 write!(f, "nothing to save, and nothing was changed. {reasons}")

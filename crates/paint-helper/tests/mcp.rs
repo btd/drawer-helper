@@ -1,8 +1,12 @@
 //! Runs the server in process and talks to it as an MCP client.
 
 mod common;
+#[path = "../../core/tests/common/mod.rs"]
+mod core;
 
 use std::{fs, path::PathBuf};
+
+use core::photo_of::{self, Shot, photo_of_sheet};
 
 use common::{ARMOUR, Answer, BELT, CLOAK, SHELF, Session, area, connect, knight, with_paints};
 use serde_json::{Value, json};
@@ -961,7 +965,10 @@ async fn explains_photos_it_cannot_measure() {
         ),
         (swatches(gif.to_str().unwrap(), grey_card(), blue()), "HEIC"),
         (swatches(&photo, json!([]), blue()), "neutral"),
-        (swatches(&photo, grey_card(), json!([])), "no tiles"),
+        (
+            swatches(&photo, grey_card(), json!([])),
+            "no printed swatch sheet",
+        ),
         (
             swatches(&dark, grey_card(), blue()),
             "reference 1 (grey card) is too dark",
@@ -2234,4 +2241,122 @@ async fn an_own_mix_that_is_too_far_away_is_named() {
     assert!(ways.iter().all(|w| w["way"] != "mix"));
     assert!(answer.data["far_mix"]["difference"].is_string());
     assert!(answer.text.contains("The best own mix is too far away"));
+}
+
+// A photo of a printed sheet
+
+/// Two painted boxes, a dark one and a white one that look empty.
+fn sheet_photo(session: &Session) -> String {
+    let paints = [
+        ("72.021", Some(BLUE)),
+        ("72.010", Some(RED)),
+        ("72.051", None),
+        ("72.001", None),
+    ];
+    let photo = photo_of_sheet(&paints, &Shot::plain(1));
+    let file = photo_of::save(&photo, session.dir.path(), "sheet.jpg");
+    file.to_str().unwrap().to_owned()
+}
+
+fn codes(paints: &Value) -> Vec<&str> {
+    let paints = paints.as_array().unwrap().iter();
+    paints.map(|p| p["code"].as_str().unwrap()).collect()
+}
+
+fn saved_codes(answer: &Answer) -> Vec<&str> {
+    let saved = answer.data["saved"].as_array().unwrap().iter();
+    saved
+        .map(|c| c["after"]["code"].as_str().unwrap())
+        .collect()
+}
+
+fn tile_codes(answer: &Answer) -> Vec<&str> {
+    let tiles = answer.data["tiles"].as_array().unwrap().iter();
+    tiles
+        .map(|t| t["paint"]["code"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn measures_a_printed_sheet_from_the_photo_alone() {
+    let session = with_paints(&["72.021", "72.010", "74.601"]).await;
+    let photo = sheet_photo(&session);
+    let answer = session
+        .call("swatch_measure", json!({ "photo": photo }))
+        .await;
+    assert_eq!(tile_codes(&answer), ["72.021", "72.010"]);
+    assert_eq!(answer.images, 3);
+    let sheet = &answer.data["sheet"];
+    assert_eq!(sheet["primer"]["code"], "74.601");
+    assert_eq!(codes(&sheet["empty"]), ["72.051"]);
+    assert_eq!(codes(&sheet["is_painted"]), ["72.001"]);
+    assert!(
+        answer.text.contains("Not painted: Vallejo 72.051 Black"),
+        "{}",
+        answer.text
+    );
+    assert!(answer.text.contains("Ask the user"), "{}", answer.text);
+
+    let vallejo = |code: &str| json!({ "vendor": "Vallejo", "code": code });
+    let answers = json!({
+        "photo": photo, "leave_out": [vallejo("72.010")], "painted": [vallejo("72.001")],
+    });
+    let answer = session.call("swatch_measure", answers.clone()).await;
+    assert_eq!(tile_codes(&answer), ["72.021", "72.001"]);
+    assert!(codes(&answer.data["sheet"]["is_painted"]).is_empty());
+
+    let saved = session.call("swatch_save", answers).await;
+    assert_eq!(saved_codes(&saved), ["72.001", "72.021"]);
+    let again = session
+        .call("swatch_measure", json!({ "photo": photo }))
+        .await;
+    assert_eq!(again.data["photo"]["saved_before"], true);
+    assert_eq!(again.data["photo"]["revision"], saved.data["revision"]);
+}
+
+#[tokio::test]
+async fn the_paint_of_a_box_can_be_changed() {
+    let session = with_paints(&["72.021", "72.010", "74.601"]).await;
+    let photo = sheet_photo(&session);
+    let answer = session
+        .call("swatch_measure", json!({ "photo": photo }))
+        .await;
+    let mut input = answer.data["input"].clone();
+    input["photo"] = json!(photo);
+    input["tiles"][1]["paint"] = json!({ "vendor": "Vallejo", "code": "72.012" });
+    let saved = session.call("swatch_save", input).await;
+    assert_eq!(saved_codes(&saved), ["72.012", "72.021"]);
+
+    // Something neutral instead of the places for the primer.
+    let own = json!({ "photo": photo, "references": [
+        { "colour": "#C0C0C2", "area": answer.data["input"]["references"][0]["area"] }
+    ] });
+    let other = session.call("swatch_measure", own).await;
+    assert_eq!(tile_codes(&other), ["72.021", "72.010"]);
+    assert!(other.text.contains("1 area"), "{}", other.text);
+}
+
+#[tokio::test]
+async fn says_why_a_sheet_cannot_be_measured() {
+    let session = connect().await;
+    let code_hidden = Shot {
+        covered: Some(([176.0, 30.0], 10.0)),
+        ..Shot::plain(1)
+    };
+    let covered = Shot {
+        covered: Some(([8.0, 289.0], 9.0)),
+        ..Shot::plain(1)
+    };
+    for (shot, part) in [(code_hidden, "cannot be read"), (covered, "one corner")] {
+        let photo = photo_of_sheet(&[("72.021", Some(BLUE))], &shot);
+        let file = photo_of::save(&photo, session.dir.path(), "problem.jpg");
+        for tool in ["swatch_measure", "swatch_save"] {
+            let message = session.fails(tool, json!({ "photo": file })).await;
+            assert!(message.contains(part), "{part}: {message}");
+        }
+    }
+    let photo = sheet_photo(&session);
+    let wrong = json!({ "photo": photo, "leave_out": [{ "code": "72.090" }] });
+    let message = session.fails("swatch_measure", wrong).await;
+    assert!(message.contains("not on the sheet"), "{message}");
 }

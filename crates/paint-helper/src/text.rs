@@ -16,7 +16,7 @@ use paint_core::{
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Step, Surface, step_names},
     point::PointPicture,
     projects::ProjectWant,
-    sheet::SwatchSheet,
+    sheet::{SwatchSheet, found::BoxState},
     shelf::{AddOutcome, Change, Updated},
     solver::NEAR_LIMIT,
     swatches::{PaintReadings, Photo, Restored, SavedPhoto},
@@ -843,6 +843,24 @@ pub fn measured(measurement: &Measurement) -> String {
         "Not measured",
         measurement.with(Outcome::NotMeasured),
     ));
+    if let Some(sheet) = &measurement.sheet {
+        let names = |state| {
+            let boxes = sheet.with(state).map(|b| match &b.known {
+                Some(paint) => paint.label(),
+                None => format!("{} {} (not known)", b.paint.vendor, b.paint.code),
+            });
+            boxes.collect::<Vec<_>>().join(", ")
+        };
+        let (unsure, empty) = (names(BoxState::Unsure), names(BoxState::Empty));
+        if !unsure.is_empty() {
+            parts.push(format!(
+                "Looks empty, but may be painted. Ask the user, and measure again with painted for: {unsure}"
+            ));
+        }
+        if !empty.is_empty() {
+            parts.push(format!("Not painted: {empty}"));
+        }
+    }
     if !measurement.warnings.is_empty() {
         parts.push(format!(
             "Warnings:\n- {}",

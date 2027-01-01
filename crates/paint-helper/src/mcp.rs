@@ -28,9 +28,9 @@ use paint_core::{
     reference::Outline,
     relief::Relief,
     render,
-    sheet::{self, SheetRequest},
+    sheet::{self, SheetRequest, found::BoxState},
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
-    swatches::{PaintReadings, Photo, Reference, Removed},
+    swatches::{PaintId, PaintReadings, Photo, Reference, Removed},
 };
 use rmcp::{
     ErrorData, ServerHandler,
@@ -225,10 +225,19 @@ pub struct SwatchInput {
     /// Full path of a JPEG, PNG or WebP file on the user's computer.
     photo: PathBuf,
     /// One or more areas that are neutral grey, white or black, with their true colour. Ask the user
-    /// what they are, never assume it.
+    /// what they are, never assume it. Leave them out for a printed sheet, which has its own.
+    #[serde(default)]
     references: Vec<SwatchReference>,
-    /// The painted areas to measure.
+    /// The painted areas to measure. Leave them out for a printed sheet: its boxes are found.
+    #[serde(default)]
     tiles: Vec<SwatchTile>,
+    /// Only for a printed sheet: paints whose boxes are skipped.
+    #[serde(default)]
+    leave_out: Vec<PaintRef>,
+    /// Only for a printed sheet: paints whose boxes are painted, although they look empty. Ask the
+    /// user.
+    #[serde(default)]
+    painted: Vec<PaintRef>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -237,9 +246,17 @@ pub struct SwatchSaveInput {
     /// Full path of a JPEG, PNG or WebP file on the user's computer.
     photo: PathBuf,
     /// As in swatch_measure.
+    #[serde(default)]
     references: Vec<SwatchReference>,
-    /// The tiles the user confirmed.
+    /// The tiles the user confirmed. Without them, all painted boxes of a printed sheet.
+    #[serde(default)]
     tiles: Vec<SwatchTile>,
+    /// As in swatch_measure.
+    #[serde(default)]
+    leave_out: Vec<PaintRef>,
+    /// As in swatch_measure.
+    #[serde(default)]
+    painted: Vec<PaintRef>,
     /// Needed if the photo was saved before: its revision from swatch_measure, swatch_list or
     /// swatch_save.
     #[serde(default)]
@@ -314,6 +331,8 @@ impl SwatchInput {
             photo: self.photo,
             references: references.collect::<Result<_, String>>()?,
             tiles: tiles.collect::<Result<_, String>>()?,
+            leave_out: self.leave_out,
+            painted: self.painted,
         })
     }
 }
@@ -607,7 +626,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Measure paint tiles in a photo of painted swatches. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, the same part in corrected colours, and the measured next to the chart colours. Show the images and ask the user before saving.",
+        description = "Measure paint tiles in a photo of painted swatches. For a printed sheet of swatch_sheet, give only the photo: its boxes and paints are found. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, the same part in corrected colours, and the measured next to the chart colours. Show the images and ask the user before saving.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn swatch_measure(
@@ -618,7 +637,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Save confirmed readings from a photo, so that recipes use them. Takes the same input as swatch_measure, with only the tiles the user confirmed. Replaces everything saved from this photo before, so always send all of its tiles, and its revision.",
+        description = "Save confirmed readings from a photo, so that recipes use them. Takes the same input as swatch_measure, with only the tiles the user confirmed. Replaces everything saved from this photo before, so always send all of its tiles, and its revision. For a printed sheet without changes, give only the photo.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -635,6 +654,8 @@ impl PaintServer {
                 photo: input.photo,
                 references: input.references,
                 tiles: input.tiles,
+                leave_out: input.leave_out,
+                painted: input.painted,
             };
             let saved = store
                 .save_photo(&request.read()?, revision.as_deref())
@@ -864,13 +885,26 @@ fn swatch_measure(store: &ShelfStore, input: SwatchInput) -> Result<Answer, Stri
     if let Some(revision) = &measurement.revision {
         photo["revision"] = json!(revision);
     }
+    let mut data = json!({
+        "photo": photo,
+        "tiles": measurement.tiles.iter().map(tile_data).collect::<Vec<_>>(),
+        "warnings": measurement.warnings.iter().map(ToString::to_string).collect::<Vec<_>>(),
+    });
+    if let Some(sheet) = &measurement.sheet {
+        let paints = |state| sheet.with(state).map(|b| &b.paint).collect::<Vec<_>>();
+        data["sheet"] = json!({
+            "primer": sheet.primer,
+            "empty": paints(BoxState::Empty),
+            "is_painted": paints(BoxState::Unsure),
+        });
+        let used = measurement.references.iter().map(|r| &r.reference);
+        let tiles = measurement.with(Outcome::Measured);
+        let tiles = tiles.filter_map(|t| Some((PaintId::of(t.paint.as_ref()?), t.area)));
+        data["input"] = swatch_input(used, tiles);
+    }
     Ok(Answer {
         text: text::measured(&measurement),
-        data: json!({
-            "photo": photo,
-            "tiles": measurement.tiles.iter().map(tile_data).collect::<Vec<_>>(),
-            "warnings": measurement.warnings.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        }),
+        data,
         images,
     })
 }
@@ -999,17 +1033,25 @@ fn readings_data(paint: &PaintReadings) -> Value {
     json!({ "paint": paint.paint, "spread": paint.spread.map(round), "readings": readings })
 }
 
-/// The references and tiles of a photo in the form `swatch_save` takes.
 fn photo_input(photo: &Photo) -> Value {
-    let tiles: Vec<_> = photo
-        .readings
-        .iter()
-        .map(|r| json!({ "paint": { "vendor": r.vendor, "code": r.code }, "area": r.area }))
-        .collect();
-    let references: Vec<_> = photo
-        .references
-        .iter()
-        .map(|r| reference_data(r, true))
+    let tiles = photo.readings.iter().map(|r| {
+        let paint = PaintId {
+            vendor: r.vendor.clone(),
+            code: r.code.clone(),
+        };
+        (paint, r.area)
+    });
+    swatch_input(photo.references.iter(), tiles)
+}
+
+/// References and tiles in the form `swatch_save` takes.
+fn swatch_input<'a>(
+    references: impl Iterator<Item = &'a Reference>,
+    tiles: impl Iterator<Item = (PaintId, Area)>,
+) -> Value {
+    let references: Vec<_> = references.map(|r| reference_data(r, true)).collect();
+    let tiles: Vec<_> = tiles
+        .map(|(paint, area)| json!({ "paint": paint, "area": area }))
         .collect();
     json!({ "references": references, "tiles": tiles })
 }
