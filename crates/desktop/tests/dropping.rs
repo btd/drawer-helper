@@ -10,7 +10,11 @@ use std::{
 };
 
 use common::{
-    core::{Card, cell, knight::Knight},
+    core::{
+        Card, cell,
+        knight::Knight,
+        photo_of::{self, Shot, photo_of_sheet},
+    },
     *,
 };
 use gpui_kit::{TestAppContext, test::TestWindowExt as _};
@@ -318,6 +322,16 @@ fn the_shelf_measures_a_photo(cx: &mut TestAppContext) {
     land(cx, &screen, &[card], PHOTO);
     assert_eq!(place(&screen, cx), Place::Refine);
     screen.find(cx, "photo");
+}
+
+#[gpui_kit::test]
+fn the_shelf_measures_a_printed_sheet(cx: &mut TestAppContext) {
+    let (knight, files) = (knight(), Files::new());
+    let sheet = photo_of_sheet(&[("72.021", Some([40, 60, 150]))], &Shot::plain(1));
+    let sheet = photo_of::save(&sheet, files.folder.path(), "sheet.jpg");
+    let screen = shelf(cx, &data(&knight));
+    land(cx, &screen, &[sheet], PHOTO);
+    screen.sees(cx, &["This is your swatch sheet.", "Save 1 colour"]);
 }
 
 #[gpui_kit::test]

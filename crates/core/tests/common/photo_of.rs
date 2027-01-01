@@ -281,6 +281,15 @@ pub const GREY_PRIMER: [u8; 3] = [0xC0, 0xC0, 0xC2];
 /// A photo of a printed page with these Vallejo paints and the primer 74.601. Boxes without a
 /// colour are not painted.
 pub fn photo_of_sheet(paints: &[(&str, Option<[u8; 3]>)], shot: &Shot) -> RgbImage {
+    photo_with_primer(Some(GREY_PRIMER), paints, shot)
+}
+
+/// Without a colour the corners are not primed.
+pub fn photo_with_primer(
+    primer: Option<[u8; 3]>,
+    paints: &[(&str, Option<[u8; 3]>)],
+    shot: &Shot,
+) -> RgbImage {
     let dir = tempfile::tempdir().unwrap();
     let store = super::store_in(dir.path());
     let sheet = SwatchSheet {
@@ -293,7 +302,7 @@ pub fn photo_of_sheet(paints: &[(&str, Option<[u8; 3]>)], shot: &Shot) -> RgbIma
     };
     let mut colours = [None; 36];
     for cell in PRIMED {
-        colours[cell] = Some(GREY_PRIMER);
+        colours[cell] = primer;
     }
     for (number, (_, colour)) in paints.iter().enumerate() {
         colours[cell_of(number)] = *colour;

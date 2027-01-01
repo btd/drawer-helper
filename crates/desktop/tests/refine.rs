@@ -3,7 +3,11 @@ mod common;
 use std::{fs, path::Path};
 
 use common::{
-    core::{Card, cell, grey_reference, paint, request, store_in, tile, vallejo},
+    core::{
+        Card, cell, grey_reference, paint,
+        photo_of::{self, Shot, cell_of, photo_of_sheet, photo_with_primer},
+        request, store_in, tile, vallejo,
+    },
     *,
 };
 use gpui_kit::TestAppContext;
@@ -571,4 +575,205 @@ fn the_language_changes_nothing_in_the_saved_files(cx: &mut TestAppContext) {
     });
     assert!(files[0][0].contains("looks grey") && files[0][0].contains("white paper"));
     assert_eq!(files[0], files[1]);
+}
+
+// A printed page
+
+const BLUE: [u8; 3] = [40, 60, 150];
+const RED: [u8; 3] = [170, 40, 45];
+
+/// Two painted boxes, black and white ones that look like paper, and a second primer.
+const BOXES: [(&str, Option<[u8; 3]>); 4] = [
+    ("72.021", Some(BLUE)),
+    ("72.010", Some(RED)),
+    ("72.051", None),
+    ("72.001", None),
+];
+
+fn save_sheet(dir: &Path, shot: &Shot) -> std::path::PathBuf {
+    photo_of::save(&photo_of_sheet(&BOXES, shot), dir, "sheet.jpg")
+}
+
+/// The middle of the box of a paint, as an area.
+fn box_in(shot: &Shot, paint: usize) -> [f64; 4] {
+    let [x, y] = shot.place_of(cell_of(paint));
+    [x, y, x, y]
+}
+
+fn sheet_painter() -> core::knight::Knight {
+    let knight = knight();
+    own(&knight, &["72.021", "72.010", "72.051", "72.001", "74.601"]);
+    knight
+}
+
+fn saved_codes(dir: &Path) -> Vec<String> {
+    let photos = store_in(dir).swatches().unwrap().photos;
+    let readings = photos.iter().flat_map(|p| &p.readings);
+    let mut codes: Vec<_> = readings.map(|r| r.code.clone()).collect();
+    codes.sort();
+    codes
+}
+
+#[gpui_kit::test]
+fn a_printed_sheet_is_saved_with_one_press(cx: &mut TestAppContext) {
+    let knight = sheet_painter();
+    let data = data(&knight);
+    let photo = save_sheet(&data, &Shot::new(4));
+    let screen = begin(cx, &data);
+    screen.choose_photo(cx, &photo);
+    screen.sees(
+        cx,
+        &[
+            "This is your swatch sheet.",
+            "Not painted: Black",
+            "Is this painted?",
+            "Dead White",
+            "Vallejo 72.001 Dead White is painted",
+            "Save 2 colours",
+            "Click the next paint",
+        ],
+    );
+    screen.sees_not(cx, &["1. Correct the light", "Which paint is this?"]);
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "2 colours are saved.");
+    assert_eq!(saved_codes(&data), ["72.010", "72.021"]);
+    assert!(!paint(&store_in(&data), "72.021").rough);
+
+    // The same file shows what is saved.
+    screen.click(cx, "refine");
+    screen.choose_photo(cx, &photo);
+    screen.sees(
+        cx,
+        &["You measured this photo before. This is what you saved."],
+    );
+    screen.sees_not(cx, &["This is your swatch sheet.", "Is this painted?"]);
+}
+
+#[gpui_kit::test]
+fn boxes_are_answered_left_out_and_brought_back(cx: &mut TestAppContext) {
+    let knight = sheet_painter();
+    let data = data(&knight);
+    let shot = Shot::plain(1);
+    let photo = save_sheet(&data, &shot);
+    let screen = begin(cx, &data);
+    screen.choose_photo(cx, &photo);
+    screen.click(cx, "painted-0");
+    screen.settle(cx);
+    screen.sees(cx, &["Save 3 colours", "Not painted: Black"]);
+    screen.sees_not(cx, &["Is this painted?"]);
+
+    // Left out, and back without a question.
+    screen.click_photo(cx, box_in(&shot, 0));
+    screen.click(cx, "remove-place");
+    screen.settle(cx);
+    screen.sees(cx, &["Save 2 colours", "Not painted: Magic Blue, Black"]);
+    screen.click_photo(cx, box_in(&shot, 0));
+    screen.sees(cx, &["Save 3 colours", "Not painted: Black"]);
+    screen.sees_not(cx, &["Which paint is this?"]);
+
+    // An empty one is measured in the same way.
+    screen.click_photo(cx, box_in(&shot, 2));
+    screen.sees(cx, &["Save 4 colours"]);
+    assert!(!screen.mentions(cx, "Not painted"));
+
+    // Another paint was used in a box.
+    screen.click_photo(cx, box_in(&shot, 1));
+    screen.replace(cx, "72.029");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "4 colours are saved.");
+    assert_eq!(saved_codes(&data), ["72.001", "72.021", "72.029", "72.051"]);
+}
+
+#[gpui_kit::test]
+fn only_the_box_of_the_refined_paint_is_taken(cx: &mut TestAppContext) {
+    let knight = sheet_painter();
+    let data = data(&knight);
+    let photo = save_sheet(&data, &Shot::plain(1));
+    let screen = shelf(cx, &data);
+    screen.click(cx, "paint-Vallejo-72.021");
+    screen.click(cx, "refine-paint");
+    screen.choose_photo(cx, &photo);
+    screen.sees(cx, &["This is your swatch sheet.", "Save 1 colour"]);
+    assert!(!screen.mentions(cx, "Not painted"));
+    screen.sees_not(cx, &["Is this painted?", "Crimson Red"]);
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "1 colour is saved.");
+    assert_eq!(saved_codes(&data), ["72.021"]);
+}
+
+#[gpui_kit::test]
+fn leaving_a_sheet_asks_first(cx: &mut TestAppContext) {
+    let knight = sheet_painter();
+    let data = data(&knight);
+    let photo = save_sheet(&data, &Shot::plain(1));
+    let screen = begin(cx, &data);
+    screen.choose_photo(cx, &photo);
+    screen.press(cx, "escape");
+    screen.sees(cx, &["Your changes are not saved. Save them?"]);
+    screen.click(cx, "save-changes");
+    screen.wait_for(cx, "2 colours are saved.");
+}
+
+#[gpui_kit::test]
+fn a_photo_of_a_sheet_that_cannot_be_used_says_why(cx: &mut TestAppContext) {
+    let knight = sheet_painter();
+    let data = data(&knight);
+    let corner = Shot {
+        covered: Some(([202.0, 289.0], 8.0)),
+        ..Shot::plain(1)
+    };
+    let code = Shot {
+        covered: Some(([176.0, 30.0], 12.0)),
+        ..Shot::plain(1)
+    };
+    let screen = begin(cx, &data);
+    let messages = [
+        (
+            corner,
+            "One corner of the sheet is not in the photo. Take it again with the whole page.",
+        ),
+        (
+            code,
+            "The sheet cannot be read. Take a closer photo in focus.",
+        ),
+    ];
+    for (shot, message) in messages {
+        let photo = save_sheet(&data, &shot);
+        screen.choose_photo(cx, &photo);
+        screen.sees(cx, &[message, "1. Correct the light"]);
+        // The photo can still be measured by hand.
+        screen.click(cx, "neutral-grey");
+        let [x, y] = shot.place_of(0);
+        screen.click_photo(cx, [x, y, x, y]);
+        screen.sees_not(cx, &[message]);
+        screen.measure(cx, box_in(&shot, 0), "72.021");
+        screen.sees(cx, &["Save 1 colour"]);
+        screen.press(cx, "escape");
+        screen.click(cx, "discard");
+        screen.click(cx, "refine");
+    }
+}
+
+#[gpui_kit::test]
+fn a_sheet_without_primer_waits_for_something_neutral(cx: &mut TestAppContext) {
+    let knight = sheet_painter();
+    let data = data(&knight);
+    let shot = Shot::plain(1);
+    let photo = photo_with_primer(None, &BOXES, &shot);
+    let photo = photo_of::save(&photo, &data, "sheet.jpg");
+    let screen = begin(cx, &data);
+    screen.choose_photo(cx, &photo);
+    let message = "No primer on the sheet. Press something neutral in the photo.";
+    screen.sees(cx, &[message, "1. Correct the light"]);
+    assert!(!screen.mentions(cx, "Save"));
+    // An empty box is white paper here.
+    screen.click(cx, "neutral-white");
+    screen.click_photo(cx, box_in(&shot, 3));
+    screen.sees_not(cx, &[message]);
+    screen.sees(cx, &["Save 2 colours", "Is this painted?"]);
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "2 colours are saved.");
+    assert_eq!(saved_codes(&data), ["72.010", "72.021"]);
 }

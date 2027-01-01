@@ -2,6 +2,8 @@
 #![cfg(feature = "desktop")]
 
 mod common;
+#[path = "../../core/tests/common/mod.rs"]
+mod core;
 #[path = "../../core/tests/common/painter.rs"]
 mod painter;
 #[path = "../../core/tests/models/mod.rs"]
@@ -15,6 +17,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+use core::photo_of::{self, Shot, cell_of, photo_of_sheet};
 
 use common::{ARMOUR, Answer, BELT, CLOAK, SHELF, Session, area, knight, with_paints};
 use paint_core::{
@@ -44,8 +48,8 @@ use paint_desktop::{
     memory::Remember,
     state::{
         AreaColour, Around, Brushing, Draft as TextDraft, EffectColour, Mixing, Outlining,
-        PaintForm, Part as MixPart, Ready, State, Text, Tool, buy_change, colour_at, colour_change,
-        colour_of, offer_change, parts_of, recipe_change,
+        PaintForm, Part as MixPart, Ready, Refine, State, Text, Tool, Wish, buy_change, colour_at,
+        colour_change, colour_of, offer_change, parts_of, recipe_change,
     },
     work::{
         AreaLook, Ask, Change, Draft, DrawnKey, EffectAsk, EffectLook, HighlightAsk, Known,
@@ -2646,4 +2650,146 @@ async fn a_russian_app_changes_nothing_for_the_agent() {
     let memory = fs::read_to_string(session.dir.path().join("desktop.json")).unwrap();
     assert!(memory.contains("\"ru\""));
     assert_eq!(ask().await, before);
+}
+
+// A printed page
+
+const NOTE: &str = "Закрасьте каждую клетку.";
+
+/// Draws and saves the page in the app, which has to be the one that the agent made.
+fn same_sheet(app: &App, session: &Session, paints: Vec<PaintId>, primer: PaintId, tool: &Answer) {
+    let wish = Wish {
+        primer,
+        paints,
+        note: NOTE.into(),
+    };
+    let pages = app.ask(Ask::DrawSheet(1, wish.clone()), |told| match told {
+        Told::SheetDrawn(1, pages) => Some(pages.unwrap()),
+        _ => None,
+    });
+    assert_eq!(pages.len(), tool.files.len());
+    for (own, theirs) in pages.iter().zip(&tool.files) {
+        assert!(*own == image::load_from_memory(theirs).unwrap().to_rgb8());
+    }
+    app.ask(Ask::SaveSheet(wish), |told| match told {
+        Told::SheetSaved(saved) => Some(saved.unwrap()),
+        _ => None,
+    });
+    app.saved_the_same_as(session);
+}
+
+#[tokio::test]
+async fn a_sheet_to_print_is_the_same() {
+    let session = with_paints(&SHELF).await;
+    let more = json!({ "paints": [vallejo("74.601"), vallejo("74.602"), vallejo("74.600")] });
+    session.call("shelf_add", more).await;
+    two_projects(&session).await;
+    let app = App::beside(&session);
+    app.work.ask(Ask::Shelf);
+    let can = app.wait(|told| match told {
+        Told::ForSheet(can) => Some(can),
+        _ => None,
+    });
+    assert!(!can.worth.is_empty());
+    let worth = session.call("swatch_sheet", json!({ "note": NOTE })).await;
+    let primer = can.proposed.unwrap();
+    same_sheet(&app, &session, can.worth, primer, &worth);
+
+    let chosen = json!({
+        "paints": [vallejo("72.021"), vallejo("72.005")],
+        "primer": vallejo("74.601"),
+        "note": NOTE,
+    });
+    let chosen = session.call("swatch_sheet", chosen).await;
+    let paints = vec![id("72.021"), id("72.005")];
+    same_sheet(&app, &session, paints, id("74.601"), &chosen);
+}
+
+#[tokio::test]
+async fn measuring_a_printed_sheet_is_the_same() {
+    let session = with_paints(&["72.021", "72.010", "72.051", "72.001", "74.601"]).await;
+    let boxes = [
+        ("72.021", Some([40, 60, 150])),
+        ("72.010", Some([170, 40, 45])),
+        ("72.051", None),
+        ("72.001", None),
+    ];
+    let shot = Shot::new(4);
+    let photo = photo_of_sheet(&boxes, &shot);
+    let photo = photo_of::save(&photo, session.dir.path(), "card.png");
+    let app = App::beside(&session);
+    let save = |refine: &Refine| {
+        let photo = refine.photo.as_ref().unwrap();
+        let draft = photo.draft(false).unwrap();
+        let ask = Ask::SavePhoto(Box::new(draft), photo.revision.clone());
+        app.ask(ask, |told| match told {
+            Told::PhotoSaved(saved) => Some(saved.unwrap()),
+            _ => None,
+        })
+    };
+    let start = || {
+        let mut refine = Refine::new(None);
+        let _ = refine.opened(Ok(app.open_photo()));
+        refine
+    };
+
+    let mut refine = start();
+    let own = refine.photo.as_mut().unwrap();
+    let theirs = session
+        .call("swatch_measure", json!({ "photo": photo }))
+        .await;
+    let codes = |paints: &Value| -> Vec<String> {
+        let paints = paints.as_array().unwrap().iter();
+        paints.map(|p| p["code"].as_str().unwrap().into()).collect()
+    };
+    let unsure: Vec<_> = own.unsure().map(|p| p.paint.code.clone()).collect();
+    assert_eq!(unsure, codes(&theirs.data["sheet"]["is_painted"]));
+    let empty: Vec<_> = own.not_painted().map(|p| p.code.clone()).collect();
+    assert_eq!(empty, codes(&theirs.data["sheet"]["empty"]));
+    let draft = own.ask(false).unwrap();
+    app.work.ask(Ask::Measure(Box::new(draft)));
+    let measured: Box<Measurement> = app.wait(|told| match told {
+        Told::Measured(_, measured) => Some(measured.unwrap()),
+        _ => None,
+    });
+    let tiles = theirs.data["tiles"].as_array().unwrap();
+    assert_eq!(measured.tiles.len(), tiles.len());
+    for (own, theirs) in measured.tiles.iter().zip(tiles) {
+        assert_eq!(json!(own.outcome), theirs["outcome"]);
+        assert_eq!(json!(own.colour.map(screen_hex)), theirs["colour"]);
+    }
+    let warnings: Vec<_> = measured.warnings.iter().map(ToString::to_string).collect();
+    assert_eq!(json!(warnings), theirs.data["warnings"]);
+
+    // One is left out, one that looks like paper is painted.
+    let own = refine.photo.as_ref().unwrap();
+    let white = own.unsure().next().unwrap().clone();
+    let _ = refine.take_box(&white);
+    let _ = refine.press(shot.place_of(cell_of(1)), None);
+    let _ = refine.drop_place();
+    save(&refine);
+    let answers = json!({
+        "photo": photo,
+        "leave_out": [vallejo("72.010")],
+        "painted": [vallejo("72.001")],
+    });
+    session.call("swatch_save", answers).await;
+    app.saved_the_same_as(&session);
+
+    // Both go on from what is saved, and another paint was used in a box.
+    let mut refine = start();
+    let _ = refine.press(shot.place_of(cell_of(0)), None);
+    let _ = refine.is_paint(id("72.010"));
+    save(&refine);
+    let saved = session
+        .call("swatch_list", json!({ "photo": "card.png" }))
+        .await;
+    let mut input = saved.data["input"].clone();
+    let tiles = input["tiles"].as_array_mut().unwrap();
+    let blue = tiles.iter_mut().find(|t| t["paint"]["code"] == "72.021");
+    blue.unwrap()["paint"] = vallejo("72.010");
+    input["photo"] = json!(photo);
+    input["revision"] = saved.data["revision"].clone();
+    session.call("swatch_save", input).await;
+    app.saved_the_same_as(&session);
 }

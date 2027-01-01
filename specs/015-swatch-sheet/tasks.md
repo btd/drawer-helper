@@ -60,7 +60,7 @@
 - [X] T010 [US2] Write tests in `crates/core/tests/sheet.rs` for, then add to `crates/core/src/sheet.rs`, whether a box is painted: data-model.md `FoundSheet.boxes` `state` by the table of research.md section 6, for light and dark paints, a wash, a paint without a known colour, uneven light, and unpainted primer places (FR-009) (needs T009)
 - [X] T011 [US2] Write tests in `crates/core/tests/sheet.rs` and `crates/core/tests/swatches.rs` for, then add measuring and saving a sheet to `crates/core/src/measure.rs` and `crates/core/src/swatches.rs`: own references instead of the primer places, paints to leave out, paints that are painted, primer places that are shiny or dark are left out as long as one remains, a known paint that is not on the shelf is saved as today, an unknown one is shown and not saved, a corrected primer changes the colours as today, the saved file has the form of today (FR-007, FR-008, FR-010, FR-011). SC-004 on the photos of T009 (needs T010)
 - [X] T012 [US2] Write tests in `crates/paint-helper/tests/mcp.rs` for, then change `swatch_measure` and `swatch_save` in `crates/paint-helper/src/mcp.rs` and their texts in `crates/paint-helper/src/text.rs`, as in contracts/mcp-tools.md, "Changed": no areas and no codes, `leave_out`, `painted`, `is_painted`, a photo that was saved before, the returned tiles can be sent to `swatch_save` with another paint for a box, and both tools as today with tiles (needs T011)
-- [ ] T013 [US2] Write screen tests in `crates/desktop/tests/refine.rs` and `crates/desktop/tests/dropping.rs` for, then change `crates/desktop/src/work.rs`, `crates/desktop/src/state/refine.rs`, `crates/desktop/src/refining.rs` and `crates/desktop/src/views/refine.rs`, as in contracts/desktop.md, "Page for refining": one press from the photo to saved colours (SC-002), "Is this painted?", "Not painted", leaving out a box and bringing it back by pressing it, measuring an empty one in the same way, changing its paint, a file that is saved already, only one paint is refined, a dropped photo, the question before leaving (needs T012, T007)
+- [X] T013 [US2] Write screen tests in `crates/desktop/tests/refine.rs` and `crates/desktop/tests/dropping.rs` for, then change `crates/desktop/src/work.rs`, `crates/desktop/src/state/refine.rs`, `crates/desktop/src/refining.rs` and `crates/desktop/src/views/refine.rs`, as in contracts/desktop.md, "Page for refining": one press from the photo to saved colours (SC-002), "Is this painted?", "Not painted", leaving out a box and bringing it back by pressing it, measuring an empty one in the same way, changing its paint, a file that is saved already, only one paint is refined, a dropped photo, the question before leaving (needs T012, T007)
 
 **Checkpoint**: the request is done. Commit after each task.
 
@@ -72,8 +72,8 @@
 
 **Independent test**: photos with a covered disc, glare, strongly uneven light and two sheets.
 
-- [ ] T014 [US4] Write tests in `crates/core/tests/sheet.rs` for, then complete the problems of data-model.md, "SheetProblem", in `crates/core/src/sheet/find.rs`, `crates/core/src/measure.rs` and `crates/core/src/message.rs`: each gives no areas, and `Unreadable` also for discs without a code; glare on one box leaves out only that box; the warning for strongly uneven light is there (needs T011)
-- [ ] T015 [US4] Write tests in `crates/paint-helper/tests/mcp.rs` and screen tests in `crates/desktop/tests/refine.rs` for, then show the problems in `crates/paint-helper/src/mcp.rs`, `crates/desktop/src/words.rs` and `crates/desktop/src/views/refine.rs`: the photo stays open and can be measured by clicking, a photo without a code has no message in the app, and the boxes of a sheet without primer wait for something neutral (needs T014, T013)
+- [X] T014 [US4] Write tests in `crates/core/tests/sheet.rs` for, then complete the problems of data-model.md, "SheetProblem", in `crates/core/src/sheet/find.rs`, `crates/core/src/measure.rs` and `crates/core/src/message.rs`: each gives no areas, and `Unreadable` also for discs without a code; glare on one box leaves out only that box; the warning for strongly uneven light is there (needs T011)
+- [X] T015 [US4] Write tests in `crates/paint-helper/tests/mcp.rs` and screen tests in `crates/desktop/tests/refine.rs` for, then show the problems in `crates/paint-helper/src/mcp.rs`, `crates/desktop/src/words.rs` and `crates/desktop/src/views/refine.rs`: the photo stays open and can be measured by clicking, a photo without a code has no message in the app, and the boxes of a sheet without primer wait for something neutral (needs T014, T013)
 
 **Checkpoint**: commit after each task.
 
@@ -83,7 +83,7 @@
 
 **Independent test**: make the same sheet and measure the same photo in both clients, and compare.
 
-- [ ] T016 [US3] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: same pages, boxes, colours and saved file (SC-006) (needs T015)
+- [X] T016 [US3] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: same pages, boxes, colours and saved file (SC-006) (needs T015)
 - [ ] T017 [P] [US3] Change the instructions of the server in `crates/paint-helper/src/mcp.rs` and `plugin/skills/measure-swatches/SKILL.md`, following contracts/mcp-tools.md, "Instructions of the agent" (FR-013) (needs T012)
 
 **Checkpoint**: commit after each task.

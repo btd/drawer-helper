@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, Bounds, Context, Div, PathBuilder, Pixels, RenderImage, Window, div, point,
-    prelude::*,
+    AnyElement, Bounds, Context, Div, PathBuilder, Pixels, RenderImage, Window, div, img, point,
+    prelude::*, px,
 };
 use paint_core::{
     catalogue::ResolvedPaint,
@@ -190,7 +190,17 @@ impl Desk {
         let again = is_again.then(|| note(words.get("photo-again")));
         let problem = self.refine_problem(refine, cx);
         let light = self.light(photo, cx);
-        let panel = column().gap(AROUND).children(problem);
+        let sheet = photo
+            .sheet
+            .is_some()
+            .then(|| normal(words.get("your-sheet")));
+        let unusable = photo.sheet_problem();
+        let unusable = unusable.map(|p| warning(words.sheet_problem(p), vec![]));
+        let panel = column()
+            .gap(AROUND)
+            .children(sheet)
+            .children(unusable)
+            .children(problem);
         match &photo.task {
             Task::Neutral => {
                 let is_first = photo.places.neutral.is_empty();
@@ -219,6 +229,8 @@ impl Desk {
             Task::Paint => panel
                 .children(again)
                 .child(light)
+                .children(self.unsure_boxes(photo, cx))
+                .children(self.not_painted(photo))
                 .children(self.click_paint(refine, photo))
                 .children(self.measured_paints(refine, photo, cx)),
         }
@@ -396,6 +408,75 @@ impl Desk {
         Some(heading(text))
     }
 
+    /// Asks about the boxes of a printed page that look like paper, but so would their paint.
+    fn unsure_boxes(&self, photo: &OpenPhoto, cx: &mut Context<Self>) -> Option<Div> {
+        let words = &self.words;
+        let boxes: Vec<_> = photo.unsure().cloned().collect();
+        if boxes.is_empty() {
+            return None;
+        }
+        let boxes = boxes.into_iter().enumerate().map(|(at, place)| {
+            let name = self.paint_name(&place.paint);
+            let label = words.with("box-is-painted", [("paint", name.as_str().into())]);
+            let about = self.state.paint(&place.paint);
+            let about = about.map_or_else(
+                || column().child(normal(name)),
+                |paint| colours::paint_to_refine(words, paint),
+            );
+            let part = self.part_of_photo(photo, &place.area);
+            let id = format!("painted-{at}");
+            let yes = button_shown_as(id, IconName::Check, label, words.get("yes"), cx).on_click(
+                cx.listener(move |desk, _, window, cx| {
+                    desk.refine(window, cx, |refine| refine.take_box(&place));
+                }),
+            );
+            div().flex().items_start().gap(INSIDE).children(part).child(
+                column()
+                    .flex_1()
+                    .gap(TIGHT)
+                    .child(about)
+                    .child(row().child(yes)),
+            )
+        });
+        let boxes: Vec<_> = boxes.collect();
+        Some(
+            group()
+                .child(heading(words.get("is-this-painted")))
+                .children(boxes),
+        )
+    }
+
+    /// A place of the photo with a bit of what is around it.
+    fn part_of_photo(&self, photo: &OpenPhoto, area: &Area) -> Option<Div> {
+        const AROUND_IT: f64 = 1.5;
+        let image = self.photo.as_ref()?.clone();
+        let (width, height) = photo.view.dimensions();
+        let (width, height) = (f64::from(width), f64::from(height));
+        let Area([left, top, right, bottom]) = *area;
+        let side = ((right - left) * width).max((bottom - top) * height) * AROUND_IT;
+        let scale = f64::from(f32::from(COLOUR_MEDIUM)) / side;
+        let start = |from: f64, to: f64, length: f64| (side - (from + to) * length) / 2.0 * scale;
+        let size = |length: f64| px((length * scale) as f32);
+        let image = img(image)
+            .absolute()
+            .left(px(start(left, right, width) as f32))
+            .top(px(start(top, bottom, height) as f32))
+            .w(size(width))
+            .h(size(height));
+        let part = div().relative().flex_none().size(COLOUR_MEDIUM);
+        Some(part.overflow_hidden().rounded(CORNER).child(image))
+    }
+
+    fn not_painted(&self, photo: &OpenPhoto) -> Option<impl IntoElement + use<>> {
+        let names = photo.not_painted().map(|id| {
+            let paint = self.state.paint(id);
+            paint.map_or_else(|| self.paint_name(id), |p| p.name.clone())
+        });
+        let names: Vec<_> = names.collect();
+        let args = [("paints", names.join(", ").into())];
+        (!names.is_empty()).then(|| note(self.words.with("not-painted", args)))
+    }
+
     /// The question which paint is at a place.
     fn which(
         &self,
@@ -416,7 +497,15 @@ impl Desk {
         };
         let part = column().gap(AROUND);
         let Some(tile) = photo.tile(area) else {
-            return part.child(note(words.get("measuring"))).child(buttons);
+            // Without something neutral nothing is measured.
+            let is_waiting = photo.places.neutral.is_empty();
+            let part = if is_waiting {
+                part.child(heading(words.get("which-paint")))
+                    .child(self.paint_field(true, window, cx))
+            } else {
+                part.child(note(words.get("measuring")))
+            };
+            return part.child(buttons);
         };
         if let Some(problem) = &tile.message {
             return part

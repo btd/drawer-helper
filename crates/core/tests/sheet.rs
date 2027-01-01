@@ -24,6 +24,7 @@ use paint_core::{
     shelf::{NewPaint, PaintChange, ShelfStore},
     swatches::PaintId,
 };
+use qrcodegen::{QrCode, QrCodeEcc};
 
 const GREY: &str = "74.601";
 
@@ -510,6 +511,29 @@ fn a_missing_corner_is_named() {
         problem_of(&take(&[(&shot, &scene.painted())]))
     });
     assert_eq!(problems, [SheetProblem::CornerMissing; 4]);
+}
+
+#[test]
+fn a_sheet_of_a_newer_version_is_told() {
+    let mut scene = Scene::new(1, 3);
+    let code = QrCode::encode_text("PH2:VALLEJO:74.601+72.021", QrCodeEcc::Medium).unwrap();
+    let dots = f64::from(scene.page.width()) / 210.0;
+    for y in 0..(36.0 * dots) as u32 {
+        for x in 0..(36.0 * dots) as u32 {
+            let module = |at: u32| (f64::from(at) / (36.0 * dots) * f64::from(code.size())) as i32;
+            let shade = if code.get_module(module(x), module(y)) {
+                0
+            } else {
+                255
+            };
+            let [left, top] = [158.0, 12.0].map(|mm: f64| (mm * dots) as u32);
+            scene
+                .page
+                .put_pixel(left + x, top + y, image::Luma([shade]));
+        }
+    }
+    let photo = scene.photo(&Shot::plain(1));
+    assert_eq!(problem_of(&photo), SheetProblem::NewerSheet);
 }
 
 #[test]

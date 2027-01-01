@@ -24,7 +24,7 @@ use paint_core::{
     ground::Ground,
     highlights::{Choices, Suggestion},
     measure::{Measurement, ReferenceInput, TileInput},
-    message::{ModelProblem, PictureProblem, Problem},
+    message::{ModelProblem, PictureProblem, Problem, SheetProblem},
     mix::{self, Mix},
     mixer::KubelkaMunk,
     model::Drawn,
@@ -38,6 +38,7 @@ use paint_core::{
     relief::Relief,
     replacements::With,
     replan::StepChange,
+    sheet::found::FoundSheet,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     stl::Model,
     swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto},
@@ -206,6 +207,8 @@ pub struct Opened {
     pub view: Arc<RgbImage>,
     /// What is saved from this photo.
     pub saved: Option<Photo>,
+    /// The printed page in it. Not searched if something is saved already.
+    pub sheet: Result<Option<FoundSheet>, SheetProblem>,
     /// A neutral area of the photo that was saved last.
     pub last: Option<Reference>,
 }
@@ -951,12 +954,30 @@ impl Core {
         let mut photos = self.shelf.swatches().unwrap_or_default().photos;
         let last = photos.last().and_then(|p| p.references.last()).cloned();
         let own = photos.iter().position(|p| p.id == picture.id);
+        let picture = Arc::new(picture);
+        let saved = own.map(|at| photos.swap_remove(at));
+        let sheet = if saved.is_some() {
+            Ok(None)
+        } else {
+            self.find_sheet(&picture)
+        };
         Ok(Opened {
             view: Arc::new(picture.reduced(LARGE)),
-            picture: Arc::new(picture),
-            saved: own.map(|at| photos.swap_remove(at)),
+            picture,
+            saved,
+            sheet,
             last,
         })
+    }
+
+    fn find_sheet(&self, picture: &Arc<Picture>) -> Result<Option<FoundSheet>, SheetProblem> {
+        match self.shelf.find_sheet(picture) {
+            Ok(sheet) => Ok(Some(sheet)),
+            Err(DataError::Request(Problem::Sheet(SheetProblem::NoSheet))) => Ok(None),
+            Err(DataError::Request(Problem::Sheet(problem))) => Err(problem),
+            // A damaged file is told when measuring.
+            Err(_) => Ok(None),
+        }
     }
 
     fn saved_photo(&self, id: &str) -> Result<Option<Photo>, DataError> {
