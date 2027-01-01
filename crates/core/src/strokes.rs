@@ -194,6 +194,15 @@ impl Stroke {
         Ok(Self { form, erases })
     }
 
+    /// Over everything in a picture.
+    pub(crate) fn whole() -> Self {
+        let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        Self {
+            form: Form::Shape(corners.map(|c| c.to_vec()).to_vec()),
+            erases: false,
+        }
+    }
+
     pub fn shape(outline: &Outline, erases: bool) -> Result<Self, String> {
         let corner = |p: &Vec<f64>| p.iter().map(|v| rounded(*v)).collect();
         let form = Form::Shape(outline.iter().map(corner).collect());
@@ -259,6 +268,17 @@ fn from_line(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 /// Whether anything of them can be seen. What was erased completely still counts.
+/// Whether anything can be seen of strokes, and not all was erased again.
+pub fn leaves_any(strokes: &[Stroke]) -> bool {
+    if !strokes.iter().any(|s| s.erases) {
+        return adds_any(strokes);
+    }
+    const SIDE: u32 = 500;
+    let all = Rect::whole((SIDE, SIDE));
+    let cover = Cover::of(strokes, (SIDE, SIDE), all);
+    (0..SIDE).any(|y| (0..SIDE).any(|x| cover.at(x, y) >= 0.5))
+}
+
 pub fn adds_any(strokes: &[Stroke]) -> bool {
     strokes.iter().any(|s| !s.erases)
 }

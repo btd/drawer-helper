@@ -134,6 +134,8 @@ pub fn replan_from(change: Value) -> Replan {
         pictures: serde_json::from_value(list("pictures")).unwrap(),
         remove_areas: serde_json::from_value(list("remove_areas")).unwrap(),
         order: serde_json::from_value(list("order")).unwrap(),
+        effects: serde_json::from_value(list("effects")).unwrap(),
+        remove_effects: serde_json::from_value(list("remove_effects")).unwrap(),
         lose_done: is("lose_done"),
         use_shelf: is("use_shelf"),
         keep: is("keep"),

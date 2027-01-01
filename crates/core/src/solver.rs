@@ -142,6 +142,17 @@ impl Search<'_> {
     }
 }
 
+/// The recipe with the fewest paints that is at most `limit` away, and of those the closest.
+pub fn simplest_near<M: PigmentMixer>(
+    mixer: &M,
+    paints: &[Lab],
+    target: Lab,
+    limit: f64,
+) -> Option<Recipe> {
+    let found = closest_recipes(mixer, paints, &[target]).pop()?;
+    found.into_iter().flatten().find(|r| r.delta_e <= limit)
+}
+
 /// Every way to share up to `MAX_DROPS` between `paints` paints, in lowest terms.
 fn ratios(paints: usize) -> Vec<Vec<u8>> {
     fn fill(left: usize, drops: u8, current: &mut Vec<u8>, all: &mut Vec<Vec<u8>>) {

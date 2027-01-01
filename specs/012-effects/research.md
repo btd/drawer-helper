@@ -63,7 +63,7 @@ For dark rust it even says "not reachable", although Dark Flesh Tone is right.
 | Step | Usual colour | With the owner's shelf | Delta E |
 | :---- | :---- | :---- | :---- |
 | Chips, dark | `#40322C` | Charred Brown 72.045 | 5.5 |
-| Chips, metal | nearest metallic to `#C8CACC`, not coloured | Silver 72.052 as it is | – |
+| Chips, metal | nearest metallic to `#E0E2E4`, not coloured | Silver 72.052 as it is | – |
 | Rust, dark | `#5A2A12` | Dark Flesh Tone 72.044 | 6.2 |
 | Rust, light | `#B05A20` | Orange Fire 72.008 + Beasty Brown 72.043, 1:1 | 1.1 |
 | Mud | `#75552F` | Beasty Brown 72.043 | 3.6 |
@@ -73,7 +73,7 @@ For dark rust it even says "not reachable", although Dark Flesh Tone is right.
 SC-006 holds: every effect gets a recipe, and no effect needs a purchase.
 
 **Limit**: 8 lies between what is still the same kind of dirt (6.2) and what is not: Plague Brown as light rust, 9.3, is too yellow. "Not coloured" for a metallic means a chroma below 15, so gold is not used for bare metal.
-With the owner's shelf only gold is above it, with 16.8. Copper is not (6.4), but Silver is nearer.
+With the owner's shelf only gold is above it, with 16.8. Copper is not (6.4), but Silver is nearer. Makers show metallics in the colour of their lightest reflection, so the usual colour is as light as that; with the darker `#C8CACC`, Tinny Tin won over Silver.
 
 **Gloss**: the shelf has only a matt varnish. The step for blood therefore says that it dries matt. With a gloss varnish on the shelf it says to cover it. No purchase is suggested.
 

@@ -152,6 +152,25 @@ impl Picture {
         })
     }
 
+    /// Width and height of an upright picture, without decoding it.
+    pub fn size_of(path: &Path) -> Option<(u32, u32)> {
+        let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+        let mut decoder = reader.into_decoder().ok()?;
+        let (width, height) = decoder.dimensions();
+        let lies = matches!(
+            decoder.orientation().unwrap_or(Orientation::NoTransforms),
+            Orientation::Rotate90
+                | Orientation::Rotate270
+                | Orientation::Rotate90FlipH
+                | Orientation::Rotate270FlipH
+        );
+        Some(if lies {
+            (height, width)
+        } else {
+            (width, height)
+        })
+    }
+
     /// The area to measure for a point, given as fractions from 0 to 1. A square, moved inwards at
     /// the edges.
     pub fn area_around(&self, point: [f64; 2]) -> Area {

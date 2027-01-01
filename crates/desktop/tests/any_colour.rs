@@ -50,13 +50,16 @@ fn mix(screen: &Screen, cx: &TestAppContext) -> Vec<(String, u8)> {
 }
 
 /// All files of the data folder with their content.
+/// Without what the app remembers about itself, which is written in the background.
 fn files(folder: &Path) -> Vec<(String, Vec<u8>)> {
     let mut all = Vec::new();
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
             all.extend(files(&path));
-        } else if path.extension().is_some_and(|e| e != "lock") {
+        } else if path.extension().is_some_and(|e| e != "lock")
+            && path.file_name().is_some_and(|n| n != "desktop.json")
+        {
             all.push((path.display().to_string(), fs::read(&path).unwrap()));
         }
     }

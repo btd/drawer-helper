@@ -3,21 +3,27 @@
 use std::path::PathBuf;
 
 use paint_core::{
+    colour::screen_hex,
     edit::{Did, NoteInput, PictureChange, ProjectEdit, compare},
+    effects::Effect,
     message::PictureProblem,
     mixer::KubelkaMunk,
-    painting::painted,
+    painting::DETAILS_FROM,
     photo::Picture,
     places::read_places,
-    plan::{AreaPlan, Labelled, PictureInput, PlanArea, PlanRequest, PlanStep, plan_in},
+    plan::{
+        AreaPlan, EffectPlan, Labelled, PaintPlan, PictureInput, PlanArea, PlanRequest, PlanStep,
+        Source, plan_in,
+    },
     point::read_points,
     project::{
         Marked, OwnRecipe, Project, ProjectPicture, Shelf, ShelfChange, StepAt, StepRef, View,
     },
     projects::{ProjectStore, ProjectWant, Replace, Stored},
     render,
-    replan::{AreaChange, AreaRename, Replan, StepChange, replan},
+    replan::{AreaChange, AreaRename, EffectChange, Replan, StepChange, replan},
     shelf::ShelfStore,
+    weathering::{Layer, Paintwork, amounts, each_alone},
 };
 use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, tool, tool_router,
@@ -30,7 +36,11 @@ use super::{
     Answer, JPEG, PaintServer, add_placed, add_points, area_data, area_pictures, check_outlines,
     choices_image, plan_picture, point_pictures, recipe_data, round, shopping_data, step_data,
 };
-use crate::text::{highlights as highlights_text, projects as text, with_placed, with_points};
+use crate::text::{
+    highlights as highlights_text,
+    projects::{self as text, Found},
+    with_placed, with_points,
+};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -92,7 +102,13 @@ pub struct ReplanInput {
     /// Names of areas to remove.
     #[serde(default)]
     remove_areas: Vec<String>,
-    /// Only after the user agreed to lose done steps of removed areas.
+    /// Effects to add or change, such as mud. Only if the user wants them.
+    #[serde(default)]
+    effects: Vec<EffectChange>,
+    /// Effects to remove.
+    #[serde(default)]
+    remove_effects: Vec<Effect>,
+    /// Only after the user agreed to lose done steps of removed areas and effects.
     #[serde(default)]
     lose_done: bool,
     /// All area names in their new painting order.
@@ -165,10 +181,42 @@ pub struct PictureViewInput {
     /// grey like primer.
     #[serde(default)]
     painted: bool,
+    /// true leaves the effects out. Alone, for the overview without effects. With picture, that one painted without them.
+    #[serde(default)]
+    clean: bool,
+    /// Small pictures of effects in this picture, to choose from. choices: each effect, as if it was on everything that
+    /// it suits. Name of an effect: a little, some and a lot of it. Not with painted, clean or highlights.
+    #[serde(default)]
+    effects: Option<EffectsView>,
     /// Name of an area. Shows only this area, once with layers, once with dry brush and once with edges, to choose
     /// from. Not with picture or painted.
     #[serde(default)]
     highlights: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum EffectsView {
+    Choices,
+    Glaze,
+    Chips,
+    Rust,
+    Mud,
+    Blood,
+}
+
+impl EffectsView {
+    /// `None` for all of them.
+    fn effect(self) -> Option<Effect> {
+        Some(match self {
+            Self::Choices => return None,
+            Self::Glaze => Effect::Glaze,
+            Self::Chips => Effect::Chips,
+            Self::Rust => Effect::Rust,
+            Self::Mud => Effect::Mud,
+            Self::Blood => Effect::Blood,
+        })
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -228,7 +276,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Change the plan of a project: correct, add, rename, remove or reorder areas, or update open steps to the current shelf. Send only what changes. Other areas and done steps stay. With preview, nothing is saved.",
+        description = "Change the plan of a project: correct, add, rename, remove or reorder areas, add, change or remove effects (glaze, chipped paint, rust, mud, blood), or update open steps to the current shelf. Send only what changes. Everything else and done steps stay. With preview, nothing is saved.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -276,7 +324,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Look at the colours of a project. Without picture, the overview: every picture with areas side by side, painted in the planned colours, and below them the colours of all steps of each area, so that the user sees the whole scheme at once. Show it after a plan is saved or changed. With picture, only that one by its label, as it is or painted. With highlights, one area with layers, with dry brush and with edges: show it when the user is unsure which highlights to choose.",
+        description = "Look at the colours of a project. Without picture, the overview: every picture with areas side by side, painted in the planned colours, and below them the colours of all steps of each area, so that the user sees the whole scheme at once. Show it after a plan is saved or changed. With picture, only that one by its label, as it is or painted. With highlights, one area with layers, with dry brush and with edges: show it when the user is unsure which highlights to choose. With effects, small pictures of each effect or of its amounts: show them when the user is unsure about an effect.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn project_picture(
@@ -452,10 +500,11 @@ fn open(shelf: &ShelfStore, projects: &ProjectStore, input: &OpenInput) -> Resul
     let shelf = Shelf::new(&paints);
     let pictures = stored.open_pictures();
     let mut view = stored.project.view(&KubelkaMunk, &shelf, &pictures);
+    let found = found(&stored.project, &view.plan, |own| stored.picture_size(own));
     if !input.next {
         return Ok(Answer {
-            text: text::project(&view, &stored.revision),
-            data: project_data(&view, &stored.revision),
+            text: text::project(&view, &found, &stored.revision),
+            data: project_data(&view, &found, &stored.revision),
             images: images(&view, |own| stored.open_picture(own), &stored.project)?,
         });
     }
@@ -465,9 +514,12 @@ fn open(shelf: &ShelfStore, projects: &ProjectStore, input: &OpenInput) -> Resul
             view.plan = view.plan.only(&next.at.of);
             view.shelf_changes.retain(|(at, _)| *at == next.at);
         }
-        None => view.plan.areas.clear(),
+        None => {
+            view.plan.areas.clear();
+            view.plan.effects.clear();
+        }
     }
-    let mut data = project_data(&view, &stored.revision);
+    let mut data = project_data(&view, &found, &stored.revision);
     if let Value::Object(fields) = &mut data {
         for whole in ["shopping_list", "take_from_shelf", "alike", "pictures"] {
             fields.remove(whole);
@@ -519,6 +571,8 @@ fn change_plan(
         rename_areas: input.rename_areas,
         pictures: input.pictures,
         remove_areas: input.remove_areas,
+        effects: input.effects,
+        remove_effects: input.remove_effects,
         lose_done: input.lose_done,
         order: input.order,
         use_shelf: input.use_shelf,
@@ -539,7 +593,15 @@ fn change_plan(
         let opened = opened.and_then(|p| p.picture.as_ref().ok());
         opened.map_or_else(|| stored.open_picture(own), |p| Ok(p.clone()))
     };
-    let mut data = project_data(&view, &revision);
+    let found = found(&project, &view.plan, |own| {
+        let opened = new.pictures.list.iter().find(|p| p.id == own.id);
+        let opened = opened.and_then(|p| p.picture.as_ref().ok());
+        opened.map_or_else(
+            || stored.picture_size(own),
+            |p| Some(p.image().dimensions()),
+        )
+    });
+    let mut data = project_data(&view, &found, &revision);
     data["saved"] = json!(!input.preview);
     data["changes"] = new.changes.iter().map(change_data).collect();
     let renamed = new.renamed.iter();
@@ -550,7 +612,7 @@ fn change_plan(
     add_placed(&mut data, &new.from_places);
     let mut images = images(&view, open_picture, &project)?;
     images.extend(point_pictures(&new.points)?);
-    let project = text::project(&view, &revision);
+    let project = text::project(&view, &found, &revision);
     let text = text::replanned(&new, &project, input.preview, input.keep);
     Ok(Answer {
         text: with_points(with_placed(text, &new.from_places), &new.points),
@@ -641,13 +703,22 @@ fn picture(
     let stored = projects.find(&input.project).map_err(|e| e.to_string())?;
     let project = &stored.project;
     if let Some(area) = &input.highlights {
-        if input.picture.is_some() || input.painted {
-            return Err("give highlights alone, without picture and painted".into());
+        let others = input.painted || input.clean || input.effects.is_some();
+        if input.picture.is_some() || others {
+            return Err(
+                "give highlights alone, without picture, painted, clean and effects".into(),
+            );
         }
         return highlights(shelf, &stored, area);
     }
+    if let Some(wanted) = input.effects {
+        if input.painted || input.clean {
+            return Err("give effects with a picture only, without painted and clean".into());
+        }
+        return effects(shelf, &stored, input.picture.as_deref(), wanted.effect());
+    }
     let Some(label) = &input.picture else {
-        return overview(shelf, &stored);
+        return overview(shelf, &stored, input.clean);
     };
     let own = project.find_picture(label)?;
     let picture = stored.open_picture(own)?;
@@ -659,15 +730,26 @@ fn picture(
         "kind": own.kind,
         "added": own.added,
     });
-    let jpeg = if input.painted {
+    let jpeg = if input.painted || input.clean {
         let paints = shelf.paints().map_err(|e| e.to_string())?;
         let view = project.view(&KubelkaMunk, &Shelf::new(&paints), &[]);
         let (coats, unknown) = project.coats(&view.plan.areas, &own.label);
-        text += &text::painted(coats.len(), &unknown);
+        let mut layers = project.layers(&view.plan, &own.label);
+        layers.retain(|_| !input.clean);
+        let on: Vec<_> = layers.iter().map(|l| l.effect).collect();
+        text += &text::painted(coats.len(), &on, &unknown);
         data["painted"] = json!(coats.iter().map(|c| &c.area).collect::<Vec<_>>());
+        data["effects"] = json!(on);
         data["colour_not_known"] = json!(unknown);
         let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
-        render::painted_view(&picture, &coats, stored.relief(own).as_ref())
+        let relief = stored.relief(own);
+        let paintwork = Paintwork {
+            coats: &coats,
+            layers: &layers,
+            relief: relief.as_ref(),
+            above: own.above(),
+        };
+        render::painted_view(&picture, &paintwork)
     } else {
         render::view_picture(&picture)
     };
@@ -717,8 +799,96 @@ fn highlights(shelf: &ShelfStore, stored: &Stored, area: &str) -> Result<Answer,
     })
 }
 
+/// Small pictures of all effects, or of the amounts of one, in a picture of the project.
+fn effects(
+    shelf: &ShelfStore,
+    stored: &Stored,
+    label: Option<&str>,
+    wanted: Option<Effect>,
+) -> Result<Answer, String> {
+    let project = &stored.project;
+    let outlined: Vec<_> = project.outlined_pictures().collect();
+    let own = match (label, outlined.as_slice()) {
+        (Some(label), _) => project.find_picture(label)?,
+        (None, [only]) => only,
+        (None, all) => {
+            let labels: Vec<_> = all.iter().map(|p| p.label.as_str()).collect();
+            return Err(format!(
+                "give the picture to show effects in. Pictures with areas: {}",
+                if labels.is_empty() {
+                    "none".into()
+                } else {
+                    labels.join(", ")
+                }
+            ));
+        }
+    };
+    let paints = shelf.paints().map_err(|e| e.to_string())?;
+    let plan = project.view(&KubelkaMunk, &Shelf::new(&paints), &[]).plan;
+    let (coats, _) = project.coats(&plan.areas, &own.label);
+    if coats.is_empty() {
+        return Err(format!(
+            "no area in {} has a colour, and an effect needs something to lie on",
+            own.label
+        ));
+    }
+    let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
+    let relief = stored.relief(own);
+    let paintwork = Paintwork {
+        coats: &coats,
+        layers: &[],
+        relief: relief.as_ref(),
+        above: own.above(),
+    };
+    let picture = stored.open_picture(own)?.reduced(DETAILS_FROM);
+    let (clean, ground) = (paintwork.clean(&picture), paintwork.ground(&picture));
+    let in_use = project.effects.iter().map(|e| (e.effect, e.how_much));
+    let in_use: Vec<_> = in_use.collect();
+    let mut data = json!({ "project": project.name, "picture": own.label });
+    let Some(effect) = wanted else {
+        let everywhere = |effect| project.layer_everywhere(&plan, &own.label, effect);
+        let layers: Vec<Layer> = Effect::ALL.into_iter().filter_map(everywhere).collect();
+        let drawn = each_alone(&clean, &ground, &layers);
+        let mut drawn: Vec<_> = layers.iter().map(|l| l.effect).zip(drawn).collect();
+        let pictures = Effect::ALL.map(|effect| {
+            let at = drawn.iter().position(|(own, _)| *own == effect);
+            (effect, at.and_then(|at| drawn.swap_remove(at).1))
+        });
+        let names: Vec<_> = in_use.iter().map(|(effect, _)| *effect).collect();
+        let suits = pictures.iter().filter(|(_, p)| p.is_some());
+        let suits: Vec<_> = suits.map(|(effect, _)| *effect).collect();
+        data["suits"] = json!(suits);
+        data["in_use"] = json!(names);
+        let heading = format!("Effects, {}", own.label);
+        let jpeg = render::effects_picture(&heading, &pictures, &names);
+        return Ok(Answer {
+            text: text::effect_choices(&project.name, &own.label, &suits, &names),
+            data,
+            images: vec![(jpeg.map_err(|e| e.to_string())?, JPEG)],
+        });
+    };
+    let mut here = project.layers(&plan, &own.label).into_iter();
+    let layer = here
+        .find(|l| l.effect == effect)
+        .or_else(|| project.layer_everywhere(&plan, &own.label, effect));
+    let pictures = layer.and_then(|layer| amounts(&clean, &ground, &layer));
+    let pictures =
+        pictures.ok_or_else(|| format!("{} suits nothing in {}", effect.name(), own.label))?;
+    let used = in_use.iter().find(|(own, _)| *own == effect);
+    let used = used.map(|(_, how_much)| *how_much);
+    data["effect"] = json!(effect);
+    data["in_use"] = json!(used);
+    let heading = format!("{}, {}", effect.title(), own.label);
+    let jpeg = render::amounts_picture(&heading, &pictures, used);
+    Ok(Answer {
+        text: text::effect_amounts(&project.name, &own.label, effect, used),
+        data,
+        images: vec![(jpeg.map_err(|e| e.to_string())?, JPEG)],
+    })
+}
+
 /// All pictures with areas, painted, and the colours of every area.
-fn overview(shelf: &ShelfStore, stored: &Stored) -> Result<Answer, String> {
+fn overview(shelf: &ShelfStore, stored: &Stored, clean: bool) -> Result<Answer, String> {
     let project = &stored.project;
     if project.areas.is_empty() {
         return Err(format!(
@@ -737,9 +907,19 @@ fn overview(shelf: &ShelfStore, stored: &Stored) -> Result<Answer, String> {
             Ok(picture) => {
                 let (coats, _) = project.coats(&view.plan.areas, &own.label);
                 let names: Vec<_> = coats.iter().map(|c| c.area).collect();
-                shown.push(json!({ "label": own.label, "painted": names }));
+                let mut layers = project.layers(&view.plan, &own.label);
+                layers.retain(|_| !clean);
+                let effects: Vec<_> = layers.iter().map(|l| l.effect).collect();
+                shown.push(json!({ "label": own.label, "painted": names, "effects": effects }));
                 let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
-                let painted = painted(&picture.reduced(side), &coats, stored.relief(own).as_ref());
+                let relief = stored.relief(own);
+                let paintwork = Paintwork {
+                    coats: &coats,
+                    layers: &layers,
+                    relief: relief.as_ref(),
+                    above: own.above(),
+                };
+                let painted = paintwork.on(&picture.reduced(side));
                 pictures.push((own.label.clone(), painted));
             }
             Err(problem) => problems.push(format!("{}: {problem}", own.label)),
@@ -799,7 +979,58 @@ fn shopping(
     ))
 }
 
-fn project_data(view: &View, revision: &str) -> Value {
+/// Where each effect of a project lies.
+fn found(
+    project: &Project,
+    plan: &PaintPlan,
+    size: impl Fn(&ProjectPicture) -> Option<(u32, u32)>,
+) -> Vec<Found> {
+    let own = project.effects.iter().map(|own| {
+        let places = own.places.iter();
+        Found {
+            effect: own.effect,
+            lies: project.lies(plan, own, &size),
+            places: places
+                .map(|p| (p.picture.clone(), p.strokes.len()))
+                .collect(),
+        }
+    });
+    own.collect()
+}
+
+fn effect_data(plan: &EffectPlan, found: &[Found]) -> Value {
+    let steps = plan.steps.iter().zip(0..).map(|(step, at)| {
+        let mut data = project_step_data((step, at));
+        data["how"] = json!(plan.how(step.step));
+        if step.source == Source::Usual && text::special_paint(step).is_none() {
+            data["usual_colour"] = json!(step.original_colour.map(screen_hex));
+            data["usual_delta_e"] = json!(step.original_delta_e.map(round));
+        }
+        data
+    });
+    let steps: Vec<_> = steps.collect();
+    let mut data = json!({ "effect": plan.effect, "how_much": plan.how_much, "steps": steps });
+    if let Some(own) = found.iter().find(|f| f.effect == plan.effect) {
+        let skipped = own.lies.skipped.iter().map(|(area, reason)| {
+            let message = reason.sentence(plan.effect, area);
+            json!({ "area": area, "reason": reason, "message": message })
+        });
+        let places = own.places.iter();
+        let places = places.map(|(picture, n)| json!({ "picture": picture, "strokes": n }));
+        data["shows_on"] = json!(own.lies.on);
+        data["skipped"] = skipped.collect();
+        data["places"] = places.collect();
+        data["notes"] = json!(text::effect_notes(plan, &own.lies));
+    }
+    data
+}
+
+fn project_data(view: &View, found: &[Found], revision: &str) -> Value {
+    let effects = view
+        .plan
+        .effects
+        .iter()
+        .map(|plan| effect_data(plan, found));
     let areas = view.plan.areas.iter().map(|area| {
         let mut data = area_data(area);
         data["note"] = json!(area.note);
@@ -818,6 +1049,7 @@ fn project_data(view: &View, revision: &str) -> Value {
         "only_optional": view.only_optional,
         "shelf_changes": changes.collect::<Vec<_>>(),
         "areas": areas.collect::<Vec<_>>(),
+        "effects": effects.collect::<Vec<_>>(),
         "shopping_list": shopping_data(&view.plan.shopping_list),
         "take_from_shelf": view.plan.take_from_shelf,
         "alike": view.plan.alike,

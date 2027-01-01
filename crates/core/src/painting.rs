@@ -55,7 +55,7 @@ pub fn painted(picture: &RgbImage, coats: &Coats<'_>, relief: Option<&Relief>) -
     copy
 }
 
-fn primed(picture: &RgbImage) -> RgbImage {
+pub(crate) fn primed(picture: &RgbImage) -> RgbImage {
     let (width, height) = picture.dimensions();
     let rows: Vec<&[u8]> = picture
         .as_raw()
@@ -140,12 +140,8 @@ pub fn details(
     tones: &Tones,
     relief: Option<&Relief>,
 ) -> Option<Details> {
-    let (width, height) = picture.dimensions();
     let primed = primed(picture);
     let pixels = inside(outlines, &primed);
-    let columns = || pixels.iter().map(|at| at % width);
-    let (left, right) = (columns().min()?, columns().max()?);
-    let (top, bottom) = (pixels.first()? / width, pixels.last()? / width);
     let guessed = relief
         .is_none()
         .then(|| Relief::of_light(&primed, outlines));
@@ -164,6 +160,29 @@ pub fn details(
     let plain = paint(None);
     let painted = Step::HIGHLIGHTS.map(|step| paint(Some(step)));
 
+    let all: Vec<_> = painted.iter().collect();
+    let square = best_square(&plain, &all, &pixels)?;
+    Some(Details {
+        square,
+        pictures: painted.map(|p| cut_out(&p, square)),
+    })
+}
+
+pub(crate) fn cut_out(picture: &RgbImage, [x, y, side]: [u32; 3]) -> RgbImage {
+    imageops::crop_imm(picture, x, y, side, side).to_image()
+}
+
+/// Left, top and side of the square in which all changes to `plain` show best. `pixels` are those
+/// that can be changed. `None` if there are none.
+pub(crate) fn best_square(
+    plain: &RgbImage,
+    painted: &[&RgbImage],
+    pixels: &[u32],
+) -> Option<[u32; 3]> {
+    let (width, height) = plain.dimensions();
+    let columns = || pixels.iter().map(|at| at % width);
+    let (left, right) = (columns().min()?, columns().max()?);
+    let (top, bottom) = (pixels.first()? / width, pixels.last()? / width);
     let longer = (right - left).max(bottom - top) + 1;
     let side = (f64::from(longer) * DETAIL_SHARE) as u32;
     let side = side.max(DETAIL_SIDE).min(width).min(height);
@@ -178,7 +197,7 @@ pub fn details(
     let places: Vec<_> = places.collect();
     let mut shown: Vec<_> = painted
         .iter()
-        .map(|painted| Sums::of_changes(&plain, painted, &pixels))
+        .map(|painted| Sums::of_changes(plain, painted, pixels))
         .collect();
     // One that shows nowhere, such as layers on an even plate, has no best place.
     shown.retain(|sums| {
@@ -199,10 +218,7 @@ pub fn details(
         }
     }
     let [x, y] = best.1;
-    Some(Details {
-        square: [x, y, side],
-        pictures: painted.map(|p| imageops::crop_imm(&p, x, y, side, side).to_image()),
-    })
+    Some([x, y, side])
 }
 
 /// How much is changed in any rectangle of a picture.
@@ -248,7 +264,7 @@ const NOTHING: Place = Place {
 };
 
 /// The longer side of a picture whose grain is not scaled.
-const GRAIN_SIDE: f32 = 1400.0;
+pub(crate) const GRAIN_SIDE: f32 = 1400.0;
 /// How dark the shadow of a colour is that has none planned, as a share of its light.
 const OWN_SHADOW: f64 = 0.45;
 /// The light on a place that has the base colour.
@@ -256,9 +272,9 @@ const BASE_LIGHT: f32 = 0.60;
 /// How much the light still changes a painted colour, so that its shape can be seen.
 const SHAPE: f32 = 0.16;
 
-type Mixed = [f32; 3];
+pub(crate) type Mixed = [f32; 3];
 
-fn mixed(from: Mixed, to: Mixed, share: f32) -> Mixed {
+pub(crate) fn mixed(from: Mixed, to: Mixed, share: f32) -> Mixed {
     std::array::from_fn(|i| from[i] + (to[i] - from[i]) * share)
 }
 
@@ -325,7 +341,7 @@ fn noise([x, y]: [f32; 2]) -> f32 {
     0.6 * spots + 0.4 * strokes
 }
 
-fn smooth_noise(x: f32, y: f32) -> f32 {
+pub(crate) fn smooth_noise(x: f32, y: f32) -> f32 {
     let (left, top) = (x.floor(), y.floor());
     let (across, down) = (rise(0.0, 1.0, x - left), rise(0.0, 1.0, y - top));
     let (left, top) = (left as i32, top as i32);
@@ -334,7 +350,7 @@ fn smooth_noise(x: f32, y: f32) -> f32 {
     mix(row(top), row(top + 1), down)
 }
 
-fn random(x: i32, y: i32) -> f32 {
+pub(crate) fn random(x: i32, y: i32) -> f32 {
     let mixed = x
         .wrapping_mul(374_761_393)
         .wrapping_add(y.wrapping_mul(668_265_263));

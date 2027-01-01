@@ -22,6 +22,8 @@ const LEAST_DISTANCE: f32 = 1.5;
 /// A neighbour that lies further in front or behind, as a multiple of the distance, belongs to
 /// something else.
 const JUMP: f32 = 4.0;
+/// Paint does not run down over a larger step from one pixel to the next.
+const STEP_DOWN: f32 = 6.0;
 const EDGE_NEAR: f32 = 3.0;
 const EDGE_WIDE: f32 = 9.0;
 /// This share of the wide bend is not an edge, so that round fingertips have no line.
@@ -49,12 +51,12 @@ pub struct Place {
 }
 
 impl Place {
-    fn saved(self) -> [u8; 4] {
+    pub(crate) fn saved(self) -> [u8; 4] {
         [self.edge, self.raised, self.hollow, self.light]
             .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
     }
 
-    fn read(saved: [u8; 4]) -> Self {
+    pub(crate) fn read(saved: [u8; 4]) -> Self {
         let [edge, raised, hollow, light] = saved.map(|v| f32::from(v) / 255.0);
         Self {
             edge,
@@ -73,6 +75,8 @@ pub struct Relief {
     /// Belongs to an area of a picture of one size.
     is_guessed: bool,
     values: RgbaImage,
+    /// Whether a pixel lies clearly in front of or behind the one above it. Empty without a shape.
+    breaks: Vec<bool>,
 }
 
 /// A relief at the size of a picture.
@@ -83,6 +87,17 @@ pub(crate) struct SeenIn<'a> {
 }
 
 impl SeenIn<'_> {
+    /// Whether the pixel belongs to another surface than the one above it.
+    pub fn is_apart(&self, x: u32, y: u32) -> bool {
+        let Some([across, down]) = self.by else {
+            return self.relief.is_apart(x, y);
+        };
+        let row = |y: u32| ((y as f32 + 0.5) * down) as u32;
+        let x = ((x as f32 + 0.5) * across) as u32;
+        let above = y.checked_sub(1).map_or(0, row);
+        (above + 1..=row(y)).any(|y| self.relief.is_apart(x, y))
+    }
+
     pub fn at(&self, x: u32, y: u32) -> Option<Place> {
         let Some(by) = self.by else {
             return self.relief.at(x, y);
@@ -129,6 +144,11 @@ impl Relief {
         Some(Place::read(saved.0))
     }
 
+    fn is_apart(&self, x: u32, y: u32) -> bool {
+        let at = y as usize * self.values.width() as usize + x as usize;
+        self.breaks.get(at).is_some_and(|is_apart| *is_apart)
+    }
+
     /// From the content of a shape file. `None` if there is none or it is damaged.
     pub fn read(shape: Option<&[u8]>, zoom: f64) -> Option<Self> {
         Some(Self::of_shape(&Shape::read(shape?).ok()?, zoom))
@@ -146,10 +166,19 @@ impl Relief {
                 .collect::<Vec<u8>>()
         });
         let (width, height) = (shape.width as u32, shape.height as u32);
+        let most = STEP_DOWN * zoom as f32;
+        let apart = |(above, own): (&Option<f32>, &Option<f32>)| match (above, own) {
+            (Some(above), Some(own)) => (above - own).abs() > most,
+            _ => own.is_some(),
+        };
+        let first = vec![true; shape.width.min(shape.depths.len())];
+        let below = shape.depths.iter().skip(shape.width);
+        let pairs = shape.depths.iter().zip(below);
         Self {
             left: 0,
             top: 0,
             is_guessed: false,
+            breaks: first.into_iter().chain(pairs.map(apart)).collect(),
             values: RgbaImage::from_raw(width, height, values.concat())
                 .expect("every pixel has a value"),
         }
@@ -161,10 +190,24 @@ impl Relief {
             return Cow::Borrowed(self);
         }
         let filter = imageops::FilterType::Triangle;
+        let seen = SeenIn {
+            relief: Cow::Borrowed(self),
+            by: Some([
+                self.values.width() as f32 / width as f32,
+                self.values.height() as f32 / height as f32,
+            ]),
+        };
+        let rows = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let breaks = rows.map(|(x, y)| seen.is_apart(x, y));
         Cow::Owned(Self {
             left: 0,
             top: 0,
             is_guessed: false,
+            breaks: if self.breaks.is_empty() {
+                Vec::new()
+            } else {
+                breaks.collect()
+            },
             values: imageops::resize(&self.values, width, height, filter),
         })
     }
@@ -240,6 +283,7 @@ impl Relief {
             left,
             top,
             is_guessed: true,
+            breaks: Vec::new(),
             values: RgbaImage::from_raw(size[0] as u32, size[1] as u32, places.collect())
                 .expect("every pixel has a value"),
         })

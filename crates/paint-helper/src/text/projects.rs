@@ -4,13 +4,26 @@ use paint_core::{
     advice::{Advice, Wanted},
     catalogue::ResolvedPaint,
     edit::Did,
-    plan::{NotPlanned, PictureKind, PlanStep, RecipeFrom, SamePicture, step_names},
-    project::{Marked, Next, Progress, ShelfChange, StepAt, View},
+    effects::{Effect, HowMuch},
+    plan::{
+        EffectPlan, NotPlanned, PictureKind, PlanStep, RecipeFrom, SamePicture, Source, Step,
+        step_names,
+    },
+    project::{Marked, Next, Owner, Progress, ShelfChange, StepAt, View},
     projects::{Deleted, Listing, ProjectShopping, ProjectWant},
     replan::{ChangeKind, Replanned, StepChange},
+    shows::Lies,
 };
 
 use super::{DRY_SWATCH, areas, count, plan_notes, plan_step, recipe, take_from_shelf};
+
+/// Where an effect of a project lies.
+pub struct Found {
+    pub effect: Effect,
+    pub lies: Lies,
+    /// Pictures with their number of strokes.
+    pub places: Vec<(String, usize)>,
+}
 
 const HOW_TO_START: &str = "No projects yet. Plan a miniature from a picture with reference_plan. If the user likes the plan, save it with project_save.";
 
@@ -198,7 +211,15 @@ fn next_step(view: &View, next: &Next) -> String {
             step_names(&next.optional_before)
         ));
     }
-    lines.extend(view.plan.step(&next.at).map(plan_step));
+    let effect = view
+        .plan
+        .effects
+        .iter()
+        .find(|e| next.at.of == Owner::Effect(e.effect));
+    lines.extend(view.plan.step(&next.at).map(|step| match effect {
+        Some(effect) => effect_step(effect, step),
+        None => plan_step(step),
+    }));
     lines.extend(next.then.as_ref().map(|then| format!("Then: {then}")));
     lines.join("\n")
 }
@@ -216,7 +237,100 @@ fn heading(view: &View, revision: &str) -> String {
     lines.join("\n")
 }
 
-pub fn project(view: &View, revision: &str) -> String {
+fn effect_step(plan: &EffectPlan, step: &PlanStep) -> String {
+    let mut lines = plan_step(step);
+    if step.source == Source::Usual
+        && let Some(error) = step.original_delta_e
+    {
+        lines += &format!("\n  Delta E to the usual colour is {error:.1}");
+    }
+    lines + "\n  How: " + plan.how(step.step)
+}
+
+/// What the user should know about an effect.
+pub fn effect_notes(plan: &EffectPlan, lies: &Lies) -> Vec<String> {
+    let mut notes = Vec::new();
+    if lies.hardly_differs {
+        notes.push("It hardly differs from the colour below.".to_owned());
+    }
+    if plan.effect == Effect::Blood && !plan.has_gloss {
+        notes.push("It dries matt, because no gloss varnish is owned.".into());
+    }
+    let has_metal = plan.steps.iter().any(|s| s.step == Step::Metal);
+    if plan.effect == Effect::Chips && lies.on_metal && !has_metal {
+        notes.push("Without bare metal, because no metallic paint of that colour is owned.".into());
+    }
+    notes
+}
+
+fn effect(plan: &EffectPlan, found: &[Found]) -> String {
+    let how_much = plan.how_much.title().to_lowercase();
+    let mut lines = vec![format!("{} (effect, {how_much})", plan.effect.title())];
+    if let Some(own) = found.iter().find(|f| f.effect == plan.effect) {
+        let pictures = own.places.iter();
+        let pictures = pictures.map(|(label, n)| format!("{label} ({})", count(*n, "stroke")));
+        let on = match own.lies.on.as_slice() {
+            [] => "nothing".to_owned(),
+            on => on.join(", "),
+        };
+        lines.push(format!(
+            "Shows on {on}, in {}",
+            pictures.collect::<Vec<_>>().join(", ")
+        ));
+        let skipped = own.lies.skipped.iter();
+        let skipped = skipped.map(|(area, reason)| reason.sentence(plan.effect, area));
+        let skipped: Vec<_> = skipped.collect();
+        if !skipped.is_empty() {
+            lines.push(format!("Left out: {}", skipped.join("; ")));
+        }
+    }
+    lines.extend(plan.steps.iter().map(|step| effect_step(plan, step)));
+    if let Some(own) = found.iter().find(|f| f.effect == plan.effect) {
+        let notes = effect_notes(plan, &own.lies);
+        lines.extend(notes.iter().map(|note| format!("Note: {note}")));
+    }
+    lines.join("\n")
+}
+
+fn effect_names(effects: &[Effect]) -> String {
+    let names: Vec<_> = effects.iter().map(|e| e.name()).collect();
+    names.join(", ")
+}
+
+pub fn effect_choices(project: &str, label: &str, suits: &[Effect], used: &[Effect]) -> String {
+    let mut text = match suits {
+        [] => format!("{project}: no effect suits anything in {label}."),
+        suits => format!(
+            "{project}: each effect alone in {label}, as if it was on everything that it suits: {}.",
+            effect_names(suits)
+        ),
+    };
+    let nowhere: Vec<_> = Effect::ALL
+        .into_iter()
+        .filter(|e| !suits.contains(e))
+        .collect();
+    if !suits.is_empty() && !nowhere.is_empty() {
+        text += &format!(" Suits nothing here: {}.", effect_names(&nowhere));
+    }
+    if !used.is_empty() {
+        text += &format!(" In use: {}.", effect_names(used));
+    }
+    text
+}
+
+pub fn effect_amounts(project: &str, label: &str, effect: Effect, used: Option<HowMuch>) -> String {
+    let used = used.map_or_else(
+        || "Not in the project yet".to_owned(),
+        |used| format!("In use: {}", used.name()),
+    );
+    format!(
+        "{project}: {} in {label}, a little, some and a lot of it. {used}.",
+        effect.name()
+    )
+}
+
+/// `found` is where its effects lie.
+pub fn project(view: &View, found: &[Found], revision: &str) -> String {
     let mut parts = vec![heading(view, revision)];
     if view.plan.areas.is_empty() {
         parts.push(what_is_next(view));
@@ -229,6 +343,7 @@ pub fn project(view: &View, revision: &str) -> String {
         None => what_is_next(view),
     });
     parts.extend(areas(&view.plan));
+    parts.extend(view.plan.effects.iter().map(|plan| effect(plan, found)));
     let list = &view.plan.shopping_list;
     parts.push(super::shopping(&list.needed, &list.optional));
     parts.push(take_from_shelf(&view.plan));
@@ -303,12 +418,15 @@ pub fn overview(
 }
 
 /// What is painted in a picture, after its name.
-pub fn painted(count: usize, unknown: &[String]) -> String {
+pub fn painted(count: usize, effects: &[Effect], unknown: &[String]) -> String {
     let mut text = match count {
         0 => ", with nothing to paint in it: no area here has a colour".to_owned(),
         1 => ", with 1 area in its planned colours".to_owned(),
         _ => format!(", with {count} areas in their planned colours"),
     };
+    if !effects.is_empty() {
+        text += &format!(", and {}", effect_names(effects));
+    }
     text += ". Screen colours are approximate.";
     if !unknown.is_empty() {
         text += &format!(

@@ -213,6 +213,8 @@ fn a_stored_rotation_is_applied() {
             image::ExtendedColorType::Rgb8,
         )
         .unwrap();
+    let size = Picture::size_of(&path).unwrap();
+    assert_eq!(size, (turned.height(), turned.width()));
     let result = store_in(dir.path())
         .measure(&request(
             &path,

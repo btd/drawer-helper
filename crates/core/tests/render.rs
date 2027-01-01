@@ -6,6 +6,7 @@ use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
     catalogue::ResolvedPaint,
     colour::{Colour, Lab, screen_hex},
+    effects::{Effect, HowMuch},
     highlights::Choices,
     measure::Measurement,
     mixer::KubelkaMunk,
@@ -14,11 +15,13 @@ use paint_core::{
     plan::{PaintPlan, Step, Tones, plan},
     point::{Point, PointPicture},
     project::Owner,
+    reference::Outline,
     render::{
-        area_outlines_svg, area_picture, check_picture, choices_picture, colour_sheet_svg,
-        comparison_svg, outlines_svg, overview, overview_side, overview_svg, plan_svg,
-        point_picture, points_svg, to_png,
+        amounts_picture, area_outlines_svg, area_picture, check_picture, choices_picture,
+        colour_sheet_svg, comparison_svg, effects_picture, outlines_svg, overview, overview_side,
+        overview_svg, plan_svg, point_picture, points_svg, to_png,
     },
+    weathering::{Layer, Paintwork, Shows},
 };
 
 fn ask(paints: &[ResolvedPaint], targets: &[(&str, Lab)]) -> Vec<TargetResult> {
@@ -610,4 +613,62 @@ fn the_choices_show_each_highlight_with_its_name() {
         apart.any(|by| by > 60)
     };
     assert_eq!([0, 1, 2].map(differs), [false, true, false]);
+}
+
+#[test]
+fn small_pictures_of_effects_say_what_is_in_use() {
+    let small = |grey: u8| RgbImage::from_pixel(420, 420, image::Rgb([grey; 3]));
+    let of = |effect: Effect| (effect, (effect != Effect::Rust).then(|| small(120)));
+    let pictures = Effect::ALL.map(of);
+    let none = effects_picture("front", &pictures, &[]).unwrap();
+    let used = effects_picture("front", &pictures, &[Effect::Mud]).unwrap();
+    let [none, used] = [&none, &used].map(|j| image::load_from_memory(j).unwrap().to_rgb8());
+    assert_eq!(none.dimensions(), used.dimensions());
+    assert!(none != used);
+
+    let pictures = [small(60), small(120), small(180)];
+    let some = amounts_picture("Mud", &pictures, Some(HowMuch::Some)).unwrap();
+    let new = amounts_picture("Mud", &pictures, None).unwrap();
+    assert!(some != new);
+}
+
+#[test]
+fn effects_are_seen_in_colour_and_in_grey_and_the_clean_picture_is_without() {
+    let picture = RgbImage::from_fn(400, 300, |x, y| {
+        let is_line = y % 60 < 5 || x % 90 < 4;
+        image::Rgb([if is_line { 30 } else { 150 }; 3])
+    });
+    let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    let whole: Vec<Outline> = vec![corners.map(|c| c.to_vec()).to_vec()];
+    let coats = [(Tones::plain(hex("#B02020")), whole.as_slice())];
+    let mud = Layer {
+        effect: Effect::Mud,
+        how_much: HowMuch::Lot,
+        colour: hex("#E0D0A0"),
+        second: None,
+        shows: vec![Shows::Yes],
+        strokes: None,
+    };
+    let of = |layers: &[Layer]| {
+        let work = Paintwork {
+            coats: &coats,
+            layers,
+            relief: None,
+            above: 0.0,
+        };
+        [
+            work.clean(&picture),
+            work.on(&picture),
+            work.in_grey(&picture),
+        ]
+    };
+    let [clean, with, grey] = of(std::slice::from_ref(&mud));
+    let [same, without, grey_without] = of(&[]);
+    assert!(clean == same && same == without);
+    assert!(with != clean);
+    assert!(grey != grey_without);
+    assert!(
+        grey.pixels()
+            .all(|p| p[0].abs_diff(p[1]) < 3 && p[1].abs_diff(p[2]) < 3)
+    );
 }

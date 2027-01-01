@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     advice::Wanted,
-    catalogue::ProductType,
-    colour::Lab,
+    catalogue::{ProductType, ResolvedPaint},
+    colour::{Colour, Lab},
     plan::{AreaPlan, Step},
 };
 
@@ -71,7 +71,64 @@ pub enum Material {
 /// The lightest colour of an area must be at least this light for a glaze to show.
 pub const BRIGHT_ENOUGH: f64 = 55.0;
 
+/// A new effect starts with the simplest recipe that is at most this far from its usual colour.
+pub const NEAR_USUAL: f64 = 8.0;
+/// A metallic with at least this much chroma is no bare metal.
+pub(crate) const COLOURED_METAL: f64 = 15.0;
+/// Bare metal as makers show it: colours of metallics are those of their lightest reflection.
+pub(crate) const BARE_METAL: Colour = Colour::Rgb([0xE0, 0xE2, 0xE4]);
+
+// How effects look. Lengths are pixels of a picture whose longer side has `GRAIN_SIDE`. Pairs are
+// where something begins to show and where it shows completely. `MORE` is added for a lot, and half
+// of it for some.
+
+/// How far something runs down that is seen from the side.
+pub(crate) const RUNS: f32 = 100.0;
+/// How hollow a place must be for something to run down from it.
+pub(crate) const RUNS_FROM: [f32; 2] = [0.35, 0.80];
+
+pub(crate) const GLAZE: f32 = 0.16;
+pub(crate) const GLAZE_MORE: f32 = 0.22;
+/// More in the shade.
+pub(crate) const GLAZE_SHADE: f32 = 0.10;
+pub(crate) const GLAZE_SHADE_MORE: f32 = 0.18;
+
+/// How rare chips are.
+pub(crate) const CHIPS: f32 = 0.80;
+pub(crate) const CHIPS_MORE: f32 = 0.13;
+/// Which part of a chip is bare metal.
+pub(crate) const CHIPS_METAL: [f32; 2] = [0.45, 0.70];
+
+/// Lanes in which rust runs down.
+pub(crate) const RUST_LANES: [f32; 2] = [0.70, 0.95];
+pub(crate) const RUST_LANES_MORE: f32 = 0.30;
+/// Patches of rust in hollows.
+pub(crate) const RUST_PATCHES: [f32; 2] = [0.50, 0.70];
+pub(crate) const RUST_PATCHES_MORE: f32 = 0.20;
+
+pub(crate) const MUD: [f32; 2] = [0.62, 0.76];
+pub(crate) const MUD_MORE: [f32; 2] = [0.26, 0.24];
+
+/// In each square with this side are up to three drops.
+pub(crate) const BLOOD_SQUARE: f32 = 46.0;
+/// The share of drops that are there.
+pub(crate) const BLOOD: f32 = 0.30;
+pub(crate) const BLOOD_MORE: f32 = 0.56;
+/// The smallest radius, and how much larger the largest is.
+pub(crate) const BLOOD_DROPS: [f32; 2] = [2.2, 9.5];
+/// Larger drops run down.
+pub(crate) const BLOOD_RUNS: f32 = 6.5;
+
 impl HowMuch {
+    /// From 0 to 1.
+    pub(crate) fn share(self) -> f32 {
+        match self {
+            Self::Little => 0.0,
+            Self::Some => 0.5,
+            Self::Lot => 1.0,
+        }
+    }
+
     pub const ALL: [Self; 3] = [Self::Little, Self::Some, Self::Lot];
 
     pub fn name(self) -> &'static str {
@@ -79,6 +136,14 @@ impl HowMuch {
             Self::Little => "little",
             Self::Some => "some",
             Self::Lot => "lot",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Little => "A little",
+            Self::Some => "Some",
+            Self::Lot => "A lot",
         }
     }
 }
@@ -208,6 +273,22 @@ impl Effect {
         (!suits).then_some(Unsuited::Material(material))
     }
 
+    /// How to put the paint of a step on. Blood depends on whether a gloss varnish is owned.
+    pub fn how(self, step: Step, has_gloss: bool) -> &'static str {
+        match (self, step) {
+            (Self::Glaze, _) => "Thin the paint until almost clear. Brush over, more in the shade.",
+            (Self::Chips, Step::Metal) => "Put smaller spots of metal inside the larger dark ones.",
+            (Self::Chips, _) => "Dab dark spots on the edges with a piece of sponge.",
+            (Self::Rust, Step::Light) => "Add a few small spots where the rust is thickest.",
+            (Self::Rust, _) => "Thin the paint. Pull it down from hollows and joints.",
+            (Self::Mud, _) => "Dab thick paint on with an old brush, more in hollows.",
+            (Self::Blood, _) if has_gloss => {
+                "Flick drops off the brush. When dry, cover with gloss varnish."
+            }
+            (Self::Blood, _) => "Flick drops off the brush. They dry matt without gloss varnish.",
+        }
+    }
+
     /// All steps it can have, in painting order.
     pub fn steps(self) -> &'static [Step] {
         match self {
@@ -228,8 +309,14 @@ impl Effect {
             (Self::Blood, Step::Main) => [0x7A, 0x0C, 0x10],
             _ => return None,
         };
-        Some(crate::colour::Colour::Rgb(hex).lab())
+        Some(Colour::Rgb(hex).lab())
     }
+}
+
+/// Whether a gloss varnish is owned, for blood that looks wet.
+pub fn has_gloss(paints: &[ResolvedPaint]) -> bool {
+    let mut owned = paints.iter().filter(|p| p.owned);
+    owned.any(|p| p.name.to_lowercase().contains("gloss varnish"))
 }
 
 // The colour of a glaze

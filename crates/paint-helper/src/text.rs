@@ -580,6 +580,7 @@ fn area(area: &AreaPlan, name_picture: bool) -> String {
         Some(Surface::HardEdges) => planned_as.push("hard edges".into()),
         None => {}
     }
+    planned_as.extend(area.material.map(|m| m.name().to_owned()));
     let picture = area.picture.iter().filter(|_| name_picture);
     planned_as.extend(picture.map(|p| format!("picture: {p}")));
     let mut lines = vec![format!("{} ({})", area.name, planned_as.join(", "))];

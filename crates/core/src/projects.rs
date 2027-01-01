@@ -156,6 +156,11 @@ impl Stored {
         }
     }
 
+    /// Width and height of a picture, without opening it.
+    pub fn picture_size(&self, picture: &ProjectPicture) -> Option<(u32, u32)> {
+        Picture::size_of(&self.picture_file(picture))
+    }
+
     /// What is seen in a picture of a model. `None` for other pictures.
     pub fn open_shape(&self, picture: &ProjectPicture) -> Result<Option<Shape>, PictureProblem> {
         let Some((model, name)) = picture.model.as_ref().zip(picture.shape_file()) else {

@@ -18,7 +18,7 @@ use crate::{
     },
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e, describe_difference},
-    effects::{Effect, HowMuch},
+    effects::{Effect, HowMuch, has_gloss},
     message::PictureProblem,
     mixer::PigmentMixer,
     model::{ModelView, Side},
@@ -361,7 +361,7 @@ impl<'a> Shelf<'a> {
     }
 
     /// A paint that is no longer known counts as not owned.
-    fn find(&self, saved: &SavedPaint) -> ResolvedPaint {
+    pub(crate) fn find(&self, saved: &SavedPaint) -> ResolvedPaint {
         let known = self.index.get(&key(&saved.vendor, &saved.code));
         known.map_or_else(|| saved.unknown(), |p| (*p).clone())
     }
@@ -373,6 +373,14 @@ impl SavedPaint {
             vendor: paint.vendor.clone(),
             code: paint.code.clone(),
             name: paint.name.clone(),
+        }
+    }
+
+    pub(crate) fn to_ref(&self) -> PaintRef {
+        PaintRef {
+            vendor: Some(self.vendor.clone()),
+            code: Some(self.code.clone()),
+            name: None,
         }
     }
 
@@ -496,7 +504,45 @@ impl Declined {
 }
 
 impl ProjectStep {
-    fn of(step: &PlanStep) -> Self {
+    /// For a usual colour. That of the recipe is then the wanted one.
+    pub(crate) fn usual(step: Step, usual: Lab, recipe: &Recipe) -> Self {
+        Self {
+            step,
+            done: false,
+            optional: false,
+            source: Source::Usual,
+            original_colour: Some(saved_colour(usual)),
+            aim: Some(saved_colour(recipe.predicted)),
+            paint: None,
+            recipe: Some(SavedRecipe::of(recipe, Some(RecipeFrom::Tool))),
+            alternatives: Vec::new(),
+            verdict: Some(Verdict::Close),
+            advice: Advice::Mix,
+            suggested: None,
+            declined: None,
+        }
+    }
+
+    /// An owned paint that is used as it is, because that is usual.
+    pub(crate) fn as_it_is(step: Step, paint: &ResolvedPaint) -> Self {
+        Self {
+            step,
+            done: false,
+            optional: false,
+            source: Source::Usual,
+            original_colour: paint.lab().map(saved_colour),
+            aim: None,
+            paint: Some(SavedPaint::of(paint)),
+            recipe: None,
+            alternatives: Vec::new(),
+            verdict: None,
+            advice: Advice::UseOwned,
+            suggested: None,
+            declined: None,
+        }
+    }
+
+    pub(crate) fn of(step: &PlanStep) -> Self {
         let result = &step.result;
         let special = match &result.target.wanted {
             Wanted::Paint(paint) if !paint.mixable => Some(SavedPaint::of(paint)),
@@ -610,7 +656,8 @@ impl ProjectStep {
     }
 
     fn is_less_vivid(&self) -> bool {
-        self.aim.is_some() && self.aim != self.original_colour
+        let is_other = self.aim.is_some() && self.aim != self.original_colour;
+        is_other && self.source != Source::Usual
     }
 
     /// The colour that a suggested paint is compared with. As in a new plan, it is the original
@@ -928,6 +975,7 @@ impl ProjectEffect {
         EffectPlan {
             effect: self.effect,
             how_much: self.how_much,
+            has_gloss: has_gloss(shelf.paints),
             steps: steps.map(|s| s.on(self.effect.name(), shelf)).collect(),
         }
     }

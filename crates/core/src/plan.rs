@@ -356,6 +356,15 @@ pub struct EffectPlan {
     pub how_much: HowMuch,
     /// In painting order.
     pub steps: Vec<PlanStep>,
+    /// A gloss varnish is owned.
+    pub has_gloss: bool,
+}
+
+impl EffectPlan {
+    /// How to put the paint of a step on.
+    pub fn how(&self, step: Step) -> &'static str {
+        self.effect.how(step, self.has_gloss)
+    }
 }
 
 #[derive(Clone, Debug)]

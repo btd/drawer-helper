@@ -8,17 +8,18 @@ use resvg::{tiny_skia, usvg};
 use crate::{
     advice::{Advice, Ingredient, Recipe, TargetResult, Wanted},
     colour::{Colour, Lab, fits_screen, screen_hex},
+    effects::{Effect, HowMuch},
     highlights::Choices,
     measure::{Measurement, Outcome, Tile},
     mix::{Compared, Mix},
     model::{Side, View},
     outline::drawn_lines,
-    painting::{Coats, Details, painted, same_lightness},
+    painting::{Details, same_lightness},
     photo::{Area, Picture},
     plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Step, Surface, Tones},
     point::PointPicture,
-    relief::Relief,
     stl::Model,
+    weathering::Paintwork,
 };
 
 const CELL: usize = 260;
@@ -396,13 +397,9 @@ fn tree(svg: &str) -> Result<usvg::Tree, RenderError> {
 /// Longest side of a picture that is only shown.
 const VIEW_SIDE: u32 = 1600;
 
-/// A picture with its areas painted, not larger than needed to look at it. JPEG.
-pub fn painted_view(
-    picture: &Picture,
-    coats: &Coats<'_>,
-    relief: Option<&Relief>,
-) -> Result<Vec<u8>, RenderError> {
-    to_jpeg(&painted(&picture.reduced(VIEW_SIDE), coats, relief))
+/// A picture as it is painted, not larger than needed to look at it. JPEG.
+pub fn painted_view(picture: &Picture, paint: &Paintwork<'_>) -> Result<Vec<u8>, RenderError> {
+    to_jpeg(&paint.on(&picture.reduced(VIEW_SIDE)))
 }
 
 /// How many pictures of an overview are side by side.
@@ -470,6 +467,40 @@ pub fn overview(
     to_jpeg(&draw_over(&all, &svg)?)
 }
 
+/// A small picture to choose, with its name and what is said about it. Without a picture it shows
+/// nowhere.
+struct Card<'a> {
+    picture: Option<&'a RgbImage>,
+    name: &'a str,
+    note: String,
+}
+
+/// Small pictures side by side under a heading. JPEG.
+fn cards(heading: &str, cards: &[Card<'_>]) -> Result<Vec<u8>, RenderError> {
+    const SIDE: u32 = 400;
+    const SPACE: u32 = 20;
+    let top = SPACE + (2 * LINE) as u32;
+    let width = SPACE + cards.len() as u32 * (SIDE + SPACE);
+    let height = top + SIDE + (3 * LINE) as u32;
+    let mut all = RgbImage::from_pixel(width, height, image::Rgb([212; 3]));
+    let mut svg = Svg::default();
+    let heading = wrap_at(heading, width as usize / 12).swap_remove(0);
+    svg.start(SPACE as usize, 2 * LINE - 4, 22, "#111111", &heading);
+    for (n, card) in (0..).zip(cards) {
+        let left = SPACE + n * (SIDE + SPACE);
+        let shown = match card.picture {
+            Some(p) => imageops::resize(p, SIDE, SIDE, imageops::FilterType::CatmullRom),
+            None => RgbImage::from_pixel(SIDE, SIDE, image::Rgb([190; 3])),
+        };
+        imageops::replace(&mut all, &shown, i64::from(left), i64::from(top));
+        let below = (top + SIDE) as usize + LINE;
+        svg.start(left as usize, below, 19, "#111111", card.name);
+        svg.start(left as usize, below + LINE, 16, "#444444", &card.note);
+    }
+    let svg = svg.finish_on(width as usize, height as usize, "");
+    to_jpeg(&draw_over(&all, &svg)?)
+}
+
 /// The same part of an area with each highlight, to choose from. `suggested` is what suits it,
 /// `in_use` are the steps it has. JPEG.
 pub fn choices_picture(
@@ -479,19 +510,8 @@ pub fn choices_picture(
     suggested: &[Step],
     in_use: &[Step],
 ) -> Result<Vec<u8>, RenderError> {
-    const SIDE: u32 = 400;
-    const SPACE: u32 = 20;
-    let top = SPACE + (2 * LINE) as u32;
-    let width = SPACE + Step::HIGHLIGHTS.len() as u32 * (SIDE + SPACE);
-    let height = top + SIDE + (3 * LINE) as u32;
-    let mut all = RgbImage::from_pixel(width, height, image::Rgb([212; 3]));
-    let mut svg = Svg::default();
-    let name = wrap_at(area, width as usize / 12).swap_remove(0);
-    svg.start(SPACE as usize, 2 * LINE - 4, 22, "#111111", &name);
-    for (n, (step, picture)) in (0..).zip(Step::HIGHLIGHTS.iter().zip(&details.pictures)) {
-        let left = SPACE + n * (SIDE + SPACE);
-        let shown = imageops::resize(picture, SIDE, SIDE, imageops::FilterType::CatmullRom);
-        imageops::replace(&mut all, &shown, i64::from(left), i64::from(top));
+    let all = Step::HIGHLIGHTS.iter().zip(&details.pictures);
+    let all = all.map(|(step, picture)| {
         let mut notes = Vec::new();
         if suggested.contains(step) {
             notes.push("suggested");
@@ -502,18 +522,50 @@ pub fn choices_picture(
         if choices.not_visible.contains(step) {
             notes.push("will not show");
         }
-        let below = (top + SIDE) as usize + LINE;
-        svg.start(left as usize, below, 19, "#111111", step.title());
-        svg.start(
-            left as usize,
-            below + LINE,
-            16,
-            "#444444",
-            &notes.join(", "),
-        );
-    }
-    let svg = svg.finish_on(width as usize, height as usize, "");
-    to_jpeg(&draw_over(&all, &svg)?)
+        Card {
+            picture: Some(picture),
+            name: step.title(),
+            note: notes.join(", "),
+        }
+    });
+    cards(area, &all.collect::<Vec<_>>())
+}
+
+/// Each effect alone, to choose from. Without a picture it suits nothing. JPEG.
+pub fn effects_picture(
+    heading: &str,
+    pictures: &[(Effect, Option<RgbImage>)],
+    in_use: &[Effect],
+) -> Result<Vec<u8>, RenderError> {
+    let all = pictures.iter().map(|(effect, picture)| Card {
+        picture: picture.as_ref(),
+        name: effect.title(),
+        note: match picture {
+            _ if in_use.contains(effect) => "in use".into(),
+            Some(_) => String::new(),
+            None => "suits nothing here".into(),
+        },
+    });
+    cards(heading, &all.collect::<Vec<_>>())
+}
+
+/// A little, some and a lot of an effect, to choose from. JPEG.
+pub fn amounts_picture(
+    heading: &str,
+    pictures: &[RgbImage; HowMuch::ALL.len()],
+    in_use: Option<HowMuch>,
+) -> Result<Vec<u8>, RenderError> {
+    let all = HowMuch::ALL.iter().zip(pictures);
+    let all = all.map(|(how_much, picture)| Card {
+        picture: Some(picture),
+        name: how_much.title(),
+        note: if in_use == Some(*how_much) {
+            "in use".into()
+        } else {
+            String::new()
+        },
+    });
+    cards(heading, &all.collect::<Vec<_>>())
 }
 
 /// A picture as it is, upright and not larger than needed to look at it. JPEG.

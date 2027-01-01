@@ -1248,6 +1248,7 @@ fn area_data(area: &AreaPlan) -> Value {
         "name": area.name,
         "picture": area.picture,
         "surface": area.surface,
+        "material": area.material,
         "share": (area.share * 1000.0).round() / 1000.0,
         "size": area.size,
         "steps": area.steps.iter().zip(0..).map(step_data).collect::<Vec<_>>(),

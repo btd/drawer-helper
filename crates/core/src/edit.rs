@@ -7,7 +7,10 @@ use crate::{
     effects::Effect,
     mixer::PigmentMixer,
     plan::{DrawnInput, PictureInput, PictureKind, Pictures, PlanStep, SamePicture, same_name},
-    project::{Marked, OwnRecipe, Project, ProjectArea, Shelf, StepAt, StepRef},
+    project::{
+        Marked, OwnRecipe, Owner, Project, ProjectArea, ProjectEffect, ProjectStep, Shelf, StepAt,
+        StepRef,
+    },
     projects::Stored,
 };
 
@@ -218,6 +221,7 @@ pub fn compare(before: &Project, after: &Project, shelf: &Shelf<'_>) -> Vec<Did>
         kind: p.kind,
     }));
     compare_areas(before, after, shelf, &mut did);
+    compare_effects(before, after, shelf, &mut did);
     did
 }
 
@@ -268,7 +272,7 @@ fn compare_area(old: &ProjectArea, new: &ProjectArea, shelf: &Shelf<'_>, did: &m
     former.name.clone_from(&new.input.name);
     former.picture.clone_from(&new.input.picture);
     let steps = |area: &ProjectArea| area.steps.iter().map(|s| s.step).collect::<Vec<_>>();
-    if former != new.input || steps(old) != steps(new) {
+    if former != new.input || steps(old) != steps(new) || old.leave_out != new.leave_out {
         did.push(Did::AreaChanged(new.name().to_owned()));
     }
     if old.note != new.note {
@@ -277,16 +281,57 @@ fn compare_area(old: &ProjectArea, new: &ProjectArea, shelf: &Shelf<'_>, did: &m
             removed: new.note.is_none(),
         });
     }
+    let of = Owner::Area(new.name().to_owned());
+    compare_steps(&of, (&old.steps, &new.steps), shelf, did);
+}
+
+fn compare_effects(before: &Project, after: &Project, shelf: &Shelf<'_>, did: &mut Vec<Did>) {
+    // By picture, because its label may be a different one.
+    let places = |project: &Project, own: &ProjectEffect| {
+        let id = |label: &str| project.find_picture(label).map(|p| p.id.clone()).ok();
+        let all = own.places.iter();
+        all.map(|b| (id(&b.picture), b.strokes.clone()))
+            .collect::<Vec<_>>()
+    };
+    let steps = |own: &ProjectEffect| own.steps.iter().map(|s| s.step).collect::<Vec<_>>();
+    for effect in Effect::ALL {
+        let of = |project: &Project| project.effect(effect).ok();
+        match (of(before), of(after)) {
+            (None, None) => {}
+            (None, Some(_)) => did.push(Did::EffectAdded(effect)),
+            (Some(_), None) => did.push(Did::EffectRemoved(effect)),
+            (Some(old), Some(new)) => {
+                let (old, new) = (&before.effects[old], &after.effects[new]);
+                let moved = places(before, old) != places(after, new);
+                if moved || old.how_much != new.how_much || steps(old) != steps(new) {
+                    did.push(Did::EffectChanged(effect));
+                }
+                let of = Owner::Effect(effect);
+                compare_steps(&of, (&old.steps, &new.steps), shelf, did);
+            }
+        }
+    }
+}
+
+fn compare_steps(
+    of: &Owner,
+    (before, after): (&[ProjectStep], &[ProjectStep]),
+    shelf: &Shelf<'_>,
+    did: &mut Vec<Did>,
+) {
     let mut marked = [Vec::new(), Vec::new()];
-    for step in &new.steps {
-        let Some(old) = old.steps.iter().find(|s| s.step == step.step) else {
+    for step in after {
+        let Some(old) = before.iter().find(|s| s.step == step.step) else {
             continue;
         };
-        let at = StepAt::area(new.name(), step.step);
+        let at = StepAt {
+            of: of.clone(),
+            step: step.step,
+        };
         if old.recipe != step.recipe || old.paint != step.paint {
             did.push(Did::Recipe {
                 at: at.clone(),
-                step: Box::new(step.on(new.name(), shelf)),
+                step: Box::new(step.on(&of.to_string(), shelf)),
             });
         } else if old.declined != step.declined {
             did.push(Did::Kept {

@@ -28,7 +28,7 @@ In `reference_plan`, `project_save` and `project_replan`:
 | `not_on` | Places to take it away, after `on` |
 | `only_on` | Instead of both: replaces all places in the pictures that are named |
 | `colours` | By step: `main`, `dark`, `light`, as the colours of an area. `null` for a step returns to the usual colour |
-| `paints` | By step: a paint to use as it is, such as an owned rust paint or another metallic for `metal`. `null` for a step returns to the recipe from the usual colour |
+| `paints` | By step: a paint to use as it is, such as an owned rust paint or another metallic for `metal`. One that can be mixed and is not owned is matched from the owned paints, as for areas. `null` for a step returns to the recipe from the usual colour |
 | `remove_effects` | Names of effects |
 
 **Spots**: `picture` (needed if there are several), and one or more of `areas` (names), `shapes` (outlines), `strokes` (points and `radius`, which may be left out).

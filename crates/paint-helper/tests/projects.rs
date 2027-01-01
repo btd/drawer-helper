@@ -941,7 +941,7 @@ async fn pictures_are_added_shown_changed_and_removed() {
     let both = json!({ "project": "Knight", "highlights": "cloak", "painted": true });
     has(
         &session.fails("project_picture", both).await,
-        &["without picture and painted"],
+        &["without picture, painted, clean and effects"],
     );
     let all = session
         .call("project_picture", json!({ "project": "Knight" }))
@@ -949,7 +949,7 @@ async fn pictures_are_added_shown_changed_and_removed() {
     assert_eq!((all.images, &all.data["areas"]), (1, &json!(names)));
     assert_eq!(
         all.data["pictures"],
-        json!([{ "label": "reference", "painted": names }])
+        json!([{ "label": "reference", "painted": names, "effects": [] }])
     );
     has(&all.text, &["areas together, painted in: reference"]);
     has(
