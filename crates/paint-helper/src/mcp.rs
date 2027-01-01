@@ -423,7 +423,7 @@ impl PaintServer {
 #[tool_router]
 impl PaintServer {
     #[tool(
-        description = "Find how to mix target colours using only paints the user owns, and whether buying a paint makes more sense. Returns recipes in whole drops, the advice and comparison images.",
+        description = "Find how to mix target colours using only paints the user owns, and whether buying a paint makes more sense. Returns recipes in whole drops, the advice and comparison images. If nothing owned is close, the recipes are compromises with the names of what they are best in, and closer has paints to buy that come nearer.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn recipe_find(
@@ -628,7 +628,9 @@ impl PaintServer {
         &self,
         Parameters(input): Parameters<SwatchListInput>,
     ) -> Result<CallToolResult, ErrorData> {
-        self.run(move |store| swatch_list(store, input)).await
+        let projects = self.projects.clone();
+        self.run(move |store| swatch_list(store, &projects, input))
+            .await
     }
 
     #[tool(
@@ -695,7 +697,9 @@ impl ServerHandler for PaintServer {
                  and the projects are the only reliable record of a saved plan, so do not rely on memory for \
                  them. Show the user the returned images. Paints of different makers or series are never mixed, so \
                  do not suggest it, and do not suggest paints of a type that the user does not use. If the user cannot \
-                 get a paint, mark it with shelf_update and call paint_replacements.",
+                 get a paint, mark it with shelf_update and call paint_replacements. If nothing owned is close to a colour, \
+                 say so first and let the user choose by eye from the image; a paint in closer is no match. Do not ask for \
+                 swatches. If the user asks which paints are worth one, name only those in worth_a_swatch of swatch_list.",
             )
     }
 }
@@ -832,7 +836,11 @@ fn tile_data(tile: &Tile) -> Value {
     data
 }
 
-fn swatch_list(store: &ShelfStore, input: SwatchListInput) -> Result<Answer, String> {
+fn swatch_list(
+    store: &ShelfStore,
+    projects: &ProjectStore,
+    input: SwatchListInput,
+) -> Result<Answer, String> {
     let swatches = store.swatches().map_err(|e| e.to_string())?;
     let mut readings = store.readings().map_err(|e| e.to_string())?;
     let mut photos: Vec<&Photo> = swatches.photos.iter().collect();
@@ -892,10 +900,22 @@ fn swatch_list(store: &ShelfStore, input: SwatchListInput) -> Result<Answer, Str
         data["revision"] = json!(revision);
     }
     let in_detail = input.paint.is_some() || input.photo.is_some();
-    Ok(Answer::new(
-        text::readings(&readings, &photos, asked_paint.as_ref(), in_detail),
-        data,
-    ))
+    let mut text = text::readings(&readings, &photos, asked_paint.as_ref(), in_detail);
+    if !in_detail {
+        let paints = store.paints().map_err(|e| e.to_string())?;
+        let worth = projects
+            .worth_a_swatch(&paints)
+            .map_err(|e| e.to_string())?;
+        if !worth.is_empty() {
+            text += &format!("\n\n{}", text::worth_a_swatch(&worth));
+        }
+        let worth = worth.iter().map(|w| {
+            let projects = w.projects();
+            json!({ "paint": w.paint, "steps": w.needed_for.len(), "projects": projects })
+        });
+        data["worth_a_swatch"] = worth.collect();
+    }
+    Ok(Answer::new(text, data))
 }
 
 fn readings_data(paint: &PaintReadings) -> Value {

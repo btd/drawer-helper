@@ -2,6 +2,7 @@
 //! nothing about recipes.
 
 use std::{
+    cmp::Reverse,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -10,7 +11,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    catalogue::ResolvedPaint,
+    catalogue::{ColourUsed, ResolvedPaint},
     file::DataFile,
     highlights::{Found, Suggestion, share_in},
     message::{PictureProblem, Problem},
@@ -66,12 +67,21 @@ pub struct Replace {
     pub lose_done: bool,
 }
 
-/// A paint to buy with the steps it is for.
+/// A paint with the steps it is for.
 #[derive(Clone, Debug)]
 pub struct ProjectWant {
     pub paint: ResolvedPaint,
     /// Name of the project and the step.
     pub needed_for: Vec<(String, StepAt)>,
+}
+
+impl ProjectWant {
+    /// The names of the projects, each once.
+    pub fn projects(&self) -> Vec<&str> {
+        let mut names: Vec<_> = self.needed_for.iter().map(|(p, _)| p.as_str()).collect();
+        names.dedup();
+        names
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -651,6 +661,36 @@ impl ProjectStore {
             projects: chosen.len(),
             not_read: listing.damaged,
         })
+    }
+
+    /// The owned paints in the mixes of unfinished projects whose colour comes only from the
+    /// catalogue, those in most steps first. Without the projects that cannot be read.
+    pub fn worth_a_swatch(&self, paints: &[ResolvedPaint]) -> Result<Vec<ProjectWant>, DataError> {
+        let listing = self.list()?;
+        let mut all: Vec<ProjectWant> = Vec::new();
+        for stored in listing.projects.iter().filter(|p| !p.project.finished) {
+            for (at, used) in stored.project.open_mixes() {
+                for used in used {
+                    let step = (stored.project.name.clone(), at.clone());
+                    let is_it = |p: &ResolvedPaint| p.is_same(&used.vendor, &used.code);
+                    if let Some(known) = all.iter_mut().find(|w| is_it(&w.paint)) {
+                        known.needed_for.push(step);
+                        continue;
+                    }
+                    let is_worth = |p: &&ResolvedPaint| {
+                        p.owned && p.mixable && p.colour_used == Some(ColourUsed::Chart)
+                    };
+                    let paint = paints.iter().find(|p| is_it(p)).filter(is_worth);
+                    all.extend(paint.map(|paint| ProjectWant {
+                        paint: paint.clone(),
+                        needed_for: vec![step],
+                    }));
+                }
+            }
+        }
+        let order = |w: &ProjectWant| (Reverse(w.needed_for.len()), w.paint.code.clone());
+        all.sort_by_key(order);
+        Ok(all)
     }
 
     /// The open steps that need a paint in the named projects, or in all unfinished ones.

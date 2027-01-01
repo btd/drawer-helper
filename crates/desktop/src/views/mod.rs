@@ -36,6 +36,7 @@ mod settings;
 mod shelf;
 mod shopping;
 mod step;
+mod ways;
 
 /// What was not possible, and below it what the system or the file reports.
 fn told(told: Told) -> Div {

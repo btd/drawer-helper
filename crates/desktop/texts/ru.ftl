@@ -173,6 +173,7 @@ optional = По желанию
 not-owned = Нет на полке
 not-used = Не используется
 rough = Примерный цвет
+from-catalogue = Цвет из каталога
 predicted = Эта смесь
 wanted = Нужный цвет
 sample = Цвет { $colour }
@@ -184,12 +185,11 @@ drops = { $count ->
 }
 use-as-it-is = Используйте в чистом виде, без смешивания.
 to-buy = Из ваших красок такой цвет не смешать. Понадобится:
-paint-helps = С этой краской будет точнее:
 several-colours = Выделено несколько разных цветов. Сотрите лишнее.
 steps-not-visible = Не будет видно на этом цвете: { $steps }.
 no-recipe = Среди ваших красок нет ничего похожего на этот цвет.
 less-vivid = Цвет тусклее, чем на изображении: ярче из ваших красок не получится.
-out-of-reach = Точнее из ваших красок не получится: смесь { $difference }, чем нужно.
+nothing-close = Среди ваших красок нет ничего близкого.
 alternatives = { $count ->
     [0] Нажмите на цвет, чтобы изменить его.
     [one] Ещё { $count } рецепт. Нажмите на цвет.
@@ -253,7 +253,16 @@ ways-none = Ничего близкого достать нельзя.
 
 # Один шаг
 other-recipes = Другие рецепты и цвета
-recipes-ready = Рецепты из ваших красок
+from-yours = Из ваших красок
+buy = Купить
+best-overall = Ближе всего в целом
+best-darkness = Ближе всего по темноте
+best-brightness = Ближе всего по светлоте
+best-vividness = Самая насыщенная
+nothing-closer = Ни одна краска в продаже не будет ближе.
+on-list = В списке покупок
+closer-take = Добавить в список покупок: { $paints }
+closer-taken = В списке покупок: { $paints }
 in-use = Используется
 recipe-use = Использовать { $paints }
 recipe-used = Используется: { $paints }
@@ -330,6 +339,7 @@ did-picture-changed = Изображение { $name } изменено.
 did-picture-added = Изображение { $name } добавлено.
 did-same-picture = Это изображение уже есть в проекте. Оно называется { $name }.
 did-recipe = { $area } – { $step }: рецепт изменён.
+did-wait = { $area } – { $step }: в списке покупок { $paint }.
 did-kept = Рецепт останется прежним.
 did-kept-all = Рецепты останутся прежними.
 did-not-kept = Рецепт снова может меняться вместе с полкой.
@@ -390,6 +400,8 @@ said-correction-stays = Краску { $paint } уже изменили в др�
 
 # Любой цвет
 mix-colour = Подобрать цвет
+worth-a-swatch = Для ваших проектов стоит сделать выкраску: { $paints }
+count-more = ещё { $count }
 which-colour = Какой цвет?
 choose-picture = Выбрать изображение
 another-picture = Другое изображение

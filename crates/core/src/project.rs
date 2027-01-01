@@ -1853,6 +1853,17 @@ impl Project {
         Ok(at)
     }
 
+    /// The steps that are not done, each with the paints that it is mixed from now.
+    pub fn open_mixes(&self) -> impl Iterator<Item = (StepAt, impl Iterator<Item = &SavedPaint>)> {
+        let open = self
+            .all_steps()
+            .filter(|(_, step)| !step.done && !step.is_waiting());
+        open.filter_map(|(at, step)| {
+            let parts = &step.recipe.as_ref()?.ingredients;
+            Some((at, parts.iter().map(|i| &i.paint)))
+        })
+    }
+
     /// Lets a step wait for a paint to buy. Until then it has the recipe that it has now.
     pub fn wait_for(&mut self, shelf: &Shelf<'_>, wanted: &ToBuy) -> Result<StepAt, String> {
         let (at, step) = self.step(&wanted.at)?;

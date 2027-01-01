@@ -44,8 +44,8 @@ use paint_desktop::{
     memory::Remember,
     state::{
         AreaColour, Around, Brushing, Draft as TextDraft, EffectColour, Mixing, Outlining,
-        PaintForm, Part as MixPart, Ready, State, Text, Tool, colour_at, colour_change, colour_of,
-        offer_change, parts_of, recipe_change,
+        PaintForm, Part as MixPart, Ready, State, Text, Tool, buy_change, colour_at, colour_change,
+        colour_of, offer_change, parts_of, recipe_change,
     },
     work::{
         AreaLook, Ask, Change, Draft, DrawnKey, EffectAsk, EffectLook, HighlightAsk, Known,
@@ -2210,6 +2210,110 @@ async fn recipes_of_any_colour_are_the_same() {
         let answer = session.find(json!([target])).await;
         same_result(&own, &answer.data["results"][0]);
     }
+}
+
+#[tokio::test]
+async fn waiting_for_a_paint_to_buy_is_the_same() {
+    let session = with_paints(&painter::PAINTER).await;
+    let far = |name: &str, at: [f64; 4], colour: &str| {
+        let more = json!({ "steps": ["base"], "colours": { "base": colour } });
+        area(name, at, more)
+    };
+    let areas = [
+        far("night", CLOAK, "#130747"),
+        far("gem", ARMOUR, "#00FF40"),
+    ];
+    let plan = json!({ "name": "Vader", "picture": knight(&session), "areas": areas });
+    session.call("project_save", plan).await;
+    let app = App::beside(&session);
+    let mut theirs = open(&session).await;
+    let mut now = app.project(&only_folder(&session));
+    same_project(&now.view, &theirs.data);
+
+    // Pure, and in a mix.
+    for (index, name, parts) in [(1, "night", 1), (0, "gem", 2)] {
+        let at = StepAt::area(name, Step::Base);
+        let areas = &now.view.plan.areas;
+        let step = &areas.iter().find(|a| a.name == name).unwrap().steps[0];
+        let closer = &step.result.closer[index];
+        assert_eq!(closer.ingredients.len(), parts);
+        let reference = |p: &ResolvedPaint| json!({ "vendor": p.vendor, "code": p.code });
+        let mut buy = json!({ "area": name, "step": "base" });
+        for part in &closer.ingredients {
+            if part.paint.owned {
+                buy["with"]["paint"] = reference(&part.paint);
+                buy["with"]["paint_drops"] = json!(part.drops);
+            } else {
+                buy["paint"] = reference(&part.paint);
+                if parts > 1 {
+                    buy["with"]["drops"] = json!(part.drops);
+                }
+            }
+        }
+        let change = buy_change(&now.stored, &at, closer).unwrap();
+        now = app.change(change);
+        let input = json!({
+            "project": "Vader", "revision": theirs.data["revision"], "buy": [buy],
+        });
+        session.call("project_update", input).await;
+        theirs = open(&session).await;
+        same_project(&now.view, &theirs.data);
+        let areas = &now.view.plan.areas;
+        let step = &areas.iter().find(|a| a.name == name).unwrap().steps[0];
+        assert!(paint_desktop::state::waits_for_paint(step));
+    }
+    now = app.undo(&now);
+    let undo = json!({ "project": "Vader", "revision": theirs.data["revision"] });
+    session.call("project_undo", undo).await;
+    same_project(&now.view, &open(&session).await.data);
+}
+
+#[tokio::test]
+async fn a_paint_that_the_agent_took_shows_in_the_open_app() {
+    let session = with_paints(&painter::PAINTER).await;
+    let more = json!({ "steps": ["base"], "colours": { "base": "#130747" } });
+    let plan = json!({ "name": "Vader", "picture": knight(&session),
+        "areas": [area("night", CLOAK, more)] });
+    session.call("project_save", plan).await;
+    let app = App::on(&session);
+    app.project(&only_folder(&session));
+    let theirs = open(&session).await;
+    let offered = &theirs.data["areas"][0]["steps"][0]["closer"][0]["paint"];
+    let buy = json!([{ "area": "night", "step": "base",
+        "paint": { "vendor": offered["vendor"], "code": offered["code"] } }]);
+    let input = json!({ "project": "Vader", "revision": theirs.data["revision"], "buy": buy });
+    session.call("project_update", input).await;
+    let start = Instant::now();
+    let name = app.wait(|told| match told {
+        Told::Project(_, loaded) => {
+            let step = loaded.unwrap()?.view.plan.areas[0].steps[0].clone();
+            step.result.suggested.map(|s| s.paint.code)
+        }
+        _ => None,
+    });
+    assert_eq!(json!(name), offered["code"]);
+    assert!(start.elapsed() < Duration::from_secs(2));
+}
+
+#[tokio::test]
+async fn the_paints_worth_a_swatch_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let areas = [
+        area("cloak", CLOAK, json!({})),
+        area("armour", ARMOUR, json!({})),
+    ];
+    let plan = json!({ "name": "Knight", "picture": knight(&session), "areas": areas });
+    session.call("project_save", plan).await;
+    let app = App::beside(&session);
+    let own = app.ask(Ask::Shelf, |told| match told {
+        Told::WorthASwatch(names) => Some(names),
+        _ => None,
+    });
+    let theirs = session.call("swatch_list", json!({})).await;
+    let theirs = theirs.data["worth_a_swatch"].as_array().unwrap();
+    let names: Vec<_> = theirs.iter().map(|w| &w["paint"]["name"]).collect();
+    assert!(!own.is_empty());
+    assert_eq!(json!(own), json!(names));
 }
 
 /// The same ways, names and paints to buy for colours that nothing owned is close to. 100 of them, in

@@ -40,6 +40,8 @@ Each photo is measured and saved on its own. With several photos, ask about all 
 
 - "How well do you know 72.024?": `swatch_list` with `paint`. Say its colours, its readings with photo and date,
   and how far they are apart.
+- "Which paints should I swatch?": `swatch_list` without input. Name only those in `worth_a_swatch`, which are in recipes of open steps
+  and known only from the catalogue. If there are none, say so. Never ask for swatches by yourself.
 - "Remove that photo" or one reading of it: find it with `swatch_list`, then `swatch_remove`. Say what changed.
 - "Undo that": send `removed` from the answer of `swatch_remove` to `swatch_restore`, unchanged.
 - **Rough readings** come from an estimated reference, or from a paint that is only known roughly. Recipes use them

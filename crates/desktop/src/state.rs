@@ -171,6 +171,8 @@ impl Side {
 #[derive(Debug, Default)]
 pub struct ShelfView {
     pub paints: Option<Outcome<Arc<Vec<ResolvedPaint>>>>,
+    /// Names of the few paints for which a swatch makes the plans better.
+    pub worth_a_swatch: Vec<String>,
     pub query: String,
     /// Only paints of the open project.
     pub only_project: bool,

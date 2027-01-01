@@ -172,6 +172,7 @@ optional = Optional
 not-owned = Not owned
 not-used = Not used
 rough = Rough colour
+from-catalogue = Catalogue colour
 predicted = This mix
 wanted = Wanted
 sample = Colour { $colour }
@@ -182,12 +183,11 @@ drops = { $count ->
 }
 use-as-it-is = Use it as it is, without mixing.
 to-buy = Your paints cannot mix this. It needs this paint:
-paint-helps = This paint would come closer:
 several-colours = The outline contains several colours. Take away what does not belong to the area.
 steps-not-visible = Would not show on this colour: { $steps }.
 no-recipe = None of your paints comes near this colour.
 less-vivid = Less vivid than the picture. Your paints cannot reach it.
-out-of-reach = As close as your paints get: { $difference } than wanted.
+nothing-close = Nothing you own is close to this.
 alternatives = { $count ->
     [0] Press the colour to change it.
     [one] { $count } more recipe. Press the colour.
@@ -249,7 +249,16 @@ ways-none = Nothing you can get comes close.
 
 # One step
 other-recipes = Other recipes and colours
-recipes-ready = Recipes from your paints
+from-yours = From your paints
+buy = To buy
+best-overall = Closest overall
+best-darkness = Closest in darkness
+best-brightness = Closest in brightness
+best-vividness = Most vivid
+nothing-closer = No paint you can buy gets closer.
+on-list = On your list
+closer-take = Put on your list: { $paints }
+closer-taken = On your list: { $paints }
 in-use = In use
 recipe-use = Use { $paints }
 recipe-used = In use: { $paints }
@@ -325,6 +334,7 @@ did-picture-changed = The picture { $name } is changed.
 did-picture-added = The picture { $name } is added.
 did-same-picture = This picture is in the project already. It is called { $name }.
 did-recipe = { $area } – { $step } has another recipe.
+did-wait = { $area } – { $step } waits for { $paint }.
 did-kept = The recipe stays as it is.
 did-kept-all = The recipes stay as they are.
 did-not-kept = The recipe may change with your shelf again.
@@ -383,6 +393,8 @@ said-correction-stays = { $paint } was changed elsewhere in the meantime, so the
 
 # Any colour
 mix-colour = Mix a colour
+worth-a-swatch = Worth a swatch for your projects: { $paints }
+count-more = { $count } more
 which-colour = Which colour?
 choose-picture = Choose a picture
 another-picture = Another picture

@@ -4,7 +4,8 @@ use std::fs;
 
 use common::knight::{ARMOUR, CLOAK, Knight, area, files_in, on};
 use paint_core::{
-    catalogue::ResolvedPaint,
+    advice::Advice,
+    catalogue::{ColourUsed, ResolvedPaint},
     plan::{PictureInput, PictureKind, Pictures, Step},
     project::{Shelf, StepRef},
     projects::{ProjectShopping, Replace, Stored},
@@ -563,4 +564,67 @@ fn a_done_step_of_an_area_stays_when_the_file_is_read_again() {
     assert_eq!(again.project, stored.project);
     let cloak = area(&again.project, "cloak");
     assert!(cloak.steps.iter().all(|s| s.done) && cloak.steps[0].step == Step::Shadow);
+}
+
+// Worth a swatch
+
+#[test]
+fn only_mixed_paints_of_open_steps_with_a_catalogue_colour_are_worth_a_swatch() {
+    let mut knight = Knight::new();
+    let stored = knight.save();
+    let worth = |knight: &Knight| {
+        let worth = knight.store.worth_a_swatch(&knight.paints).unwrap();
+        let of = |w: &paint_core::projects::ProjectWant| (w.paint.code.clone(), w.needed_for.len());
+        worth.iter().map(of).collect::<Vec<_>>()
+    };
+    // In the recipe in use, and not in the alternatives.
+    let expected = |project: &paint_core::project::Project| {
+        let areas = project.areas.iter().flat_map(|a| &a.steps);
+        let mut all: Vec<(String, usize)> = Vec::new();
+        for step in areas.filter(|s| !s.done && s.advice != Advice::Buy) {
+            for part in step.recipe.iter().flat_map(|r| &r.ingredients) {
+                match all.iter_mut().find(|(code, _)| *code == part.paint.code) {
+                    Some((_, count)) => *count += 1,
+                    None => all.push((part.paint.code.clone(), 1)),
+                }
+            }
+        }
+        all.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        all
+    };
+    let all = worth(&knight);
+    assert!(all.len() > 1);
+    assert_eq!(all, expected(&stored.project));
+
+    let first = all[0].0.clone();
+    let set = |knight: &mut Knight, change: &dyn Fn(&mut ResolvedPaint)| {
+        let mut own = knight.paints.iter_mut();
+        change(own.find(|p| p.code == first).unwrap());
+    };
+    for used in [ColourUsed::Photo, ColourUsed::Measured] {
+        set(&mut knight, &|p| p.colour_used = Some(used));
+        assert_eq!(worth(&knight), all[1..], "{used:?}");
+    }
+    set(&mut knight, &|p| p.colour_used = Some(ColourUsed::Chart));
+    set(&mut knight, &|p| p.owned = false);
+    assert_eq!(worth(&knight), all[1..]);
+    set(&mut knight, &|p| p.owned = true);
+
+    let done = mark_done(&knight, &stored, "cloak");
+    assert_eq!(worth(&knight), expected(&done.project));
+    assert_ne!(worth(&knight), all);
+
+    // One that cannot be read does not hide the others.
+    let damaged = knight.projects().join("damaged");
+    fs::create_dir(&damaged).unwrap();
+    fs::write(damaged.join("project.json"), "{").unwrap();
+    assert_eq!(worth(&knight), expected(&done.project));
+
+    let mut finished = done.project.clone();
+    finished.finished = true;
+    let saved = knight
+        .store
+        .save_change(&done, finished, &Pictures::default());
+    saved.unwrap();
+    assert_eq!(worth(&knight), []);
 }

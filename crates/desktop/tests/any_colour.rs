@@ -78,7 +78,7 @@ fn a_code_gives_recipes(cx: &mut TestAppContext) {
     screen.settle(cx);
     let expected = Colour::parse(&json!(NAVY)).unwrap().lab();
     assert_eq!(wanted(&screen, cx), Some(expected));
-    screen.sees(cx, &["Wanted", "Recipes from your paints"]);
+    screen.sees(cx, &["Wanted", "From your paints"]);
     assert!(screen.mentions(cx, "Mix 1 drop") || screen.mentions(cx, "Mix 2 drops"));
 }
 
@@ -116,7 +116,7 @@ fn a_place_in_a_picture_gives_recipes(cx: &mut TestAppContext) {
         let expected = read_colour(&picture, at).unwrap();
         let own = wanted(&screen, cx).unwrap();
         assert_eq!(screen_hex(own), screen_hex(expected));
-        screen.sees(cx, &["Recipes from your paints"]);
+        screen.sees(cx, &["From your paints"]);
     }
 }
 
@@ -147,7 +147,7 @@ fn a_paint_gives_recipes(cx: &mut TestAppContext) {
     screen.press(cx, "enter");
     screen.settle(cx);
     assert!(wanted(&screen, cx).is_some());
-    screen.sees(cx, &["Recipes from your paints"]);
+    screen.sees(cx, &["From your paints"]);
 
     // A wash has no mix.
     screen.click(cx, "colour-paint");
@@ -155,7 +155,7 @@ fn a_paint_gives_recipes(cx: &mut TestAppContext) {
     screen.press(cx, "enter");
     screen.settle(cx);
     screen.sees(cx, &["Paints of this kind cannot be mixed from others."]);
-    screen.sees_not(cx, &["Recipes from your paints"]);
+    screen.sees_not(cx, &["From your paints"]);
 }
 
 #[gpui_kit::test]
@@ -179,7 +179,7 @@ fn mixing_starts_with_a_recipe_and_changes_nothing(cx: &mut TestAppContext) {
         let state = &screen.desk.read(cx).state;
         let result = state.any.as_ref().unwrap().result().unwrap();
         let recipes = paint_desktop::state::recipes_of(result);
-        let parts = recipes[1].0.ingredients.iter();
+        let parts = recipes[1].recipe.ingredients.iter();
         let parts = parts.map(|i| (i.paint.code.clone(), i.drops));
         parts.collect::<Vec<_>>()
     });

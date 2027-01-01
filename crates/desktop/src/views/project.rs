@@ -8,7 +8,7 @@ use gpui_kit::{
     size,
 };
 use paint_core::{
-    advice::{Recipe, Wanted},
+    advice::Wanted,
     plan::{AreaPlan, PlanStep},
     project::{ProjectArea, ProjectPicture, ShelfChange, StepAt},
     render::overview_columns,
@@ -668,8 +668,7 @@ impl Desk {
             let none = column().child(normal(words.get("no-recipe")));
             return beside(one(step.planned_colour), none);
         };
-        let not_reached = self.not_reached(step, recipe);
-        let (wanted, reason) = not_reached.unzip();
+        let (wanted, reason) = self.not_reached(step).unzip();
         let wanted = wanted.or(step.planned_colour);
         let shown = self.compared(recipe.predicted, wanted, Surface::Panel);
         let shown = shown.into_any_element();
@@ -678,12 +677,5 @@ impl Desk {
             .child(mixed)
             .children(reason.map(normal))
             .children(self.helpful(step))
-    }
-
-    /// What a mix is made of.
-    pub(super) fn mixed(&self, recipe: &Recipe) -> Div {
-        let lines = recipe.ingredients.iter();
-        let lines = lines.map(|i| colours::paint(&self.words, &i.paint, Some(i.drops)));
-        column().gap(AROUND).children(lines)
     }
 }

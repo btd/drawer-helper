@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use paint_core::{
     advice::{Recipe, TargetResult, Wanted},
+    compromise::BestIn,
     photo::Picture,
     projects::DataError,
 };
@@ -67,7 +68,8 @@ impl AnyColour {
     /// A mix that starts with one of the recipes, or else with the best that can be mixed.
     pub fn mix(&mut self, recipe: Option<usize>) {
         let Some(result) = self.result() else { return };
-        let chosen = recipe.and_then(|index| recipes_of(result).get(index).map(|r| r.0.clone()));
+        let chosen =
+            recipe.and_then(|index| recipes_of(result).get(index).map(|r| r.recipe.clone()));
         let mixing = match chosen {
             None => Mixing::from(result),
             Some(chosen) => Mixing::from(&TargetResult {
@@ -79,12 +81,37 @@ impl AnyColour {
     }
 }
 
-/// The recipes and whether each is the recommended one, the closest one first.
-pub fn recipes_of(result: &TargetResult) -> Vec<(&Recipe, bool)> {
-    let recommended = result.recommended.iter().map(|r| (r, true));
-    let others = result.alternatives.iter().map(|r| (r, false));
-    let mut all: Vec<_> = recommended.chain(others).collect();
-    all.sort_by(|(a, _), (b, _)| a.delta_e.total_cmp(&b.delta_e));
+/// A recipe from the paints of the user.
+#[derive(Clone, Debug)]
+pub struct OwnWay<'a> {
+    pub recipe: &'a Recipe,
+    pub is_recommended: bool,
+    /// Empty for a colour that is reached, and for a mix of the user that is best in nothing.
+    pub best_in: Vec<BestIn>,
+}
+
+/// The recipes for a colour, the closest one first. For a colour that is not reached, they are in
+/// the order of what they are best in. Recommending another one does not move them.
+pub fn recipes_of(result: &TargetResult) -> Vec<OwnWay<'_>> {
+    let recipes = result.recommended.iter().chain(&result.alternatives);
+    let mut best_in = result.best_in().into_iter();
+    let has_recommended = result.recommended.is_some();
+    let ready = |(index, recipe)| OwnWay {
+        recipe,
+        is_recommended: has_recommended && index == 0,
+        best_in: best_in.next().unwrap_or_default(),
+    };
+    let mut all: Vec<_> = recipes.enumerate().map(ready).collect();
+    let place = |r: &OwnWay| match r.best_in.first() {
+        Some(BestIn::Overall) => 0,
+        Some(BestIn::Darkness) => 1,
+        Some(BestIn::Vividness) => 2,
+        None => 3,
+    };
+    all.sort_by(|a, b| {
+        let closest = a.recipe.delta_e.total_cmp(&b.recipe.delta_e);
+        place(a).cmp(&place(b)).then(closest)
+    });
     all
 }
 
@@ -143,7 +170,7 @@ mod tests {
         any.answered(1, Ok(result(grey)));
         let last = recipes_of(any.result().unwrap()).len() - 1;
         assert!(last > 0);
-        let expected = parts_of(recipes_of(any.result().unwrap())[last].0);
+        let expected = parts_of(recipes_of(any.result().unwrap())[last].recipe);
         any.mix(Some(last));
         assert_eq!(any.mixing.as_ref().unwrap().parts, expected);
     }

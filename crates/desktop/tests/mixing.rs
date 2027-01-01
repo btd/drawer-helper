@@ -17,7 +17,7 @@ use paint_core::{
     shelf::{Details, NewPaint, PaintChange},
 };
 use paint_desktop::{
-    state::{Place, ready_recipes},
+    state::{Place, recipes_of},
     work::PaintId,
 };
 use serde_json::json;
@@ -115,12 +115,12 @@ fn a_ready_recipe_is_chosen_and_the_former_stays(cx: &mut TestAppContext) {
     own(&knight, &core::PAINTER);
     knight.paints = core::painter();
     let screen = open_base(cx, &knight);
-    screen.sees(cx, &["cloak", "Base", "Recipes from your paints", "In use"]);
+    screen.sees(cx, &["cloak", "Base", "From your paints", "In use"]);
     let before = base(&knight);
     let (used, others) = cx.read(|cx| {
         let state = &screen.desk.read(cx).state;
-        let recipes = ready_recipes(state.plan_step().unwrap());
-        let used = recipes.iter().position(|(_, used)| *used).unwrap();
+        let recipes = recipes_of(&state.plan_step().unwrap().result);
+        let used = recipes.iter().position(|r| r.is_recommended).unwrap();
         (used, recipes.len())
     });
     assert!(others > 1, "the test needs another recipe");
@@ -169,14 +169,14 @@ fn another_colour_comes_from_a_picture(cx: &mut TestAppContext) {
     screen.sees(cx, &["Point at the colour"]);
     screen.press(cx, "escape");
     assert_eq!(place(&screen, cx), Place::Step);
-    screen.sees(cx, &["Recipes from your paints"]);
+    screen.sees(cx, &["From your paints"]);
 
     // The armour is grey, the cloak is blue.
     screen.reach_and_press(cx, "step-point");
     screen.settle(cx);
     screen.click_in(cx, "canvas", 0.75, 0.5);
     screen.settle(cx);
-    screen.sees(cx, &["Recipes from your paints", "Undo"]);
+    screen.sees(cx, &["From your paints", "Undo"]);
     let after = saved(&knight).project;
     let new = step(&after, "cloak", Step::Base);
     let colour = new.original_colour.as_ref().unwrap().lab();
@@ -254,16 +254,10 @@ fn a_colour_out_of_reach_names_a_paint(cx: &mut TestAppContext) {
         Advice::Mix,
         "the test needs a colour that is missing"
     );
-    let helps = [
-        "This paint would come closer:",
-        "Your paints cannot mix this. It needs this paint:",
-    ];
-    assert!(
-        helps.iter().any(|text| screen.shows(cx, text)),
-        "{:?}",
-        screen.labels(cx)
+    screen.sees(
+        cx,
+        &["Nothing you own is close to this.", "To buy", "Not owned"],
     );
-    screen.sees(cx, &["Not owned"]);
 }
 
 #[gpui_kit::test]

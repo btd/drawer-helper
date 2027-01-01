@@ -11,8 +11,8 @@ use std::{
 
 use common::{
     FIND, Screen,
-    core::{Card, cell},
-    data, knight, mark, sold_out, start_in, take_off,
+    core::{self, Card, cell},
+    data, knight, mark, own, save_areas, sold_out, start_in, take_off,
 };
 use gpui_kit::{OwnedMenuItem, Role, TestAppContext, px, test::ElementSnapshot};
 use paint_core::plan::Step;
@@ -495,6 +495,49 @@ fn buying_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.click(cx, "list-all");
         screen.settle(cx);
         screen.reach_and_press(cx, "copy-list");
+        check(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn a_colour_that_nothing_is_close_to_is_translated_and_fits(cx: &mut TestAppContext) {
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let mut knight = knight();
+        own(&knight, &core::PAINTER);
+        knight.paints = core::store_in(&data(&knight)).paints().unwrap();
+        let mut names: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        names.extend(["Orc", "front", "ring", "gem"].map(String::from));
+        let area = |name: &str, colour: &str| json!({ "name": name, "steps": ["base"], "colours": { "base": colour } });
+        let areas = json!([area("ring", "#130747"), area("gem", "#00FF40")]);
+        let stored = save_areas(&knight, "Orc", areas);
+        let memory = json!({ "version": 1, "language": "en-XA", "project": stored.folder() });
+        fs::write(data(&knight).join("desktop.json"), memory.to_string()).unwrap();
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &names, width);
+        screen.settle(cx);
+        check(cx);
+        for area in [0, 1] {
+            screen.update(cx, |window, cx| {
+                let desk = screen.desk.clone();
+                desk.update(cx, |desk, cx| desk.choose_area(area, window, cx));
+            });
+            screen.reach_and_press(cx, "step-base");
+            screen.settle(cx);
+            check(cx);
+            screen.reach_and_press(cx, "closer-0");
+            screen.settle(cx);
+            check(cx);
+            screen.click(cx, "back");
+            check(cx);
+        }
+        screen.press(cx, FIND);
+        screen.settle(cx);
+        check(cx);
+        screen.click(cx, "mix-colour");
+        screen.click(cx, "colour-code");
+        screen.replace(cx, "#130747");
+        screen.press(cx, "enter");
+        screen.settle(cx);
         check(cx);
     }
 }

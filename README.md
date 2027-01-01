@@ -14,6 +14,7 @@ data at the same time.
 - "Save this as Knight", and days later "what's next on the knight?", keeps the plan and your progress.
 - "Make the boots muddy and let the armour rust a bit" adds effects where they suit, each with a recipe.
 - "Silver is sold out everywhere" shows what to take instead, and changes your projects when you choose.
+- "Which paints should I swatch?" names only the few that your open projects use and whose real colour is not known yet.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
 The built-in catalogue has 1,414 paints of Vallejo and the 216 of Warpaints Fanatic by The Army Painter. Only matte and satin paints are mixed, and only
@@ -97,6 +98,9 @@ claude mcp add --scope user paint-helper -- "C:/Users/<name>/AppData/Local/Progr
 - **Projects**: choose one, then an area in the list or on the picture. Write notes, change areas. To
   change a recipe, press the colour of a step: take one of up to three other recipes from clearly different paints, or put
   drops together yourself and see the result before you mix.
+- **When nothing you own is close** to a colour, the page says so. It shows what your paints can do, each best in something:
+  closest overall, closest in darkness, or most vivid. Choose by eye. Below are up to two paints to buy that come closer, pure
+  or mixed with one of yours. Press one, and it is on your list, and the step uses it as soon as it is on your shelf.
 - **Undo** takes back the last change of a project. Nothing needs saving. Only deleting a project cannot be taken back.
 - **When your shelf changes**, the project shows which open steps would get another recipe, before and after. You decide.
 - **Shopping list**: what is missing, for one project or all. It can be copied.
@@ -104,7 +108,8 @@ claude mcp add --scope user paint-helper -- "C:/Users/<name>/AppData/Local/Progr
   mix of your paints, another paint of the same series, or a paint of the other maker, used pure. Press one, and the open steps
   that need the paint use it. "Undo" takes it back.
 - **Shelf**: type a name, a code or a type. Enter adds the paint that matches. A paint you do not own shows what comes
-  close to it. "Correct" changes the name, range, type or colour of a paint.
+  close to it. "Correct" changes the name, range, type or colour of a paint. "Catalogue colour" means that the colour is
+  the maker's, not measured from a swatch of yours. A line names the few paints that are worth a swatch for your projects.
 - **Kinds I use**: switch off types of paint that you do not use. Searches, recipes and advice leave them out. Speedpaints
   and airbrush paints are off at first.
 - **Mix a colour**: recipes for a colour from a picture, a paint or a code, without a project.

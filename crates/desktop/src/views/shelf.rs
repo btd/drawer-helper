@@ -65,6 +65,7 @@ impl Desk {
                 .flex_1()
                 .min_h_0()
                 .child(self.find_row(window, cx))
+                .children(self.worth_a_swatch())
                 .child(look::scroller("paints", &self.paint_list, content).flex_1())
         };
         let place = page().flex_col().children(self.said(cx));
@@ -156,6 +157,22 @@ impl Desk {
                     cx.listener(|desk, _, window, cx| desk.start_refining(None, window, cx)),
                 ),
             )
+    }
+
+    /// The few paints whose real colour matters most now.
+    fn worth_a_swatch(&self) -> Option<Div> {
+        const MOST: usize = 6;
+        let names = &self.state.shelf.worth_a_swatch;
+        let mut paints = names[..names.len().min(MOST)].to_vec();
+        if names.len() > MOST {
+            let more = (names.len() - MOST).into();
+            paints.push(self.words.with("count-more", [("count", more)]));
+        }
+        let paints = self.words.list(&paints);
+        let text = self
+            .words
+            .with("worth-a-swatch", [("paints", paints.into())]);
+        (!names.is_empty()).then(|| div().flex_none().px(AROUND).pb(AROUND).child(normal(text)))
     }
 
     fn paints_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

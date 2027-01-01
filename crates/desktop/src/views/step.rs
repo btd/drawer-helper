@@ -1,24 +1,24 @@
 //! One step: its ready recipes, and the ways to another colour or an own mix.
 
 use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
-use paint_core::{
-    advice::{Recipe, TargetResult, Wanted},
-    colour::{Lab, delta_e, difference},
-    plan::PlanStep,
-    solver::Verdict,
-};
+use paint_core::{advice::Wanted, colour::Lab, plan::PlanStep};
 
-use super::{beside, buttons, column, group, one_panel, outline::Hand, row, warning};
+use super::{
+    beside, buttons, column, group, one_panel,
+    outline::Hand,
+    row, warning,
+    ways::{Titled, in_groups},
+};
 use crate::{
     Desk,
     choosing::{MIX_OWN, POINT},
     icons::IconName,
     look::{
-        colours::{self, card, colour, pair},
-        elements::{button, heading, mark, normal, note, scrolled_panel},
+        colours::{self, colour},
+        elements::{button, heading, normal, note, scrolled_panel},
         foundation::*,
     },
-    state::{Choosing, SAME_COLOUR, StepProblem, StepView, ready_recipes, waits_for_paint},
+    state::{Choosing, StepProblem, StepView, closer_paints, recipes_of, waits_for_paint},
     work::ListFor,
 };
 
@@ -131,9 +131,6 @@ impl Desk {
         let of = open.map_or(ListFor::All, |o| ListFor::Project(o.folder.clone()));
         let is_wide = window.viewport_size().width >= MIDDLE;
         let page = column().gap(AROUND).children(last);
-        if own.saving.is_some() {
-            return page.child(normal(words.get("working-out")));
-        }
         let page = page
             .children(self.step_told(own))
             .children(self.no_paints(cx));
@@ -147,22 +144,41 @@ impl Desk {
             let without = (!paint.owned).then(|| self.cannot_get_it(paint, &of, is_wide, cx));
             return page.child(both).children(without).child(another);
         }
-        let used = step.result.recommended.as_ref();
-        let not_reached = used.and_then(|recipe| self.not_reached(step, recipe));
-        let (wanted, reason) = not_reached.unzip();
-        let wanted = wanted.or(step.result.target.lab());
-        let cards = ready_recipes(step).into_iter().enumerate();
-        let cards = cards.map(|(index, (recipe, is_used))| {
+        let result = &step.result;
+        let used = result.recommended.as_ref();
+        let (wanted, reason) = self.not_reached(step).unzip();
+        let wanted = wanted.or(result.target.lab());
+        let closer = closer_paints(step);
+        let waits = waits_for_paint(step);
+        let cards = recipes_of(result).into_iter().enumerate();
+        let cards = cards.map(|(index, ready)| {
+            let is_used = ready.is_recommended && !waits;
             let key = if is_used { "recipe-used" } else { "recipe-use" };
-            self.recipe_card(index, recipe, wanted, (key, is_used), cx)
+            self.recipe_card(index, &ready, wanted, (key, is_used), closer.is_some(), cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.use_recipe(index, cx)))
+                .into_any_element()
         });
-        let ready = self.ready(cards.collect());
-        let none =
-            (used.is_none() && !waits_for_paint(step)).then(|| normal(words.get("no-recipe")));
+        let own = Titled {
+            title: words.get("from-yours"),
+            cards: cards.collect(),
+        };
+        let taken = step.result.taken().filter(|_| waits);
+        let to_buy = closer.unwrap_or_default().iter().enumerate();
+        let to_buy = to_buy.map(|(index, recipe)| {
+            self.closer_card(recipe, wanted, Some((index, taken == Some(index))), cx)
+        });
+        let to_buy = Titled {
+            title: words.get("buy"),
+            cards: to_buy.collect(),
+        };
+        let has_cards = !to_buy.cards.is_empty();
+        let ways = in_groups(vec![own, to_buy]);
+        let nothing_closer = closer.and_then(|closer| self.nothing_closer(closer));
+        let helpful = if has_cards { None } else { self.helpful(step) };
+        let none = (used.is_none() && !waits).then(|| normal(words.get("no-recipe")));
         let mix = button(MIX_OWN, IconName::Droplets, words.get("mix-own"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.start_mixing(window, cx)));
-        let missing: Vec<_> = if waits_for_paint(step) {
+        let missing: Vec<_> = if waits {
             let suggested = step.result.suggested.iter();
             let suggested = suggested.map(|s| self.cannot_get_it(&s.paint, &of, is_wide, cx));
             suggested.collect()
@@ -180,59 +196,12 @@ impl Desk {
         };
         page.children(reason.map(normal))
             .children(none)
-            .children(self.helpful(step))
+            .children(helpful)
+            .children(ways)
+            .children(nothing_closer)
             .children(missing)
-            .children(ready)
             .child(another)
             .child(row().child(mix))
-    }
-
-    /// Recipes below each other, all as high as the highest. `None` without one.
-    pub(super) fn ready(&self, cards: Vec<impl IntoElement>) -> Option<Div> {
-        let rows = u16::try_from(cards.len()).ok().filter(|rows| *rows > 0)?;
-        let cards = div()
-            .grid()
-            .grid_cols(1)
-            .grid_rows(rows)
-            .gap(AROUND)
-            .children(cards);
-        let title = normal(self.words.get("recipes-ready"));
-        Some(column().gap(AROUND).child(title).child(cards))
-    }
-
-    /// A recipe with its colour beside the wanted one, which can be pressed. The key is of the name of the button.
-    pub(super) fn recipe_card(
-        &self,
-        index: usize,
-        recipe: &Recipe,
-        wanted: Option<Lab>,
-        (key, is_used): (&str, bool),
-        cx: &mut Context<Self>,
-    ) -> impl StatefulInteractiveElement + IntoElement + use<> {
-        let words = &self.words;
-        let paints = recipe.ingredients.iter().map(|i| {
-            let drops = words.count("drops", i.drops.into());
-            format!("{} {drops} {}", i.drops, i.paint.label())
-        });
-        let paints = words.list(&paints.collect::<Vec<_>>());
-        let label = words.with(key, [("paints", paints.into())]);
-        let used = is_used.then(|| row().child(mark(words.get("in-use"))));
-        let shown = self.compared(recipe.predicted, wanted, Surface::Control);
-        let about = group().flex_1().children(used).child(self.mixed(recipe));
-        let content = div().flex().items_start().gap(AROUND);
-        let content = content.child(shown).child(about);
-        card(format!("recipe-{index}"), label, is_used, content, cx)
-    }
-
-    /// The colour of a mix, and touching it the wanted one if there is one.
-    pub(super) fn compared(&self, mix: Lab, wanted: Option<Lab>, on: Surface) -> Div {
-        let words = &self.words;
-        let Some(wanted) = wanted.filter(|w| delta_e(mix, *w) >= SAME_COLOUR) else {
-            return colour(words, Some(mix), COLOUR_LARGE, on);
-        };
-        let halves = [(words.get("predicted"), mix), (words.get("wanted"), wanted)];
-        let both = pair(words, halves, COLOUR_LARGE, on);
-        div().flex_none().w(COLOUR_LARGE).child(both)
     }
 
     fn another_colour(&self, cx: &mut Context<Self>) -> Div {
@@ -258,40 +227,37 @@ impl Desk {
             .child(buttons().child(point).child(paint))
     }
 
-    /// The wanted colour and what differs, if a recipe stays visibly away from it.
-    pub(super) fn not_reached(&self, step: &PlanStep, recipe: &Recipe) -> Option<(Lab, String)> {
-        let words = &self.words;
-        let is_far = step.result.verdict == Some(Verdict::OutOfReach);
+    /// The wanted colour and what to know about it, if the recipe stays visibly away from it.
+    pub(super) fn not_reached(&self, step: &PlanStep) -> Option<(Lab, String)> {
+        let is_far = step.result.is_far();
         let wanted = step.original_colour.filter(|_| step.less_vivid || is_far)?;
-        let reason = if step.less_vivid {
-            words.get("less-vivid")
+        let key = if step.less_vivid {
+            "less-vivid"
         } else {
-            let difference = words.difference(&difference(wanted, recipe.predicted));
-            words.with("out-of-reach", [("difference", difference.into())])
+            "nothing-close"
         };
-        Some((wanted, reason))
+        Some((wanted, self.words.get(key)))
     }
 
-    /// A paint that is not owned, if only it brings the wanted colour.
+    /// What the step waits for.
     pub(super) fn helpful(&self, step: &PlanStep) -> Option<Div> {
-        if !waits_for_paint(step) {
-            return None;
-        }
-        self.helpful_paint(&step.result)
-    }
-
-    pub(super) fn helpful_paint(&self, result: &TargetResult) -> Option<Div> {
         let words = &self.words;
-        let paint = &result.suggested.as_ref()?.paint;
+        let result = &step.result;
+        let paint = &result
+            .suggested
+            .as_ref()
+            .filter(|_| waits_for_paint(step))?
+            .paint;
         let (key, side) = if result.recommended.is_some() {
-            ("paint-helps", COLOUR_MEDIUM)
+            ("on-list", COLOUR_MEDIUM)
         } else {
             ("to-buy", COLOUR_LARGE)
         };
-        let sample = colour(words, paint.lab(), side, Surface::Panel);
-        let line = colours::paint(words, paint, None).flex_1();
-        let both = div().flex().gap(AROUND).child(sample).child(line);
-        let title = normal(words.get(key));
-        Some(group().child(title).child(both))
+        let mix = result.suggested_mix.as_ref();
+        let shown = mix.map_or(paint.lab(), |mix| Some(mix.predicted));
+        let sample = colour(words, shown, side, Surface::Panel);
+        let line = mix.map_or_else(|| colours::paint(words, paint, None), |mix| self.mixed(mix));
+        let both = div().flex().gap(AROUND).child(sample).child(line.flex_1());
+        Some(group().child(normal(words.get(key))).child(both))
     }
 }

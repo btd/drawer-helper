@@ -121,6 +121,11 @@ that the plan needs, see "A paint that cannot be got" in the paint-project skill
 **Other recipes**: a step can have up to three more recipes in `alternatives`, each from clearly different paints. Show one if the
 recommended recipe does not look right to the user. Do not list all of them without being asked.
 
+**If nothing owned is close** (the result says "Nothing owned is close"): say that first, and show the picture. The recipes are then
+compromises, each best in something: closest overall, closest in darkness, most vivid. Let the user choose by eye, and do not argue
+with numbers. Paints in `closer` come nearer, but they are no match. Do not say which of two is better if they are about equal,
+because their colours are from a catalogue. In a saved project, a step can wait for such a paint, see the paint-project skill.
+
 When the user seems happy with the plan, offer once to save it as a project, so that they can go on in another conversation. Save
 only after a yes, with the paint-project skill.
 

@@ -294,6 +294,8 @@ pub enum Told {
     Drawn(DrawnKey, Result<RgbImage, PictureProblem>),
     /// Every known paint, also those that the user does not have.
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
+    /// Names of the few paints for which a swatch makes the plans better.
+    WorthASwatch(Vec<String>),
     Added(Outcome<Box<AddOutcome>>),
     Owned(Outcome<Box<Updated>>),
     /// Something that has no other answer was saved on the shelf.
@@ -1018,6 +1020,12 @@ impl Core {
 
     fn read_shelf(&self) {
         let paints = self.shelf.paints().map(Arc::new).map_err(Arc::new);
+        if let Ok(paints) = &paints {
+            // Projects that cannot be read are told in their own place.
+            let worth = self.projects.worth_a_swatch(paints).unwrap_or_default();
+            let names = worth.into_iter().map(|w| w.paint.name).collect();
+            self.answers.send(Told::WorthASwatch(names));
+        }
         self.answers.send(Told::Shelf(paints));
     }
 

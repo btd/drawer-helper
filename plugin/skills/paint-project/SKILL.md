@@ -174,6 +174,18 @@ first.
 "What do I need for my projects?" is `project_shopping`: one list for all unfinished projects, with project, area and
 step for each paint. Name only `needed` as needed. For some projects only, give their names in `projects`.
 
+## Nothing owned is close
+
+**If nothing owned is close** (the result says "Nothing owned is close"): say that first, and show the picture. The recipes are then
+compromises, each best in something: closest overall, closest in darkness, most vivid. Let the user choose by eye, and do not argue
+with numbers. Paints in `closer` come nearer, but they are no match. Do not say which of two is better if they are about equal,
+because their colours are from a catalogue.
+
+- The user takes one of the own ways: `project_update` with `recipes`.
+- The user wants to buy one: `project_update` with `buy: [{ "area": "cloak", "step": "shadow", "paint": { "vendor": "Vallejo", "code": "72.017" } }]`.
+  If the offer is a mix, add its drops: `"with": { "drops": 2, "paint": { "code": "72.025" }, "paint_drops": 1 }`. The step then
+  waits for the paint, which is on the shopping list, and uses it as soon as it is on the shelf.
+
 ## A paint that cannot be got
 
 "72.052 is sold out everywhere", "I can't get the silver":

@@ -83,14 +83,16 @@ impl Desk {
         let mixed = mixed.map(|i| self.short(&i.paint, Some(i.drops)));
         let to_buy = helpful.map(|helpful| {
             let key = if recipe.is_some() {
-                "paint-helps"
+                "on-list"
             } else {
                 "to-buy"
             };
-            let title = normal(words.get(key));
-            column()
-                .child(title)
-                .child(self.short(&helpful.paint, None))
+            let parts = result.suggested_mix.iter().flat_map(|r| &r.ingredients);
+            let mut lines: Vec<_> = parts.map(|i| self.short(&i.paint, Some(i.drops))).collect();
+            if lines.is_empty() {
+                lines.push(self.short(&helpful.paint, None));
+            }
+            column().child(normal(words.get(key))).children(lines)
         });
         side.child(sample(shown))
             .children(none)

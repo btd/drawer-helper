@@ -22,8 +22,8 @@ use paint_desktop::{
     look::{
         colours::{
             Picture, Room, card, colour, colour_button, dot, needs_edge, paint, paint_card,
-            paint_to_buy, pair, picture_card, preview, preview_row, project_card, row, thumbnail,
-            tick_card, tile, tones, wide_colour, with_button,
+            paint_to_buy, paint_to_refine, pair, picture_card, preview, preview_row, project_card,
+            row, thumbnail, tick_card, tile, tones, wide_colour, with_button,
         },
         elements::*,
         foundation::*,
@@ -688,7 +688,8 @@ impl Sheet {
             .gap(APART)
             .child(paint(words, self.paint("72.021"), Some(5)).w(CARD))
             .child(paint(words, &missing, Some(12)).w(CARD))
-            .child(paint_to_buy(words, &missing).w(CARD));
+            .child(paint_to_buy(words, &missing).w(CARD))
+            .child(paint_to_refine(words, self.paint("72.021")).w(CARD));
         let previews = |name: &str, picture: &dyn Fn() -> Picture| {
             let shown = all_states(name, |id, is| {
                 preview(id, name.to_owned(), picture(), is, cx).into_any_element()

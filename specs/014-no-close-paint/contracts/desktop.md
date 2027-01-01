@@ -9,7 +9,7 @@ On the page of a step, on the page of a single colour outside of projects, and o
 | Part | Shown |
 | :---- | :---- |
 | First line | "Nothing you own is close to this." Instead of "As close as your paints get: …" |
-| "From your paints" | The cards of today, with the name of the way in front of the paints: "Closest overall", "Closest in darkness", "Most vivid". For a wanted colour with a lightness of 50 or more: "Closest in brightness". A card with two names has both. The difference in words is below the paints. The one in use is marked |
+| "From your paints", which is the title above own recipes for every colour now | The cards of today, with the name of the way in front of the paints: "Closest overall", "Closest in darkness", "Most vivid". For a wanted colour with a lightness of 50 or more: "Closest in brightness". A card with two names has both. The difference in words is below the paints. The one in use is marked |
 | "To buy" | Cards of the same size: wanted colour beside the paint, name, code, maker and range, "Not owned", difference in words. For a mix: both paints with their drops, as in a recipe, and only the one to buy has "Not owned" |
 | No card to buy | "No paint you can buy gets closer." |
 | A card to buy is pressed | The step waits for the paint. The card is marked "On your list". Line with what changed and "Undo". "Can't get it" is at the paint, as today |
@@ -23,7 +23,7 @@ All cards of both groups have one height. A colour that is less vivid than in th
 
 ## Shelf
 
-Above the groups, one line: "Worth a swatch for your projects: Night Blue, Black, Dead White". The button "Refine colours with a photo" stands beside it. At most six names, then "and 3 more". Without such paints there is no line.
+Directly below the row with "Refine colours with a photo", one line: "Worth a swatch for your projects: Night Blue, Black and Dead White". At most six names, then "and 3 more". Without such paints there is no line.
 
 ## Texts
 
@@ -40,4 +40,4 @@ Above the groups, one line: "Worth a swatch for your projects: Night Blue, Black
 | On your list | В списке покупок |
 | Catalogue colour | Цвет из каталога |
 | Worth a swatch for your projects: { paints } | Для ваших проектов стоит сделать выкраску: { paints } |
-| and { count } more | и ещё { count } |
+| { count } more | ещё { count } |

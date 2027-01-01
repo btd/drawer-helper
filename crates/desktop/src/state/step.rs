@@ -8,13 +8,13 @@ use paint_core::{
     edit::ProjectEdit,
     effects::Effect,
     plan::{PlanStep, RecipeFrom, Source, Step},
-    project::{OwnRecipe, ProjectPicture, StepAt, StepRef},
+    project::{OwnRecipe, ProjectPicture, StepAt, StepRef, ToBuy},
     projects::{DataError, Stored},
     replan::{EffectChange, Replan},
 };
 use serde_json::{Value, json};
 
-use super::{Choosing, FileProblem, MixProblem, Mixing, Part, ingredients, parts_of, recipes_of};
+use super::{Choosing, FileProblem, MixProblem, Mixing, Part, ingredients, parts_of};
 use crate::work::{Change, ProjectChange, Touched};
 
 #[derive(Clone, Debug)]
@@ -63,10 +63,10 @@ pub fn waits_for_paint(step: &PlanStep) -> bool {
     step.result.advice == Advice::Buy && step.recipe_from == RecipeFrom::Tool
 }
 
-/// The recipes of a step and whether each is in use, the closest one first. Choosing one does not
-/// move them.
-pub fn ready_recipes(step: &PlanStep) -> Vec<(&Recipe, bool)> {
-    recipes_of(&step.result)
+/// The paints to buy that come closer to the colour of a step, or `None` if that is no question.
+pub fn closer_paints(step: &PlanStep) -> Option<&[Recipe]> {
+    let is_open = step.result.is_far() && !step.less_vivid && !step.done;
+    is_open.then_some(&step.result.closer)
 }
 
 /// Whether the step is painted with this mix already. Not if it waits for a paint, because then
@@ -104,6 +104,19 @@ pub fn recipe_change(now: &Arc<Stored>, at: &StepAt, parts: &[Part]) -> ProjectC
         touches: vec![Touched::Step(at.clone())],
         change: Change::Edit(Box::new(edit)),
     }
+}
+
+/// Lets the step wait for a paint to buy, pure or in a mix. `None` if all of it is owned.
+pub fn buy_change(now: &Arc<Stored>, at: &StepAt, closer: &Recipe) -> Option<ProjectChange> {
+    let edit = ProjectEdit {
+        buy: vec![ToBuy::offered(at.clone(), closer)?],
+        ..Default::default()
+    };
+    Some(ProjectChange {
+        seen: now.clone(),
+        touches: vec![Touched::Step(at.clone())],
+        change: Change::Edit(Box::new(edit)),
+    })
 }
 
 pub fn colour_at(picture: &ProjectPicture, at: [f64; 2]) -> Value {

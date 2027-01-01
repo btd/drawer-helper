@@ -2,6 +2,7 @@
 
 use gpui_kit::{Context, Div, Window, div, prelude::*};
 use paint_core::{
+    advice::TargetResult,
     colour::Lab,
     mix::{Mix, OneMore},
     solver::{MAX_DROPS, MAX_PAINTS},
@@ -87,6 +88,13 @@ impl Desk {
                 }
             })
         });
+        let result = if self.state.is_free_mix() {
+            self.state.any.as_ref().and_then(|any| any.result())
+        } else {
+            self.state.plan_step().map(|step| &step.result)
+        };
+        let is_far = result.is_some_and(TargetResult::is_far);
+        let far = is_far.then(|| normal(words.get("nothing-close")));
         let saving = is_saving.then(|| normal(words.get("working-out")));
         let can_use = !is_saving && !self.state.is_free_mix();
         let own = mix.filter(|_| can_use).map(|_| {
@@ -103,7 +111,11 @@ impl Desk {
             .on_click(cx.listener(|desk, _, window, cx| desk.start_mix_again(window, cx)))
         });
         let buttons = buttons().children(own).children(again);
-        let about = group().children(compared).children(saving).child(buttons);
+        let about = group()
+            .children(far)
+            .children(compared)
+            .children(saving)
+            .child(buttons);
         if is_wide {
             return column().child(colours).child(about);
         }

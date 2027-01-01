@@ -729,7 +729,7 @@ fn the_colour_comes_from_another_picture(cx: &mut TestAppContext) {
         });
     });
     screen.settle(cx);
-    screen.click(cx, "step-point");
+    screen.reach_and_press(cx, "step-point");
     screen.settle(cx);
     screen.sees(cx, &["front 2"]);
     screen.sees_not(cx, &["Front"]);

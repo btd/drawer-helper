@@ -11,7 +11,7 @@ use gpui_kit::{
     px,
 };
 use paint_core::{
-    catalogue::ResolvedPaint,
+    catalogue::{ColourUsed, ResolvedPaint},
     colour::{Lab, screen_hex},
     plan::{Step, Tones},
 };
@@ -273,7 +273,7 @@ pub fn paint(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Div {
             .child(large(n.to_string()))
             .child(small(words.count("drops", n.into())))
     });
-    let about = about(words, paint, title, !paint.owned);
+    let about = about(words, paint, title, !paint.owned, true);
     div()
         .flex()
         .min_w_0()
@@ -285,14 +285,28 @@ pub fn paint(words: &Words, paint: &ResolvedPaint, drops: Option<u8>) -> Div {
 /// A paint in a list where none is owned, so it is not marked.
 pub fn paint_to_buy(words: &Words, paint: &ResolvedPaint) -> Div {
     let title = name(paint.name.clone()).into_any_element();
-    about(words, paint, title, false)
+    about(words, paint, title, false, true)
 }
 
-fn about(words: &Words, paint: &ResolvedPaint, title: AnyElement, is_missing: bool) -> Div {
+/// A paint beside which both its colours are shown.
+pub fn paint_to_refine(words: &Words, paint: &ResolvedPaint) -> Div {
+    let title = name(paint.name.clone()).into_any_element();
+    about(words, paint, title, !paint.owned, false)
+}
+
+fn about(
+    words: &Words,
+    paint: &ResolvedPaint,
+    title: AnyElement,
+    is_missing: bool,
+    has_source: bool,
+) -> Div {
+    let is_from_catalogue = paint.colour_used == Some(ColourUsed::Chart) && !paint.rough;
     let marks = [
         (is_missing, "not-owned"),
         (paint.owned && !paint.in_use, "not-used"),
         (paint.rough, "rough"),
+        (has_source && is_from_catalogue, "from-catalogue"),
     ];
     let marks = marks.into_iter().filter(|(applies, _)| *applies);
     // Beside the code, so that a card with a mark is not higher than the others.

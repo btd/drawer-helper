@@ -15,6 +15,7 @@ use paint_core::{
     places::Placed,
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Step, Surface, step_names},
     point::PointPicture,
+    projects::ProjectWant,
     shelf::{AddOutcome, Change, Updated},
     solver::NEAR_LIMIT,
     swatches::{PaintReadings, Photo, Restored, SavedPhoto},
@@ -416,11 +417,9 @@ fn not_close(result: &TargetResult) -> String {
         [only] => format!("{} ({}, not owned)", only.paint.label(), used(&only.paint)),
         all => ingredients(all),
     };
-    let mut to_buy = result.closer.iter();
+    let taken = result.taken().filter(|_| result.advice == Advice::Buy);
     let mut text = "Nothing owned is close".to_owned();
-    if result.advice == Advice::Buy
-        && let Some(taken) = to_buy.next()
-    {
+    if let Some(taken) = taken.map(|index| &result.closer[index]) {
         let is_match = taken.ingredients.len() == 1 && taken.delta_e <= NEAR_LIMIT;
         let how = if is_match {
             "Buy a match:"
@@ -431,7 +430,9 @@ fn not_close(result: &TargetResult) -> String {
     } else if result.closer.is_empty() {
         return text + ", and no paint to buy gets closer.";
     }
-    let others: Vec<_> = to_buy.map(paint).collect();
+    let others = result.closer.iter().enumerate();
+    let others = others.filter(|(index, _)| Some(*index) != taken);
+    let others: Vec<_> = others.map(|(_, recipe)| paint(recipe)).collect();
     if !others.is_empty() {
         text += &format!(". Closer, but no match: {}", others.join(" or "));
     }
@@ -1004,6 +1005,20 @@ fn paint_readings(readings: &PaintReadings, in_detail: bool) -> String {
         line += &format!("\n  - {} ({}): {what}{note}", r.file, r.added);
     }
     line
+}
+
+/// The few paints for which a swatch makes the plans better.
+pub fn worth_a_swatch(worth: &[ProjectWant]) -> String {
+    let paints = worth.iter().map(|w| {
+        let steps = count(w.needed_for.len(), "step");
+        format!(
+            "{} ({steps} in {})",
+            w.paint.label(),
+            w.projects().join(", ")
+        )
+    });
+    let paints: Vec<_> = paints.collect();
+    format!("Worth a swatch for the projects: {}.", paints.join(", "))
 }
 
 pub fn readings(

@@ -342,15 +342,7 @@ fn a_colour_out_of_reach_names_the_paint_that_would_help(cx: &mut TestAppContext
     name_area(cx, &screen, "sun");
     screen.reach_and_press(cx, "save-area");
     recipes(cx, &screen, "sun");
-    screen.sees(
-        cx,
-        &[
-            "This mix",
-            "Wanted",
-            "This paint would come closer:",
-            "Not owned",
-        ],
-    );
+    screen.sees(cx, &["This mix", "Wanted", "On your list", "Not owned"]);
 }
 
 #[gpui_kit::test]

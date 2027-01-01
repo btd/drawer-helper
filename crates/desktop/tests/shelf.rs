@@ -7,7 +7,7 @@ use gpui_kit::TestAppContext;
 use paint_core::{
     catalogue::{PaintRef, ProductType},
     colour::Colour,
-    shelf::{Details, NewPaint},
+    shelf::{Details, NewPaint, PaintChange},
 };
 use serde_json::json;
 
@@ -291,4 +291,51 @@ fn a_search_says_what_it_leaves_out_and_shows_it_when_asked(cx: &mut TestAppCont
     screen.press(cx, FIND);
     screen.replace(cx, "magic blue ");
     screen.sees_not(cx, &["76.021"]);
+}
+
+#[gpui_kit::test]
+fn a_line_names_the_few_paints_that_are_worth_a_swatch(cx: &mut TestAppContext) {
+    const WORTH: &str = "Worth a swatch for your projects: ";
+    let knight = knight();
+    let screen = shelf(cx, &data(&knight));
+    assert!(!screen.mentions(cx, WORTH));
+    screen.sees(cx, &["Catalogue colour"]);
+
+    // Someone else saves a project meanwhile.
+    knight.save();
+    screen.wait_until(cx, "the line", |s, cx| s.mentions(cx, WORTH));
+    let paints = core::store_in(&data(&knight)).paints().unwrap();
+    let worth = knight.store.worth_a_swatch(&paints).unwrap();
+    let names: Vec<_> = worth.iter().map(|w| w.paint.name.as_str()).collect();
+    let shown = names[..names.len().min(6)].join(", ");
+    assert!(screen.mentions(cx, &format!("{WORTH}{shown}")));
+    if names.len() > 6 {
+        let more = format!("{shown} and {} more", names.len() - 6);
+        assert!(screen.mentions(cx, &more));
+    }
+}
+
+#[gpui_kit::test]
+fn a_measured_colour_has_no_mark(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let of = |code: &str| PaintRef {
+        code: Some(code.into()),
+        ..Default::default()
+    };
+    let add = |code: &str| NewPaint {
+        paint: of(code),
+        ..Default::default()
+    };
+    let store = core::store_in(dir.path());
+    store.add(vec![add("72.021")]).unwrap();
+    let measured = PaintChange {
+        measured_colour: Some(Some(Colour::Rgb([20, 60, 120]))),
+        ..Default::default()
+    };
+    store.update(&of("72.021"), measured).unwrap();
+    let screen = shelf(cx, dir.path());
+    screen.sees(cx, &["Magic Blue"]);
+    screen.sees_not(cx, &["Catalogue colour"]);
+    store.add(vec![add("72.051")]).unwrap();
+    screen.wait_for(cx, "Catalogue colour");
 }

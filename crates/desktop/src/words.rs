@@ -21,6 +21,8 @@ use paint_core::{
 };
 use unic_langid::LanguageIdentifier;
 
+use crate::state::waits_for_paint;
+
 /// How the folder for copied pictures begins.
 pub(crate) const PASTED: &str = "paint-helper-pasted-";
 
@@ -382,12 +384,15 @@ impl Words {
             Did::PictureChanged { label, .. } => named("did-picture-changed", label),
             Did::PictureAdded { label, .. } => named("did-picture-added", label),
             Did::SamePicture(same) => named("did-same-picture", &same.kept_as),
-            Did::Recipe { at, .. } => {
-                let step = self.step(at.step).into();
-                self.with(
-                    "did-recipe",
-                    [("area", self.owner(&at.of).into()), ("step", step)],
-                )
+            Did::Recipe { at, step } => {
+                let area = ("area", self.owner(&at.of).into());
+                let at = ("step", self.step(at.step).into());
+                let waits = step.result.suggested.as_ref();
+                let Some(waits) = waits.filter(|_| waits_for_paint(step)) else {
+                    return self.with("did-recipe", [area, at]);
+                };
+                let paint = ("paint", waits.paint.label().into());
+                self.with("did-wait", [area, at, paint])
             }
             Did::Kept { kept, .. } => either(*kept, "did-kept", "did-not-kept"),
             Did::Marked { steps, done } => {

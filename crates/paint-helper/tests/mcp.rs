@@ -1143,7 +1143,7 @@ async fn an_empty_list_explains_how_to_start() {
     let list = session.call("swatch_list", json!({})).await;
     assert_eq!(
         list.data,
-        json!({ "paints": [], "photos": [], "last_references": [] })
+        json!({ "paints": [], "photos": [], "last_references": [], "worth_a_swatch": [] })
     );
     assert!(list.text.contains("photo") && list.text.contains("grey"));
 }

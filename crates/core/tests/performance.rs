@@ -6,8 +6,8 @@ mod models;
 use std::time::{Duration, Instant};
 
 use common::{
-    Card, cell, grey_reference, lab, outline, paints_with, picture, request, store_in,
-    test_colours, tile, tones,
+    Card, FAR, cell, grey_reference, lab, outline, painter_with_swatches, paints_with, picture,
+    request, store_in, test_colours, tile, tones,
 };
 use paint_core::{
     advice::{Target, Wanted, answer},
@@ -439,5 +439,53 @@ fn recipes_with_two_makers_and_twenty_replaced_steps_in_time() {
     let time = start.elapsed();
     println!("A paint replaced in 20 steps: {time:?}");
     assert!(!found.ways.is_empty() || found.far_mix.is_some());
+    assert!(time <= Duration::from_millis(500));
+}
+
+#[test]
+#[ignore = "needs a release build"]
+fn a_project_with_twenty_colours_that_nothing_is_close_to_opens_in_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let paints = painter_with_swatches();
+    let whole = [0.0, 0.0, 1.0, 1.0];
+    let tone = |l: f64| (Lab::new(l, 5.0, 5.0), 0.5);
+    let parts = [(whole, tones(vec![tone(30.0), tone(60.0)], 1.0))];
+    let file = picture(dir.path(), "knight.png", (1000, 1000), &parts);
+    let areas: Vec<_> = FAR
+        .iter()
+        .step_by(5)
+        .enumerate()
+        .map(|(n, colour)| {
+            let (x, y) = ((n % 5) as f64 / 5.0, (n / 5) as f64 / 4.0);
+            json!({
+                "name": format!("area {n}"), "outlines": [outline([x, y, x + 0.2, y + 0.25])],
+                "steps": ["base"], "colours": { "base": colour },
+            })
+        })
+        .collect();
+    assert_eq!(areas.len(), 20);
+    let request: PlanRequest =
+        serde_json::from_value(json!({ "picture": file, "areas": areas })).unwrap();
+
+    let start = Instant::now();
+    let opened = request.open().unwrap();
+    let plan = plan_in(&KubelkaMunk, &paints, &request.areas, &opened).unwrap();
+    println!(
+        "20 colours that nothing is close to, planned: {:?}",
+        start.elapsed()
+    );
+    let store = ProjectStore::new(dir.path().join("data"));
+    let project = Project::new("Knight", None, &request.areas, &opened, &plan).unwrap();
+    store.save_new(project, &opened, None).unwrap();
+
+    let start = Instant::now();
+    let stored = store.find("Knight").unwrap();
+    let copies = stored.open_pictures();
+    let shelf = Shelf::new(&paints);
+    let view = stored.project.view(&KubelkaMunk, &shelf, &copies);
+    let time = start.elapsed();
+    println!("the same, opened: {time:?}");
+    let steps = view.plan.areas.iter().flat_map(|a| &a.steps);
+    assert_eq!(steps.filter(|s| s.result.is_far()).count(), 20);
     assert!(time <= Duration::from_millis(500));
 }

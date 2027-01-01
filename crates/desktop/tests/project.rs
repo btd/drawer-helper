@@ -156,7 +156,7 @@ fn shows_the_wanted_colour_only_if_it_cannot_be_reached(cx: &mut TestAppContext)
     let knight = knight();
     let plain = save_areas(&knight, "Plain", json!([colour("cloak", "#2F6F73")]));
     let screen = open(cx, &knight, &plain);
-    screen.sees_not(cx, &["Colour #2F6F73", "Less vivid", "As close as"]);
+    screen.sees_not(cx, &["Colour #2F6F73", "Less vivid", "Nothing you own"]);
 
     let duller = save_areas(&knight, "Duller", json!([colour("cloak", "#2F6F73")]));
     let duller = change(&knight, &duller, |p| {
@@ -173,12 +173,7 @@ fn shows_the_wanted_colour_only_if_it_cannot_be_reached(cx: &mut TestAppContext)
     let screen = open(cx, &knight, &far);
     screen.sees(cx, &["This mix", "Wanted"]);
     assert!(screen.mentions(cx, "Wanted: Colour #8000FF"));
-    let labels = screen.labels(cx);
-    assert!(
-        labels
-            .iter()
-            .any(|l| l.starts_with("As close as your paints get: "))
-    );
+    screen.sees(cx, &["Nothing you own is close to this."]);
 }
 
 #[gpui_kit::test]
@@ -190,7 +185,7 @@ fn shows_the_paint_to_buy_if_nothing_else_helps(cx: &mut TestAppContext) {
     let better = step.suggested.clone().unwrap().name;
     let mixed = &step.recipe.as_ref().unwrap().ingredients;
     let screen = open(cx, &knight, &stored);
-    let helps = "This paint would come closer:";
+    let helps = "On your list";
     screen.sees(cx, &["This mix", "Wanted", helps, &better, "Not owned"]);
     for ingredient in mixed {
         screen.sees(cx, &[&ingredient.paint.name]);

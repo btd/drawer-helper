@@ -143,6 +143,16 @@ pub struct TargetResult {
 
 impl TargetResult {
     /// What to call `recommended` in text and images.
+    /// Which of `closer` is a match or was taken by the user.
+    pub fn taken(&self) -> Option<usize> {
+        let taken = self.suggested.as_ref().map(|s| &s.paint)?;
+        let is_taken = |r: &Recipe| {
+            let mut all = r.ingredients.iter().filter(|i| !i.paint.owned);
+            all.any(|i| i.paint.is_same(&taken.vendor, &taken.code))
+        };
+        self.closer.iter().position(is_taken)
+    }
+
     /// The series of a recipe, if the recipes of this answer are from more than one.
     pub fn series_to_name(&self, recipe: &Recipe) -> Option<Series> {
         let series = |r: &Recipe| r.ingredients.first()?.paint.series();
@@ -218,7 +228,9 @@ pub fn answer<M: PigmentMixer>(
 /// The paints that recipes can use and those that can be bought.
 pub(crate) struct Stock<'a> {
     pub usable: Vec<(&'a ResolvedPaint, Lab)>,
-    /// Of the series that the user paints with.
+    /// The series that the user paints with.
+    pub own: Series,
+    /// Of the own series.
     for_sale: Vec<Candidate<'a>>,
     /// Of the other maker.
     for_sale_of_other: Vec<Candidate<'a>>,
@@ -242,6 +254,7 @@ impl<'a> Stock<'a> {
             usable,
             for_sale: for_sale(&own),
             for_sale_of_other: for_sale(&other_series(&own.vendor)),
+            own,
         }
     }
 

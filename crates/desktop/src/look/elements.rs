@@ -638,7 +638,7 @@ pub fn message(
 /// Such as "Not owned".
 pub fn mark(content: impl Into<SharedString>) -> impl IntoElement {
     div()
-        .flex_none()
+        .min_w_0()
         .px(GROUP)
         .rounded(CORNER_SMALL)
         .bg(SELECTED)

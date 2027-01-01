@@ -143,7 +143,7 @@ pub struct Desk {
     /// Names a picture of the open project.
     picture_name: Entity<InputState>,
     settings: ScrollHandle,
-    step_page: ScrollHandle,
+    pub step_page: ScrollHandle,
     mix_page: ScrollHandle,
     mix_panel: ScrollHandle,
     shopping_list: ScrollHandle,
@@ -154,7 +154,7 @@ pub struct Desk {
     colour_picture: Option<Arc<RenderImage>>,
     /// Name of the file of the next one.
     opening: Option<String>,
-    colour_code: Entity<InputState>,
+    pub colour_code: Entity<InputState>,
     colour_page: ScrollHandle,
     pub view: View,
     turning: Turning,
@@ -474,6 +474,12 @@ impl Desk {
                 }
                 Told::Shopping(of, list) => self.state.shopping_read(&of, list),
                 Told::Changed(number, outcome) => {
+                    let is_of_step =
+                        self.state.step.as_ref().and_then(|s| s.saving) == Some(number);
+                    if is_of_step && self.state.place == Place::Step {
+                        // The line about the change moves the page down.
+                        look::follow_focus();
+                    }
                     let did = outcome.as_ref().map(|c| c.did.clone()).unwrap_or_default();
                     let had_note = self.state.note_draft().is_some();
                     let renamed = self.state.picture_draft().map(|d| d.text.clone());
@@ -555,6 +561,7 @@ impl Desk {
                     }
                 }
                 Told::Shelf(paints) => self.state.shelf_read(paints),
+                Told::WorthASwatch(names) => self.state.shelf.worth_a_swatch = names,
                 Told::Added(outcome) => {
                     if self.state.added(outcome) && self.state.place == Place::Shelf {
                         self.focus_search(window, cx);

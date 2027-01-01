@@ -1,13 +1,12 @@
 //! Any colour: three ways to give it, and the recipes for it.
 
 use gpui_kit::{AnyElement, Context, Div, Window, div, prelude::*};
-use paint_core::{
-    advice::{TargetResult, Wanted},
-    colour::difference,
-    solver::Verdict,
-};
+use paint_core::advice::{TargetResult, Wanted};
 
-use super::{beside, buttons, column, one_panel, row, warning};
+use super::{
+    beside, buttons, column, group, one_panel, row, warning,
+    ways::{Titled, in_groups},
+};
 use crate::{
     CANVAS, Desk,
     choosing::MIX_OWN,
@@ -156,34 +155,54 @@ impl Desk {
             .gap(TIGHT)
             .child(normal(words.get("wanted")))
             .children(self.wanted_paint(result))
-            .children(self.how_close(result));
+            .children(result.is_far().then(|| normal(words.get("nothing-close"))));
         let wanted = div().flex().gap(AROUND).child(sample).child(about);
         let part = part.child(wanted);
         if is_unmixable(result) {
             return Some(part.child(normal(words.get("not-mixable"))));
         }
+        let wanted = result.target.lab();
+        let is_far = result.is_far();
         let cards = recipes_of(result).into_iter().enumerate();
-        let cards = cards.map(|(index, (recipe, _))| {
-            self.recipe_card(
-                index,
-                recipe,
-                result.target.lab(),
-                ("recipe-mix", false),
-                cx,
-            )
-            .on_click(cx.listener(move |desk, _, window, cx| {
-                desk.mix_any(Some(index), window, cx);
-            }))
+        let cards = cards.map(|(index, ready)| {
+            self.recipe_card(index, &ready, wanted, ("recipe-mix", false), is_far, cx)
+                .on_click(cx.listener(move |desk, _, window, cx| {
+                    desk.mix_any(Some(index), window, cx);
+                }))
+                .into_any_element()
         });
-        let ready = self.ready(cards.collect());
-        let none = ready.is_none().then(|| normal(words.get("no-recipe")));
+        let own = Titled {
+            title: words.get("from-yours"),
+            cards: cards.collect(),
+        };
+        let none = own.cards.is_empty() && !is_far;
+        let none = none.then(|| normal(words.get("no-recipe")));
+        let closer = result.closer.iter();
+        let closer = closer.map(|recipe| self.closer_card(recipe, wanted, None, cx));
+        let to_buy = Titled {
+            title: words.get("buy"),
+            cards: closer.collect(),
+        };
+        let ways = in_groups(vec![own, to_buy]);
+        let nothing_closer = is_far
+            .then(|| self.nothing_closer(&result.closer))
+            .flatten();
+        let suggested = result.suggested.iter().filter(|_| result.closer.is_empty());
+        let suggested = suggested.map(|s| {
+            let sample = colour(words, s.paint.lab(), COLOUR_LARGE, Surface::Panel);
+            let line = colours::paint(words, &s.paint, None).flex_1();
+            let both = div().flex().gap(AROUND).child(sample).child(line);
+            group().child(normal(words.get("to-buy"))).child(both)
+        });
+        let suggested: Vec<_> = suggested.collect();
         let mix = button(MIX_OWN, IconName::Droplets, words.get("mix-any"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.mix_any(None, window, cx)));
         Some(
             part.children(none)
-                .children(ready)
-                .child(row().child(mix))
-                .children(self.helpful_paint(result)),
+                .children(ways)
+                .children(nothing_closer)
+                .children(suggested)
+                .child(row().child(mix)),
         )
     }
 
@@ -192,16 +211,5 @@ impl Desk {
             Wanted::Paint(paint) => Some(colours::paint(&self.words, paint, None)),
             Wanted::Colour(_) => None,
         }
-    }
-
-    /// What differs, if the best recipe stays visibly away from the wanted colour.
-    fn how_close(&self, result: &TargetResult) -> Option<impl IntoElement + use<>> {
-        let recipe = result.recommended.as_ref()?;
-        let wanted = result.target.lab()?;
-        (result.verdict == Some(Verdict::OutOfReach)).then(|| {
-            let difference = self.words.difference(&difference(wanted, recipe.predicted));
-            let args = [("difference", difference.into())];
-            normal(self.words.with("out-of-reach", args))
-        })
     }
 }

@@ -6,11 +6,11 @@ use paint_core::project::{Owner, StepAt};
 use crate::{
     Desk, look,
     state::{
-        Choosing, Mixing, Part, Place, StepColour, StepProblem, StepView, Unfit, colour_at,
-        colour_change, colour_of, effect_colour_change, is_in_use, parts_of, ready_recipes,
-        recipe_change, waits_for_paint,
+        Choosing, Mixing, Part, Place, StepColour, StepProblem, StepView, Unfit, buy_change,
+        closer_paints, colour_at, colour_change, colour_of, effect_colour_change, is_in_use,
+        parts_of, recipe_change, recipes_of, waits_for_paint,
     },
-    work::PaintId,
+    work::{PaintId, ProjectChange},
 };
 
 pub(crate) const POINT: &str = "step-point";
@@ -39,13 +39,31 @@ impl Desk {
         let Some(step) = self.state.plan_step() else {
             return;
         };
-        let recipes = ready_recipes(step);
-        let Some((recipe, is_used)) = recipes.get(index) else {
+        let recipes = recipes_of(&step.result);
+        let Some(ready) = recipes.get(index) else {
             return;
         };
-        if !is_used || waits_for_paint(step) {
-            let parts = parts_of(recipe);
+        if !ready.is_recommended || waits_for_paint(step) {
+            let parts = parts_of(ready.recipe);
             self.save_recipe(&parts, cx);
+        }
+    }
+
+    /// Waits for one of the paints to buy, by its place in the list.
+    pub fn wait_for_closer(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some((step, stored)) = self.state.plan_step().zip(self.stored()) else {
+            return;
+        };
+        if waits_for_paint(step) && step.result.taken() == Some(index) {
+            return;
+        }
+        let Some(closer) = closer_paints(step).and_then(|all| all.get(index)).cloned() else {
+            return;
+        };
+        let Some(own) = self.free_step() else { return };
+        own.problem = None;
+        if let Some(change) = buy_change(&stored, &own.at, &closer) {
+            self.save_step(change, cx);
         }
     }
 
@@ -54,6 +72,10 @@ impl Desk {
         let Some(step) = self.free_step() else { return };
         step.problem = None;
         let change = recipe_change(&stored, &step.at, parts);
+        self.save_step(change, cx);
+    }
+
+    fn save_step(&mut self, change: ProjectChange, cx: &mut Context<Self>) {
         let number = self.change_project(change, cx);
         if let Some(step) = &mut self.state.step {
             step.saving = number;
@@ -112,10 +134,8 @@ impl Desk {
             (Owner::Area(_), StepColour::Given(colour)) => colour_change(&stored, &step.at, colour),
             (Owner::Area(_), StepColour::Paint(_)) => None,
         };
-        let Some(change) = change else { return };
-        let number = self.change_project(change, cx);
-        if let Some(step) = &mut self.state.step {
-            step.saving = number;
+        if let Some(change) = change {
+            self.save_step(change, cx);
         }
     }
 

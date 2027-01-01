@@ -7,7 +7,7 @@ mod shapes;
 use std::{fs, path::Path};
 
 use common::{
-    core::{Card, cell, paint, store_in},
+    core::{self, Card, cell, paint, store_in},
     *,
 };
 use gpui_kit::{TestAppContext, px, test::ElementSnapshot};
@@ -779,5 +779,24 @@ fn the_chosen_preview_and_the_one_with_the_focus_differ(cx: &mut TestAppContext)
     for id in ["grey-picture", "grey-plan", "painted-picture"] {
         use_it(&screen, cx, id, "enter");
         assert!(screen.is_current(cx, id));
+    }
+}
+
+#[gpui_kit::test]
+fn a_paint_to_buy_and_an_own_way_are_taken(cx: &mut TestAppContext) {
+    let mut knight = knight();
+    own(&knight, &core::PAINTER);
+    knight.paints = core::store_in(&data(&knight)).paints().unwrap();
+    let areas = json!([{ "name": "ring", "steps": ["base"], "colours": { "base": "#130747" } }]);
+    let screen = open(cx, &knight, &save_areas(&knight, "Orc", areas));
+    screen.settle(cx);
+    use_it(&screen, cx, "step-base", "enter");
+    screen.settle(cx);
+    for id in ["closer-1", "recipe-2", "closer-0", "recipe-0"] {
+        let revision = knight.store.find("Orc").unwrap().revision;
+        use_it(&screen, cx, id, "space");
+        screen.settle(cx);
+        assert_ne!(knight.store.find("Orc").unwrap().revision, revision, "{id}");
+        focus(&screen, cx).unwrap_or_else(|| panic!("the focus is lost after {id}"));
     }
 }

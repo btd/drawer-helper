@@ -293,7 +293,7 @@ pub(crate) fn pure(wanted: Lab, paint: &ResolvedPaint) -> Option<Recipe> {
 
 /// The closest paint to buy of the series of the user, pure or with one owned paint, and the
 /// closest one of the other maker, if they are closer than all `ways`. `taken` is a match or what
-/// the user took, and stands for its series.
+/// the user took, and stands for its series, in the same place.
 pub(crate) fn closer<M: PigmentMixer>(
     mixer: &M,
     stock: &Stock<'_>,
@@ -309,9 +309,18 @@ pub(crate) fn closer<M: PigmentMixer>(
     let mut all: Vec<Recipe> = [own, other].into_iter().flatten().map(|(_, r)| r).collect();
     if let Some(taken) = taken {
         let series = |r: &Recipe| to_buy(r).and_then(ResolvedPaint::series);
-        all.retain(|r| series(r) != series(&taken));
-        all.insert(0, taken);
-        all.truncate(2);
+        let own = series(&taken);
+        match all.iter().position(|r| series(r) == own) {
+            Some(index) => all[index] = taken,
+            None if own.is_some_and(|own| own == stock.own) => {
+                all.truncate(1);
+                all.insert(0, taken);
+            }
+            None => {
+                all.truncate(1);
+                all.push(taken);
+            }
+        }
     }
     all
 }

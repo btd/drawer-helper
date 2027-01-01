@@ -451,6 +451,7 @@ fn main() {
             buy(&mut camera, language, width);
             mix_any(&mut camera, language, width);
             recipes(&mut camera, language, width);
+            no_close_paint(&mut camera, language, width);
             model(&mut camera, language, width);
         }
     }
@@ -1013,6 +1014,54 @@ fn sold_out(camera: &mut Camera, language: &str, width: f32) {
     camera.update(&shot, |desk, _, cx| desk.open_paint(id, cx));
     camera.settle(&shot);
     camera.save(&shot, &name("paint-sold-out"));
+}
+
+/// A colour that nothing owned comes close to, with what is to be bought for it.
+fn no_close_paint(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let mut knight = common::knight();
+    common::own(&knight, &common::core::PAINTER);
+    let store = common::core::store_in(&common::data(&knight));
+    knight.paints = store.paints().unwrap();
+    let area = |name: &str, colour: &str| {
+        serde_json::json!({
+            "name": name, "steps": ["base"], "colours": { "base": colour },
+        })
+    };
+    let areas = serde_json::json!([area("ring", "#130747"), area("gem", "#00FF40")]);
+    let folder = common::save_areas(&knight, "Orc", areas).folder();
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_project(&folder, window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("project-far"));
+    for (area, what) in [("ring", "step-far"), ("gem", "step-far-mix")] {
+        camera.update(&shot, |desk, window, cx| {
+            desk.open_step(StepAt::area(area, Step::Base), window, cx);
+        });
+        camera.settle(&shot);
+        camera.save(&shot, &name(what));
+        camera.update(&shot, |desk, _, _| {
+            desk.step_page.scroll_to_bottom();
+        });
+        camera.save(&shot, &name(&format!("{what}-below")));
+    }
+    camera.update(&shot, |desk, _, cx| desk.wait_for_closer(0, cx));
+    camera.settle(&shot);
+    camera.save(&shot, &name("step-waits"));
+    camera.update(&shot, Desk::open_shelf);
+    camera.settle(&shot);
+    camera.save(&shot, &name("shelf-worth"));
+    camera.update(&shot, Desk::mix_colour);
+    camera.update(&shot, |desk, window, cx| {
+        let code = desk.colour_code.clone();
+        code.update(cx, |input, cx| input.set_value("#130747", window, cx));
+        desk.want_code(window, cx);
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("colour-far"));
 }
 
 /// A step with as many recipes as there can be.

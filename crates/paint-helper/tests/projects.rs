@@ -1631,3 +1631,30 @@ async fn a_paint_to_buy_is_taken_for_a_step() {
         2
     );
 }
+
+#[tokio::test]
+async fn the_few_paints_worth_a_swatch_are_named() {
+    let session = with_paints(&SHELF).await;
+    let none = session.call("swatch_list", json!({})).await;
+    assert_eq!(none.data["worth_a_swatch"], json!([]));
+    assert!(!none.text.contains("Worth a swatch"));
+
+    let plan = json!({ "name": "Knight", "picture": knight(&session), "areas": areas() });
+    session.call("project_save", plan).await;
+    let list = session.call("swatch_list", json!({})).await;
+    let worth = list.data["worth_a_swatch"].as_array().unwrap();
+    let first = &worth[0];
+    assert_eq!(first["projects"], json!(["Knight"]));
+    assert_eq!(first["paint"]["colour_used"], "chart");
+    let name = first["paint"]["name"].as_str().unwrap();
+    has(
+        &list.text,
+        &["Worth a swatch for the projects: Vallejo ", name],
+    );
+    let steps = |w: &Value| w["steps"].as_u64().unwrap();
+    assert!(worth.iter().map(steps).is_sorted_by(|a, b| a >= b));
+
+    let one = json!({ "paint": { "code": "72.021" } });
+    let one = session.call("swatch_list", one).await;
+    assert!(one.data.get("worth_a_swatch").is_none());
+}

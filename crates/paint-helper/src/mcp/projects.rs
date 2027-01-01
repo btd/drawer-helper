@@ -326,7 +326,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Mark steps of a project as done, record the recipe that was used, replace a paint that the user cannot get, set notes, rename or finish it, and add, relabel or remove pictures. Everything in one call is saved together. The planned colours stay.",
+        description = "Mark steps of a project as done, record the recipe that was used, let a step wait for a paint to buy, replace a paint that the user cannot get, set notes, rename or finish it, and add, relabel or remove pictures. Everything in one call is saved together. The planned colours stay.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,

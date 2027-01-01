@@ -16,7 +16,7 @@ The compromises are `recipe` and `alternatives`, and a paint that was taken is `
 | :---- | :---- |
 | `closer` | At most two paints to buy, each with its recipe: pure, or for the series of the user with one owned paint, that of the user's series first. Only if the verdict is `out_of_reach`. Empty: none gets closer |
 
-`suggested` stays as it is: a paint that is a good match or that the user took. Only it is on the shopping list. If the verdict is `out_of_reach`, a paint in `suggested` is the one of its series in `closer`, pure or in its `suggested_mix`, and stands first.
+`suggested` stays as it is: a paint that is a good match or that the user took. Only it is on the shopping list. If the verdict is `out_of_reach`, a paint in `suggested` is the one of its series in `closer`, pure or in its `suggested_mix`, and stands in the place of its series, so that nothing moves when it is taken.
 
 **Best in**: `overall`, `darkness`, `vividness`. Worked out for the recipes of a colour that is not reached, from their colours. A recipe has two if it is both the closest in darkness and the most vivid. If no recipe is clearly better than the closest overall, that one has only this name. One that the user mixed may have none.
 

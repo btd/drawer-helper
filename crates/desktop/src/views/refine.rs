@@ -532,7 +532,7 @@ impl Desk {
         let about = column()
             .flex_1()
             .gap(TIGHT)
-            .children(paint.map(|p| colours::paint(words, &p, None)))
+            .children(paint.map(|p| colours::paint_to_refine(words, &p)))
             .children(compared);
         group()
             .child(line())
