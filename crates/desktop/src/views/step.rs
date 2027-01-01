@@ -150,7 +150,7 @@ impl Desk {
         let used = step.result.recommended.as_ref();
         let not_reached = used.and_then(|recipe| self.not_reached(step, recipe));
         let (wanted, reason) = not_reached.unzip();
-        let wanted = wanted.or(step.planned_colour);
+        let wanted = wanted.or(step.result.target.lab());
         let cards = ready_recipes(step).into_iter().enumerate();
         let cards = cards.map(|(index, (recipe, is_used))| {
             let key = if is_used { "recipe-used" } else { "recipe-use" };

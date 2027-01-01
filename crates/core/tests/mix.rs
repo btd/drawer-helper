@@ -155,6 +155,14 @@ fn paints_of_two_series_are_never_mixed() {
         "Magic Blue is Vallejo Game Color and White is Vallejo Model Color. Paints of different series are never mixed"
     );
     attempt(&paints, &[("70.951", 1.0)], None).unwrap();
+    // Owning it would not help.
+    for parts in [
+        [("72.021", 2.0), ("WP3012", 1.0)],
+        [("WP3012", 1.0), ("72.021", 2.0)],
+    ] {
+        let error = attempt(&paints, &parts, None).unwrap_err();
+        assert!(error.ends_with("are never mixed"), "{error}");
+    }
 
     let white = paints.iter_mut().find(|p| p.code == "72.001").unwrap();
     white.range = None;

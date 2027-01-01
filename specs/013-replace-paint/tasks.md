@@ -141,8 +141,8 @@
 - [X] T030 [P] Extend `crates/desktop/tests/keyboard.rs` and `crates/desktop/tests/languages.rs`: everything new without the mouse; nothing cut off or left in English at every width
 - [X] T031 [P] Add a marked paint with its tiles, four recipes, and the row of kinds to `crates/desktop/tests/screens.rs`, and look at shopping list, step, paint, shelf and own mix at 480, 700, 1100 and 1440 in both languages
 - [X] T032 [P] Update `README.md`: series, kinds, Warpaints Fanatic, "Can't get it", and what the agent can be asked
-- [ ] T033 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
-- [ ] T034 Go through quickstart.md, "In the real app" and "Through the agent", with a copy of the data, in both languages, and compare with spec.md, "User Experience"
+- [X] T033 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
+- [X] T034 Go through quickstart.md, "In the real app" and "Through the agent", with a copy of the data, in both languages, and compare with spec.md, "User Experience"
 - [ ] T035 (owner) Try ten Game Color paints you do not own and say whether the offered ways make sense (SC-005) (needs T034)
 
 ---

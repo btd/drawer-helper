@@ -291,6 +291,16 @@ fn a_pure_paint_leaves_the_shadow_to_a_mix(cx: &mut TestAppContext) {
     assert!(needed.iter().all(|w| w.paint.code != "72.005"));
     let pure = needed.iter().find(|w| w.paint.code.starts_with("WP"));
     assert_eq!(pure.unwrap().needed_for.len(), 1);
+
+    // Once it is there, each recipe still stands beside the colour that was wanted.
+    own(&knight, &[&pure.unwrap().paint.code]);
+    let lion = knight.store.find("Lion").unwrap();
+    let screen = open(cx, &knight, &lion);
+    screen.settle(cx);
+    screen.click(cx, "step-base");
+    screen.settle(cx);
+    let labels = screen.labels(cx).into_iter();
+    assert_eq!(labels.filter(|l| l == "Wanted").count(), 2);
 }
 
 #[gpui_kit::test]

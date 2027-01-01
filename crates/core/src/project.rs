@@ -1881,12 +1881,24 @@ pub(crate) fn read_ingredients(
             "it needs 1 to {MAX_PAINTS} paints. Save anything else as a note"
         ));
     }
+    let find = |ingredient: &OwnIngredient| match look_up(shelf.paints, &ingredient.paint) {
+        Lookup::One(paint) => Ok(paint),
+        other => Err(no_match(&ingredient.paint, &other).to_string()),
+    };
+    let paints = ingredients
+        .iter()
+        .map(find)
+        .collect::<Result<Vec<_>, _>>()?;
+    // First of all, so that nobody is told to add a paint that cannot be in the mix anyway.
+    let mut mixable = paints.iter().filter(|p| p.mixable);
+    if let Some(first) = mixable.next()
+        && let Some(other) =
+            mixable.find(|p| !first.mixes_with(p) && !first.is_same(&p.vendor, &p.code))
+    {
+        return Err(other_series(first, other));
+    }
     let mut read: Vec<(ResolvedPaint, u64)> = Vec::new();
-    for ingredient in ingredients {
-        let paint = match look_up(shelf.paints, &ingredient.paint) {
-            Lookup::One(paint) => paint,
-            other => return Err(no_match(&ingredient.paint, &other).to_string()),
-        };
+    for (ingredient, paint) in ingredients.iter().zip(paints) {
         let label = paint.label();
         if !paint.owned {
             return Err(format!(
@@ -1909,11 +1921,6 @@ pub(crate) fn read_ingredients(
             .any(|(p, _)| p.is_same(&paint.vendor, &paint.code))
         {
             return Err(format!("{label} is there twice. Add its drops together"));
-        }
-        if let Some((first, _)) = read.first()
-            && !first.mixes_with(paint)
-        {
-            return Err(other_series(first, paint));
         }
         let drops = ingredient.drops;
         if !(1.0..=1000.0).contains(&drops) || drops.fract() != 0.0 {
