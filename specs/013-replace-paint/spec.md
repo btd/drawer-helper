@@ -7,7 +7,7 @@
 **Input**: "I use purely Vallejo Game Color, and do not mix different types or series of paints, I do not even add Model Color of the same. Not all paints are always available in shops, so even with a
 bulk order I sometimes need several." "Never should paints of different vendors be mixed." From three sizes of this feature the owner chose the smallest: stay with Vallejo, with Warpaints as a
 replacement. They may move to Warpaints later, step by step.
-Later the same day: "Can't I get several suggestions using different paints? I believe the same colour can be achieved with different combinations." And: "I need to disable some categories of paints to avoid them, for example speedpaints or airbrush. They must not be mixed with brush paints, and for speedpaints I have no use at all."
+Later the same day: "Can't I get several suggestions using different paints? I believe the same colour can be achieved with different combinations." And: "I need to disable some categories of paints to avoid them, for example speedpaints or airbrush. They must not be mixed with brush paints, and for speedpaints I have no use at all." On Warpaints Air: "I never tried this paint. We can just turn it off for now and stay with the Fanatic series."
 
 ## What changes
 
@@ -95,7 +95,7 @@ The replacement arrived. The user types its name on the shelf and adds it.
 
 The user paints with a brush and has no use for speedpaints. They switch these kinds off once. From then on nothing offers them.
 
-**Why this priority**: With The Army Painter, the lists gain 115 speedpaints and 126 airbrush paints, many with names and colours like those of the brush paints.
+**Why this priority**: The list of Vallejo has 60 speedpaints (Xpress Color) and 431 airbrush paints, many with names and colours like those of the brush paints.
 
 **Independent Test**: Switch a kind off and on, and look for its paints in the search, the advice, the replacements and the recipes.
 
@@ -173,7 +173,7 @@ Nothing is missing on either side.
 
 **Series**
 
-- **FR-001**: Every paint MUST belong to one series, which is its maker and its range. The program MUST know the paints of The Army Painter besides those of Vallejo, and everything that works with a Vallejo paint MUST work with them.
+- **FR-001**: Every paint MUST belong to one series, which is its maker and its range. Besides the paints of Vallejo, the program MUST know those of Warpaints Fanatic, with its metallics, washes and effects, and no other range of The Army Painter. Everything that works with a Vallejo paint MUST work with them.
 - **FR-002**: A recipe with more than one paint MUST have paints of one series only. This MUST hold for recipes that are searched, mixed by hand or tried through the agent. There MUST be no way to switch it off.
 - **FR-003**: A paint without an article code MUST be identified by maker, range and name. No code MUST be invented.
 - **FR-004**: Only matte and satin paints MUST enter mixes, as today.
@@ -188,7 +188,7 @@ Nothing is missing on either side.
 
 - **FR-017**: The user MUST be able to switch each kind of paint off and on, for the whole shelf. The choice MUST be saved. Speedpaints and airbrush paints MUST be off at the start.
 - **FR-018**: Paints of a kind that is off MUST NOT be used in new recipes, advice to buy or replacements. A search MUST leave them out and say how many.
-- **FR-019**: Speedpaint MUST cover the same kind of paint of every maker, so also Xpress Color of Vallejo. Airbrush MUST cover every paint of a range made for the airbrush, also where the source list calls it acrylic (Warpaints Air) or metallic.
+- **FR-019**: Speedpaint MUST cover Xpress Color of Vallejo. Airbrush MUST cover every paint of a range made for the airbrush, also where the list calls it metallic.
 - **FR-020**: Airbrush paints and speedpaints MUST NOT enter a mix, also when they are on.
 
 **Buying**
@@ -232,14 +232,14 @@ Nothing is missing on either side.
 - **SC-001**: From a missing paint, the user sees what to do without it after one press and within half a second.
 - **SC-002**: With a shelf that has every paint of both makers, no recipe out of 1,000 random colours mixes two series, and no way in the app or through the agent makes one.
 - **SC-003**: With the owner's shelf of today, all recommended recipes stay the same. Advice to buy differs only where it named a paint outside of Game Color.
-- **SC-004**: Each of the 700 paints of The Army Painter can be found by name, put on the shelf and taken off.
+- **SC-004**: Each of the 214 paints of Warpaints Fanatic can be found by name, put on the shelf and taken off.
 - **SC-006**: With the owner's shelf of today, at least 40 % of the 235 test colours (the Game Color paints they do not own, and all of Warpaints Fanatic) have two or more clearly different recipes. Measured before the plan: 46 %.
 - **SC-007**: With speedpaints and airbrush paints off, none of them is named in advice, replacements or recipes for the 235 test colours.
 - **SC-005**: The owner tries ten Game Color paints they do not own and says that the offered ways make sense.
 
 ## Assumptions
 
-- The list of The Army Painter was downloaded on 2026-12-31: 700 paints, 257 without a code. Within one range no name occurs twice. 11 paints have no colour.
+- The list of The Army Painter was downloaded on 2026-12-31: 700 paints, of which 214 are Warpaints Fanatic. All 162 matte ones have a code and a colour. 51 others, such as the metallics and washes, have no code. 6 effects and mediums have no colour. Within one range no name occurs twice.
 - Warpaints does not always have something close: of the 111 matte Game Color paints, 54 have a Fanatic paint within a difference of 5 (delta E). This is why an own mix comes first and the third tile can be missing.
 - Chart colours are approximate. A swatch decides.
 - Dry paint of one maker can be painted over with that of another.
@@ -247,4 +247,4 @@ Nothing is missing on either side.
 
 - The colour of a mix is an estimate. If one paint is 1.5 times as strong as assumed, the mix is off by 5 (delta E, median of the owner's recipes), which is visible. Other drops of the same paints bring it back to about 2. Correcting the estimate from a real mix is a feature of its own and comes next.
 
-**Not included**: correcting the estimate (next feature), a choice of which series to buy, comparing a miniature in two series (the owner finds it not practical), other makers, prices, and which shop has a paint.
+**Not included**: the other ranges of The Army Painter, such as Warpaints Air, Speedpaint and the older Warpaints, correcting the estimate (next feature), a choice of which series to buy, comparing a miniature in two series (the owner finds it not practical), other makers, prices, and which shop has a paint.
