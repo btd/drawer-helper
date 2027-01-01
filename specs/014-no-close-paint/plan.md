@@ -4,7 +4,7 @@
 
 ## Summary
 
-For a colour that no owned recipe comes within 5 of (delta E 2000), a second search picks up to three compromises with a measure for large differences. The paints to buy that are closer than all of them are worked out when the step is looked at. Shadows that are worked out lose vividness in the same proportion as light. Each paint says whether its colour is from the catalogue, and the shelf names the few that are worth a swatch.
+For a colour that no owned recipe comes within 5 of (delta E 2000), a second search picks up to three compromises with a measure for large differences. The paints to buy that are closer than all of them, pure or mixed with one owned paint, are worked out when the step is looked at. Shadows that are worked out lose vividness in the same proportion as light. Each paint says whether its colour is from the catalogue, and the shelf names the few that are worth a swatch.
 
 ## Technical Context
 
@@ -12,7 +12,7 @@ For a colour that no owned recipe comes within 5 of (delta E 2000), a second sea
 
 **Primary Dependencies**: no new ones. `palette` has Oklab
 
-**Storage**: no change of any file ([data-model.md](./data-model.md))
+**Storage**: one optional field in `project.json` ([data-model.md](./data-model.md))
 
 **Testing**: `cargo test`: core, MCP client in process, app state without a window, screenshots
 
@@ -35,10 +35,10 @@ No unknowns remain that change what is built; see [research.md](./research.md).
 | Principle | Before | After | How |
 | :---- | :---: | :---: | :---- |
 | I. Show, Don't Ask to Imagine | ✅ | ✅ | Every way stands beside the wanted colour |
-| II. The Real Shelf Is the Boundary | ✅ | ✅ | Paints to buy are named only if nothing owned is close and they are closer. They are marked and never part of a recipe |
+| II. The Real Shelf Is the Boundary | ✅ | ✅ | Paints to buy are named only if nothing owned is close and they are closer. They are marked. A mix with one is an offer. It becomes the recipe of the step when the paint is owned |
 | III. Whole-Drop Recipes | ✅ | ✅ | Same limits, one series |
 | IV. One Core, Thin Clients | ✅ | ✅ | Compromises, their names, paints to buy and the swatch list are in the core |
-| V. Local Files Are the Source of Truth | ✅ | ✅ | Nothing new is saved |
+| V. Local Files Are the Source of Truth | ✅ | ✅ | One readable field, for a mix that waits for a paint |
 | VI. Honest Predictions | ✅ | ✅ | "Nothing you own is close" comes first. Catalogue colours are marked |
 | VII. The App and the Agent Can Do the Same | ✅ | ✅ | [Parity](./contracts/mcp-tools.md#parity), MCP first |
 | VIII. Every Feature Has Designed UX | ✅ | ✅ | Spec and [contract](./contracts/desktop.md) |

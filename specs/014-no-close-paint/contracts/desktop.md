@@ -10,7 +10,7 @@ On the page of a step, and on the page of a single colour outside of projects.
 | :---- | :---- |
 | First line | "Nothing you own is close to this." Instead of "As close as your paints get: …" |
 | "From your paints" | The cards of today, with the name of the way in front of the paints: "Closest overall", "Closest in darkness", "Most vivid". For a wanted colour with a lightness of 50 or more: "Closest in brightness". A card with two names has both. The difference in words is below the paints. The one in use is marked |
-| "To buy" | Cards of the same size: wanted colour beside the paint, name, code, maker and range, "Not owned", difference in words |
+| "To buy" | Cards of the same size: wanted colour beside the paint, name, code, maker and range, "Not owned", difference in words. For a mix: both paints with their drops, as in a recipe, and only the one to buy has "Not owned" |
 | No card to buy | "No paint you can buy gets closer." |
 | A card to buy is pressed | The step waits for the paint. The card is marked "On your list". Line with what changed and "Undo". "Can't get it" is at the paint, as today |
 | Outside of projects | The cards are not pressable |

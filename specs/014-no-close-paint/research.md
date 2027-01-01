@@ -74,13 +74,29 @@ If no owned recipe has the hue, the closest one without this rule is shown alone
 
 **Alternative**: no least difference. Then nearly every such colour suggests a purchase, also where the eye would see none.
 
-## 5. What is saved
+## 5. A paint to buy for a mix
 
-**Decision**: nothing new. The ways are the recipe and the alternatives of a step, as today. Their names follow from the colours, so both clients and old projects get them. Paints to buy are worked out for each look, so they follow the shelf and "Can't get it" at once [code: a step is already worked out with today's shelf when it is shown].
+The closest with one paint to buy of Game Color [data]. Distances in the measure of section 2:
+
+| Colour | Own | Pure | With one owned paint | With two |
+|---|---|---|---|---|
+| Saved shadow `#130747` | 15.6 | 14.3 | 14.3 | 14.4 |
+| `#00FF40` | 22.7 | 31.8 | 18.2: 2 Bile Green, 1 Jade Green | 17.2 |
+| `#301000` | 9.6 | 13.2 | 7.2: 3 Scarlet Red, 3 Black | 7.4 |
+| `#FFFF00` | 15.0 | 12.4 | 9.2: 1 Bile Green, 1 Dead White | 9.1 |
+| Pure Red `#B90119` | 6.9 | 6.9 | 3.0: 2 Bloody Red, 1 Gory Red | 3.1 |
+
+Of 21 colours that are not reached, one owned paint brings at least 1 for 17, and at least 4 for 10. A second owned paint brings 1 or more for few of them, and takes 45 ms instead of 1 ms for each colour.
+
+**Decision**: one owned paint. The mix is shown instead of the pure paint if it is at least 2 closer. Less than for a compromise (4), because such a mix never has more than two paints. Warpaints stays pure, because series are not mixed. The hue rule of section 3 holds for these mixes too.
+
+## 6. What is saved
+
+**Decision**: one optional field, the mix that waits for a paint. Without it, the step would use the paint pure once it is bought. The ways are the recipe and the alternatives of a step, as today. Their names follow from the colours, so both clients and old projects get them. Paints to buy are worked out for each look, so they follow the shelf and "Can't get it" at once [code: a step is already worked out with today's shelf when it is shown].
 
 **Taking a paint to buy** uses what "Can't get it" added: the step waits for the paint, it is on the list, and planning again keeps it [code: `wait_for`, `keep_paint`].
 
-## 6. Measured or not, and worth a swatch
+## 7. Measured or not, and worth a swatch
 
 - Each paint knows already where its colour is from [code: `colour_used`]. The app shows only "Rough colour" today, the agent says "chart colour".
 - Worth a swatch: owned paints with a catalogue colour in the recipe in use of an open step, in projects that are not finished. For the owner: Night Blue, Black, Dead White [data]. Alternatives do not count, otherwise Electric Blue and others join.

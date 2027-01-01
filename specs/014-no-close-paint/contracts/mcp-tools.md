@@ -6,9 +6,9 @@
 
 | Tool | Change |
 | :---- | :---- |
-| `recipe_find`, `reference_plan`, `project_open`, `project_replan` | For a colour with verdict `out_of_reach`: `best_in` at each recipe, and `closer` with up to two paints to buy, each with code, `owned: false`, where its colour is from and `difference` in words. The text starts with "Nothing owned is close." |
+| `recipe_find`, `reference_plan`, `project_open`, `project_replan` | For a colour with verdict `out_of_reach`: `best_in` at each recipe, and `closer` with up to two paints to buy, each with code, `owned: false`, its `recipe` if it is for a mix, where its colour is from and `difference` in words. The text starts with "Nothing owned is close." |
 | Their pictures | Such a colour has a row: wanted colour beside each way and each paint to buy, with the names. Paints to buy are marked "not owned" |
-| `project_update` | New input `buy: [{ "area" or "effect", "step", "paint" }]`. The step waits for this paint, used pure, and it is on the shopping list. Error for a paint that is owned, marked as unavailable, of a kind that is off, without a colour or not for mixing. Error for a step that is done or uses a paint as it is |
+| `project_update` | New input `buy: [{ "area" or "effect", "step", "paint", "with" }]`. The step waits for this paint, and it is on the shopping list. `with`, optional: `{ "drops": 2, "paint": …, "paint_drops": 1 }`, the drops of the paint to buy, and one owned paint of the same series with its drops. Without it, the paint is used pure. Error for a paint that is owned, marked as unavailable, of a kind that is off, without a colour or not for mixing. Error for a step that is done or uses a paint as it is |
 | `swatch_list` | `worth_a_swatch`: paints with the projects that use them. With a sentence, if there are any |
 
 A way from the shelf is chosen with `recipes`, as today. `project_undo` takes both back.
@@ -16,6 +16,7 @@ A way from the shelf is chosen with `recipes`, as today. `project_undo` takes bo
 **Advice** `not_reachable` stays as a value. Its text is no longer "Neither your paints nor a paint to buy come near", but one of:
 
 - "Nothing owned is close. Closer, but no match: Imperial Blue (72.020), Triumphant Navy (WP3019), not owned."
+- "Nothing owned is close. Closer, but no match: 2 drops of Bile Green (72.122, not owned) + 1 drop of Jade Green (72.026)."
 - "Nothing owned is close, and no paint to buy gets closer."
 
 ## Instructions of the agent

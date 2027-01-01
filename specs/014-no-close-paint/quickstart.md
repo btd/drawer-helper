@@ -16,6 +16,7 @@ cargo test -p paint-desktop --test screens
 | Test | Shows |
 | :---- | :---- |
 | A shelf with the measured colours of the owner and the saved shadow: Royal Purple, Night Blue, Hexed Lichen, with these names. To buy: Triumphant Navy and Imperial Blue | SC-001 |
+| `#00FF40`: Bile Green with Jade Green to buy. Taken, then Bile Green is added to the shelf: the step uses the mix | FR-003 |
 | Colours that are reached: recipes and advice as before the change | SC-002 |
 | Shadows of 110 paints: at least 90 within 5. Hue and lightness as specified | SC-003, FR-008 |
 | A project with open, done and finished parts: only the paints in use without a measured colour | SC-004 |

@@ -4,13 +4,13 @@
 
 **Status**: Draft
 
-**Input**: On a very dark blue shadow with three suggested mixes: "Don't you think all mixes are wrong? And it really should suggest to buy paint?" "To be honest Night Blue looks closer to the eye." "We have the whole catalogue, cannot we guess something suitable from it and suggest to buy?" And on measured colours: "From my own Night Blue I clearly see that the catalogue colour is different to my paint. At which point is it required to make a swatch? I do not really want to spend time on a swatch of every paint I have."
+**Input**: On a very dark blue shadow with three suggested mixes: "Don't you think all mixes are wrong? And it really should suggest to buy paint?" "To be honest Night Blue looks closer to the eye." "We have the whole catalogue, cannot we guess something suitable from it and suggest to buy?" And on measured colours: "From my own Night Blue I clearly see that the catalogue colour is different to my paint. At which point is it required to make a swatch? I do not really want to spend time on a swatch of every paint I have." Later the same day: "Can we recommend to buy a paint to make a mix, not only as the plain colour itself?"
 
 ## What changes
 
 | Situation | Today | From now on |
 |---|---|---|
-| No owned paint or mix comes close | "As close as your paints get", and no paint to buy unless one is a good match | It says plainly that nothing owned is close, and names the closest paint to buy of each maker if that gets closer |
+| No owned paint or mix comes close | "As close as your paints get", and no paint to buy unless one is a good match | It says plainly that nothing owned is close, and names the closest paint to buy of each maker if that gets closer. One of the user's series can also be meant for a mix with an owned paint |
 | What to take from the shelf then | The mixes with the smallest calculated difference | Up to three owned ways that fail differently: closest overall, closest in darkness, most vivid. The eye decides |
 | Comparing colours that are far apart | The same measure as for close colours, which misjudges strong blue | A measure that suits large differences. Close colours are compared as today |
 | A shadow that is worked out from a base colour | As vivid as the base, only darker. Often no paint is like that | Gets less vivid as it gets darker |
@@ -31,9 +31,10 @@ The user opens a step whose colour their paints cannot reach. The screen says so
 
 1. **Given** a colour that no owned paint or mix comes close to, **When** the user opens it, **Then** it says that nothing they own is close, before any recipe.
 2. **Given** the same colour, **When** a paint that is not owned gets closer, **Then** the closest one of the user's series and the closest one of the other maker are shown, each beside the wanted colour, marked as not owned and with its difference in words.
-3. **Given** the user presses one of them, **When** they look at the project, **Then** the step uses that paint pure and it is on the shopping list.
+3. **Given** the user presses one of them, **When** they look at the project, **Then** the step waits for that paint, pure or in the mix that was shown, and the paint is on the shopping list. Once it is owned, the step uses it that way.
 4. **Given** no paint to buy gets closer than the owned ones, **When** the user looks, **Then** it says so and nothing is offered for purchase.
 5. **Given** a colour that an owned mix matches well, **When** the user opens it, **Then** nothing of this is shown.
+6. **Given** a paint of the user's series gets clearly closer when it is mixed with an owned one, **When** the paints to buy are shown, **Then** the mix is shown with its drops, and it is clear which of the two paints is not owned.
 
 ---
 
@@ -107,6 +108,8 @@ The user asks the agent for the colour. It answers with the same message, the sa
 - **Steps that are done**: they keep their colour and recipe, also if the shadow would be worked out differently now.
 - **Saved shadows that were worked out and are not done**: they change when the plan of the area is worked out again, not before.
 - **A rough measured colour**: it counts as measured, and keeps its present mark "Rough colour".
+- **A mix with a paint to buy, and the owned paint leaves the shelf**: the step is planned again, as for every recipe.
+- **The paint of such a mix is bought and its measured colour is different**: the mix stays, and its colour and difference follow, as for every recipe.
 - **A paint to buy has only a catalogue colour**: always the case. It is marked like every other one.
 
 ## User Experience *(mandatory)*
@@ -117,7 +120,7 @@ The user asks the agent for the colour. It answers with the same message, the sa
 offered one, large, with maker, range, name, code and the difference in words.
 
 1. "From your paints": up to three tiles with their names, the one in use is marked.
-2. "To buy": up to two tiles, marked "Not owned".
+2. "To buy": up to two tiles. The paint to buy is marked "Not owned". In a mix, both paints stand below each other with their drops, as in every recipe.
 
 A press on a tile takes it. When something owned is close, the step looks as it does today.
 
@@ -151,7 +154,7 @@ Nothing is missing on either side.
 
 - **FR-001**: A colour MUST count as not reached when no recipe from owned paints comes within the limit that exists for a usable mix. Both clients MUST say so before they show a recipe.
 - **FR-002**: For such a colour, both clients MUST name the closest paint to buy of the user's series, and the closest of Warpaints Fanatic (or of Game Color, if the user's series is Warpaints), each only if it is closer than the closest owned way. How much closer MUST be one named value, set in the plan.
-- **FR-003**: A paint to buy MUST be used pure, MUST be shown as not owned, and MUST NOT be called a match unless it is within the limit of FR-001. Paints marked as not available and kinds that are switched off MUST NOT be named.
+- **FR-003**: A paint to buy of the other maker MUST be used pure. One of the user's series MUST be offered pure or, if that is clearly closer, in a mix with exactly one owned paint of the same series, with whole drops. It MUST be shown as not owned, and MUST NOT be called a match unless it is within the limit of FR-001. Paints marked as not available and kinds that are switched off MUST NOT be named.
 - **FR-004**: When an owned recipe is within the limit, the advice to buy MUST stay as it is today.
 
 **Compromises**
@@ -213,4 +216,4 @@ The constitution does not change. Principle II asks already to name a paint when
 - With the new rule, the shadow of the owner's project becomes less vivid, and Night Blue is the closest owned paint. No paint to buy is clearly closer then. The suggestion to buy in SC-001 is for the shadow as it is saved today.
 - What is called vivid here is the chroma of a colour.
 
-**Not included**: a printed sheet for swatches with the names already on it (feature 015), the look and the catalogue colours of metallics and effects (feature 016), correcting the estimate of a mix from a real one (feature 017), buying two paints to mix them, makers other than these two, and prices.
+**Not included**: a printed sheet for swatches with the names already on it (feature 015), the look and the catalogue colours of metallics and effects (feature 016), correcting the estimate of a mix from a real one (feature 017), buying two paints to mix them, a mix of a paint to buy with two owned ones, makers other than these two, and prices.
