@@ -107,13 +107,11 @@ Tried with all 14 matte paints of the shelf at or above the limit: each gets one
 
 Bare metal is planned only if strokes lie on an area that is metal, said or by its paint. An area without a material gets only the dark step, until the user says metal.
 
-## 7. File version
+## 7. File format
 
-**Decision**: a project that uses effects, a material or places without a highlight is written as version 2. All others stay version 1, and one goes back to 1 when these are removed.
+**Decision**: the new fields are added to `project.json`, and the version stays 1. Older programs refuse such a file because of the unknown field, and nothing more is done about it.
 
-**Rationale**: a program from before this feature then says "version is 2, but only 1 is supported" and leaves the file alone, as the spec asks. Projects without effects stay readable for it.
-
-**Alternative**: always version 1: the older program would say "unknown field `effects`", which nobody understands.
+**Rationale**: the owner said on 2027-01-01 that there is nothing to keep and that breaking changes are fine.
 
 ## 8. Where the agent sets effects
 

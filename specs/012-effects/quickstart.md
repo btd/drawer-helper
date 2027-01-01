@@ -21,7 +21,6 @@ cargo test -p paint-desktop --test screens                                      
 | A second stroke beside the first; every pixel below the first is the same | FR-006 |
 | Recipes with a shelf like the owner's: matte paints, four metallics, no weathering paint | SC-006, table in [research.md](./research.md#4-which-recipe-an-effect-starts-with) |
 | The same with an empty shelf, and with one without metallics | Rules for buying, no metal step |
-| Project files from before this feature: read, written again, same content and version 1 | SC-007 |
 | Each row of the [parity table](./contracts/mcp-tools.md#parity), through a client in process and the state of the app | FR-020 |
 
 ## In the real app, with the owner's model

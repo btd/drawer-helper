@@ -4,7 +4,6 @@
 
 | Field | Change |
 | :---- | :---- |
-| `version` | 2 if one of the fields below is used, otherwise 1. Both are read |
 | `effects` | New, optional. List in painting order: glaze, chips, rust, mud, blood. Each kind at most once |
 | `areas[].input.material` | New, optional: `metal`, `plastic`, `wood`, `cloth`, `leather`, `skin`, `fur`, `stone`, `glass`, `light` |
 | `areas[].input.leave_out` | New, optional: strokes for `highlight`, `dry_brush`, `edges`, where that highlight is not painted |

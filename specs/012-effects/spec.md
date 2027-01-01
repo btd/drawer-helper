@@ -141,7 +141,6 @@ the picture.
 - **Metal without any metallic paint on the shelf**: chips get only the dark step. No purchase is suggested.
 - **An effect without strokes**: it is not kept when the user is done.
 - **The strokes in the file are damaged**: an error names file and effect, as for other damaged data.
-- **A project with effects in an older version of the program**: it says that a newer version is needed, and does not change the file.
 
 ## User Experience *(mandatory)*
 
@@ -235,7 +234,6 @@ Nothing is missing on either side.
 - **FR-020**: Everything in the table "Both ways to each outcome" MUST work through the agent. Errors MUST name the effect or area and the allowed values.
 - **FR-021**: The instructions of the agent MUST say that it adds effects only when asked, which effect suits which material, and that it shows the choices instead of describing them.
 - **FR-022**: Effects, strokes and materials MUST be saved in the project so that both clients read and change them. Every change, also a stroke, MUST be undoable.
-- **FR-023**: Projects from before this feature MUST open without a change to their recipes, pictures and files, until the user changes something.
 
 ### Rules of earlier features that this one replaces
 
@@ -261,7 +259,7 @@ Nothing is missing on either side.
 - **SC-004**: On test shapes, at least 90% of the pixels of chips lie on edges, all rust starts in a hollow or below one, and no pixel of any effect lies outside its strokes.
 - **SC-005**: The three small pictures for "how much" can be told apart for each effect.
 - **SC-006**: With the owner's shelf of today, which has no weathering paint, all five effects get a recipe.
-- **SC-007**: All projects saved before this feature open with the same recipes and pictures as before.
+- **SC-007**: dropped on 2027-01-01. The owner has no projects to keep.
 - **SC-008**: The owner says that the effects look like what they would paint, and that nothing about them is in the way when a model should stay clean.
 
 ## Assumptions
@@ -271,6 +269,7 @@ Nothing is missing on either side.
 - The owner's shelf has matte paints, four metallics and two washes, but no weathering or effect paint. If they own one that suits, they choose it as the paint of the step.
 - One recipe and one "how much" for each effect is enough. Heavy mud on the base and light mud on the cape differ by the strokes.
 - A trial on 2026-12-31 with the owner's model showed that chips, rust and mud follow the shape well in pictures of a 3D model. In a light plain render they are usable but less exact, in a dark one chips and rust are weak.
+- Nothing saved has to be kept: the owner does not use the program for real work yet, so the project file may change without regard to older files or programs.
 
 **Not included**: similar paints from other makers (the next feature), a wash over a whole area, effects that need other material than paint such as pigment powder or
 texture paste, and light that shines on neighbouring areas.
