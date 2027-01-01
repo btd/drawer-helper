@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Similar Paints from Other Makers
+# Specification Quality Checklist: Paint Series, and Moving from One to Another
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2027-01-01
@@ -32,4 +32,4 @@
 ## Notes
 
 - Tool names and inputs for the agent are left to the plan and its contract. The spec lists every outcome.
-- The plan has to settle two named values (almost the same, too far to show), the type of each range, and which source gives the colour where both have one.
+- The plan has to settle what is close enough, what a comparison buys when a mix of few paints would do, and the sentences for the constitution.
