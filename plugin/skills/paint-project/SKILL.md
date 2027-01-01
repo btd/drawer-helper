@@ -1,6 +1,6 @@
 ---
 name: paint-project
-description: Save a paint plan as a project and paint from it over several sessions. Use when the user says "save this as Knight", "open the knight", "what's next on the knight?", "the cloak shadow is done", "I used 2 drops of black instead", wants to change a saved plan, take back a change, add photos to it, or asks what to buy for all projects. For the first plan from a picture, use plan-miniature.
+description: Save a paint plan as a project and paint from it over several sessions. Use when the user says "save this as Knight", "open the knight", "what's next on the knight?", "the cloak shadow is done", "I used 2 drops of black instead", wants to change a saved plan, wants rust, mud, chipped paint, blood or a glaze on it, take back a change, add photos to it, or asks what to buy for all projects. For the first plan from a picture, use plan-miniature.
 ---
 
 # Paint from a saved project
@@ -82,8 +82,13 @@ All other areas keep their recipes. The words of the user mean the same fields a
 If several areas have the colour that changes, ask whether all of them change, and send them in one call.
 
 **Highlights**: if the user is unsure which one to take, show `project_picture` with `highlights` and the name of the area: the area with
-layers, with dry brush and with edges. They can be combined. What suits which surface is in the plan-miniature skill. Steps that
+a shadow, with layers, with dry brush and with edges. They can be combined. What suits which surface is in the plan-miniature skill. Steps that
 someone chose in the app or with you stay when the outline changes; `"steps": null` goes back to what is suggested.
+
+**A highlight only in places**: "no edges on the left shoulder" is `areas: [{ "name": "armour", "leave_out": { "edges": { "strokes":
+[{ "points": [[0.2, 0.3], [0.3, 0.3]], "radius": 0.04 }] } } }]`, for `highlight`, `dry_brush` or `edges`. It replaces what was left out
+for that highlight before; `null` paints it everywhere again. The recipe stays. If a note says that the highlight shows nowhere,
+propose to take it out of `steps`.
 
 **A new colour for something that is done**: done steps keep their recipe, so the new colour would not reach them. If the user
 wants to paint them again, mark them as `not_done` first, then change the colour. The app does both at once.
@@ -104,6 +109,39 @@ wants to paint them again, mark them as `not_done` first, then change the colour
   and look at the outline. Only the outline is saved.
 
 Look at the outlines in the returned picture. If one is off its area, correct it before you answer.
+
+## Effects
+
+Glaze, chipped paint, rust, mud and blood. **Only if the user asks.** Do not offer them and do not say that one is missing. They
+can be combined.
+
+| Effect | Shows on |
+| :---- | :---- |
+| `glaze` | Areas with a bright colour, whatever they are made of |
+| `chips` | Metal, plastic, wood |
+| `rust` | Metal |
+| `mud` | Everything but glass and light |
+| `blood` | Everything but light |
+
+An area without a material gets every effect that is not too dark for it. If an effect looks wrong on such an area, give its
+`material`. If you cannot see what it is made of, ask then.
+
+- **Add**: `effects: [{ "effect": "mud", "on": [{ "areas": ["boots", "base"] }] }]` in `project_replan`. `on` takes `areas`, `shapes` or
+  `strokes`, and `picture` if there are several. Inside them the effect finds its own places: chips on edges, rust from hollows
+  down. Prefer strokes or shapes where the user names a part, such as "mud on the hem".
+- **More or less of it**: `how_much` is `little`, `some` or `lot`. It starts with `some`.
+- **Take it away in places**: `not_on`. `only_on` replaces all places in the pictures that it names. What the user brushed in the
+  app is theirs: prefer `on` and `not_on` to `only_on`.
+- **Another colour or paint**: `colours` and `paints` by step: `main`, `dark`, `light` or `metal`. If the user owns a weathering paint, such as a
+  rust or a mud, it can be the paint of a step: look with `shelf_list`. Without one, the recipe comes from ordinary paints, so none has
+  to be bought.
+- **Remove**: `remove_effects`. Ask before `lose_done`, as for areas.
+- **The user is unsure**: do not describe the effects. Show `project_picture` with `effects: "choices"`, or with the name of one effect
+  for a little, some and a lot of it.
+
+After adding or changing one, show the painted picture, and name the areas in `skipped` with the reason, such as "not on the cape, it
+is cloth". Say how each step is painted with the line in `how`. `clean: true` of `project_picture` shows the miniature without effects.
+A step of an effect is marked with `effect` in place of `area`. Effects come after all areas.
 
 ## Take a change back
 

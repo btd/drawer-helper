@@ -20,6 +20,7 @@ use paint_core::{
     catalogue::{PaintRef, ProductType, ResolvedPaint},
     colour::{Colour, screen_hex},
     edit::{PictureChange, ProjectEdit},
+    effects::{Effect, HowMuch, Material},
     measure::{Measurement, ReferenceInput, TileInput},
     mix::Compared,
     model::{Drawn, Side, View as ModelView},
@@ -29,21 +30,23 @@ use paint_core::{
     plan::{DrawnInput, PictureInput, PictureKind, PlanStep, Step},
     project::{Project, StepAt, View},
     projects::{ProjectWant, Stored},
-    render::choices_picture,
+    render::{amounts_picture, choices_picture, effects_picture},
     replan::{Replan, StepChange},
     shelf::{Details, NewPaint},
     stl::Model,
+    weathering::Layer,
 };
 use paint_desktop::{
     memory::Remember,
     state::{
-        AreaColour, Around, Draft as TextDraft, Mixing, Outlining, PaintForm, Part as MixPart,
-        Ready, State, Text, Tool, colour_at, colour_change, colour_of, offer_change, parts_of,
-        recipe_change,
+        AreaColour, Around, Brushing, Draft as TextDraft, EffectColour, Mixing, Outlining,
+        PaintForm, Part as MixPart, Ready, State, Text, Tool, colour_at, colour_change, colour_of,
+        offer_change, parts_of, recipe_change,
     },
     work::{
-        AreaLook, Ask, Change, Draft, HighlightAsk, Known, ListFor, Loaded, ModelAsk, NewProject,
-        Opened, PaintId, Part, PictureSize, ProjectChange, Sketch, Told, Touched, Want, Work,
+        AreaLook, Ask, Change, Draft, DrawnKey, EffectAsk, EffectLook, HighlightAsk, Known,
+        ListFor, Loaded, ModelAsk, NewProject, Opened, PaintId, Part, PictureSize, ProjectChange,
+        Sketch, SmallPictures, Told, Touched, Want, Work,
     },
 };
 use serde_json::{Value, json};
@@ -985,6 +988,343 @@ async fn highlights_are_the_same() {
     assert_eq!(back.data["areas"], after.data["areas"]);
 }
 
+/// The knight with materials, in one picture.
+async fn armoured(session: &Session, cloak: Value) {
+    let areas = json!([
+        area("cloak", CLOAK, cloak),
+        area("armour", ARMOUR, json!({ "material": "metal" })),
+        area(
+            "belt",
+            BELT,
+            json!({ "share": 0.03, "material": "leather" })
+        ),
+    ]);
+    let pictures = json!([{ "file": knight(session), "label": "front" }]);
+    let input = json!({ "name": "Knight", "pictures": pictures, "areas": areas });
+    session.call("project_save", input).await;
+}
+
+fn jpeg(picture: &image::RgbImage) -> Vec<u8> {
+    let mut jpeg = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 88);
+    picture.write_with_encoder(encoder).unwrap();
+    jpeg
+}
+
+impl App {
+    /// The first picture as the app shows it in the planned colours.
+    fn painted(&self, now: &Loaded, with_effects: bool) -> Vec<u8> {
+        let project = &now.stored.project;
+        let own = project.pictures[0].clone();
+        let (coats, _) = project.coats(&now.view.plan.areas, &own.label);
+        let mut layers = project.layers(&now.view.plan, &own.label);
+        layers.retain(|_| with_effects);
+        let key = DrawnKey {
+            picture: own.id.clone(),
+            is_grey: false,
+            coats: coats.into_iter().map(|(_, coat)| coat).collect(),
+            layers,
+            above: own.above(),
+        };
+        let asked = vec![(own, key.clone())];
+        self.work.ask_drawn(&now.stored, asked);
+        self.wait(|told| match told {
+            Told::Drawn(drawn, picture) if drawn == key => Some(jpeg(&picture.unwrap())),
+            _ => None,
+        })
+    }
+
+    fn small(
+        &self,
+        number: u64,
+        now: &Loaded,
+        wanted: SmallPictures,
+    ) -> Vec<Option<image::RgbImage>> {
+        let project = &now.stored.project;
+        let picture = project.pictures[0].clone();
+        let (coats, _) = project.coats(&now.view.plan.areas, &picture.label);
+        let coats = coats.into_iter().map(|(_, coat)| coat).collect();
+        self.work.effects(EffectAsk {
+            number,
+            stored: now.stored.clone(),
+            look: EffectLook {
+                picture,
+                coats,
+                wanted,
+            },
+        });
+        self.wait(|told| match told {
+            Told::EffectsDrawn(n, drawn) if n == number => Some(drawn),
+            _ => None,
+        })
+    }
+
+    fn save_effect(&self, own: &mut Brushing, now: &Loaded) -> Loaded {
+        let Ready::Save(change) = own.ready(&now.stored) else {
+            panic!("{own:?}");
+        };
+        self.change(*change)
+    }
+
+    fn undo(&self, now: &Loaded) -> Loaded {
+        self.ask(Ask::Undo(1, now.stored.clone()), |told| match told {
+            Told::Changed(1, changed) => Some(changed.unwrap().loaded),
+            _ => None,
+        })
+    }
+}
+
+fn brushing(effect: Effect, now: &Loaded) -> Brushing {
+    Brushing::new(effect, &now.stored.project.pictures[0].id, &now.stored)
+}
+
+/// Areas, and the effects with their recipes, the places where they show and why they do not.
+#[track_caller]
+fn same_effects(app: &Loaded, tool: &Value) {
+    same_project(&app.view, tool);
+    let project = &app.stored.project;
+    let theirs = tool["effects"].as_array().unwrap();
+    assert_eq!(app.view.plan.effects.len(), theirs.len());
+    for (plan, theirs) in app.view.plan.effects.iter().zip(theirs) {
+        assert_eq!(json!(plan.effect), theirs["effect"]);
+        assert_eq!(json!(plan.how_much), theirs["how_much"]);
+        let steps = theirs["steps"].as_array().unwrap();
+        assert_eq!(plan.steps.len(), steps.len());
+        for (own, theirs) in plan.steps.iter().zip(steps) {
+            same_step(own, theirs);
+        }
+        let own = &project.effects[project.effect(plan.effect).unwrap()];
+        let lies = project.lies(&app.view.plan, own, |p| app.stored.picture_size(p));
+        assert_eq!(json!(lies.on), theirs["shows_on"]);
+        let skipped = theirs["skipped"].as_array().unwrap().iter();
+        let skipped = skipped.map(|s| json!([s["area"], s["reason"]]));
+        assert_eq!(json!(lies.skipped), skipped.collect::<Value>());
+    }
+}
+
+async fn read_knight(session: &Session) -> Answer {
+    let input = json!({ "project": "Knight" });
+    session.call("project_open", input).await
+}
+
+async fn look(session: &Session, more: Value) -> Answer {
+    let mut input = json!({ "project": "Knight", "picture": "front" });
+    let more = more.as_object().unwrap().clone();
+    input.as_object_mut().unwrap().extend(more);
+    session.call("project_picture", input).await
+}
+
+async fn replan(session: &Session, app: &App, more: Value) -> Loaded {
+    let revision = read_knight(session).await.data["revision"].clone();
+    let mut input = json!({ "project": "Knight", "revision": revision });
+    let more = more.as_object().unwrap().clone();
+    input.as_object_mut().unwrap().extend(more);
+    app.follow(&session.call("project_replan", input).await)
+}
+
+/// Seen, brushed on, erased, changed and removed on one side, and read on the other.
+#[tokio::test]
+async fn effects_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    armoured(&session, json!({ "material": "cloth" })).await;
+    let app = App::on(&session);
+    let loaded = app.project(&only_folder(&session));
+
+    // The same small pictures of all effects.
+    let (project, plan) = (&loaded.stored.project, &loaded.view.plan);
+    let everywhere = |effect| project.layer_everywhere(plan, "front", effect);
+    let layers: Vec<Layer> = Effect::ALL.into_iter().filter_map(everywhere).collect();
+    let drawn = app.small(1, &loaded, SmallPictures::Each(layers.clone()));
+    let pictures = Effect::ALL.map(|effect| {
+        let at = layers.iter().position(|l| l.effect == effect);
+        (effect, at.and_then(|at| drawn[at].clone()))
+    });
+    let ours = effects_picture("Effects, front", &pictures, &[]).unwrap();
+    let theirs = look(&session, json!({ "effects": "choices" })).await;
+    assert!(ours == theirs.files[0], "the choices look different");
+
+    // Brushed on in the app.
+    let clean = app.painted(&loaded, true);
+    let mut own = brushing(Effect::Mud, &loaded);
+    own.how_much = HowMuch::Lot;
+    own.stroke(&[[0.2, 0.5], [0.8, 0.5]], 0.15);
+    let added = app.save_effect(&mut own, &loaded);
+    let read = read_knight(&session).await;
+    same_effects(&added, &read.data);
+    assert_eq!(read.data["effects"][0]["how_much"], "lot");
+    assert_eq!(
+        read.data["effects"][0]["shows_on"],
+        json!(["cloak", "armour"])
+    );
+    let with = app.painted(&added, true);
+    assert!(with != clean);
+    assert!(with == look(&session, json!({ "painted": true })).await.files[0]);
+    assert!(app.painted(&added, false) == clean);
+    assert!(clean == look(&session, json!({ "clean": true })).await.files[0]);
+
+    // The same three amounts.
+    let layer = added
+        .stored
+        .project
+        .layers(&added.view.plan, "front")
+        .remove(0);
+    let drawn = app.small(2, &added, SmallPictures::Amounts(layer));
+    let drawn: Vec<_> = drawn.into_iter().flatten().collect();
+    let drawn = drawn.try_into().unwrap();
+    let ours = amounts_picture("Mud, front", &drawn, Some(HowMuch::Lot)).unwrap();
+    let theirs = look(&session, json!({ "effects": "mud" })).await;
+    assert!(ours == theirs.files[0], "the amounts look different");
+
+    // Erased in the app, and after taking that back, at the same place by the agent.
+    let mut own = brushing(Effect::Mud, &added);
+    own.erases = true;
+    own.stroke(&[[0.7, 0.3], [0.7, 0.7]], 0.1);
+    let erased = app.save_effect(&mut own, &added);
+    let less = app.painted(&erased, true);
+    assert!(less != with);
+    assert!(less == look(&session, json!({ "painted": true })).await.files[0]);
+    let undone = app.undo(&erased);
+    same_effects(&undone, &read_knight(&session).await.data);
+    assert!(app.painted(&undone, true) == with);
+    let strokes = json!([{ "points": [[0.7, 0.3], [0.7, 0.7]], "radius": 0.1 }]);
+    let less_of_it =
+        json!({ "effects": [{ "effect": "mud", "not_on": [{ "strokes": strokes }] }] });
+    let now = replan(&session, &app, less_of_it).await;
+    assert!(app.painted(&now, true) == less);
+
+    // Added by the agent. Why it does not show on the cloak is the same, until the app says that
+    // the cloak is made of metal.
+    let on = json!([{ "areas": ["cloak", "armour"] }]);
+    let rust = json!({ "effects": [{ "effect": "rust", "on": on }] });
+    let now = replan(&session, &app, rust).await;
+    let read = read_knight(&session).await;
+    same_effects(&now, &read.data);
+    let rust = &read.data["effects"][0];
+    assert_eq!(rust["effect"], "rust");
+    assert_eq!(rust["skipped"][0]["reason"], json!({ "material": "cloth" }));
+    let mut own = brushing(Effect::Rust, &now);
+    own.materials.insert("cloak".into(), Some(Material::Metal));
+    let now = app.save_effect(&mut own, &now);
+    let read = read_knight(&session).await;
+    same_effects(&now, &read.data);
+    assert_eq!(read.data["areas"][0]["material"], "metal");
+    assert_eq!(read.data["effects"][0]["skipped"], json!([]));
+
+    // A paint in the app and a colour by the agent change only their own step.
+    let before = read.data["effects"][0]["steps"].clone();
+    let mut own = brushing(Effect::Rust, &now);
+    own.step = Some(Step::Dark);
+    own.take_colour(EffectColour::Paint(id("72.008")));
+    let now = app.save_effect(&mut own, &now);
+    let read = read_knight(&session).await;
+    same_effects(&now, &read.data);
+    let steps = &read.data["effects"][0]["steps"];
+    let dark = &steps[0]["recommended"]["ingredients"];
+    assert_eq!(dark[0]["paint"]["code"], "72.008");
+    assert_eq!(steps[1], before[1]);
+    let colour = json!({ "effect": "rust", "colours": { "light": "#C07030" } });
+    let now = replan(&session, &app, json!({ "effects": [colour] })).await;
+    let read = read_knight(&session).await;
+    same_effects(&now, &read.data);
+    assert_eq!(read.data["effects"][0]["steps"][0], steps[0]);
+    assert_eq!(
+        read.data["effects"][0]["steps"][1]["original_colour"],
+        "#C07030"
+    );
+
+    // Paints that it needs are on the same list.
+    let paints = json!({ "metal": { "code": "72.054" } });
+    let chips = json!({ "effect": "chips", "on": [{ "areas": ["armour"] }], "paints": paints });
+    let now = replan(&session, &app, json!({ "effects": [chips] })).await;
+    let list = app.ask(Ask::Shopping(Some(ListFor::All)), |told| match told {
+        Told::Shopping(ListFor::All, list) => Some(list.unwrap()),
+        _ => None,
+    });
+    let theirs = session.call("project_shopping", json!({})).await.data;
+    same_wants(&list.needed, &theirs["needed"]);
+    same_wants(&list.optional, &theirs["optional"]);
+    let is_for_chips = |w: &ProjectWant| w.needed_for.iter().any(|(_, at)| at.of.area().is_none());
+    assert!(list.needed.iter().any(is_for_chips));
+
+    // Removed on each side, and taken back by the agent.
+    let change = brushing(Effect::Chips, &now).removal(&now.stored).unwrap();
+    let removed = app.change(change);
+    let read = read_knight(&session).await;
+    same_effects(&removed, &read.data);
+    assert_eq!(read.data["effects"].as_array().unwrap().len(), 2);
+    let now = replan(&session, &app, json!({ "remove_effects": ["rust", "mud"] })).await;
+    assert!(now.stored.project.effects.is_empty());
+    let revision = read_knight(&session).await.data["revision"].clone();
+    let back = json!({ "project": "Knight", "revision": revision });
+    let back = app.follow(&session.call("project_undo", back).await);
+    let read_again = read_knight(&session).await;
+    same_effects(&back, &read_again.data);
+    assert_eq!(read_again.data["effects"], read.data["effects"]);
+}
+
+/// A highlight is taken away in places, and the shadow comes and goes alone.
+#[tokio::test]
+async fn highlights_in_places_and_the_shadow_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let all = json!({ "steps": ["shadow", "base", "dry_brush"] });
+    armoured(&session, all).await;
+    let app = App::on(&session);
+    let loaded = app.project(&only_folder(&session));
+    let before = read_knight(&session).await;
+    let everywhere = app.painted(&loaded, true);
+    let colours = |data: &Value| -> Value {
+        let steps = data["areas"][0]["steps"].as_array().unwrap().iter();
+        steps
+            .map(|s| json!([s["step"], s["recommended"]]))
+            .collect()
+    };
+
+    let line = [[0.25, 0.2], [0.25, 0.8]];
+    let mut own = opened(&app, 1, &loaded.stored, "cloak");
+    own.brush_highlight(Some(Step::DryBrush));
+    own.brush_over(&line, 0.1);
+    let now = app.save_area(&mut own, &loaded.stored);
+    let read = read_knight(&session).await;
+    same_project(&now.view, &read.data);
+    assert_eq!(read.data["areas"][0]["steps"][2]["painted"], "in_places");
+    assert_eq!(colours(&read.data), colours(&before.data));
+    let less = app.painted(&now, true);
+    assert!(less != everywhere);
+    assert!(less == look(&session, json!({ "painted": true })).await.files[0]);
+
+    // The agent does the same after it was taken back.
+    let undone = app.undo(&now);
+    assert!(app.painted(&undone, true) == everywhere);
+    let spots = json!({ "strokes": [{ "points": line, "radius": 0.1 }] });
+    let leave_out = json!({ "name": "cloak", "leave_out": { "dry_brush": spots } });
+    let now = replan(&session, &app, json!({ "areas": [leave_out] })).await;
+    assert!(app.painted(&now, true) == less);
+    let back = json!({ "name": "cloak", "leave_out": null });
+    let now = replan(&session, &app, json!({ "areas": [back] })).await;
+    assert!(app.painted(&now, true) == everywhere);
+
+    // Without the shadow in the app, and only the shadow by the agent.
+    let chosen = now.view.plan.areas[0].chosen();
+    let mut own = opened(&app, 2, &now.stored, "cloak");
+    own.switch(Step::Shadow, &chosen);
+    let now = app.save_area(&mut own, &now.stored);
+    let names = |data: &Value| {
+        colours(data)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s[0].clone())
+            .collect::<Value>()
+    };
+    let read = read_knight(&session).await;
+    same_project(&now.view, &read.data);
+    assert_eq!(names(&read.data), json!(["base", "dry_brush"]));
+    let only = json!({ "name": "cloak", "steps": ["shadow", "base"] });
+    let now = replan(&session, &app, json!({ "areas": [only] })).await;
+    same_project(&now.view, &read_knight(&session).await.data);
+    assert_eq!(now.view.plan.areas[0].chosen(), [Step::Shadow]);
+}
+
 /// Name, end, pictures and deleting.
 #[tokio::test]
 async fn looking_after_a_project_is_the_same() {
@@ -1229,6 +1569,19 @@ fn same_offers(app: &[StepChange], tool: &Value) {
     }
 }
 
+#[track_caller]
+fn same_wants(own: &[ProjectWant], theirs: &Value) {
+    let own = own.iter().map(|w| {
+        let reasons = w.needed_for.iter().map(|(project, at)| {
+            let mut reason = json!(at);
+            reason["project"] = json!(project);
+            reason
+        });
+        json!({ "paint": w.paint, "for": reasons.collect::<Vec<_>>() })
+    });
+    assert_eq!(json!(own.collect::<Vec<_>>()), *theirs);
+}
+
 #[tokio::test]
 async fn offers_and_the_shopping_list_are_the_same() {
     let session = with_paints(&SHELF).await;
@@ -1290,19 +1643,9 @@ async fn offers_and_the_shopping_list_are_the_same() {
             });
             let theirs = session.call("project_shopping", json!({ "projects": names }));
             let theirs = theirs.await.data;
-            let same = |own: &[ProjectWant], theirs: &Value| {
-                let own = own.iter().map(|w| {
-                    let reasons = w.needed_for.iter();
-                    let reasons = reasons.map(
-                        |(p, at)| json!({ "project": p, "area": at.of.area(), "step": at.step }),
-                    );
-                    json!({ "paint": w.paint, "for": reasons.collect::<Vec<_>>() })
-                });
-                assert_eq!(json!(own.collect::<Vec<_>>()), *theirs);
-            };
             assert!(!list.needed.is_empty());
-            same(&list.needed, &theirs["needed"]);
-            same(&list.optional, &theirs["optional"]);
+            same_wants(&list.needed, &theirs["needed"]);
+            same_wants(&list.optional, &theirs["optional"]);
         }
     }
 }

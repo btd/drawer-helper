@@ -130,8 +130,8 @@
 
 **Independent test**: do stories 1 to 5 through the agent only, then open the project in the app.
 
-- [ ] T028 [US6] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: set in one client, read and taken back in the other, the same pixels from both (needs T020, T027)
-- [ ] T029 [P] [US6] Change `plugin/skills/plan-miniature/SKILL.md`, `plugin/skills/paint-project/SKILL.md` and the tool descriptions in `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/mcp/projects.rs` following contracts/mcp-tools.md, "Instructions of the agent" (needs T019, T024)
+- [X] T028 [US6] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: set in one client, read and taken back in the other, the same pixels from both (needs T020, T027)
+- [X] T029 [P] [US6] Change `plugin/skills/plan-miniature/SKILL.md`, `plugin/skills/paint-project/SKILL.md` and the tool descriptions in `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/mcp/projects.rs` following contracts/mcp-tools.md, "Instructions of the agent" (needs T019, T024)
 
 **Checkpoint**: both clients can do the same. Commit after each task.
 

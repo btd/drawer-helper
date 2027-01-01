@@ -188,7 +188,7 @@ pub struct PictureViewInput {
     /// it suits. Name of an effect: a little, some and a lot of it. Not with painted, clean or highlights.
     #[serde(default)]
     effects: Option<EffectsView>,
-    /// Name of an area. Shows only this area, once with layers, once with dry brush and once with edges, to choose
+    /// Name of an area. Shows only this area, with a shadow, with layers, with dry brush and with edges, to choose
     /// from. Not with picture or painted.
     #[serde(default)]
     highlights: Option<String>,
@@ -276,7 +276,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Change the plan of a project: correct, add, rename, remove or reorder areas, add, change or remove effects (glaze, chipped paint, rust, mud, blood), or update open steps to the current shelf. Send only what changes. Everything else and done steps stay. With preview, nothing is saved.",
+        description = "Change the plan of a project: correct, add, rename, remove or reorder areas, leave out highlights in places, add, change or remove effects (glaze, chipped paint, rust, mud, blood), or update open steps to the current shelf. Effects only if the user asks; do not offer them. After adding one, show the painted picture and name the skipped areas. Send only what changes. Everything else and done steps stay. With preview, nothing is saved.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,

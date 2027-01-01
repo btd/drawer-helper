@@ -27,7 +27,10 @@ colour yourself. This saves nothing, so there is nothing to confirm first.
 5. **Metal**: if it is unclear whether metal should be metallic paint or ordinary colours, ask once, together with
    your other questions. For metallic paint, look for a fitting one with `shelf_list`, then with `paint_search`, and
    prefer an owned one. Give it as `paint`.
-6. Call `reference_plan`. Compare the outlines in the first picture with the miniature. If one is off its area, correct
+6. **Material**: give `material` for each area where you can see it or the user said it: `metal`, `plastic`, `wood`, `cloth`,
+   `leather`, `skin`, `fur`, `stone`, `glass` or `light`. It decides only which effects suit the area later. Leave it out if you
+   cannot tell, and do not ask for it.
+7. Call `reference_plan`. Compare the outlines in the first picture with the miniature. If one is off its area, correct
    it and call again before you answer.
 
 ## Highlights
@@ -45,8 +48,15 @@ Small areas get one colour, unless they are textured. The result says for each a
 - "Only edges on the armour" is `steps: ["shadow", "base", "edges"]`. "Dry brush too" adds `dry_brush` to the steps it has. One colour is
   `steps: ["base"]`.
 - If the user is unsure, or asks how it would look, do not describe it. Name the area in `show_highlights` (up to 4 areas) and show
-  the image: the area with each highlight. For a saved project it is `highlights` of `project_picture`.
+  the image: the area with the shadow alone and with each highlight. For a saved project it is `highlights` of `project_picture`.
+- A highlight can be left out in places, but only in a saved project: `leave_out` of `project_replan`, see the paint-project skill.
 - The picture shows a direction, not the exact brush strokes. Without a 3D model it is guessed from light and dark; say so.
+
+## Effects
+
+Glaze, chipped paint, rust, mud and blood can be added to a saved project, see the paint-project skill. Do not offer them, and do
+not say that one is missing: many miniatures stay clean. If the user asks for one while planning, say that it comes on top of the
+saved plan.
 
 ## Several pictures
 
@@ -124,6 +134,7 @@ was given before. Say what changed.
 | An area is missing, wrong or two parts | Its `outlines`, or add an area |
 | "Leave out the stand" | Remove the area |
 | "The armour is flat", "the belt has texture" | `surface` |
+| "That part is leather" | `material` |
 | "Only a base there", "only edges there", "dry brush it too" | `steps`, see "Highlights" |
 | "Make it dark green", a colour value | `colours`, usually only `base`. Agree on a value or a paint if it is only a word |
 | "Use 72.024 for the cloak" | `paint` |
