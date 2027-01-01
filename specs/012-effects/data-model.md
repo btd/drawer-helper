@@ -6,7 +6,7 @@
 | :---- | :---- |
 | `effects` | New, optional. List in painting order: glaze, chips, rust, mud, blood. Each kind at most once |
 | `areas[].input.material` | New, optional: `metal`, `plastic`, `wood`, `cloth`, `leather`, `skin`, `fur`, `stone`, `glass`, `light` |
-| `areas[].input.leave_out` | New, optional: strokes for `highlight`, `dry_brush`, `edges`, where that highlight is not painted |
+| `areas[].leave_out` | New, optional, beside `input`, because the agent names areas and shapes and only strokes are saved: strokes for `highlight`, `dry_brush`, `edges`, where that highlight is not painted |
 
 **Effect**
 
@@ -43,7 +43,7 @@ In `leave_out`, a stroke that adds removes the highlight there, and `erase` brin
 | Mud | `main` | `#75552F` |
 | Blood | `main` | `#7A0C10` |
 
-`source` gets the value `usual`: the colour was not chosen by anyone. `given` is a colour from the user.
+`source` gets the value `usual`: the colour was not chosen by anyone. The usual colour itself is saved as `original_colour`, also that of a glaze, which cannot be worked out again later. `given` is a colour from the user.
 
 **Rules**
 
@@ -63,7 +63,9 @@ In `leave_out`, a stroke that adds removes the highlight there, and `erase` brin
 | `material` | The table in FR-008 says no. Without a material it never applies. A metallic paint as base counts as metal, unless a material was said |
 | `too_dark` | Glaze, and no planned colour with lightness 55 or more |
 
-A glaze looks only at the lightness, the others only at the material.
+A glaze looks only at the lightness, the others only at the material. Where areas overlap, the one on top counts.
+
+Bare metal inside chips is drawn only on areas that are metal. Chips on plastic or wood beside them stay dark.
 
 **Cover**: how much of an effect is seen at each pixel, from its strokes in order, 0 outside.
 

@@ -9,7 +9,7 @@ In `reference_plan`, `project_save` and `project_replan`:
 | Input | Meaning |
 | :---- | :---- |
 | `material` | One of the ten values. What the part is made of, if you see it or the user said it. Never needed. `null` in `project_replan` removes it |
-| `leave_out` | `{ "edges": Places }`, for `highlight`, `dry_brush`, `edges`. Where that highlight is not painted. Only in `project_replan`. Replaces what was there; `null` paints it everywhere |
+| `leave_out` | `{ "edges": Spots }`, for `highlight`, `dry_brush`, `edges`. Where that highlight is not painted. Only in `project_replan`. Replaces what was there; `null` paints it everywhere |
 
 ## Effects in `project_replan`
 
@@ -27,11 +27,11 @@ In `reference_plan`, `project_save` and `project_replan`:
 | `on` | Places to add it. Needed for a new effect |
 | `not_on` | Places to take it away, after `on` |
 | `only_on` | Instead of both: replaces all places in the pictures that are named |
-| `colours` | By step: `main`, `dark`, `light`, as the colours of an area. `null` returns to the usual colour |
-| `paints` | By step: a paint to use as it is, such as an owned rust paint or another metallic for `metal` |
+| `colours` | By step: `main`, `dark`, `light`, as the colours of an area. `null` for a step returns to the usual colour |
+| `paints` | By step: a paint to use as it is, such as an owned rust paint or another metallic for `metal`. `null` for a step returns to the recipe from the usual colour |
 | `remove_effects` | Names of effects |
 
-**Places**: `picture` (needed if there are several), and one or more of `areas` (names), `shapes` (outlines), `strokes` (points and `radius`, which may be left out).
+**Spots**: `picture` (needed if there are several), and one or more of `areas` (names), `shapes` (outlines), `strokes` (points and `radius`, which may be left out).
 
 **Result**, new, for each effect of the project:
 
@@ -73,6 +73,8 @@ In `reference_plan`, `project_save` and `project_replan`:
 | `project_update` | A step is named by `area` or by `effect`, for `done`, `not_done` and `recipes`. Exactly one of them |
 | `project_shopping` | `needed_for` has `effect` instead of `area` for paints of effects |
 | `project_undo` | Names effects that came, went or changed |
+
+Steps of effects count in the progress and as the next step, after those of all areas.
 
 ## Instructions of the agent
 

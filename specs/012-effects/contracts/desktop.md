@@ -12,7 +12,7 @@ Below the areas, only if at least one area is outlined and has a colour:
 | Effects | The same, and below for each: large colour squares of its steps, name, and for each step title, how, recipe. As steps of areas. A press on the name opens its page |
 | All five are there | No button |
 
-With effects, the bar at the picture gets the choice "With effects" / "Clean". It starts with "With effects" and is not saved.
+With effects, the bar at the picture gets the choice "With effects" / "Clean". It starts with "With effects" and is not saved. It is there for a single picture and for the overview.
 
 **"Add effect"** opens cards for the effects that are not there yet:
 
@@ -35,7 +35,7 @@ Panel, from top to bottom:
 | Heading | Name, "Remove", "Done" |
 | Line | "Brush over the picture where you want it." until the first stroke. After it, only if something was skipped: "Skipped: cape (cloth)." |
 | How much | Three cards: "A little", "Some", "A lot" |
-| Colour | Large square for each step, with its recipe. A press opens the choice of a colour, as for areas |
+| Colour | Large square for each step, with its recipe, worked out in the background while the page is open. A glaze has none before the first stroke. A press opens the choice of a colour, as for areas |
 | Made of | The areas of this picture: colour, name, material or "Not said". A press opens the ten materials and "Not said" as choices in place. Areas that do not suit are dimmed and have the reason instead of a hint |
 
 Bar at the picture: choice "Brush on" / "Erase", and the button "Undo". Pictures of the project below, as for outlines; strokes are only on the shown one.
@@ -49,7 +49,7 @@ Bar at the picture: choice "Brush on" / "Erase", and the button "Undo". Pictures
 | No shape | Help text: "It is guessed from light and dark." |
 | It hardly differs | "Hardly differs from the colour below." at the colour |
 
-The brush has the size of the brush for outlines on the screen. It gets smaller on the model when the window shows it larger.
+The brush is 64 wide on the screen, four times the brush for outlines, because effects cover boots and bases. It gets smaller on the model when the window shows it larger. For highlights in places it stays 16.
 
 | Reason | Text, at most four words |
 | :---- | :---- |

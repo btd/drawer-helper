@@ -26,7 +26,7 @@ limit a highlight to places. The agent sets everything through `project_replan`;
 
 **Constraints**: offline; same pixels in both clients
 
-**Scale/Scope**: 3 new files in the core, 1 new page, 5 changed tools, 2 skills
+**Scale/Scope**: 3 new files in the core, 1 new page, 8 changed tools, 2 skills
 
 No unknowns remain that change what is built; see [research.md](./research.md).
 
