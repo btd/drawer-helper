@@ -14,7 +14,7 @@ use paint_core::{
     edit::Did,
     message::{Missing, Problem},
     plan::{AreaPlan, PlanStep, Step},
-    project::{ProjectArea, ProjectPicture, StepAt},
+    project::{Owner, ProjectArea, ProjectPicture, StepAt},
     projects::{DataError, Deleted, Listing, Stored},
     shelf::{AddOutcome, Updated},
     swatches::{PaintReadings, Removed, Restored, SavedPhoto},
@@ -769,9 +769,9 @@ impl State {
                     for did in &changed.did {
                         if let Did::AreaRenamed { former, name } = did
                             && let Some(step) = &mut self.step
-                            && step.at.area == *former
+                            && step.at.of.is_area(former)
                         {
-                            step.at.area.clone_from(name);
+                            step.at.of = Owner::Area(name.clone());
                         }
                     }
                     open.change(*changed);
@@ -798,8 +798,7 @@ impl State {
     pub fn plan_step(&self) -> Option<&PlanStep> {
         let at = &self.step.as_ref()?.at;
         let plan = &self.open.as_ref()?.loaded.as_ref()?.view.plan;
-        let area = plan.areas.iter().find(|a| a.name == at.area)?;
-        area.steps.iter().find(|s| s.step == at.step)
+        plan.step(at)
     }
 
     /// A step that is gone cannot be shown.

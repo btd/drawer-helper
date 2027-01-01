@@ -2,6 +2,7 @@
 
 use paint_core::{
     catalogue::ResolvedPaint,
+    project::Owner,
     projects::{ProjectShopping, ProjectWant},
 };
 
@@ -25,9 +26,9 @@ impl Shopping {
     }
 }
 
-/// Projects that need the paint, each with its areas.
-pub fn needed_for(want: &ProjectWant) -> Vec<(&str, Vec<String>)> {
-    let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
+/// Projects that need the paint, each with its areas and effects.
+pub fn needed_for(want: &ProjectWant) -> Vec<(&str, Vec<Owner>)> {
+    let mut projects: Vec<(&str, Vec<Owner>)> = Vec::new();
     for (project, at) in &want.needed_for {
         let index = projects.iter().position(|(name, _)| name == project);
         let index = index.unwrap_or_else(|| {
@@ -35,8 +36,8 @@ pub fn needed_for(want: &ProjectWant) -> Vec<(&str, Vec<String>)> {
             projects.len() - 1
         });
         let areas = &mut projects[index].1;
-        if !areas.contains(&at.area) {
-            areas.push(at.area.clone());
+        if !areas.contains(&at.of) {
+            areas.push(at.of.clone());
         }
     }
     projects

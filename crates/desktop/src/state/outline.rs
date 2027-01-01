@@ -673,8 +673,7 @@ impl Outlining {
             // A renamed area has its new name already when it gets its recipes.
             let area = if *area == own_name { &name } else { area };
             around.recipes.iter().map(|(step, parts)| OwnRecipe {
-                area: area.clone(),
-                step: *step,
+                at: StepAt::area(area, *step),
                 ingredients: ingredients(parts),
             })
         });
@@ -687,8 +686,8 @@ impl Outlining {
             change: Change::Paint {
                 plan: Box::new(plan),
                 repainted: repainted
-                    .into_iter()
-                    .map(|area| StepRef { area, step: None })
+                    .iter()
+                    .map(|area| StepRef::area(area, None))
                     .collect(),
                 recipes,
             },
@@ -699,12 +698,10 @@ impl Outlining {
     pub fn removal(&self) -> Option<ProjectChange> {
         let Opened { seen, area } = self.opened.as_ref()?;
         let name = area.name().to_owned();
-        let steps = area.steps.iter().map(|s| {
-            Touched::Step(StepAt {
-                area: name.clone(),
-                step: s.step,
-            })
-        });
+        let steps = area
+            .steps
+            .iter()
+            .map(|s| Touched::Step(StepAt::area(&name, s.step)));
         let mut touches: Vec<_> = steps.collect();
         touches.push(Touched::Area(name.clone()));
         let plan = Replan {

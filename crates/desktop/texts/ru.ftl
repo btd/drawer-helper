@@ -99,6 +99,15 @@ step-base = Основа
 step-highlight = Высветление · слои
 step-dry-brush = Высветление · сухая кисть
 step-edges = Высветление · грани
+step-main = Основной цвет
+step-dark = Тёмный
+step-metal = Голый металл
+step-light = Светлый
+effect-glaze = Лессировка
+effect-chips = Сколы краски
+effect-rust = Ржавчина
+effect-mud = Грязь
+effect-blood = Кровь
 how-first = Покройте всю область.
 how-base = Поверх тени. Углубления оставьте тёмными.
 how-highlight = Тонкими слоями там, куда падает свет, каждый меньше прежнего.
@@ -260,6 +269,9 @@ did-area-added = Область { $name } добавлена.
 did-area-removed = Область { $name } удалена.
 did-area-changed = Область { $name } изменена.
 did-area-renamed = Область { $former } теперь называется { $name }.
+did-effect-added = Эффект «{ $name }» добавлен.
+did-effect-removed = Эффект «{ $name }» удалён.
+did-effect-changed = Эффект «{ $name }» изменён.
 did-order = Порядок областей изменён.
 
 # Полка

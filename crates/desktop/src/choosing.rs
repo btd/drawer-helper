@@ -31,7 +31,7 @@ impl Desk {
     ) {
         self.finish_note(window, cx);
         let area = area.to_owned();
-        self.state.open_step(StepAt { area, step });
+        self.state.open_step(StepAt::area(&area, step));
         self.step_page.set_offset(Default::default());
         self.shown_changed(window, cx);
     }

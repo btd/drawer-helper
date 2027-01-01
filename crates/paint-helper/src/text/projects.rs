@@ -45,11 +45,6 @@ fn step_list(steps: &[StepAt]) -> String {
     steps.join(", ")
 }
 
-fn find<'a>(view: &'a View, at: &StepAt) -> Option<&'a PlanStep> {
-    let area = view.plan.areas.iter().find(|a| a.name == at.area)?;
-    area.steps.iter().find(|s| s.step == at.step)
-}
-
 /// The paint of a step that is used as it is.
 pub fn special_paint(step: &PlanStep) -> Option<&ResolvedPaint> {
     match &step.result.target.wanted {
@@ -153,7 +148,7 @@ fn shelf_change(view: &View, at: &StepAt, change: &ShelfChange) -> String {
             format!("{at}: not owned any more: {}", labels(paints))
         }
         ShelfChange::PaintBought(paint) => {
-            let step = find(view, at);
+            let step = view.plan.step(at);
             let used = step.is_some_and(|s| s.result.advice == Advice::UseOwned);
             let what = if used {
                 "so it is used"
@@ -203,7 +198,7 @@ fn next_step(view: &View, next: &Next) -> String {
             step_names(&next.optional_before)
         ));
     }
-    lines.extend(find(view, &next.at).map(plan_step));
+    lines.extend(view.plan.step(&next.at).map(plan_step));
     lines.extend(next.then.as_ref().map(|then| format!("Then: {then}")));
     lines.join("\n")
 }
@@ -258,9 +253,10 @@ pub fn next(view: &View, revision: &str) -> String {
         parts.push(format!("Changed on the shelf: {}", own.join("; ")));
     }
     parts.push(next_step(view, next));
-    let area = view.plan.areas.iter().find(|a| a.name == next.at.area);
+    let mut areas = view.plan.areas.iter();
+    let area = areas.find(|a| next.at.of.is_area(&a.name));
     if let Some(note) = area.and_then(|a| a.note.as_ref()) {
-        parts.push(format!("Note for {}: {note}", next.at.area));
+        parts.push(format!("Note for {}: {note}", next.at.of));
     }
     let picture = area.and_then(|a| a.picture.as_ref());
     let problem = view
@@ -454,6 +450,9 @@ pub fn did(did: &Did) -> String {
         Did::AreaRemoved(name) => format!("Area {name} removed"),
         Did::AreaChanged(name) => format!("Area {name} changed"),
         Did::AreaRenamed { former, name } => format!("Area {former} renamed to {name}"),
+        Did::EffectAdded(effect) => format!("Effect {} added", effect.name()),
+        Did::EffectRemoved(effect) => format!("Effect {} removed", effect.name()),
+        Did::EffectChanged(effect) => format!("Effect {} changed", effect.name()),
         Did::OrderChanged => "Order of the areas changed".into(),
     }
 }

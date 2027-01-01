@@ -1172,6 +1172,7 @@ fn step_text(step: &PlanStep) -> (String, Vec<String>) {
             (Source::Given, _) => "given",
             (Source::Measured, false) => "in the picture",
             (Source::Measured, true) => "less vivid than the picture",
+            (Source::Usual, _) => "usual",
             (Source::WorkedOut, false) => "worked out",
             (Source::WorkedOut, true) => "worked out, less vivid",
         }

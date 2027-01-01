@@ -157,18 +157,12 @@ fn finishing_saves_what_was_asked_for() {
 }
 
 fn step(area: &str, step: Step) -> StepRef {
-    StepRef {
-        area: area.into(),
-        step: Some(step),
-    }
+    StepRef::area(area, Some(step))
 }
 
 /// Marks a step as the app does.
 fn marking(seen: &Arc<Stored>, area: &str) -> ProjectChange {
-    let at = StepAt {
-        area: area.into(),
-        step: Step::Base,
-    };
+    let at = StepAt::area(area, Step::Base);
     ProjectChange {
         seen: seen.clone(),
         touches: vec![Touched::Step(at)],

@@ -1,10 +1,13 @@
 //! The saved form of a paint plan, and what the user does with it: marks, own recipes and notes.
 //! Knows nothing about files.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+};
 
 use jiff::{Timestamp, civil::Date};
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
@@ -15,19 +18,21 @@ use crate::{
     },
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e, describe_difference},
+    effects::{Effect, HowMuch},
     message::PictureProblem,
     mixer::PigmentMixer,
     model::{ModelView, Side},
     photo::Picture,
     plan::{
-        AreaPlan, Labelled, Outlined, PaintPlan, PictureKind, Pictures, PlanArea, PlanPicture,
-        PlanStep, PlanWarning, RecipeFrom, Size, Source, Step, Tones, check_label, same_name,
-        steps_alike, used_paints,
+        AreaPlan, EffectPlan, Labelled, Outlined, PaintPlan, PictureKind, Pictures, PlanArea,
+        PlanPicture, PlanStep, PlanWarning, RecipeFrom, Size, Source, Step, Tones, check_label,
+        same_name, step_names, steps_alike, used_paints,
     },
     projects::OpenedPicture,
     reference::Outline,
     shelf::{key, no_match},
     solver::{MAX_DROPS, MAX_PAINTS, Verdict},
+    strokes::{Stroke, adds_any},
 };
 
 const VERSION: u64 = 1;
@@ -55,6 +60,9 @@ pub struct Project {
     pub note: Option<String>,
     pub pictures: Vec<ProjectPicture>,
     pub areas: Vec<ProjectArea>,
+    /// In painting order, over all areas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<ProjectEffect>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -83,7 +91,40 @@ pub struct ProjectArea {
     /// Steps that were left out, because they cannot be told apart from those before them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_visible: Vec<Step>,
+    #[serde(default, skip_serializing_if = "LeaveOut::is_empty")]
+    pub leave_out: LeaveOut,
     pub steps: Vec<ProjectStep>,
+}
+
+/// Where highlights are not painted, in the picture of the area.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeaveOut {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub highlight: Vec<Stroke>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dry_brush: Vec<Stroke>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<Stroke>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectEffect {
+    pub effect: Effect,
+    #[serde(default)]
+    pub how_much: HowMuch,
+    pub places: Vec<Brushed>,
+    pub steps: Vec<ProjectStep>,
+}
+
+/// What was brushed in a picture.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Brushed {
+    /// Its label.
+    pub picture: String,
+    pub strokes: Vec<Stroke>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -150,24 +191,149 @@ pub struct SavedIngredient {
     pub drops: u8,
 }
 
-/// A step, or all steps of an area.
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+/// What a step belongs to.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Owner {
+    /// The name of an area.
+    Area(String),
+    Effect(Effect),
+}
+
+impl Owner {
+    pub fn is_area(&self, name: &str) -> bool {
+        matches!(self, Self::Area(own) if own == name)
+    }
+
+    /// The name of the area, if it is one.
+    pub fn area(&self) -> Option<&str> {
+        match self {
+            Self::Area(name) => Some(name),
+            Self::Effect(_) => None,
+        }
+    }
+
+    pub fn read(area: Option<String>, effect: Option<Effect>) -> Result<Self, String> {
+        match (area, effect) {
+            (Some(area), None) => Ok(Self::Area(area)),
+            (None, Some(effect)) => Ok(Self::Effect(effect)),
+            _ => Err("a step needs either area or effect".into()),
+        }
+    }
+
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Area(a), Self::Area(b)) => same_name(a, b),
+            (a, b) => a == b,
+        }
+    }
+}
+
+impl std::fmt::Display for Owner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Area(name) => name,
+            Self::Effect(effect) => effect.name(),
+        })
+    }
+}
+
+/// A step, or all steps of an area or effect.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "StepInput")]
 pub struct StepRef {
-    pub area: String,
-    /// Leave it out for all steps of the area.
-    #[serde(default)]
+    pub of: Owner,
+    /// `None` for all steps.
     pub step: Option<Step>,
 }
 
-/// The recipe the user wants for a step: an offered alternative or their own.
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
+/// The input of a type is described by what it is read from.
+macro_rules! schema_from {
+    ($to:ty, $from:ty) => {
+        impl JsonSchema for $to {
+            fn schema_name() -> Cow<'static, str> {
+                stringify!($to).into()
+            }
+
+            fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+                <$from>::json_schema(generator)
+            }
+        }
+    };
+}
+
+schema_from!(StepRef, StepInput);
+schema_from!(OwnRecipe, RecipeInput);
+
+/// Give either area or effect.
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct StepInput {
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    effect: Option<Effect>,
+    /// Leave it out for all steps of the area or effect.
+    #[serde(default)]
+    step: Option<Step>,
+}
+
+impl StepRef {
+    pub fn area(name: &str, step: Option<Step>) -> Self {
+        let of = Owner::Area(name.to_owned());
+        Self { of, step }
+    }
+
+    pub fn is(&self, at: &StepAt) -> bool {
+        self.of.is_same(&at.of) && self.step.is_none_or(|step| step == at.step)
+    }
+}
+
+impl TryFrom<StepInput> for StepRef {
+    type Error = String;
+
+    fn try_from(input: StepInput) -> Result<Self, String> {
+        Ok(Self {
+            of: Owner::read(input.area, input.effect)?,
+            step: input.step,
+        })
+    }
+}
+
+/// The recipe the user wants for a step: an offered alternative or their own.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(try_from = "RecipeInput")]
 pub struct OwnRecipe {
-    pub area: String,
-    pub step: Step,
-    /// 1 to 3 owned paints that can be mixed.
+    pub at: StepAt,
     pub ingredients: Vec<OwnIngredient>,
+}
+
+/// Give either area or effect.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RecipeInput {
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    effect: Option<Effect>,
+    step: Step,
+    /// 1 to 3 owned paints that can be mixed.
+    ingredients: Vec<OwnIngredient>,
+}
+
+impl TryFrom<RecipeInput> for OwnRecipe {
+    type Error = String;
+
+    fn try_from(input: RecipeInput) -> Result<Self, String> {
+        let of = Owner::read(input.area, input.effect)?;
+        Ok(Self {
+            at: StepAt {
+                of,
+                step: input.step,
+            },
+            ingredients: input.ingredients,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -455,13 +621,14 @@ impl ProjectStep {
         original.map_or(self.aim(), Colour::lab)
     }
 
-    /// The step as it is painted today: with a bought paint, and with what is owned now.
-    pub(crate) fn on(&self, area: &str, shelf: &Shelf<'_>) -> PlanStep {
+    /// The step as it is painted today: with a bought paint, and with what is owned now. `of` names
+    /// its area or effect.
+    pub(crate) fn on(&self, of: &str, shelf: &Shelf<'_>) -> PlanStep {
         let mut step = self.clone();
         if !step.done {
             step.use_bought(shelf);
         }
-        let name = format!("{area} {}", step.step.name());
+        let name = format!("{of} {}", step.step.name());
         let original = step.original_colour.as_ref().map(Colour::lab);
         let target = |wanted| Target {
             optional: step.optional,
@@ -663,22 +830,13 @@ impl ProjectArea {
             several_colours: plan.warnings.contains(&PlanWarning::SeveralColours),
             note: None,
             not_visible: plan.not_visible.clone(),
+            leave_out: LeaveOut::default(),
             steps: plan.steps.iter().map(ProjectStep::of).collect(),
         }
     }
 
     pub fn name(&self) -> &str {
         &self.input.name
-    }
-
-    fn no_step(&self, step: Step) -> String {
-        let names: Vec<_> = self.steps.iter().map(|s| s.step.name()).collect();
-        format!(
-            "{} has no step {}. Its steps: {}",
-            self.name(),
-            step.name(),
-            names.join(", ")
-        )
     }
 
     fn on(&self, shelf: &Shelf<'_>) -> AreaPlan {
@@ -710,6 +868,7 @@ impl ProjectArea {
             picture: self.input.picture.clone(),
             note: self.note.clone(),
             surface: self.input.surface,
+            material: self.input.material,
             share: self.share,
             size: self.size,
             paints: used_paints(steps.iter(), shelf.paints),
@@ -729,7 +888,8 @@ impl ProjectArea {
         if self.steps.is_empty() {
             return Err("it has no steps".into());
         }
-        if !self.steps.is_sorted_by(|a, b| a.step < b.step) {
+        let is_known = self.steps.iter().all(|s| Step::ALL.contains(&s.step));
+        if !is_known || !self.steps.is_sorted_by(|a, b| a.step < b.step) {
             return Err("each step may be there once, in the order shadow, base, highlight, dry_brush, edges".into());
         }
         for step in &self.steps {
@@ -738,6 +898,79 @@ impl ProjectArea {
         }
         Ok(())
     }
+}
+
+impl LeaveOut {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Empty for a step that is no highlight.
+    pub fn of(&self, step: Step) -> &[Stroke] {
+        match step {
+            Step::Highlight => &self.highlight,
+            Step::DryBrush => &self.dry_brush,
+            Step::Edges => &self.edges,
+            _ => &[],
+        }
+    }
+}
+
+impl ProjectEffect {
+    /// The strokes in the picture with this label.
+    pub fn strokes(&self, label: &str) -> &[Stroke] {
+        let here = self.places.iter().find(|b| same_name(&b.picture, label));
+        here.map_or(&[], |b| &b.strokes)
+    }
+
+    fn on(&self, shelf: &Shelf<'_>) -> EffectPlan {
+        let steps = self.steps.iter();
+        EffectPlan {
+            effect: self.effect,
+            how_much: self.how_much,
+            steps: steps.map(|s| s.on(self.effect.name(), shelf)).collect(),
+        }
+    }
+
+    fn check(&self, labels: &HashSet<String>) -> Result<(), String> {
+        if self.places.is_empty() {
+            return Err("places is empty".into());
+        }
+        let mut seen = HashSet::new();
+        for here in &self.places {
+            let label = here.picture.trim().to_lowercase();
+            let place = |e: &str| format!("picture {}: {e}", here.picture);
+            if !labels.contains(&label) {
+                return Err(place("the project has no such picture"));
+            }
+            if !seen.insert(label) {
+                return Err(place("it is there twice"));
+            }
+            if !adds_any(&here.strokes) {
+                return Err(place("no stroke adds anything"));
+            }
+        }
+        let steps: Vec<_> = self.steps.iter().map(|s| s.step).collect();
+        let all = self.effect.steps();
+        let is_known = steps.iter().all(|s| all.contains(s));
+        if !is_known || steps.first() != all.first() || !steps.is_sorted_by(|a, b| a < b) {
+            return Err(format!("its steps are {}", step_names(all)));
+        }
+        for step in &self.steps {
+            step.check()
+                .map_err(|e| format!("step {}: {e}", step.step.name()))?;
+        }
+        Ok(())
+    }
+}
+
+fn no_step(of: &Owner, steps: &[ProjectStep], step: Step) -> String {
+    let names: Vec<_> = steps.iter().map(|s| s.step.name()).collect();
+    format!(
+        "{of} has no step {}. Its steps: {}",
+        step.name(),
+        names.join(", ")
+    )
 }
 
 fn check_note(note: Option<&str>) -> Result<(), String> {
@@ -763,13 +996,21 @@ pub(crate) fn check_name(name: &str) -> Result<(), String> {
 /// A place in a plan.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct StepAt {
-    pub area: String,
+    #[serde(flatten)]
+    pub of: Owner,
     pub step: Step,
+}
+
+impl StepAt {
+    pub fn area(name: &str, step: Step) -> Self {
+        let of = Owner::Area(name.to_owned());
+        Self { of, step }
+    }
 }
 
 impl std::fmt::Display for StepAt {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}", self.area, self.step.name())
+        write!(f, "{} {}", self.of, self.step.name())
     }
 }
 
@@ -925,6 +1166,7 @@ impl Project {
             note: None,
             pictures: Vec::new(),
             areas: Vec::new(),
+            effects: Vec::new(),
         };
         project.add_pictures(pictures);
         project.set_note(None, note.unwrap_or_default())?;
@@ -1007,6 +1249,15 @@ impl Project {
             }
             area.check().map_err(place)?;
         }
+        for effect in &self.effects {
+            let place = |e: String| format!("effect {}: {e}", effect.effect.name());
+            effect.check(&labels).map_err(place)?;
+        }
+        if !self.effects.is_sorted_by(|a, b| a.effect < b.effect) {
+            return Err(
+                "each effect may be there once, in the order glaze, chips, rust, mud, blood".into(),
+            );
+        }
         Ok(())
     }
 
@@ -1029,36 +1280,93 @@ impl Project {
         })
     }
 
-    fn step(&mut self, area: &str, step: Step) -> Result<(StepAt, &mut ProjectStep), String> {
-        let index = self.area(area)?;
-        let area = &mut self.areas[index];
-        let at = StepAt {
-            area: area.name().to_owned(),
-            step,
+    pub fn effect(&self, effect: Effect) -> Result<usize, String> {
+        let found = self.effects.iter().position(|e| e.effect == effect);
+        found.ok_or_else(|| {
+            let name = effect.name();
+            if self.effects.is_empty() {
+                return format!("\"{}\" has no effect {name}. It has none yet", self.name);
+            }
+            let names: Vec<_> = self.effects.iter().map(|e| e.effect.name()).collect();
+            format!(
+                "\"{}\" has no effect {name}. Its effects: {}",
+                self.name,
+                names.join(", ")
+            )
+        })
+    }
+
+    /// The area or effect as it is called in the project, and its steps.
+    fn steps_of(&self, of: &Owner) -> Result<(Owner, &[ProjectStep]), String> {
+        Ok(match of {
+            Owner::Area(name) => {
+                let area = &self.areas[self.area(name)?];
+                (Owner::Area(area.name().to_owned()), &area.steps)
+            }
+            Owner::Effect(effect) => (of.clone(), &self.effects[self.effect(*effect)?].steps),
+        })
+    }
+
+    /// All areas and then all effects, with their steps.
+    fn all_steps(&self) -> impl Iterator<Item = (StepAt, &ProjectStep)> {
+        let areas = self.areas.iter().flat_map(|area| {
+            let steps = area.steps.iter();
+            steps.map(|s| (StepAt::area(area.name(), s.step), s))
+        });
+        let effects = self.effects.iter().flat_map(|own| {
+            let at = |step| StepAt {
+                of: Owner::Effect(own.effect),
+                step,
+            };
+            own.steps.iter().map(move |s| (at(s.step), s))
+        });
+        areas.chain(effects)
+    }
+
+    pub fn saved_step(&self, at: &StepAt) -> Option<&ProjectStep> {
+        let (_, steps) = self.steps_of(&at.of).ok()?;
+        steps.iter().find(|s| s.step == at.step)
+    }
+
+    pub fn step_mut(&mut self, at: &StepAt) -> Option<&mut ProjectStep> {
+        let steps = match &at.of {
+            Owner::Area(name) => {
+                let index = self.area(name).ok()?;
+                &mut self.areas[index].steps
+            }
+            Owner::Effect(effect) => {
+                let index = self.effect(*effect).ok()?;
+                &mut self.effects[index].steps
+            }
         };
-        let missing = area.no_step(step);
-        let step = area.steps.iter_mut().find(|s| s.step == step);
-        Ok((at, step.ok_or(missing)?))
+        steps.iter_mut().find(|s| s.step == at.step)
+    }
+
+    fn step(&mut self, at: &StepAt) -> Result<(StepAt, &mut ProjectStep), String> {
+        let (of, steps) = self.steps_of(&at.of)?;
+        let missing = no_step(&of, steps, at.step);
+        let at = StepAt { of, step: at.step };
+        let step = self.step_mut(&at).ok_or(missing)?;
+        Ok((at, step))
     }
 
     /// A step with today's shelf.
     pub fn step_on(&self, at: &StepAt, shelf: &Shelf<'_>) -> Result<PlanStep, String> {
-        let area = &self.areas[self.area(&at.area)?];
-        let step = area.steps.iter().find(|s| s.step == at.step);
-        let step = step.ok_or_else(|| area.no_step(at.step))?;
-        Ok(step.on(area.name(), shelf))
+        let (of, steps) = self.steps_of(&at.of)?;
+        let step = steps.iter().find(|s| s.step == at.step);
+        let step = step.ok_or_else(|| no_step(&of, steps, at.step))?;
+        Ok(step.on(&of.to_string(), shelf))
     }
 
     /// The colour that the recipe of a step comes as near to as possible.
-    pub fn wanted_at(&self, area: &str, step: Step) -> Result<Lab, String> {
-        let area = &self.areas[self.area(area)?];
-        let own = area.steps.iter().find(|s| s.step == step);
-        let own = own.ok_or_else(|| area.no_step(step))?;
+    pub fn wanted_at(&self, at: &StepAt) -> Result<Lab, String> {
+        let (of, steps) = self.steps_of(&at.of)?;
+        let own = steps.iter().find(|s| s.step == at.step);
+        let own = own.ok_or_else(|| no_step(&of, steps, at.step))?;
         match &own.paint {
             Some(paint) => Err(format!(
-                "{} {} uses {} {} as it is, so there is no colour to mix",
-                area.name(),
-                step.name(),
+                "{of} {} uses {} {} as it is, so there is no colour to mix",
+                at.step.name(),
                 paint.code,
                 paint.name
             )),
@@ -1134,13 +1442,19 @@ impl Project {
                     area.input.picture = Some(new.to_owned());
                 }
             }
+            for here in self.effects.iter_mut().flat_map(|e| &mut e.places) {
+                if same_name(&here.picture, label) {
+                    new.clone_into(&mut here.picture);
+                }
+            }
             self.pictures[index].label = new.to_owned();
         }
         self.pictures[index].kind = kind.unwrap_or(self.pictures[index].kind);
         Ok(())
     }
 
-    pub fn remove_picture(&mut self, label: &str) -> Result<(), String> {
+    /// What was brushed in it goes too. Returns the effects that are gone then.
+    pub fn remove_picture(&mut self, label: &str) -> Result<Vec<Effect>, String> {
         let index = self.picture(label)?;
         let areas = self.areas_in(label);
         if !areas.is_empty() {
@@ -1149,8 +1463,14 @@ impl Project {
                 areas.join(", ")
             ));
         }
+        for effect in &mut self.effects {
+            effect.places.retain(|b| !same_name(&b.picture, label));
+        }
+        let gone = self.effects.iter().filter(|e| e.places.is_empty());
+        let gone = gone.map(|e| e.effect).collect();
+        self.effects.retain(|e| !e.places.is_empty());
         self.pictures.remove(index);
-        Ok(())
+        Ok(gone)
     }
 
     /// Replaces the note of the project or an area. Empty text removes it.
@@ -1175,13 +1495,14 @@ impl Project {
         let steps = match wanted.step {
             Some(step) => vec![step],
             None => {
-                let index = self.area(&wanted.area)?;
-                self.areas[index].steps.iter().map(|s| s.step).collect()
+                let (_, steps) = self.steps_of(&wanted.of)?;
+                steps.iter().map(|s| s.step).collect()
             }
         };
         let mut marked = Vec::new();
         for step in steps {
-            let (at, step) = self.step(&wanted.area, step)?;
+            let of = wanted.of.clone();
+            let (at, step) = self.step(&StepAt { of, step })?;
             if done && !step.done {
                 step.use_bought(shelf);
             }
@@ -1204,11 +1525,11 @@ impl Project {
         shelf: &Shelf<'_>,
         own: &OwnRecipe,
     ) -> Result<StepAt, String> {
-        let (at, step) = self.step(&own.area, own.step)?;
+        let (at, step) = self.step(&own.at)?;
         let problem = |e: String| format!("the recipe for {at} cannot be used: {e}");
         if let Some(paint) = &step.paint {
             return Err(problem(format!(
-                "the step uses {} {} as it is. Change the area with project_replan instead",
+                "the step uses {} {} as it is. Change it with project_replan instead",
                 paint.code, paint.name
             )));
         }
@@ -1237,7 +1558,7 @@ impl Project {
     }
 
     pub fn progress(&self) -> Progress {
-        let steps = || self.areas.iter().flat_map(|a| &a.steps);
+        let steps = || self.all_steps().map(|(_, step)| step);
         Progress {
             done: steps().filter(|s| s.done && !s.optional).count(),
             total: steps().filter(|s| !s.optional).count(),
@@ -1246,19 +1567,15 @@ impl Project {
     }
 
     fn open_steps(&self, optional: bool) -> impl Iterator<Item = StepAt> {
-        self.areas.iter().flat_map(move |area| {
-            let open = move |s: &&ProjectStep| !s.done && s.optional == optional;
-            area.steps.iter().filter(open).map(|s| StepAt {
-                area: area.name().to_owned(),
-                step: s.step,
-            })
-        })
+        let steps = self.all_steps();
+        let open = steps.filter(move |(_, s)| !s.done && s.optional == optional);
+        open.map(|(at, _)| at)
     }
 
     pub fn next(&self) -> Option<Next> {
         let mut open = self.open_steps(false);
         let at = open.next()?;
-        let before = |o: &StepAt| o.area == at.area && o.step < at.step;
+        let before = |o: &StepAt| o.of == at.of && o.step < at.step;
         let optional = self.open_steps(true).filter(before);
         Some(Next {
             optional_before: optional.map(|o| o.step).collect(),
@@ -1268,33 +1585,20 @@ impl Project {
     }
 
     pub fn done_steps(&self) -> Vec<StepAt> {
-        let done = |area: &ProjectArea| {
-            let steps = area.steps.iter().filter(|s| s.done);
-            let at = steps.map(|s| StepAt {
-                area: area.name().to_owned(),
-                step: s.step,
-            });
-            at.collect::<Vec<_>>()
-        };
-        self.areas.iter().flat_map(done).collect()
+        let done = self.all_steps().filter(|(_, s)| s.done);
+        done.map(|(at, _)| at).collect()
     }
 
     /// Paints for open steps that are not owned, in the order of the plan.
     pub fn to_buy(&self, shelf: &Shelf<'_>) -> Vec<Want> {
         let mut wants = Vec::new();
-        for area in &self.areas {
-            for step in &area.steps {
-                let at = StepAt {
-                    area: area.name().to_owned(),
-                    step: step.step,
-                };
-                let own = step.to_buy(shelf).into_iter();
-                wants.extend(own.map(|(paint, needed)| Want {
-                    paint,
-                    needed,
-                    at: at.clone(),
-                }));
-            }
+        for (at, step) in self.all_steps() {
+            let own = step.to_buy(shelf).into_iter();
+            wants.extend(own.map(|(paint, needed)| Want {
+                paint,
+                needed,
+                at: at.clone(),
+            }));
         }
         wants
     }
@@ -1375,15 +1679,9 @@ impl Project {
         };
         let [needed, optional] = list.map(listed);
         let mut shelf_changes = Vec::new();
-        for area in &self.areas {
-            for step in &area.steps {
-                let at = StepAt {
-                    area: area.name().to_owned(),
-                    step: step.step,
-                };
-                let own = step.shelf_changes(mixer, shelf).into_iter();
-                shelf_changes.extend(own.map(|change| (at.clone(), change)));
-            }
+        for (at, step) in self.all_steps() {
+            let own = step.shelf_changes(mixer, shelf).into_iter();
+            shelf_changes.extend(own.map(|change| (at.clone(), change)));
         }
         let next = self.next();
         View {
@@ -1393,6 +1691,7 @@ impl Project {
             plan: PaintPlan::new(
                 shown,
                 areas,
+                self.effects.iter().map(|e| e.on(shelf)).collect(),
                 ShoppingList { needed, optional },
                 shelf.paints,
             ),
@@ -1527,7 +1826,33 @@ fn find_problem(file: &Value) -> Result<(), String> {
             ProjectStep::deserialize(step)
                 .map_err(|e| format!("{place}: step {} ({name}): {e}", index + 1))?;
         }
+        for (step, strokes) in area
+            .get("leave_out")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
+            for (index, stroke) in strokes.as_array().into_iter().flatten().enumerate() {
+                Stroke::deserialize(stroke)
+                    .map_err(|e| format!("{place}: leave_out {step}: stroke {}: {e}", index + 1))?;
+            }
+        }
         ProjectArea::deserialize(area).map_err(|e| format!("{place}: {e}"))?;
+    }
+    for effect in &list(file, "effects") {
+        let place = format!("effect {}", text(effect.get("effect")));
+        for here in &list(effect, "places") {
+            let place = format!("{place}: picture {}", text(here.get("picture")));
+            for (index, stroke) in list(here, "strokes").iter().enumerate() {
+                Stroke::deserialize(stroke)
+                    .map_err(|e| format!("{place}: stroke {}: {e}", index + 1))?;
+            }
+        }
+        for step in &list(effect, "steps") {
+            let name = text(step.get("step"));
+            ProjectStep::deserialize(step).map_err(|e| format!("{place}: step {name}: {e}"))?;
+        }
+        ProjectEffect::deserialize(effect).map_err(|e| format!("{place}: {e}"))?;
     }
     Ok(())
 }

@@ -39,10 +39,7 @@ fn changed_at(knight: &Knight, folder: &str, time: &str) {
 
 fn mark_done(knight: &Knight, stored: &Stored, area: &str) -> Stored {
     let mut project = stored.project.clone();
-    let all = StepRef {
-        area: area.into(),
-        step: None,
-    };
+    let all = StepRef::area(area, None);
     project
         .mark(&all, true, &Shelf::new(&knight.paints))
         .unwrap();

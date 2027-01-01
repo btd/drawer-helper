@@ -93,10 +93,7 @@ pub fn change(knight: &Knight, stored: &Stored, change: impl FnOnce(&mut Project
 }
 
 pub fn mark(knight: &Knight, stored: &Stored, area: &str) -> Stored {
-    let at = StepRef {
-        area: area.into(),
-        step: None,
-    };
+    let at = StepRef::area(area, None);
     let shelf = Shelf::new(&knight.paints);
     change(knight, stored, |p| {
         p.mark(&at, true, &shelf).unwrap();

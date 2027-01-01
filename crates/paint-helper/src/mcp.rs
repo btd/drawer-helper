@@ -10,6 +10,7 @@ use paint_core::{
     advice::{self, Recipe, Report, Suggestion, Target, TargetResult, Wanted},
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, look_up, search},
     colour::{Colour, Lab, screen_hex},
+    effects::Effect,
     highlights::{self, Choices},
     measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
     mix::{Compared, try_mix},
@@ -19,7 +20,7 @@ use paint_core::{
     places::Placed,
     plan::{AreaPlan, OfModel, PaintPlan, PlanRequest, PlanStep, Step, plan},
     point::{Point, PointPicture, add_point, read_at, read_colour as colour_at},
-    project::{OwnIngredient, Shelf, StepAt},
+    project::{OwnIngredient, Owner, Shelf, StepAt},
     projects::ProjectStore,
     reference::Outline,
     relief::Relief,
@@ -103,6 +104,9 @@ struct MixWanted {
     project: Option<String>,
     #[serde(default)]
     area: Option<String>,
+    /// Instead of area.
+    #[serde(default)]
+    effect: Option<Effect>,
     #[serde(default)]
     step: Option<Step>,
 }
@@ -998,7 +1002,9 @@ fn read_wanted(
     paints: &[ResolvedPaint],
     projects: &ProjectStore,
 ) -> Result<(Lab, String), String> {
-    let place = (wanted.project, wanted.area, wanted.step);
+    let of = Owner::read(wanted.area.clone(), wanted.effect).ok();
+    let has_owner = wanted.area.is_some() || wanted.effect.is_some();
+    let place = (wanted.project, has_owner.then_some(of), wanted.step);
     match (wanted.colour, wanted.paint, place) {
         (Some(value), None, (None, None, None)) => {
             let lab = Colour::parse(&value).map_err(|e| e.to_string())?.lab();
@@ -1012,16 +1018,19 @@ fn read_wanted(
             })?;
             Ok((lab, paint.label()))
         }
-        (None, None, (Some(project), Some(area), Some(step))) => {
+        (None, None, (Some(project), Some(Some(of)), Some(step))) => {
             let stored = projects.find(&project).map_err(|e| e.to_string())?;
-            let lab = stored.project.wanted_at(&area, step)?;
-            let at = StepAt {
-                area: area.trim().to_owned(),
-                step,
+            let of = match of {
+                Owner::Area(name) => Owner::Area(name.trim().to_owned()),
+                effect @ Owner::Effect(_) => effect,
             };
-            Ok((lab, at.to_string()))
+            let at = StepAt { of, step };
+            Ok((stored.project.wanted_at(&at)?, at.to_string()))
         }
-        _ => Err("wanted needs exactly one of colour, paint, or project with area and step".into()),
+        _ => Err(
+            "wanted needs exactly one of colour, paint, or project with area or effect, and step"
+                .into(),
+        ),
     }
 }
 

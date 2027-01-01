@@ -13,6 +13,7 @@ use paint_core::{
     photo::Picture,
     plan::{PaintPlan, Step, Tones, plan},
     point::{Point, PointPicture},
+    project::Owner,
     render::{
         area_outlines_svg, area_picture, check_picture, choices_picture, colour_sheet_svg,
         comparison_svg, outlines_svg, overview, overview_side, overview_svg, plan_svg,
@@ -467,7 +468,7 @@ fn a_paint_that_is_not_owned_is_named_in_the_plan() {
 
 #[test]
 fn one_area_alone_has_both_pictures() {
-    let plan = planned((600, 900)).only("belt");
+    let plan = planned((600, 900)).only(&Owner::Area("belt".into()));
     assert_eq!((plan.areas.len(), plan.pictures.len()), (1, 1));
     let outlines = area_outlines_svg(&plan.pictures[0]);
     assert_eq!(outlines.matches("class=\"area\"").count(), 1);
@@ -475,7 +476,12 @@ fn one_area_alone_has_both_pictures() {
     let svg = plan_svg(&plan);
     assert!(labels(&svg).contains("belt") && !labels(&svg).contains("plate"));
     // A paint without outlines has no picture of its own.
-    assert!(planned((600, 900)).only("sword").pictures.is_empty());
+    assert!(
+        planned((600, 900))
+            .only(&Owner::Area("sword".into()))
+            .pictures
+            .is_empty()
+    );
 }
 
 #[test]

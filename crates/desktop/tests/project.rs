@@ -112,10 +112,7 @@ fn the_colour_of_one_highlight_changes_alone() {
     let knight = knight();
     let sword = json!({ "name": "sword", "paint": { "code": "72.052" }, "steps": ["shadow", "base", "highlight", "edges"], "colours": { "shadow": "#303030", "highlight": "#c0c0c0", "edges": "#e8e8e8" } });
     let stored = save_areas(&knight, "Sword", json!([sword]));
-    let at = StepAt {
-        area: "sword".into(),
-        step: Step::Highlight,
-    };
+    let at = StepAt::area("sword", Step::Highlight);
     let change = colour_change(&Arc::new(stored.clone()), &at, json!("#d0d0d0")).unwrap();
     let Change::Paint { plan, .. } = change.change else {
         panic!("not a plan")

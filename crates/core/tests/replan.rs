@@ -46,10 +46,7 @@ fn save(knight: &Knight, stored: &Stored, new: Replanned) -> Stored {
 
 fn mark(knight: &Knight, stored: &Stored, name: &str, step: Option<Step>) -> Stored {
     let mut project = stored.project.clone();
-    let wanted = StepRef {
-        area: name.into(),
-        step,
-    };
+    let wanted = StepRef::area(name, step);
     project
         .mark(&wanted, true, &Shelf::new(&knight.paints))
         .unwrap();
@@ -94,7 +91,7 @@ fn only_the_named_area_is_planned_again() {
     assert!((after.share - before.share).abs() < 1e-9);
     assert_eq!(after.size, before.size);
     assert!(!after.share_estimated);
-    assert!(new.changes.iter().all(|c| c.at.area == "cloak"));
+    assert!(new.changes.iter().all(|c| c.at.of.is_area("cloak")));
 
     // The share also stays when something else changes later.
     let share = before.share;

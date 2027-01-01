@@ -47,6 +47,10 @@ fn more_id(step: Step) -> &'static str {
         Step::Highlight => "step-highlight",
         Step::DryBrush => "step-dry-brush",
         Step::Edges => "step-edges",
+        Step::Main => "step-main",
+        Step::Dark => "step-dark",
+        Step::Metal => "step-metal",
+        Step::Light => "step-light",
     }
 }
 
@@ -582,7 +586,7 @@ impl Desk {
         let changes = &loaded.view.shelf_changes;
         let own = changes
             .iter()
-            .filter(|(at, _)| at.area == area.name && at.step == step.step);
+            .filter(|(at, _)| at.of.is_area(&area.name) && at.step == step.step);
         let is_used = |change: &ShelfChange| match change {
             ShelfChange::PaintBought(paint) => paints_of(step).any(|p| p.label() == paint.label()),
             _ => false,

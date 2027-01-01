@@ -632,6 +632,7 @@ fn plan_step(step: &PlanStep) -> String {
     let source = match step.source {
         Source::Measured => "in the picture",
         Source::Given => "as you gave it",
+        Source::Usual => "usual for the effect",
         Source::WorkedOut => "worked out from the base",
     };
     let mut lines = vec![format!("- {title}: {original} {source}")];

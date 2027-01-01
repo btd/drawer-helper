@@ -462,7 +462,7 @@ fn open(shelf: &ShelfStore, projects: &ProjectStore, input: &OpenInput) -> Resul
     let text = text::next(&view, &stored.revision);
     match &view.next {
         Some(next) => {
-            view.plan = view.plan.only(&next.at.area);
+            view.plan = view.plan.only(&next.at.of);
             view.shelf_changes.retain(|(at, _)| *at == next.at);
         }
         None => view.plan.areas.clear(),
@@ -619,7 +619,7 @@ fn changed(view: &View, revision: &str, did: &[Did]) -> (String, Value) {
         .collect();
     let missing = not_owned
         .iter()
-        .map(|m| json!({ "area": m.at.area, "step": m.at.step, "paints": m.not_owned }));
+        .map(|m| with_place(&m.at, json!({ "paints": m.not_owned })));
     let data = json!({
         "name": view.name,
         "revision": revision,
@@ -779,9 +779,10 @@ fn shopping(
         .map_err(|e| e.to_string())?;
     let listed = |wants: &[ProjectWant]| -> Vec<Value> {
         let want = |w: &ProjectWant| {
-            let reasons = w.needed_for.iter().map(
-                |(project, at)| json!({ "project": project, "area": at.area, "step": at.step }),
-            );
+            let reasons = w
+                .needed_for
+                .iter()
+                .map(|(project, at)| with_place(at, json!({ "project": project })));
             json!({ "paint": w.paint, "for": reasons.collect::<Vec<_>>() })
         };
         wants.iter().map(want).collect()
@@ -837,9 +838,10 @@ fn shelf_change_data(at: &StepAt, change: &ShelfChange) -> Value {
         ShelfChange::PaintBought(paint) => ("paint_bought", json!([paint]), None),
         ShelfChange::ColourMoved(by) => ("colour_moved", json!([]), Some(round(*by))),
     };
-    json!({
-        "area": at.area, "step": at.step, "change": name, "paints": paints, "delta_e": delta_e,
-    })
+    with_place(
+        at,
+        json!({ "change": name, "paints": paints, "delta_e": delta_e }),
+    )
 }
 
 fn change_data(change: &StepChange) -> Value {
@@ -853,13 +855,22 @@ fn change_data(change: &StepChange) -> Value {
             "suggested": suggested.map(|s| &s.paint),
         }))
     };
-    json!({
-        "area": change.at.area,
-        "step": change.at.step,
-        "change": change.kind,
-        "before": side(&change.before),
-        "after": side(&change.after),
-        "choice_dropped": change.choice_dropped,
-        "declined": change.declined,
-    })
+    with_place(
+        &change.at,
+        json!({
+            "change": change.kind,
+            "before": side(&change.before),
+            "after": side(&change.after),
+            "choice_dropped": change.choice_dropped,
+            "declined": change.declined,
+        }),
+    )
+}
+
+/// Adds the step, and its area or effect.
+fn with_place(at: &StepAt, mut data: Value) -> Value {
+    if let (Some(data), Value::Object(place)) = (data.as_object_mut(), json!(at)) {
+        data.extend(place);
+    }
+    data
 }

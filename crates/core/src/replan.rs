@@ -18,7 +18,7 @@ use crate::{
         check_names, find_surfaces, measure, problems, same_name, solve_areas,
     },
     point::{PointPicture, read_points},
-    project::{Declined, Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
+    project::{Declined, Owner, Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
     projects::{OpenedPicture, Stored, lost},
 };
 
@@ -26,8 +26,9 @@ use crate::{
 const SAME_COLOUR: f64 = 0.5;
 
 /// All fields of an area.
-const FIELDS: [&str; 9] = [
-    "name", "picture", "outlines", "places", "colours", "paint", "surface", "steps", "share",
+const FIELDS: [&str; 10] = [
+    "name", "picture", "outlines", "places", "colours", "paint", "surface", "material", "steps",
+    "share",
 ];
 
 /// The fields of an area to change. `null` removes one, and a missing one stays.
@@ -391,11 +392,10 @@ fn keep(
     let mut kept = false;
     let changed = changes.iter().filter(|c| c.kind == ChangeKind::Changed);
     for at in changed.map(|c| &c.at) {
-        let find = |area: &&ProjectArea| area.name() == at.area;
-        let new = offered.iter().find(find);
+        let Owner::Area(name) = &at.of else { continue };
+        let new = offered.iter().find(|a| a.name() == name);
         let new = new.and_then(|a| a.steps.iter().find(|s| s.step == at.step));
-        let own = project.areas.iter_mut().find(|a| a.name() == at.area);
-        let own = own.and_then(|a| a.steps.iter_mut().find(|s| s.step == at.step));
+        let own = project.step_mut(at);
         if let (Some(own), Some(offer)) = (own, new.and_then(Declined::of)) {
             own.declined = Some(offer);
             kept = true;
@@ -408,10 +408,7 @@ fn keep(
 }
 
 fn at(area: &ProjectArea, step: Step) -> StepAt {
-    StepAt {
-        area: area.name().to_owned(),
-        step,
-    }
+    StepAt::area(area.name(), step)
 }
 
 fn removed_areas<'a>(

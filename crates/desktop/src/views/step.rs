@@ -28,7 +28,7 @@ impl Desk {
             return String::new();
         };
         if self.is_only_step() {
-            own.at.area.clone()
+            self.words.owner(&own.at.of)
         } else {
             self.words.step(own.at.step)
         }
@@ -36,15 +36,15 @@ impl Desk {
 
     pub(super) fn area_of_step(&self) -> String {
         let step = self.state.step.as_ref();
-        step.map(|s| s.at.area.clone()).unwrap_or_default()
+        step.map(|s| self.words.owner(&s.at.of)).unwrap_or_default()
     }
 
     pub(super) fn is_only_step(&self) -> bool {
         let loaded = self.state.open.as_ref().and_then(|o| o.loaded.as_ref());
-        let areas = loaded.map(|l| l.view.plan.areas.as_slice());
-        let area = self.state.step.as_ref().map(|s| s.at.area.as_str());
-        let mut areas = areas.unwrap_or_default().iter();
-        areas.any(|a| Some(a.name.as_str()) == area && a.steps.len() == 1)
+        let of = self.state.step.as_ref().map(|s| &s.at.of);
+        loaded
+            .zip(of)
+            .is_some_and(|(l, of)| l.view.plan.steps_of(of).len() == 1)
     }
 
     pub(crate) fn step_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {

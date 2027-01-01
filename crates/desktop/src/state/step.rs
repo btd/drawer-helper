@@ -93,8 +93,7 @@ fn common_divisor(a: u8, b: u8) -> u8 {
 pub fn recipe_change(now: &Arc<Stored>, at: &StepAt, parts: &[Part]) -> ProjectChange {
     let edit = ProjectEdit {
         recipes: vec![OwnRecipe {
-            area: at.area.clone(),
-            step: at.step,
+            at: at.clone(),
             ingredients: ingredients(parts),
         }],
         ..Default::default()
@@ -122,8 +121,9 @@ pub fn colour_of(paint: &ResolvedPaint) -> Result<Value, StepProblem> {
 /// Gives the step another colour. The colours of the other steps stay, also where they were worked
 /// out from the base or a step before them. `None` if the step is gone.
 pub fn colour_change(now: &Arc<Stored>, at: &StepAt, colour: Value) -> Option<ProjectChange> {
+    let name = at.of.area()?;
     let mut areas = now.project.areas.iter();
-    let area = areas.find(|a| a.name() == at.area)?;
+    let area = areas.find(|a| a.name() == name)?;
     area.steps.iter().find(|s| s.step == at.step)?;
     let input = &area.input;
     let mut colours = input.colours.clone();
@@ -150,13 +150,10 @@ pub fn colour_change(now: &Arc<Stored>, at: &StepAt, colour: Value) -> Option<Pr
     };
     Some(ProjectChange {
         seen: now.clone(),
-        touches: vec![Touched::Area(at.area.clone()), Touched::Step(at.clone())],
+        touches: vec![Touched::Area(name.to_owned()), Touched::Step(at.clone())],
         change: Change::Paint {
             plan: Box::new(plan),
-            repainted: vec![StepRef {
-                area: at.area.clone(),
-                step: Some(at.step),
-            }],
+            repainted: vec![StepRef::area(name, Some(at.step))],
             recipes: Vec::new(),
         },
     })
@@ -199,8 +196,7 @@ mod tests {
     }
 
     fn at(step: Step) -> StepAt {
-        let area = "cloak".into();
-        StepAt { area, step }
+        StepAt::area("cloak", step)
     }
 
     fn light(value: i32) -> Value {
@@ -249,10 +245,7 @@ mod tests {
         let text = change(&stored(given), Step::Highlight);
         assert!(text.contains("41.0") && text.contains("21.0"), "{text}");
 
-        let gone = StepAt {
-            area: "cape".into(),
-            step: Step::Base,
-        };
+        let gone = StepAt::area("cape", Step::Base);
         assert!(colour_change(&measured, &gone, light(1)).is_none());
     }
 

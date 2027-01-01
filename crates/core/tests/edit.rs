@@ -13,10 +13,7 @@ use paint_core::{
 use serde_json::json;
 
 fn all(area: &str) -> StepRef {
-    StepRef {
-        area: area.into(),
-        step: None,
-    }
+    StepRef::area(area, None)
 }
 
 fn apply(knight: &Knight, stored: &Stored, edit: &ProjectEdit) -> Result<Edited, String> {
@@ -50,6 +47,9 @@ fn short(did: &[Did]) -> Vec<String> {
         Did::AreaRemoved(name) => format!("- {name}"),
         Did::AreaChanged(name) => format!("changed {name}"),
         Did::AreaRenamed { former, name } => format!("{former} = {name}"),
+        Did::EffectAdded(effect) => format!("+ {}", effect.name()),
+        Did::EffectRemoved(effect) => format!("- {}", effect.name()),
+        Did::EffectChanged(effect) => format!("changed {}", effect.name()),
         Did::OrderChanged => "order".into(),
     };
     did.iter().map(one).collect()
@@ -63,10 +63,7 @@ fn everything(knight: &Knight) -> ProjectEdit {
     ] }]);
     ProjectEdit {
         done: vec![all("Cloak")],
-        not_done: vec![StepRef {
-            area: "cloak".into(),
-            step: Some(Step::Highlight),
-        }],
+        not_done: vec![StepRef::area("cloak", Some(Step::Highlight))],
         recipes: serde_json::from_value(recipe).unwrap(),
         notes: vec![
             NoteInput {

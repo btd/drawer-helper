@@ -44,7 +44,7 @@ impl Desk {
     fn offer(&self, change: &StepChange) -> Div {
         let at = &change.at;
         let args = [
-            ("area", at.area.as_str().into()),
+            ("area", self.words.owner(&at.of).into()),
             ("step", self.words.step(at.step).into()),
         ];
         let both = div().flex().gap(AROUND);

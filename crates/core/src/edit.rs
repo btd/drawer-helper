@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::{
+    effects::Effect,
     mixer::PigmentMixer,
     plan::{DrawnInput, PictureInput, PictureKind, Pictures, PlanStep, SamePicture, same_name},
     project::{Marked, OwnRecipe, Project, ProjectArea, Shelf, StepAt, StepRef},
@@ -91,6 +92,10 @@ pub enum Did {
         name: String,
     },
     OrderChanged,
+    EffectAdded(Effect),
+    EffectRemoved(Effect),
+    /// Where or how much of it there is, or its steps.
+    EffectChanged(Effect),
 }
 
 /// A changed project that is not saved yet.
@@ -114,8 +119,9 @@ impl ProjectEdit {
         let project = &mut changed.project;
         let mut did = Vec::new();
         for label in &self.remove_pictures {
-            project.remove_picture(label)?;
+            let gone = project.remove_picture(label)?;
             did.push(Did::PictureRemoved(label.trim().to_owned()));
+            did.extend(gone.into_iter().map(Did::EffectRemoved));
         }
         for change in &self.change_pictures {
             project.relabel_picture(&change.label, change.new_label.as_deref(), change.kind)?;
@@ -276,10 +282,7 @@ fn compare_area(old: &ProjectArea, new: &ProjectArea, shelf: &Shelf<'_>, did: &m
         let Some(old) = old.steps.iter().find(|s| s.step == step.step) else {
             continue;
         };
-        let at = StepAt {
-            area: new.name().to_owned(),
-            step: step.step,
-        };
+        let at = StepAt::area(new.name(), step.step);
         if old.recipe != step.recipe || old.paint != step.paint {
             did.push(Did::Recipe {
                 at: at.clone(),

@@ -18,6 +18,35 @@ pub const SHELF: [&str; 11] = [
     "72.118", "72.119",
 ];
 
+/// A shelf of the size that a painter has after some miniatures: dark browns, oranges, reds and
+/// greys, metallics and washes, but no paint made for weathering and no gloss varnish.
+pub const PAINTER: [&str; 46] = [
+    "72.001", "72.003", "72.004", "72.005", "72.008", "72.011", "72.013", "72.014", "72.015",
+    "72.016", "72.019", "72.021", "72.023", "72.024", "72.025", "72.026", "72.028", "72.029",
+    "72.030", "72.032", "72.035", "72.039", "72.043", "72.044", "72.045", "72.050", "72.051",
+    "72.096", "72.098", "72.099", "72.101", "72.106", "72.112", "72.116", "72.118", "72.119",
+    "72.120", "72.121", "72.052", "72.056", "72.059", "72.060", "73.200", "73.201", "70.520",
+    "74.601",
+];
+pub const METALLICS: [&str; 4] = ["72.052", "72.056", "72.059", "72.060"];
+pub const GLOSS_VARNISH: &str = "70.510";
+
+pub fn painter() -> Vec<ResolvedPaint> {
+    paints_with(&PAINTER)
+}
+
+pub fn painter_without_metallics() -> Vec<ResolvedPaint> {
+    let mut codes = PAINTER.to_vec();
+    codes.retain(|code| !METALLICS.contains(code));
+    paints_with(&codes)
+}
+
+pub fn painter_with_gloss() -> Vec<ResolvedPaint> {
+    let mut codes = PAINTER.to_vec();
+    codes.push(GLOSS_VARNISH);
+    paints_with(&codes)
+}
+
 pub fn paints_with(codes: &[&str]) -> Vec<ResolvedPaint> {
     let dir = tempfile::tempdir().unwrap();
     let store = ShelfStore::new(dir.path(), built_in());

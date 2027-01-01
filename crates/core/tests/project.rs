@@ -5,9 +5,10 @@ use paint_core::{
     advice::Advice,
     catalogue::{ProductType, ResolvedPaint},
     colour::{Colour, Lab},
+    effects::{Effect, HowMuch, Material},
     mixer::KubelkaMunk,
     plan::{PaintPlan, RecipeFrom, Step, plan_in},
-    project::{MOVED_LIMIT, Project, Shelf, ShelfChange, StepAt, StepRef, View},
+    project::{MOVED_LIMIT, Owner, Project, Shelf, ShelfChange, StepAt, StepRef, View},
     render::{plan_svg, to_png},
     solver::Verdict,
 };
@@ -130,24 +131,15 @@ fn view(project: &Project, paints: &[ResolvedPaint]) -> View {
 }
 
 fn whole(area: &str) -> StepRef {
-    StepRef {
-        area: area.into(),
-        step: None,
-    }
+    StepRef::area(area, None)
 }
 
 fn one(area: &str, step: Step) -> StepRef {
-    StepRef {
-        area: area.into(),
-        step: Some(step),
-    }
+    StepRef::area(area, Some(step))
 }
 
 fn at(area: &str, step: Step) -> StepAt {
-    StepAt {
-        area: area.into(),
-        step,
-    }
+    StepAt::area(area, step)
 }
 
 fn mark(project: &mut Project, wanted: &StepRef, done: bool) {
@@ -700,4 +692,190 @@ fn steps_have_one_order_and_are_there_once() {
         let problem = with(wrong).unwrap_err();
         assert!(problem.contains("highlight, dry_brush, edges"), "{problem}");
     }
+}
+
+// Effects
+
+fn mud() -> Value {
+    json!({
+        "effect": "mud", "how_much": "lot",
+        "places": [{ "picture": "front", "strokes": [
+            { "points": [[0.1, 0.2], [0.3, 0.4]], "radius": 0.02 },
+            { "shape": [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]], "erase": true },
+        ] }],
+        "steps": [mixed("main", false, "middle", MIDDLE)],
+    })
+}
+
+fn with_effects(effects: Value) -> Value {
+    let mut file = file();
+    file["effects"] = effects;
+    file
+}
+
+fn of(effect: Effect, step: Step) -> StepAt {
+    StepAt {
+        of: Owner::Effect(effect),
+        step,
+    }
+}
+
+#[test]
+fn effects_are_saved_and_read_back() {
+    let mut file = with_effects(json!([mud()]));
+    file["areas"][0]["input"]["material"] = json!("cloth");
+    file["areas"][0]["leave_out"] =
+        json!({ "highlight": [{ "points": [[0.5, 0.5]], "radius": 0.1 }] });
+    let project = parse(&file).unwrap();
+    assert_eq!(project.areas[0].input.material, Some(Material::Cloth));
+    assert_eq!(project.areas[0].leave_out.of(Step::Highlight).len(), 1);
+    assert!(project.areas[0].leave_out.of(Step::Edges).is_empty());
+    assert_eq!(project.effects[0].how_much, HowMuch::Lot);
+    assert_eq!(project.effects[0].strokes("Front").len(), 2);
+    assert_eq!(
+        Project::parse(project.to_json().as_bytes()).unwrap(),
+        project
+    );
+    // Without any, the file has no word about them.
+    let plain = self::project().to_json();
+    for word in ["effects", "leave_out", "material"] {
+        assert!(!plain.contains(word), "{word}");
+    }
+}
+
+#[test]
+fn damaged_effects_are_named() {
+    let change = |change: &dyn Fn(&mut Value)| {
+        let mut file = with_effects(json!([mud()]));
+        change(&mut file);
+        parse(&file).unwrap_err()
+    };
+    let stroke = |file: &mut Value| {
+        file["effects"][0]["places"][0]["strokes"][1] =
+            json!({ "points": [[0.1, 7]], "radius": 0.1 });
+    };
+    let error = change(&stroke);
+    for word in ["effect mud", "picture front", "stroke 2", "0 to 1"] {
+        assert!(error.contains(word), "{word}: {error}");
+    }
+    type Change = fn(&mut Value);
+    let wrong: [(Change, &str); 8] = [
+        (|f| f["effects"][0]["effect"] = json!("snow"), "effect snow"),
+        (
+            |f| f["effects"][0]["how_much"] = json!("much"),
+            "how_much|much",
+        ),
+        (
+            |f| f["effects"][0]["places"][0]["picture"] = json!("back"),
+            "no such picture",
+        ),
+        (|f| f["effects"][0]["places"] = json!([]), "places is empty"),
+        (
+            |f| f["effects"][0]["places"][0]["strokes"][0]["erase"] = json!(true),
+            "no stroke adds",
+        ),
+        (
+            |f| f["effects"][0]["steps"][0]["step"] = json!("dark"),
+            "steps are main",
+        ),
+        (
+            |f| f["effects"] = json!([mud(), mud()]),
+            "once, in the order",
+        ),
+        (
+            |f| f["areas"][0]["leave_out"] = json!({ "edges": [{ "radius": 0.1 }] }),
+            "area 1 (cloak): leave_out edges: stroke 1",
+        ),
+    ];
+    for (change_it, text) in wrong {
+        let error = change(&change_it);
+        let is_told = text.split('|').any(|t| error.contains(t));
+        assert!(is_told, "{text}: {error}");
+    }
+}
+
+#[test]
+fn an_area_has_no_steps_of_effects() {
+    let mut wrong = file();
+    wrong["areas"][1]["steps"][0]["step"] = json!("main");
+    assert!(parse(&wrong).unwrap_err().contains("area 2 (flag)"));
+    wrong = file();
+    wrong["areas"][0]["input"]["steps"] = json!(["base", "rust"]);
+    let error = parse(&wrong).unwrap_err();
+    assert!(
+        error.contains("edges") && !error.contains("dark"),
+        "{error}"
+    );
+}
+
+#[test]
+fn steps_of_effects_come_after_all_areas() {
+    let mut project = parse(&with_effects(json!([mud()]))).unwrap();
+    assert_eq!(project.progress().total, 4);
+    let next = project.next().unwrap();
+    assert_eq!(next.at, at("cloak", Step::Base));
+    for area in ["cloak", "flag", "blade"] {
+        mark(&mut project, &whole(area), true);
+    }
+    assert_eq!(project.next().unwrap().at, of(Effect::Mud, Step::Main));
+    let all: StepRef = serde_json::from_value(json!({ "effect": "mud" })).unwrap();
+    mark(&mut project, &all, true);
+    assert_eq!(project.next(), None);
+    let done = project.done_steps();
+    assert_eq!(done.last().unwrap().to_string(), "mud main");
+    let shown = serde_json::to_value(done.last()).unwrap();
+    assert_eq!(shown, json!({ "effect": "mud", "step": "main" }));
+}
+
+#[test]
+fn a_step_is_named_by_area_or_effect() {
+    let read = |value: Value| serde_json::from_value::<StepRef>(value).map_err(|e| e.to_string());
+    assert!(read(json!({ "area": "cloak" })).is_ok());
+    for wrong in [
+        json!({ "step": "base" }),
+        json!({ "area": "cloak", "effect": "mud" }),
+    ] {
+        assert!(read(wrong).unwrap_err().contains("either area or effect"));
+    }
+    let mut project = parse(&with_effects(json!([mud()]))).unwrap();
+    let paints = shelf();
+    let shelf = Shelf::new(&paints);
+    let wrong: StepRef = serde_json::from_value(json!({ "effect": "rust" })).unwrap();
+    let error = project.mark(&wrong, true, &shelf).unwrap_err();
+    assert!(error.contains("no effect rust") && error.contains("mud"));
+    let own = json!({ "effect": "mud", "step": "main", "ingredients": [
+        { "paint": { "code": "dark" }, "drops": 1 },
+    ] });
+    let own = serde_json::from_value(own).unwrap();
+    project.choose_recipe(&KubelkaMunk, &shelf, &own).unwrap();
+    let step = project
+        .step_on(&of(Effect::Mud, Step::Main), &shelf)
+        .unwrap();
+    assert_eq!(step.recipe_from, RecipeFrom::Own);
+    let view = view(&project, &paints);
+    assert_eq!(view.plan.effects[0].steps.len(), 1);
+    assert!(
+        view.plan
+            .take_from_shelf
+            .needed
+            .iter()
+            .any(|p| p.code == "dark")
+    );
+}
+
+#[test]
+fn strokes_follow_their_picture() {
+    let mut file = with_effects(json!([mud()]));
+    file["pictures"].as_array_mut().unwrap().push(json!({
+        "label": "back", "kind": "reference", "file": "aaaa.png", "id": "aaaa",
+        "added": "2026-12-29",
+    }));
+    let mut project = parse(&file).unwrap();
+    project
+        .relabel_picture("front", Some("left"), None)
+        .unwrap();
+    assert_eq!(project.effects[0].strokes("left").len(), 2);
+    assert!(project.remove_picture("back").unwrap().is_empty());
+    assert_eq!(project.remove_picture("left").unwrap(), [Effect::Mud]);
+    assert!(project.effects.is_empty());
 }

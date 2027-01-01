@@ -6,7 +6,7 @@ use std::{
 };
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::{
@@ -16,6 +16,7 @@ use crate::{
     },
     catalogue::{PaintRef, ResolvedPaint},
     colour::{Colour, Lab, delta_e},
+    effects::{Effect, HowMuch, Material},
     highlights::{Found, ROUNDING, Suggestion, with_chroma, worked_out},
     message::PictureProblem,
     mixer::PigmentMixer,
@@ -23,6 +24,7 @@ use crate::{
     photo::Picture,
     places::{Placed as FromPlaces, Places, read_places},
     point::{ColourOrPoint, PointPicture, read_points},
+    project::{Owner, StepAt},
     reference::{Outline, Reading, STEP_LIMIT, read_areas},
     relief::Relief,
     solver::{self, Choice, Verdict},
@@ -129,8 +131,16 @@ pub struct PlanArea {
     /// and curved) or hard_edges (plates with sharp edges).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<Surface>,
-    /// Only if the user chose the steps. Wins over every default.
+    /// What it is meant to be made of. Decides which effects suit it. Leave it out if it is unclear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<Material>,
+    /// Only if the user chose the steps. Wins over every default.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "area_steps"
+    )]
+    #[schemars(with = "Option<Vec<AreaStep>>")]
     pub steps: Option<Vec<Step>>,
     /// Share of the whole miniature, above 0 and at most 1. Give it when only part of the miniature
     /// is planned, and for every area when they are in several pictures.
@@ -170,12 +180,45 @@ pub enum Step {
     Highlight,
     DryBrush,
     Edges,
+    /// The only step of a glaze, mud and blood.
+    Main,
+    /// The first step of chips and rust.
+    Dark,
+    /// Bare metal inside chips.
+    Metal,
+    /// The second step of rust.
+    Light,
 }
 
-/// A value for each step, in painting order.
+/// The steps that an area can have.
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum AreaStep {
+    Shadow,
+    Base,
+    /// Layers: thin coats that get smaller towards the light.
+    Highlight,
+    DryBrush,
+    Edges,
+}
+
+fn area_steps<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Vec<Step>>, D::Error> {
+    let steps = Option::<Vec<AreaStep>>::deserialize(from)?;
+    let step = |step| match step {
+        AreaStep::Shadow => Step::Shadow,
+        AreaStep::Base => Step::Base,
+        AreaStep::Highlight => Step::Highlight,
+        AreaStep::DryBrush => Step::DryBrush,
+        AreaStep::Edges => Step::Edges,
+    };
+    Ok(steps.map(|steps| steps.into_iter().map(step).collect()))
+}
+
+/// A value for each step of an area, in painting order.
 pub(crate) type EachStep<T> = [T; Step::ALL.len()];
 
 impl Step {
+    /// Those of areas.
     pub const ALL: [Self; 5] = [
         Self::Shadow,
         Self::Base,
@@ -197,6 +240,10 @@ impl Step {
             Self::Highlight => "highlight",
             Self::DryBrush => "dry_brush",
             Self::Edges => "edges",
+            Self::Main => "main",
+            Self::Dark => "dark",
+            Self::Metal => "metal",
+            Self::Light => "light",
         }
     }
 
@@ -208,6 +255,10 @@ impl Step {
             Self::Highlight => "Highlight · layers",
             Self::DryBrush => "Highlight · dry brush",
             Self::Edges => "Highlight · edges",
+            Self::Main => "Main",
+            Self::Dark => "Dark",
+            Self::Metal => "Bare metal",
+            Self::Light => "Light",
         }
     }
 
@@ -219,6 +270,7 @@ impl Step {
             Self::Highlight => "Thin coats where light falls, each on a smaller place.",
             Self::DryBrush => "Wipe the brush almost dry, then brush lightly over raised parts.",
             Self::Edges => "Draw a thin line along the edges.",
+            Self::Main | Self::Dark | Self::Metal | Self::Light => "",
         }
     }
 }
@@ -249,6 +301,8 @@ pub enum Source {
     Measured,
     Given,
     WorkedOut,
+    /// The colour that an effect usually has. Nobody chose it.
+    Usual,
 }
 
 /// Who picked the recipe of a step.
@@ -295,6 +349,15 @@ pub struct PlanStep {
     pub recipe_from: RecipeFrom,
 }
 
+/// An effect with the recipes of its steps.
+#[derive(Clone, Debug)]
+pub struct EffectPlan {
+    pub effect: Effect,
+    pub how_much: HowMuch,
+    /// In painting order.
+    pub steps: Vec<PlanStep>,
+}
+
 #[derive(Clone, Debug)]
 pub struct AreaPlan {
     pub name: String,
@@ -303,6 +366,7 @@ pub struct AreaPlan {
     /// Only areas of a project have notes.
     pub note: Option<String>,
     pub surface: Option<Surface>,
+    pub material: Option<Material>,
     pub share: f64,
     pub size: Size,
     /// In painting order.
@@ -392,6 +456,7 @@ impl Tones {
             Step::Highlight => self.highlight,
             Step::DryBrush => self.dry_brush,
             Step::Edges => self.edges,
+            Step::Main | Step::Dark | Step::Metal | Step::Light => None,
         }
     }
 
@@ -415,6 +480,7 @@ impl Tones {
             (Step::Highlight, _) => self.highlight = colour,
             (Step::DryBrush, _) => self.dry_brush = colour,
             (Step::Edges, _) => self.edges = colour,
+            (Step::Main | Step::Dark | Step::Metal | Step::Light, _) => {}
         }
     }
 
@@ -471,6 +537,8 @@ pub struct PaintPlan {
     /// Areas that were outlined from places.
     pub from_places: Vec<FromPlaces>,
     pub areas: Vec<AreaPlan>,
+    /// Only a project has effects.
+    pub effects: Vec<EffectPlan>,
     pub not_planned: Vec<NotPlanned>,
     pub shopping_list: ShoppingList,
     pub take_from_shelf: TakeFromShelf,
@@ -826,7 +894,7 @@ pub fn plan_in<M: PigmentMixer>(
     if planned.is_empty() {
         return Err(problems(&not_planned));
     }
-    let mut plan = PaintPlan::new(shown, planned, shopping_list, paints);
+    let mut plan = PaintPlan::new(shown, planned, Vec::new(), shopping_list, paints);
     plan.same_pictures = pictures.same.clone();
     plan.not_planned = not_planned;
     Ok(plan)
@@ -845,6 +913,7 @@ impl PaintPlan {
     pub(crate) fn new(
         pictures: Vec<PlanPicture>,
         areas: Vec<AreaPlan>,
+        effects: Vec<EffectPlan>,
         shopping_list: ShoppingList,
         paints: &[ResolvedPaint],
     ) -> Self {
@@ -854,8 +923,9 @@ impl PaintPlan {
             points: Vec::new(),
             from_places: Vec::new(),
             alike: alike(&areas),
-            take_from_shelf: take_from_shelf(&areas, paints),
+            take_from_shelf: take_from_shelf(&areas, &effects, paints),
             areas,
+            effects,
             not_planned: Vec::new(),
             shopping_list,
             mixable_count: Stock::new(paints).usable.len(),
@@ -863,12 +933,32 @@ impl PaintPlan {
         }
     }
 
-    /// Leaves only one area and its picture.
-    pub fn only(&self, name: &str) -> Self {
+    /// The steps of an area or effect. Empty if it is not there.
+    pub fn steps_of(&self, of: &Owner) -> &[PlanStep] {
+        let steps = match of {
+            Owner::Area(name) => {
+                let area = self.areas.iter().find(|a| a.name == *name);
+                area.map(|a| &a.steps)
+            }
+            Owner::Effect(effect) => {
+                let effect = self.effects.iter().find(|e| e.effect == *effect);
+                effect.map(|e| &e.steps)
+            }
+        };
+        steps.map_or(&[], Vec::as_slice)
+    }
+
+    pub fn step(&self, at: &StepAt) -> Option<&PlanStep> {
+        self.steps_of(&at.of).iter().find(|s| s.step == at.step)
+    }
+
+    /// Leaves only one area and its picture, or one effect.
+    pub fn only(&self, of: &Owner) -> Self {
         let mut plan = self.clone();
-        plan.areas.retain(|a| a.name == name);
+        plan.effects.retain(|e| *of == Owner::Effect(e.effect));
+        plan.areas.retain(|a| of.is_area(&a.name));
         for picture in &mut plan.pictures {
-            picture.outlined.retain(|o| o.name == name);
+            picture.outlined.retain(|o| of.is_area(&o.name));
         }
         plan.pictures.retain(|p| !p.outlined.is_empty());
         plan
@@ -1153,6 +1243,7 @@ struct Draft {
     name: String,
     picture: Option<String>,
     surface: Option<Surface>,
+    material: Option<Material>,
     share: f64,
     suggestion: Suggestion,
     is_chosen: bool,
@@ -1202,6 +1293,7 @@ impl Draft {
             name: area.name.trim().to_owned(),
             picture: None,
             surface: area.surface,
+            material: area.material,
             share: share.value,
             suggestion,
             is_chosen: area.steps.is_some(),
@@ -1264,7 +1356,7 @@ impl Draft {
                 Step::Shadow => r.shadow.map(|t| t.colour),
                 Step::Base => Some(r.base.colour),
                 Step::Highlight => r.highlight.map(|t| t.colour),
-                Step::DryBrush | Step::Edges => None,
+                _ => None,
             });
             let given = given.or(given_base.filter(|_| step == Step::Base));
             let (source, original) = if let Some(colour) = given {
@@ -1357,6 +1449,7 @@ impl Draft {
             picture: self.picture,
             note: None,
             surface: self.surface,
+            material: self.material,
             share: self.share,
             size: self.suggestion.size,
             suggestion: Some(self.suggestion),
@@ -1387,9 +1480,11 @@ impl StepColours {
             Step::Highlight => &self.highlight,
             Step::DryBrush => &self.dry_brush,
             Step::Edges => &self.edges,
+            Step::Main | Step::Dark | Step::Metal | Step::Light => &None,
         }
     }
 
+    /// Only for a step of an area.
     pub fn of_mut(&mut self, step: Step) -> &mut Option<Value> {
         match step {
             Step::Shadow => &mut self.shadow,
@@ -1397,6 +1492,9 @@ impl StepColours {
             Step::Highlight => &mut self.highlight,
             Step::DryBrush => &mut self.dry_brush,
             Step::Edges => &mut self.edges,
+            Step::Main | Step::Dark | Step::Metal | Step::Light => {
+                unreachable!("an area has no step {}", step.name())
+            }
         }
     }
 
@@ -1652,9 +1750,14 @@ pub(crate) fn used_paints<'a>(
     paints.iter().filter(is_used).cloned().collect()
 }
 
-fn take_from_shelf(areas: &[AreaPlan], paints: &[ResolvedPaint]) -> TakeFromShelf {
+fn take_from_shelf(
+    areas: &[AreaPlan],
+    effects: &[EffectPlan],
+    paints: &[ResolvedPaint],
+) -> TakeFromShelf {
     let used = |optional: bool| {
         let steps = areas.iter().flat_map(|a| &a.steps);
+        let steps = steps.chain(effects.iter().flat_map(|e| &e.steps));
         used_paints(steps.filter(|s| !s.done && s.optional == optional), paints)
     };
     let needed = used(false);

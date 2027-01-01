@@ -22,7 +22,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Add a shelf like the owner's to `crates/core/tests/common/`: the matte paints, four metallics, two washes and the matt varnish named in research.md sections 4 and 5, without weathering paints; and variants without metallics, with a gloss varnish, and empty
+- [X] T001 Add a shelf like the owner's to `crates/core/tests/common/`: the matte paints, four metallics, two washes and the matt varnish named in research.md sections 4 and 5, without weathering paints; and variants without metallics, with a gloss varnish, and empty
 
 ---
 
@@ -30,10 +30,10 @@
 
 **Purpose**: strokes, materials and the fields in the project. Every story needs them.
 
-- [ ] T002 [P] Write tests in `crates/core/tests/strokes.rs` for, then add, `crates/core/src/strokes.rs`: strokes and shapes in order, later ones win, with data-model.md `Stroke.points`, `Stroke.radius`, `Stroke.shape` and `Stroke.erase`; their checks; points on a line left out; the cover of each pixel, 0 outside; the rectangle that a stroke changes; an area's outlines as shapes (FR-003, research.md section 3)
-- [ ] T003 [P] Write tests in `crates/core/tests/effects.rs` for, then add, `crates/core/src/effects.rs`: the five kinds in painting order, the ten materials, what suits with its reason for all 50 pairs, no material, a metallic base with and without a said material, and the glaze at lightness 55, the area on top where two overlap (data-model.md, "Suits"; FR-008 to FR-011, SC-003). All named values of data-model.md stand here
-- [ ] T004 Let a step belong to an area or an effect: the content of `ProjectStep` shared, `StepAt` and `StepRef` naming either, in `crates/core/src/project.rs`, `crates/core/src/replan.rs`, `crates/core/src/edit.rs`, `crates/core/src/projects.rs` and every use in `crates/paint-helper/src/` and `crates/desktop/src/`. Progress and next step count effects after all areas. No visible change, all present tests pass (research.md section 6)
-- [ ] T005 Write tests in `crates/core/tests/project.rs` for, then add to `crates/core/src/plan.rs` and `crates/core/src/project.rs`, the saved fields data-model.md `Effect.effect`, `Effect.how_much`, `Effect.places`, `Effect.steps`, `areas[].input.material` and `areas[].leave_out`; errors name file, effect, picture and stroke; labels follow a renamed picture, strokes go with a removed one (FR-002, FR-022) (needs T002, T003, T004)
+- [X] T002 [P] Write tests in `crates/core/tests/strokes.rs` for, then add, `crates/core/src/strokes.rs`: strokes and shapes in order, later ones win, with data-model.md `Stroke.points`, `Stroke.radius`, `Stroke.shape` and `Stroke.erase`; their checks; points on a line left out; the cover of each pixel, 0 outside; the rectangle that a stroke changes; an area's outlines as shapes (FR-003, research.md section 3)
+- [X] T003 [P] Write tests in `crates/core/tests/effects.rs` for, then add, `crates/core/src/effects.rs`: the five kinds in painting order, the ten materials, what suits with its reason for all 50 pairs, no material, a metallic base with and without a said material, and the glaze at lightness 55, the area on top where two overlap (data-model.md, "Suits"; FR-008 to FR-011, SC-003). All named values of data-model.md stand here
+- [X] T004 Let a step belong to an area or an effect: the content of `ProjectStep` shared, `StepAt` and `StepRef` naming either, in `crates/core/src/project.rs`, `crates/core/src/replan.rs`, `crates/core/src/edit.rs`, `crates/core/src/projects.rs` and every use in `crates/paint-helper/src/` and `crates/desktop/src/`. Progress and next step count effects after all areas. No visible change, all present tests pass (research.md section 6)
+- [X] T005 Write tests in `crates/core/tests/project.rs` for, then add to `crates/core/src/plan.rs` and `crates/core/src/project.rs`, the saved fields data-model.md `Effect.effect`, `Effect.how_much`, `Effect.places`, `Effect.steps`, `areas[].input.material` and `areas[].leave_out`; errors name file, effect, picture and stroke; labels follow a renamed picture, strokes go with a removed one (FR-002, FR-022) (needs T002, T003, T004)
 
 **Checkpoint**: the program works as before, and the file can hold effects. Commit after each task.
 

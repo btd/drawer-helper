@@ -98,6 +98,15 @@ step-base = Base
 step-highlight = Highlight · layers
 step-dry-brush = Highlight · dry brush
 step-edges = Highlight · edges
+step-main = Main
+step-dark = Dark
+step-metal = Bare metal
+step-light = Light
+effect-glaze = Glaze
+effect-chips = Chipped paint
+effect-rust = Rust
+effect-mud = Mud
+effect-blood = Blood
 how-first = Cover the whole area.
 how-base = Over the shadow. Leave the hollows dark.
 how-highlight = Thin coats where light falls, each on a smaller place.
@@ -255,6 +264,9 @@ did-area-added = { $name } is added.
 did-area-removed = { $name } is removed.
 did-area-changed = { $name } is changed.
 did-area-renamed = { $former } is called { $name } now.
+did-effect-added = Effect { $name } is added.
+did-effect-removed = Effect { $name } is removed.
+did-effect-changed = Effect { $name } is changed.
 did-order = The areas have another order.
 
 # Shelf

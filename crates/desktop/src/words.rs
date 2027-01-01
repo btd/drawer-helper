@@ -7,6 +7,7 @@ use paint_core::{
     catalogue::{ProductType, ResolvedPaint},
     colour::{Difference, Direction, Strength},
     edit::Did,
+    effects::Effect,
     measure::TileWarning,
     message::{
         AreaProblem, MeasureWarning, Missing, ModelProblem, NoMatch, PictureProblem, Problem,
@@ -14,7 +15,7 @@ use paint_core::{
     },
     model::Side,
     plan::Step,
-    project::{Marked, ShelfChange},
+    project::{Marked, Owner, ShelfChange},
     projects::DataError,
     stl::{MOST_BYTES, MOST_TRIANGLES},
 };
@@ -180,7 +181,29 @@ impl Words {
             Step::Highlight => "step-highlight",
             Step::DryBrush => "step-dry-brush",
             Step::Edges => "step-edges",
+            Step::Main => "step-main",
+            Step::Dark => "step-dark",
+            Step::Metal => "step-metal",
+            Step::Light => "step-light",
         })
+    }
+
+    pub fn effect(&self, effect: Effect) -> String {
+        self.get(match effect {
+            Effect::Glaze => "effect-glaze",
+            Effect::Chips => "effect-chips",
+            Effect::Rust => "effect-rust",
+            Effect::Mud => "effect-mud",
+            Effect::Blood => "effect-blood",
+        })
+    }
+
+    /// The name of an area or effect.
+    pub fn owner(&self, of: &Owner) -> String {
+        match of {
+            Owner::Area(name) => name.clone(),
+            Owner::Effect(effect) => self.effect(*effect),
+        }
     }
 
     /// How to put the paint on. `is_first`: nothing in the area is painted before it.
@@ -191,6 +214,7 @@ impl Words {
             Step::Highlight => "how-highlight",
             Step::DryBrush => "how-dry-brush",
             Step::Edges => "how-edges",
+            Step::Main | Step::Dark | Step::Metal | Step::Light => return String::new(),
         })
     }
 
@@ -292,11 +316,14 @@ impl Words {
     pub fn changes(&self, did: &[Did]) -> String {
         const MOST: usize = 2;
         // The recipes of a changed area belong to its change.
-        let is_changed = |area: &str| {
-            did.iter()
-                .any(|d| matches!(d, Did::AreaChanged(a) if a == area))
+        let is_changed = |of: &Owner| {
+            did.iter().any(|d| match d {
+                Did::AreaChanged(name) => of.is_area(name),
+                Did::EffectChanged(effect) => *of == Owner::Effect(*effect),
+                _ => false,
+            })
         };
-        let is_told = |d: &&Did| !matches!(d, Did::Recipe { at, .. } if is_changed(&at.area));
+        let is_told = |d: &&Did| !matches!(d, Did::Recipe { at, .. } if is_changed(&at.of));
         let did: Vec<_> = did.iter().filter(is_told).collect();
         let is_kept = |d: &&Did| matches!(d, Did::Kept { kept: true, .. });
         if did.len() > 1 && did.iter().all(is_kept) {
@@ -321,12 +348,13 @@ impl Words {
                 let step = self.step(at.step).into();
                 self.with(
                     "did-recipe",
-                    [("area", at.area.as_str().into()), ("step", step)],
+                    [("area", self.owner(&at.of).into()), ("step", step)],
                 )
             }
             Did::Kept { kept, .. } => either(*kept, "did-kept", "did-not-kept"),
             Did::Marked { steps, done } => {
-                let name = |m: &Marked| format!("{} – {}", m.at.area, self.step(m.at.step));
+                let name =
+                    |m: &Marked| format!("{} – {}", self.owner(&m.at.of), self.step(m.at.step));
                 let steps: Vec<_> = steps.iter().map(name).collect();
                 let key = if *done { "did-done" } else { "did-not-done" };
                 self.with(key, [("steps", self.list(&steps).into())])
@@ -334,6 +362,9 @@ impl Words {
             Did::Note { removed, .. } => either(*removed, "did-note-removed", "did-note"),
             Did::Renamed(name) => named("did-renamed", name),
             Did::Finished(finished) => either(*finished, "did-finished", "did-reopened"),
+            Did::EffectAdded(effect) => named("did-effect-added", &self.effect(*effect)),
+            Did::EffectRemoved(effect) => named("did-effect-removed", &self.effect(*effect)),
+            Did::EffectChanged(effect) => named("did-effect-changed", &self.effect(*effect)),
             Did::AreaAdded(name) => named("did-area-added", name),
             Did::AreaRemoved(name) => named("did-area-removed", name),
             Did::AreaChanged(name) => named("did-area-changed", name),

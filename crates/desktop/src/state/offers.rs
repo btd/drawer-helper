@@ -47,9 +47,8 @@ impl Open {
     /// Steps that are not done, and that today's shelf would change.
     pub fn offers(&self) -> Vec<&StepChange> {
         let is_open = |change: &&StepChange| {
-            let mut areas = self.areas().iter();
-            let area = areas.find(|a| a.name() == change.at.area);
-            let step = area.and_then(|a| a.steps.iter().find(|s| s.step == change.at.step));
+            let loaded = self.loaded.as_ref();
+            let step = loaded.and_then(|l| l.stored.project.saved_step(&change.at));
             step.map_or(change.kind == ChangeKind::Added, |s| !s.done)
         };
         let steps = self.offers.iter().flat_map(|o| &o.steps);

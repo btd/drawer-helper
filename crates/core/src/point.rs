@@ -112,11 +112,7 @@ pub fn read_points(
             let Some(fields) = colour.as_ref().and_then(as_point) else {
                 continue;
             };
-            let name = StepAt {
-                area: name.clone(),
-                step,
-            }
-            .to_string();
+            let name = StepAt::area(&name, step).to_string();
             let value = read_point(fields, &name, pictures, &open, &mut read)
                 .map_err(|problem| format!("{name}: {problem}"))?;
             *colour = Some(value);

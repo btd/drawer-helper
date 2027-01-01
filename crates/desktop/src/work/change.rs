@@ -46,8 +46,7 @@ impl Touched {
             Self::Area(name) => json!(area(name).map(|a| &a.input)),
             Self::AreaNote(name) => json!(area(name).map(|a| &a.note)),
             Self::Step(at) => {
-                let mut steps = area(&at.area).into_iter().flat_map(|a| &a.steps);
-                json!(steps.find(|s| s.step == at.step))
+                json!(project.saved_step(at))
             }
         }
     }
@@ -119,18 +118,12 @@ impl Change {
                 for area in &mut start.project.areas {
                     let name = area.input.name.clone();
                     for step in &mut area.steps {
-                        let is_repainted = |r: &StepRef| {
-                            r.area == name && r.step.is_none_or(|own| own == step.step)
-                        };
-                        step.done &= !repainted.iter().any(is_repainted);
+                        let at = StepAt::area(&name, step.step);
+                        step.done &= !repainted.iter().any(|r| r.is(&at));
                     }
                 }
                 let new = replan(&KubelkaMunk, paints, &start, plan)?;
-                let has = |recipe: &&OwnRecipe| {
-                    let mut areas = new.project.areas.iter();
-                    let area = areas.find(|a| a.name() == recipe.area);
-                    area.is_some_and(|a| a.steps.iter().any(|s| s.step == recipe.step))
-                };
+                let has = |recipe: &&OwnRecipe| new.project.saved_step(&recipe.at).is_some();
                 let edit = ProjectEdit {
                     recipes: recipes.iter().filter(has).cloned().collect(),
                     ..Default::default()

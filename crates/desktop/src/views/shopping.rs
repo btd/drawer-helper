@@ -82,10 +82,11 @@ impl Desk {
 
     fn want(&self, want: &ProjectWant) -> Div {
         let words = &self.words;
-        let reasons = needed_for(want).into_iter().map(|(project, areas)| {
+        let reasons = needed_for(want).into_iter().map(|(project, of)| {
+            let of: Vec<_> = of.iter().map(|of| words.owner(of)).collect();
             let args = [
                 ("project", project.into()),
-                ("areas", words.list(&areas).into()),
+                ("areas", words.list(&of).into()),
             ];
             normal(words.with("needed-for", args))
         });

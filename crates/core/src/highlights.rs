@@ -65,6 +65,7 @@ pub(crate) fn worked_out(base: Lab, lightest: Lab, step: Step) -> Option<Lab> {
         Step::Highlight => LAYERS_ABOVE,
         Step::DryBrush => DRY_BRUSH_ABOVE,
         Step::Edges => EDGES_ABOVE,
+        Step::Main | Step::Dark | Step::Metal | Step::Light => return None,
     };
     let mut lightness = (base.l + above).max(lightest.l + ABOVE_STEP).min(100.0);
     loop {

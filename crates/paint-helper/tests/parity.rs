@@ -959,10 +959,7 @@ async fn highlights_are_the_same() {
     assert_eq!(steps(&read.data), all);
 
     // One of them gets another colour, which changes no other step.
-    let at = StepAt {
-        area: "box".into(),
-        step: Step::Edges,
-    };
+    let at = StepAt::area("box", Step::Edges);
     let change = colour_change(&chosen.stored, &at, json!("#FFE0A0")).unwrap();
     let changed = app.change(change);
     let after = open(&session).await;
@@ -1113,10 +1110,7 @@ async fn recipes_and_mixes_are_the_same() {
     let folder = folders.next().unwrap().file_name();
     let mut now = app.project(folder.to_str().unwrap());
     let paints = app.paints();
-    let at = StepAt {
-        area: "cloak".into(),
-        step: Step::Base,
-    };
+    let at = StepAt::area("cloak", Step::Base);
     let part = |code: &str, drops| MixPart {
         paint: id(code),
         drops,
@@ -1213,7 +1207,7 @@ fn same_offers(app: &[StepChange], tool: &Value) {
     let tool = tool["changes"].as_array().unwrap();
     assert_eq!(app.len(), tool.len());
     for (own, theirs) in app.iter().zip(tool) {
-        assert_eq!(json!(own.at.area), theirs["area"]);
+        assert_eq!(json!(own.at.of.area()), theirs["area"]);
         assert_eq!(json!(own.at.step), theirs["step"]);
         assert_eq!(json!(own.kind), theirs["change"]);
         assert_eq!(json!(own.declined), theirs["declined"]);
@@ -1299,8 +1293,9 @@ async fn offers_and_the_shopping_list_are_the_same() {
             let same = |own: &[ProjectWant], theirs: &Value| {
                 let own = own.iter().map(|w| {
                     let reasons = w.needed_for.iter();
-                    let reasons = reasons
-                        .map(|(p, at)| json!({ "project": p, "area": at.area, "step": at.step }));
+                    let reasons = reasons.map(
+                        |(p, at)| json!({ "project": p, "area": at.of.area(), "step": at.step }),
+                    );
                     json!({ "paint": w.paint, "for": reasons.collect::<Vec<_>>() })
                 });
                 assert_eq!(json!(own.collect::<Vec<_>>()), *theirs);
