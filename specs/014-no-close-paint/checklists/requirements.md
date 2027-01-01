@@ -31,4 +31,4 @@
 
 ## Notes
 
-- The plan has to settle the measure for far colours, how much closer a paint to buy has to be, how fast shadows lose vividness, and the target of SC-003.
+- The plan settled the open values. They are in its data model.

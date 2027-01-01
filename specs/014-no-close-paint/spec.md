@@ -47,7 +47,7 @@ The user does not want to buy. They see up to three ways from their shelf that a
 
 **Acceptance Scenarios**:
 
-1. **Given** nothing owned is close, **When** the user looks at their paints, **Then** they see up to three tiles of one size, named "Closest overall", "Closest in darkness" and "Most vivid".
+1. **Given** nothing owned is close, **When** the user looks at their paints, **Then** they see up to three tiles of one size, named "Closest overall", "Closest in darkness" (for light colours "Closest in brightness") and "Most vivid".
 2. **Given** one way is best in two of these, **When** the tiles are shown, **Then** it appears once with both names.
 3. **Given** the tiles, **When** the user presses one, **Then** the step uses it, and it stays so when other steps change.
 
@@ -199,7 +199,7 @@ The constitution does not change. Principle II asks already to name a paint when
 
 - **SC-001**: For the dark blue shadow of the owner's project, kept as it is, the user sees at least one paint to buy, and Night Blue among their own, without a further press.
 - **SC-002**: For all test colours that the owner's shelf reaches, recommended recipes and advice to buy stay the same as before.
-- **SC-003**: Of the shadows worked out for the matte Game Color paints, more have something close on the owner's shelf than before. The plan measures both numbers and sets the target.
+- **SC-003**: Of the shadows worked out for the matte Game Color paints, more have something close on the owner's shelf than before: at least 90 of 110, where it is 72 today.
 - **SC-004**: For the owner's project of today, exactly Night Blue, Black and Dead White are named as worth a swatch.
 - **SC-005**: A step that nothing is close to opens within half a second.
 - **SC-006**: The app and the agent give the same paints with the same names for 100 colours that are not reached.
@@ -210,6 +210,7 @@ The constitution does not change. Principle II asks already to name a paint when
 - The shadow in question is Lab 6.8 / 27.1 / -37.1, worked out from a base of 21.8 / 27.1 / -37.1. The closest owned paint is 12.9 away (delta E 2000), where 5 is the limit for a usable mix. Triumphant Navy of Warpaints Fanatic is 11.9 away and Imperial Blue of Game Color 12.5. Nothing in the two series is close, so a better shadow helps more than a purchase.
 - With a measure for larger differences (Oklab), the same two paints to buy lead more clearly: 12.3 and 14.3, and the best owned one is at 15.6.
 - Of 38 owned paints that can be mixed, 18 are measured. Measured and catalogue colours differ by 7.5 (median) and by 17.6 at most. Part of it can come from the lamp, as each was measured from one photo. Catalogue colours are therefore good for finding candidates, and not for naming a winner between two that are about equal.
+- With the new rule, the shadow of the owner's project becomes less vivid, and Night Blue is the closest owned paint. No paint to buy is clearly closer then. The suggestion to buy in SC-001 is for the shadow as it is saved today.
 - What is called vivid here is the chroma of a colour.
 
 **Not included**: a printed sheet for swatches with the names already on it (feature 015), the look and the catalogue colours of metallics and effects (feature 016), correcting the estimate of a mix from a real one (feature 017), buying two paints to mix them, makers other than these two, and prices.
