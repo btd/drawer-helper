@@ -1,6 +1,7 @@
 //! The user's shelf: one readable JSON file with the paints they own and their corrections.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     path::PathBuf,
 };
@@ -12,7 +13,7 @@ use serde_json::{Value, json};
 use crate::{
     catalogue::{
         CataloguePaint, ColourUsed, Lookup, PaintRef, ProductType, ResolvedPaint, look_up,
-        same_vendor, simple_code, simplify,
+        same_vendor, simple_code, simplify, with_own_lists,
     },
     colour::Colour,
     file::DataFile,
@@ -336,17 +337,24 @@ pub fn no_match(wanted: &PaintRef, lookup: &Lookup<'_>) -> NoMatch {
 pub struct ShelfStore {
     file: DataFile,
     pub(crate) swatch_file: DataFile,
-    catalogue: &'static [CataloguePaint],
+    built_in: &'static [CataloguePaint],
+    folder: PathBuf,
 }
 
 impl ShelfStore {
-    pub fn new(dir: impl Into<PathBuf>, catalogue: &'static [CataloguePaint]) -> Self {
+    /// The user's own lists of paints in the folder are added to those that are built in.
+    pub fn new(dir: impl Into<PathBuf>, built_in: &'static [CataloguePaint]) -> Self {
         let dir = dir.into();
         Self {
             file: DataFile::new(dir.join("shelf.json"), "shelf is"),
             swatch_file: DataFile::new(dir.join("swatches.json"), "readings are"),
-            catalogue,
+            built_in,
+            folder: dir,
         }
+    }
+
+    fn catalogue(&self) -> Result<Cow<'static, [CataloguePaint]>, ShelfError> {
+        with_own_lists(self.built_in, &self.folder)
     }
 
     pub fn path(&self) -> PathBuf {
@@ -357,7 +365,7 @@ impl ShelfStore {
         let Some(bytes) = bytes else {
             return Ok(Shelf::default());
         };
-        Shelf::parse(bytes, self.catalogue).map_err(|problem| self.file.invalid(problem))
+        Shelf::parse(bytes, &self.catalogue()?).map_err(|problem| self.file.invalid(problem))
     }
 
     pub fn read(&self) -> Result<Shelf, ShelfError> {
@@ -368,13 +376,17 @@ impl ShelfStore {
     pub fn paints(&self) -> Result<Vec<ResolvedPaint>, ShelfError> {
         let shelf = self.read()?;
         let swatches = self.read_swatches(&shelf)?;
-        Ok(self.resolve(&shelf, &swatches))
+        self.resolve(&shelf, &swatches)
     }
 
-    pub(crate) fn resolve(&self, shelf: &Shelf, swatches: &Swatches) -> Vec<ResolvedPaint> {
-        let mut paints = shelf.resolve(self.catalogue);
+    pub(crate) fn resolve(
+        &self,
+        shelf: &Shelf,
+        swatches: &Swatches,
+    ) -> Result<Vec<ResolvedPaint>, ShelfError> {
+        let mut paints = shelf.resolve(&self.catalogue()?);
         swatches::apply(swatches, &mut paints);
-        paints
+        Ok(paints)
     }
 
     pub(crate) fn read_swatches(&self, shelf: &Shelf) -> Result<Swatches, ShelfError> {
@@ -389,7 +401,7 @@ impl ShelfStore {
         let Some(bytes) = bytes else {
             return Ok(Swatches::default());
         };
-        Swatches::parse(bytes, &shelf.resolve(self.catalogue))
+        Swatches::parse(bytes, &shelf.resolve(&self.catalogue()?))
             .map_err(|problem| self.swatch_file.invalid(problem))
     }
 
@@ -430,24 +442,29 @@ impl ShelfStore {
         self.edit(|shelf| {
             let swatches = self.read_swatches(shelf)?;
             let add = |n| self.add_one(shelf, &swatches, n);
-            Ok(new.into_iter().map(add).collect())
+            new.into_iter().map(add).collect()
         })
     }
 
-    fn add_one(&self, shelf: &mut Shelf, swatches: &Swatches, new: NewPaint) -> AddOutcome {
-        let paints = self.resolve(shelf, swatches);
+    fn add_one(
+        &self,
+        shelf: &mut Shelf,
+        swatches: &Swatches,
+        new: NewPaint,
+    ) -> Result<AddOutcome, ShelfError> {
+        let paints = self.resolve(shelf, swatches)?;
         let owned = |found: &[&ResolvedPaint]| found.iter().map(|p| (*p).clone()).collect();
         let (vendor, code) = match look_up(&paints, &new.paint) {
             Lookup::One(paint) if paint.owned => {
-                return AddOutcome::AlreadyOwned {
+                return Ok(AddOutcome::AlreadyOwned {
                     paint: paint.clone(),
-                };
+                });
             }
             Lookup::One(paint) => (paint.vendor.clone(), paint.code.clone()),
             Lookup::Several(found) => {
-                return AddOutcome::Ambiguous {
+                return Ok(AddOutcome::Ambiguous {
                     matches: owned(&found),
-                };
+                });
             }
             Lookup::None(closest) => {
                 let taken = match (&new.paint.vendor, &new.paint.code) {
@@ -456,26 +473,26 @@ impl ShelfStore {
                 };
                 if let Some(paint) = taken {
                     // The code exists under another name, so one of the two is wrong.
-                    return AddOutcome::Unknown {
+                    return Ok(AddOutcome::Unknown {
                         missing: vec![],
                         closest: vec![paint.clone()],
-                    };
+                    });
                 }
                 let missing = missing_details(&new);
                 match (new.paint.vendor.clone(), new.paint.code.clone()) {
                     (Some(vendor), Some(code)) if missing.is_empty() => (vendor, code),
                     _ => {
-                        return AddOutcome::Unknown {
+                        return Ok(AddOutcome::Unknown {
                             missing,
                             closest: owned(&closest),
-                        };
+                        });
                     }
                 }
             }
         };
         let mut details = new.details;
         if !self
-            .catalogue
+            .catalogue()?
             .iter()
             .any(|p| same_vendor(&p.vendor, &vendor) && p.code == code)
         {
@@ -486,9 +503,9 @@ impl ShelfStore {
         if !details.is_empty() {
             entry.details.get_or_insert_default().update(details);
         }
-        AddOutcome::Added {
-            paint: self.find(shelf, swatches, &vendor, &code),
-        }
+        Ok(AddOutcome::Added {
+            paint: self.find(shelf, swatches, &vendor, &code)?,
+        })
     }
 
     pub fn update(&self, wanted: &PaintRef, change: PaintChange) -> Result<Updated, ShelfError> {
@@ -499,7 +516,7 @@ impl ShelfStore {
         }
         self.edit(|shelf| {
             let swatches = self.read_swatches(shelf)?;
-            let paints = self.resolve(shelf, &swatches);
+            let paints = self.resolve(shelf, &swatches)?;
             let before = match look_up(&paints, wanted) {
                 Lookup::One(paint) => paint.clone(),
                 other => return Err(ShelfError::Request(no_match(wanted, &other).into())),
@@ -516,8 +533,8 @@ impl ShelfStore {
             if change.unavailable == Some(false) {
                 shelf.entries.retain(|e| !e.says_nothing());
             }
-            let after = self.find(shelf, &swatches, &before.vendor, &before.code);
-            let now = self.resolve(shelf, &swatches);
+            let after = self.find(shelf, &swatches, &before.vendor, &before.code)?;
+            let now = self.resolve(shelf, &swatches)?;
             let changed = swatches::differences(&paints, &now);
             let others = changed
                 .iter()
@@ -530,10 +547,16 @@ impl ShelfStore {
         })
     }
 
-    fn find(&self, shelf: &Shelf, swatches: &Swatches, vendor: &str, code: &str) -> ResolvedPaint {
-        let mut paints = self.resolve(shelf, swatches);
+    fn find(
+        &self,
+        shelf: &Shelf,
+        swatches: &Swatches,
+        vendor: &str,
+        code: &str,
+    ) -> Result<ResolvedPaint, ShelfError> {
+        let mut paints = self.resolve(shelf, swatches)?;
         let index = paints.iter().position(|p| p.is_same(vendor, code));
-        paints.swap_remove(index.expect("the entry was just written"))
+        Ok(paints.swap_remove(index.expect("the entry was just written")))
     }
 }
 

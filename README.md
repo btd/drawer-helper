@@ -177,6 +177,19 @@ JSON files by hand; the next request uses the change. `desktop.json` only rememb
 the place of the window. `--data-dir <folder>` uses another folder. Nothing is sent
 anywhere by the program itself.
 
+To add a maker, or to correct paints for good, make a folder `catalogue` in there and put JSON files into it, for example
+one for each maker. All files are added to the built-in lists. If a paint is in both, yours counts. Each file is a list:
+
+```json
+[
+  { "vendor": "My Maker", "code": "001", "name": "Example Blue", "range": "Base",
+    "product_type": "matte", "chart_colour": "#0D407F" }
+]
+```
+
+`product_type` is one of matte, satin, metallic, wash, ink, primer, varnish, effect, speedpaint, airbrush, fluorescent and
+other. `chart_colour` and `"discontinued": true` may be left out. Take a paint off your shelf before you delete its list.
+
 ## Development
 
 `.github/workflows/release.yml` tests and builds every push to `main`, except when only notes changed, and publishes it as

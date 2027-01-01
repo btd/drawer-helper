@@ -1,11 +1,20 @@
 //! Known vendor paints, and finding a paint by vendor, code or name.
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, hash_map::Entry},
+    fs, io,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::colour::{Colour, Lab};
+use crate::{
+    colour::{Colour, Lab},
+    file::{DataError, DataFile},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -79,20 +88,77 @@ pub struct CataloguePaint {
     pub product_type: ProductType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_colour: Option<Colour>,
+    #[serde(default)]
     pub discontinued: bool,
 }
 
 static BUILT_IN: LazyLock<Vec<CataloguePaint>> = LazyLock::new(|| {
-    let read = |text| -> Vec<CataloguePaint> {
+    let lists: &[&str] = &include!(concat!(env!("OUT_DIR"), "/catalogue.rs"));
+    let read = |text: &&str| -> Vec<CataloguePaint> {
         serde_json::from_str(text).expect("the built-in catalogue is valid")
     };
-    let mut paints = read(include_str!("../../../data/catalogue/army-painter.json"));
-    paints.extend(read(include_str!("../../../data/catalogue/vallejo.json")));
-    paints
+    lists.iter().flat_map(read).collect()
 });
 
 pub fn built_in() -> &'static [CataloguePaint] {
     &BUILT_IN
+}
+
+/// The user's own lists in the data folder, in the order of their names.
+pub(crate) fn own_lists(data_folder: &Path) -> Result<Vec<PathBuf>, DataError> {
+    let folder = data_folder.join("catalogue");
+    let failed = |source| DataError::Read {
+        file: folder.display().to_string(),
+        source,
+    };
+    let files = match fs::read_dir(&folder) {
+        Ok(files) => files,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(failed(e)),
+    };
+    let files = files.map(|file| Ok(file?.path()));
+    let mut files: Vec<_> = files.collect::<io::Result<_>>().map_err(failed)?;
+    files.retain(|file| file.extension().is_some_and(|e| e == "json"));
+    files.sort();
+    Ok(files)
+}
+
+/// The given paints together with the user's own lists. Of a paint in several lists, the last
+/// one counts, so an own list corrects what is built in.
+pub(crate) fn with_own_lists(
+    known: &'static [CataloguePaint],
+    data_folder: &Path,
+) -> Result<Cow<'static, [CataloguePaint]>, DataError> {
+    let files = own_lists(data_folder)?;
+    if files.is_empty() {
+        return Ok(Cow::Borrowed(known));
+    }
+    let mut paints = known.to_vec();
+    let key = |p: &CataloguePaint| (p.vendor.trim().to_lowercase(), simple_code(&p.code));
+    let mut places: HashMap<_, _> = paints.iter().map(key).zip(0..).collect();
+    for path in files {
+        let file = DataFile::new(path, "catalogue is");
+        let Some(bytes) = file.read()? else {
+            continue;
+        };
+        let own: Vec<CataloguePaint> =
+            serde_json::from_slice(&bytes).map_err(|e| file.invalid(e.to_string()))?;
+        for (index, paint) in own.into_iter().enumerate() {
+            let key = key(&paint);
+            if key.0.is_empty() || key.1.is_empty() {
+                let problem = format!("paint {}: vendor and code must not be empty", index + 1);
+                return Err(file.invalid(problem));
+            }
+            match places.entry(key) {
+                Entry::Occupied(place) => paints[*place.get()] = paint,
+                Entry::Vacant(place) => {
+                    place.insert(paints.len());
+                    paints.push(paint);
+                }
+            }
+        }
+    }
+    Ok(Cow::Owned(paints))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

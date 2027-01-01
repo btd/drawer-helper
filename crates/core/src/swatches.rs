@@ -702,7 +702,7 @@ impl ShelfStore {
     pub fn readings(&self) -> Result<Vec<PaintReadings>, ShelfError> {
         let shelf = self.read()?;
         let swatches = self.read_swatches(&shelf)?;
-        Ok(all_readings(&swatches, &self.resolve(&shelf, &swatches)))
+        Ok(all_readings(&swatches, &self.resolve(&shelf, &swatches)?))
     }
 
     /// Changes the latest readings and saves them, or saves nothing at all. Returns the result
@@ -715,14 +715,14 @@ impl ShelfStore {
         let shelf = self.read()?;
         let original = self.swatch_file.read()?;
         let mut swatches = self.parse_swatches(original.as_deref(), &shelf)?;
-        let before = self.resolve(&shelf, &swatches);
+        let before = self.resolve(&shelf, &swatches)?;
         let old = swatches.clone();
         let result = change(&mut swatches, &before)?;
         if swatches != old {
             self.swatch_file
                 .save(original.as_deref(), &swatches.to_json())?;
         }
-        let after = self.resolve(&shelf, &swatches);
+        let after = self.resolve(&shelf, &swatches)?;
         Ok((result, before, after))
     }
 

@@ -13,7 +13,9 @@ A value stored in the form it was given (FR-003).
 All comparisons use CIELAB calculated on demand, at full precision. A colour outside sRGB is marked as
 approximate when drawn.
 
-## Catalogue paint (read-only, `data/catalogue/vallejo.json`)
+## Catalogue paint (read-only, all `data/catalogue/*.json`)
+
+The files are put into the program when it is built, without naming them in the code. All `catalogue/*.json` of the data folder are added when the paints are read. Of a paint in several lists the last one counts: first the built-in ones, then the user's in the order of their names.
 
 | Field | Notes |
 | :---- | :---- |

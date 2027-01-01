@@ -136,7 +136,7 @@ impl ShelfStore {
     pub fn measure(&self, request: &MeasureRequest) -> Result<Measurement, ShelfError> {
         let shelf = self.read()?;
         let swatches = self.read_swatches(&shelf)?;
-        let paints = self.resolve(&shelf, &swatches);
+        let paints = self.resolve(&shelf, &swatches)?;
         measure(&swatches, &paints, request).map_err(ShelfError::Request)
     }
 
@@ -150,7 +150,7 @@ impl ShelfStore {
     ) -> Result<Measurement, ShelfError> {
         let shelf = self.read()?;
         let swatches = self.read_swatches(&shelf)?;
-        let paints = self.resolve(&shelf, &swatches);
+        let paints = self.resolve(&shelf, &swatches)?;
         measure_picture(&swatches, &paints, picture, references, tiles).map_err(ShelfError::Request)
     }
 }

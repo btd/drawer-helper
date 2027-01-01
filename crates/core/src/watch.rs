@@ -7,12 +7,14 @@ use std::{
     time::SystemTime,
 };
 
+use crate::catalogue::own_lists;
+
 type State = BTreeMap<PathBuf, (u64, Option<SystemTime>)>;
 
 /// What changed since the last look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Changed {
-    /// The shelf or the readings from photos. Recipes in projects depend on them.
+    /// The shelf, the readings from photos or the user's own lists of paints. Recipes in projects depend on them.
     pub shelf: bool,
     pub projects: bool,
 }
@@ -61,10 +63,11 @@ fn state(files: impl Iterator<Item = PathBuf>) -> State {
 }
 
 fn shelf(folder: &Path) -> State {
+    let files = ["shelf.json", "swatches.json"].map(|f| folder.join(f));
     state(
-        ["shelf.json", "swatches.json"]
+        files
             .into_iter()
-            .map(|f| folder.join(f)),
+            .chain(own_lists(folder).unwrap_or_default()),
     )
 }
 
