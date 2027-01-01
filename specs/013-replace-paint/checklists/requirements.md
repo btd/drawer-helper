@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Replace a Paint You Can't Get
+# Specification Quality Checklist: Several Ways to a Colour, and Replacing a Paint You Can't Get
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2027-01-01

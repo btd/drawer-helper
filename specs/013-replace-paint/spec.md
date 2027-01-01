@@ -1,4 +1,4 @@
-# Feature Specification: Replace a Paint You Can't Get
+# Feature Specification: Several Ways to a Colour, and Replacing a Paint You Can't Get
 
 **Created**: 2027-01-01
 
@@ -7,6 +7,7 @@
 **Input**: "I use purely Vallejo Game Color, and do not mix different types or series of paints, I do not even add Model Color of the same. Not all paints are always available in shops, so even with a
 bulk order I sometimes need several." "Never should paints of different vendors be mixed." From three sizes of this feature the owner chose the smallest: stay with Vallejo, with Warpaints as a
 replacement. They may move to Warpaints later, step by step.
+Later the same day: "Can't I get several suggestions using different paints? I believe the same colour can be achieved with different combinations."
 
 ## What changes
 
@@ -14,6 +15,7 @@ A **series** is the maker and range of a paint, such as Vallejo Game Color or Wa
 
 | Situation | Today | From now on |
 |---|---|---|
+| A colour can be mixed in several ways | At most one recipe each with one, two and three paints | Up to four recipes from clearly different paints |
 | A paint is sold out | No help | "Can't get it" shows what to do without it: own mix, another paint of the series, or a Warpaints Fanatic paint used pure |
 | Recipes | May mix all matte paints that are owned | Drops of one recipe always come from one series |
 | Advice to buy | Any Vallejo paint, also Model Color | Only the series the user paints with |
@@ -38,7 +40,24 @@ The user orders in bulk. One paint is sold out. They press "Can't get it" at tha
 
 ---
 
-### User Story 2 - Never mix two series (Priority: P1)
+### User Story 2 - Several ways to the same colour (Priority: P1)
+
+The user presses a colour and sees up to four recipes from clearly different paints, for example one from turquoise and one from green. They take the one whose paints are at hand, or try another one when the first looks wrong on the palette.
+
+**Why this priority**: The estimate of a mix is never exact. A second way is the quickest help when the first one is off, and it often makes a missing paint unnecessary.
+
+**Independent Test**: Plan colours with the owner's shelf, open each, and compare the paints of the recipes.
+
+**Acceptance Scenarios**:
+
+1. **Given** a colour that owned paints reach in several ways, **When** the user presses it, **Then** they see up to four recipes as tiles of one size, each beside the wanted colour. The recommended one comes first.
+2. **Given** two of the recipes, **When** the user compares them, **Then** their main paints differ, and at most half of the paints are the same.
+3. **Given** the user owns matte paints of two series, **When** both reach the colour, **Then** recipes of both can be among them, each from one series.
+4. **Given** only one way comes close, **When** the user looks, **Then** only that one is shown. Poor recipes are not added to fill the row.
+
+---
+
+### User Story 3 - Never mix two series (Priority: P1)
 
 The shelf has Game Color and a pot of Warpaints. Every recipe uses one or the other. The user never has to check.
 
@@ -55,7 +74,7 @@ The shelf has Game Color and a pot of Warpaints. Every recipe uses one or the ot
 
 ---
 
-### User Story 3 - Warpaints on the shelf (Priority: P1)
+### User Story 4 - Warpaints on the shelf (Priority: P1)
 
 The replacement arrived. The user types its name on the shelf and adds it.
 
@@ -71,13 +90,13 @@ The replacement arrived. The user types its name on the shelf and adds it.
 
 ---
 
-### User Story 4 - The same through the agent (Priority: P1)
+### User Story 5 - The same through the agent (Priority: P1)
 
 "They are out of Beasty Brown, what now?" The agent asks the program, shows the colours side by side, and puts the chosen one into the plan.
 
 **Why this priority**: The app and the agent have to be able to do the same.
 
-**Independent Test**: Do stories 1 to 3 through the agent only, then open the app.
+**Independent Test**: Do stories 1 to 4 through the agent only, then open the app.
 
 **Acceptance Scenarios**:
 
@@ -103,6 +122,8 @@ The replacement arrived. The user types its name on the shelf and adds it.
 **A missing paint**, in the shopping list, beside a recipe and on its own page, has "Can't get it". It opens up to three tiles of one size: "Mix it", "Another Game Color", "Warpaints, pure". Each is split
 into the wanted colour and the offered one, with the paints and the difference in words. A press takes it. If several steps need the paint, the tiles show the step where the difference is largest, and the number of steps.
 
+**A colour** shows its recipes where "Other recipes and colours" shows them today. There are more of them, and nothing else is added.
+
 **The shelf** stays as it is. Each paint shows its maker and range already.
 
 | State | What is shown |
@@ -116,6 +137,7 @@ into the wanted colour and the offered one, with the paints and the difference i
 
 | Outcome | In the app | Through the agent |
 |---|---|---|
+| Several ways to a colour | Press the colour | Ask for a recipe, which returns all of them with an image |
 | What to do without a paint | "Can't get it" | Ask for replacements, with an image |
 | Take a replacement | Press it | Choose it for the steps |
 | Mark a paint as available again | Press "Can't get it" again | Say so |
@@ -135,6 +157,12 @@ Nothing is missing on either side.
 - **FR-003**: A paint without an article code MUST be identified by maker, range and name. No code MUST be invented.
 - **FR-004**: Only matte and satin paints MUST enter mixes, as today.
 
+**Several ways**
+
+- **FR-014**: For a colour, both clients MUST offer up to four recipes from owned paints. Two of them MUST have different main paints (the one with the most drops) and share at most half of the paints of the smaller one.
+- **FR-015**: A further recipe MUST be about as close as the best one. The limit is the one that exists for sharing paints between areas. The limits of a recipe stay: at most 3 paints and 6 drops, and a third paint only if it is clearly closer.
+- **FR-016**: The recommended recipe MUST be chosen as today. Further recipes MUST NOT change it.
+
 **Buying**
 
 - **FR-005**: The rules on when to advise a purchase MUST stay as they are.
@@ -142,7 +170,7 @@ Nothing is missing on either side.
 
 **Without a paint**
 
-- **FR-007**: For a paint the user cannot get, both clients MUST offer, in this order and only if close enough: the best mix of owned paints, the closest other paint of the series, the closest Warpaints Fanatic paint, pure. If the paint is from Warpaints, the last one is from Game Color.
+- **FR-007**: For a paint the user cannot get, both clients MUST offer, in this order and only if close enough: the best mixes of owned paints (FR-014), the closest other paint of the series, the closest Warpaints Fanatic paint, pure. If the paint is from Warpaints, the last one is from Game Color.
 - **FR-008**: The difference MUST be told in words, such as "a little darker". The app MUST NOT show a number. What is close enough MUST be one named value, set in the plan.
 - **FR-009**: The mark MUST hold for the whole shelf, be saved, and be removable.
 - **FR-010**: Taking a replacement MUST change only steps that are not done, and MUST be undoable.
@@ -174,8 +202,9 @@ Nothing is missing on either side.
 
 - **SC-001**: From a missing paint, the user sees what to do without it after one press and within half a second.
 - **SC-002**: With a shelf that has every paint of both makers, no recipe out of 1,000 random colours mixes two series, and no way in the app or through the agent makes one.
-- **SC-003**: With the owner's shelf of today, all recipes stay the same. Advice to buy differs only where it named a paint outside of Game Color.
+- **SC-003**: With the owner's shelf of today, all recommended recipes stay the same. Advice to buy differs only where it named a paint outside of Game Color.
 - **SC-004**: Each of the 700 paints of The Army Painter can be found by name, put on the shelf and taken off.
+- **SC-006**: With the owner's shelf of today, at least 40 % of the 235 test colours (the Game Color paints they do not own, and all of Warpaints Fanatic) have two or more clearly different recipes. Measured before the plan: 46 %.
 - **SC-005**: The owner tries ten Game Color paints they do not own and says that the offered ways make sense.
 
 ## Assumptions
@@ -186,5 +215,6 @@ Nothing is missing on either side.
 - Dry paint of one maker can be painted over with that of another.
 - Warpaints Fanatic is the series for replacements, because it is the current matte series of that maker.
 
-**Not included, possible later**: saying that new paints come from Warpaints from now on, planning an area from one of its groups of six tones, and comparing a miniature in both series. Nothing here stands
-in the way of them. Also not included: other makers, prices, and which shop has a paint.
+- The colour of a mix is an estimate. If one paint is 1.5 times as strong as assumed, the mix is off by 5 (delta E, median of the owner's recipes), which is visible. Other drops of the same paints bring it back to about 2. Correcting the estimate from a real mix is a feature of its own and comes next.
+
+**Not included**: correcting the estimate (next feature), a choice of which series to buy, comparing a miniature in two series (the owner finds it not practical), other makers, prices, and which shop has a paint.
