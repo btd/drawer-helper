@@ -238,7 +238,7 @@ Nothing is missing on either side.
 ## Assumptions
 
 - The list of The Army Painter was downloaded on 2026-12-31: 700 paints, of which 214 are Warpaints Fanatic. The range has 216: 162 acrylics, 18 metallics, 18 washes (17 colours and a medium) and 18 effects. The two effects that the list lacks are Gloss Varnish and Matt Varnish, which the printed overview of the maker shows. All other names are the same.
-- The codes of Warpaints Fanatic run from WP3001 to WP3216 in the order of the printed overview. This is known for the 162 acrylics and for three others (True Blood WP3165, Stabilizer WP3171, Blue Tone WP3210). For the other 51 it follows from the order, and a pot shows whether it is right. 8 effects and mediums have no colour.
+- The codes of Warpaints Fanatic run from WP3001 to WP3216 in the order of the printed overview. This is known for the 162 acrylics, and shops and the maker show it for 17 of the other 54, including the first and last metallic and wash and the last effect. The remaining 37 follow from the order. 8 effects and mediums have no colour.
 - Warpaints does not always have something close: of the 111 matte Game Color paints, 54 have a Fanatic paint within a difference of 5 (delta E). This is why an own mix comes first and the third tile can be missing.
 - Chart colours are approximate. A swatch decides.
 - Dry paint of one maker can be painted over with that of another.
