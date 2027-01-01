@@ -3,7 +3,7 @@
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use schemars::JsonSchema;
@@ -355,6 +355,10 @@ impl ShelfStore {
 
     fn catalogue(&self) -> Result<Cow<'static, [CataloguePaint]>, ShelfError> {
         with_own_lists(self.built_in, &self.folder)
+    }
+
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
     }
 
     pub fn path(&self) -> PathBuf {

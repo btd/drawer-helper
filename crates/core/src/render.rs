@@ -254,7 +254,7 @@ fn wrap(text: &str) -> Vec<String> {
     wrap_at(text, LINE_CHARS)
 }
 
-fn wrap_at(text: &str, most: usize) -> Vec<String> {
+pub(crate) fn wrap_at(text: &str, most: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         let mut letters = word.chars().peekable();
@@ -272,7 +272,7 @@ fn wrap_at(text: &str, most: usize) -> Vec<String> {
     lines
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_control())
         .fold(String::new(), |mut out, c| {
@@ -428,6 +428,12 @@ static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
 #[error("could not draw the image: {0}")]
 pub struct RenderError(String);
 
+impl RenderError {
+    pub(crate) fn new(problem: String) -> Self {
+        Self(problem)
+    }
+}
+
 /// Draws an SVG with the built-in font only, so it looks the same on every computer.
 pub fn to_png(svg: &str) -> Result<Vec<u8>, RenderError> {
     let tree = tree(svg)?;
@@ -438,7 +444,7 @@ pub fn to_png(svg: &str) -> Result<Vec<u8>, RenderError> {
     image.encode_png().map_err(|e| RenderError(e.to_string()))
 }
 
-fn tree(svg: &str) -> Result<usvg::Tree, RenderError> {
+pub(crate) fn tree(svg: &str) -> Result<usvg::Tree, RenderError> {
     let resolvers = usvg::Resolvers {
         font: &*FONTS,
         ..Default::default()

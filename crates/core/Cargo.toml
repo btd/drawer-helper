@@ -16,4 +16,7 @@ tempfile.workspace = true
 thiserror.workspace = true
 image.workspace = true
 sha2.workspace = true
+rqrr.workspace = true
+qrcodegen.workspace = true
+flate2.workspace = true
 jiff.workspace = true

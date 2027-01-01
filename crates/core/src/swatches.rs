@@ -36,7 +36,7 @@ pub struct PaintId {
 }
 
 impl PaintId {
-    pub(crate) fn of(paint: &ResolvedPaint) -> Self {
+    pub fn of(paint: &ResolvedPaint) -> Self {
         Self {
             vendor: paint.vendor.clone(),
             code: paint.code.clone(),
@@ -62,6 +62,20 @@ pub struct Reference {
     pub estimated: Option<bool>,
     pub area: Area,
     pub raw: [f64; 3],
+}
+
+impl Reference {
+    /// Without a place in a photo.
+    pub(crate) fn of_paint(paint: PaintId) -> Self {
+        Self {
+            paint: Some(paint),
+            colour: None,
+            label: None,
+            estimated: None,
+            area: Area::default(),
+            raw: [0.0; 3],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

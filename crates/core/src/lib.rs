@@ -28,6 +28,7 @@ pub mod relief;
 pub mod render;
 pub mod replacements;
 pub mod replan;
+pub mod sheet;
 pub mod shelf;
 pub mod shows;
 pub mod solver;

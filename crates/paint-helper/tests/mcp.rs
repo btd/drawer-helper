@@ -41,7 +41,8 @@ async fn completes_the_handshake_and_lists_the_tools() {
             "swatch_measure",
             "swatch_remove",
             "swatch_restore",
-            "swatch_save"
+            "swatch_save",
+            "swatch_sheet"
         ]
     );
     assert!(tools.iter().all(|t| t.description.is_some()));
@@ -1239,6 +1240,64 @@ async fn a_removal_can_be_taken_back() {
         }
     }
     assert_eq!(file(), before);
+}
+
+// swatch_sheet
+
+#[tokio::test]
+async fn makes_a_sheet_to_print() {
+    let session = with_paints(&["72.021", "72.051", "74.601"]).await;
+    let wanted = json!({ "paints": [{ "code": "72.051" }, { "name": "Magic Blue" }] });
+    let answer = session.call("swatch_sheet", wanted.clone()).await;
+    let file = PathBuf::from(answer.data["file"].as_str().unwrap());
+    assert_eq!(
+        file.parent().unwrap(),
+        session.dir.path().join("swatch-sheets")
+    );
+    assert!(fs::read(&file).unwrap().starts_with(b"%PDF"));
+    assert!(answer.text.contains(file.to_str().unwrap()));
+    assert!(answer.text.contains("2 paints on 1 page") && answer.text.contains("74.601"));
+    assert_eq!(answer.data["pages"], 1);
+    assert_eq!(answer.data["primer"]["code"], "74.601");
+    let codes = answer.data["paints"].as_array().unwrap();
+    let codes: Vec<_> = codes.iter().map(|p| &p["code"]).collect();
+    assert_eq!(codes, ["72.051", "72.021"]);
+    assert_eq!(answer.formats, ["image/png"]);
+
+    let mut noted = wanted;
+    noted["note"] = json!("Закрасьте каждую клетку.");
+    let other = session.call("swatch_sheet", noted).await;
+    assert_ne!(other.data["file"], answer.data["file"]);
+    assert_ne!(other.files, answer.files);
+}
+
+#[tokio::test]
+async fn says_why_a_sheet_cannot_be_made() {
+    let session = with_paints(&["72.021", "72.051", "74.600", "74.601"]).await;
+    let black = json!([{ "code": "72.051" }]);
+    for (input, part) in [
+        (json!({}), "Name the paints"),
+        (json!({ "paints": [{ "code": "72.019" }] }), "is not owned"),
+        (json!({ "paints": [{ "code": "99.999" }] }), "no paint"),
+        (
+            json!({ "paints": [{ "code": "72.051" }, { "code": "72.051" }] }),
+            "given twice",
+        ),
+        (
+            json!({ "paints": black, "primer": { "code": "74.600" } }),
+            "too light",
+        ),
+    ] {
+        let message = session.fails("swatch_sheet", input).await;
+        assert!(message.contains(part), "{part}: {message}");
+    }
+    assert!(!session.dir.path().join("swatch-sheets").exists());
+
+    let session = with_paints(&["72.051"]).await;
+    let message = session
+        .fails("swatch_sheet", json!({ "paints": black }))
+        .await;
+    assert!(message.contains("neutral grey primer"), "{message}");
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@
 pub mod models;
 pub mod projects;
 
-use std::collections::HashSet;
+use std::{collections::HashSet, path::Path};
 
 use paint_core::{
     advice::{Advice, Confidence, Ingredient, ListedPaint, Recipe, Report, TargetResult, Wanted},
@@ -16,6 +16,7 @@ use paint_core::{
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Step, Surface, step_names},
     point::PointPicture,
     projects::ProjectWant,
+    sheet::SwatchSheet,
     shelf::{AddOutcome, Change, Updated},
     solver::NEAR_LIMIT,
     swatches::{PaintReadings, Photo, Restored, SavedPhoto},
@@ -767,6 +768,20 @@ fn plan_step(step: &PlanStep) -> String {
 }
 
 // Swatches
+
+pub fn sheet(sheet: &SwatchSheet, file: &Path) -> String {
+    let names: Vec<_> = sheet.paints.iter().map(ResolvedPaint::label).collect();
+    format!(
+        "Saved as {}. {} on {}: {}.\n\nThe user prints it on A4, and paints each box so that no paper shows through. \
+         The four boxes in the corners are for the primer {}, which shows the light: at least one is needed. \
+         When all is dry, one photo of each whole page in even light is enough for swatch_measure.",
+        file.display(),
+        count(sheet.paints.len(), "paint"),
+        count(sheet.pages(), "page"),
+        names.join(", "),
+        sheet.primer.label(),
+    )
+}
 
 fn tile(tile: &Tile) -> String {
     let mut parts = Vec::new();

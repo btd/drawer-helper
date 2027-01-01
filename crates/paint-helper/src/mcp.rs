@@ -28,6 +28,7 @@ use paint_core::{
     reference::Outline,
     relief::Relief,
     render,
+    sheet::{self, SheetRequest},
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
     swatches::{PaintReadings, Photo, Reference, Removed},
 };
@@ -324,6 +325,21 @@ fn read_area(area: &[f64]) -> Result<Area, String> {
     Ok(Area(area))
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SheetInput {
+    /// Owned paints, each gets a box. Without them, those that are worth a swatch for the projects.
+    #[serde(default)]
+    paints: Vec<PaintRef>,
+    /// An owned neutral grey paint for the places that show the light. Without it, the one that the
+    /// user used before.
+    #[serde(default)]
+    primer: Option<PaintRef>,
+    /// The text at the top: how to paint the sheet, in the language of the user. English without it.
+    #[serde(default)]
+    note: Option<String>,
+}
+
 /// Give paint, photo or neither, but not both.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -574,6 +590,23 @@ impl PaintServer {
     }
 
     #[tool(
+        description = "Make an A4 sheet to print, with a box for each paint to swatch, its name and code, and places for a grey primer. Without paints, it has those that are worth a swatch for the projects. Show the image and say where the file is.",
+        annotations(
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn swatch_sheet(
+        &self,
+        Parameters(input): Parameters<SheetInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let projects = self.projects.clone();
+        self.run(move |store| swatch_sheet(store, &projects, input))
+            .await
+    }
+
+    #[tool(
         description = "Measure paint tiles in a photo of painted swatches. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, the same part in corrected colours, and the measured next to the chart colours. Show the images and ask the user before saving.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -777,6 +810,35 @@ fn shelf_add(store: &ShelfStore, input: ShelfAddInput) -> Result<Answer, String>
         }
     }
     Ok(Answer::new(lines.join("\n"), json!({ "paints": data })))
+}
+
+fn swatch_sheet(
+    store: &ShelfStore,
+    projects: &ProjectStore,
+    input: SheetInput,
+) -> Result<Answer, String> {
+    let request = SheetRequest {
+        paints: input.paints,
+        primer: input.primer,
+        note: input.note,
+    };
+    let made = store.sheet(&request, projects).map_err(|e| e.to_string())?;
+    let file = store.save_sheet(&made).map_err(|e| e.to_string())?;
+    let images = (0..made.pages()).map(|page| {
+        let page = made.page(page).map_err(|e| e.to_string())?;
+        let shown = sheet::preview(&page, sheet::PREVIEW);
+        Ok((sheet::to_png(&shown).map_err(|e| e.to_string())?, PNG))
+    });
+    Ok(Answer {
+        text: text::sheet(&made, &file),
+        data: json!({
+            "file": file,
+            "pages": made.pages(),
+            "paints": made.paints,
+            "primer": made.primer,
+        }),
+        images: images.collect::<Result<_, String>>()?,
+    })
 }
 
 fn swatch_measure(store: &ShelfStore, input: SwatchInput) -> Result<Answer, String> {
