@@ -28,6 +28,7 @@ use paint_core::{
         area_picture, check_picture, colour_sheet_svg, comparison_svg, overview_svg, plan_svg,
         to_png,
     },
+    replacements::replace,
     stl::Model,
     strokes::Stroke,
     weathering::{Layer, Paintwork, Shows, amounts, each_alone, weathered},
@@ -408,4 +409,34 @@ fn opens_ten_million_triangles() {
     let start = Instant::now();
     model.draw(&view, 700);
     println!("turned: {:?}", start.elapsed());
+}
+
+#[test]
+#[ignore = "needs a release build"]
+fn recipes_with_two_makers_and_twenty_replaced_steps_in_time() {
+    let usable = |vendor: &str| {
+        let own = built_in().iter().filter(|p| p.vendor == vendor);
+        let own = own.filter(|p| p.product_type.is_mixable() && p.chart_colour.is_some());
+        let codes = own.filter(|p| !p.discontinued).map(|p| p.code.as_str());
+        codes.take(OWNED).collect::<Vec<_>>()
+    };
+    let codes = [usable("Vallejo"), usable("The Army Painter")].concat();
+    assert_eq!(codes.len(), 2 * OWNED);
+    let paints = paints_with(&codes);
+    let wanted: Vec<_> = test_colours().into_iter().take(20).map(lab).collect();
+
+    let start = Instant::now();
+    let target = Target::new("colour", Wanted::Colour(wanted[0]));
+    answer(&KubelkaMunk, &paints, vec![target]);
+    let time = start.elapsed();
+    println!("Recipes with two makers: {time:?}");
+    assert!(time <= Duration::from_millis(500));
+
+    let missing = paints.iter().find(|p| !p.owned && p.in_use && p.mixable);
+    let start = Instant::now();
+    let found = replace(&KubelkaMunk, &paints, missing.unwrap(), &wanted);
+    let time = start.elapsed();
+    println!("A paint replaced in 20 steps: {time:?}");
+    assert!(!found.ways.is_empty() || found.far_mix.is_some());
+    assert!(time <= Duration::from_millis(500));
 }

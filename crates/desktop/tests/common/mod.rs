@@ -22,13 +22,15 @@ use gpui_kit::{
     test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
 };
 use paint_core::{
-    catalogue::PaintRef,
+    catalogue::{PaintRef, ResolvedPaint},
+    mixer::KubelkaMunk,
     plan::Pictures,
     project::{Project, Shelf, StepRef},
     projects::Stored,
+    replacements::replace,
     shelf::{NewPaint, PaintChange},
 };
-use paint_desktop::{Desk, Start, chrome::Chrome, prepare, words::ARTIFICIAL};
+use paint_desktop::{Desk, Start, chrome::Chrome, prepare, words::ARTIFICIAL, work::PaintId};
 use serde_json::{Value, json};
 
 /// Leads to the search of the shelf.
@@ -497,4 +499,19 @@ impl Screen {
         self.drag_event(cx, FileDropEvent::Ended);
         self.settle(cx);
     }
+}
+
+/// A project "Orc" whose ring needs a paint that is used up, with all three ways to do without it.
+pub fn sold_out(knight: &mut Knight) -> (PaintId, Stored) {
+    let store = core::store_in(&data(knight));
+    let paints = store.paints().unwrap();
+    let mut all = paints.iter().filter(|p| !p.owned && p.in_use && p.mixable);
+    let has_all = |p: &&ResolvedPaint| replace(&KubelkaMunk, &paints, p, &[]).ways.len() == 3;
+    let paint = all.find(has_all).unwrap();
+    own(knight, &[&paint.code]);
+    knight.paints = store.paints().unwrap();
+    let ring = json!([{ "name": "ring", "paint": { "code": paint.code } }]);
+    let stored = save_areas(knight, "Orc", ring);
+    take_off(knight, &paint.code);
+    (PaintId::of(paint), stored)
 }

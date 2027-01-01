@@ -12,7 +12,7 @@ use std::{
 use common::{
     FIND, Screen,
     core::{Card, cell},
-    data, knight, mark, start_in, take_off,
+    data, knight, mark, sold_out, start_in, take_off,
 };
 use gpui_kit::{OwnedMenuItem, Role, TestAppContext, px, test::ElementSnapshot};
 use paint_core::plan::Step;
@@ -495,6 +495,46 @@ fn buying_is_translated_and_fits(cx: &mut TestAppContext) {
         screen.click(cx, "list-all");
         screen.settle(cx);
         screen.reach_and_press(cx, "copy-list");
+        check(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn a_sold_out_paint_is_translated_and_fits(cx: &mut TestAppContext) {
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let mut knight = knight();
+        let (paint, _) = sold_out(&mut knight);
+        let mut own: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        own.extend(["Orc", "front", "ring"].map(String::from));
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
+        screen.settle(cx);
+        screen.click(cx, "shopping-list");
+        screen.settle(cx);
+        check(cx);
+        screen.click(cx, &format!("cannot-get-{}-{}", paint.vendor, paint.code));
+        screen.settle(cx);
+        check(cx);
+        for way in ["way-mix", "way-same-series", "way-other-series"] {
+            screen.reach_and_press(cx, way);
+            screen.settle(cx);
+            check(cx);
+            screen.reach_and_press(cx, "take-back");
+            screen.settle(cx);
+            screen.wait_until(cx, "the list as it was", |s, cx| s.shows(cx, &paint.code));
+            check(cx);
+        }
+        screen.press(cx, FIND);
+        screen.settle(cx);
+        screen.input(cx, "air");
+        check(cx);
+        screen.reach_and_press(cx, "all-kinds");
+        check(cx);
+        screen.press(cx, FIND);
+        screen.replace(cx, &paint.code);
+        screen.settle(cx);
+        screen.reach_and_press(cx, &format!("paint-{}-{}", paint.vendor, paint.code));
+        screen.settle(cx);
         check(cx);
     }
 }

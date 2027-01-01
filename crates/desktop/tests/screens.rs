@@ -31,11 +31,10 @@ use gpui_kit::{
 use image::{Rgba, RgbaImage};
 use paint_core::{
     effects::{Effect, HowMuch},
-    mixer::KubelkaMunk,
     plan::Step,
     project::StepAt,
     projects::Stored,
-    replacements::{WayKind, replace},
+    replacements::WayKind,
 };
 use paint_desktop::{
     Desk,
@@ -451,6 +450,7 @@ fn main() {
             effects(&mut camera, language, width);
             buy(&mut camera, language, width);
             mix_any(&mut camera, language, width);
+            recipes(&mut camera, language, width);
             model(&mut camera, language, width);
         }
     }
@@ -984,17 +984,8 @@ fn buy(camera: &mut Camera, language: &str, width: f32) {
 fn sold_out(camera: &mut Camera, language: &str, width: f32) {
     let name = |what: &str| format!("{what}-{language}-{width}");
     let mut knight = common::knight();
-    let store = common::core::store_in(&common::data(&knight));
-    let paints = store.paints().unwrap();
-    let all = paints.iter().filter(|p| !p.owned && p.in_use && p.mixable);
-    let mut found = all.map(|p| replace(&KubelkaMunk, &paints, p, &[]));
-    let paint = found.find(|f| f.ways.len() == 3).unwrap().paint;
-    common::own(&knight, &[&paint.code]);
-    knight.paints = store.paints().unwrap();
-    let ring = serde_json::json!([{ "name": "ring", "paint": { "code": paint.code } }]);
-    let folder = common::save_areas(&knight, "Orc", ring).folder();
-    common::take_off(&knight, &paint.code);
-    let id = PaintId::of(&paint);
+    let (id, stored) = common::sold_out(&mut knight);
+    let folder = stored.folder();
     let shot = camera.open(&common::data(&knight), language, width);
     camera.settle(&shot);
     camera.update(&shot, Desk::open_shopping);
@@ -1022,6 +1013,36 @@ fn sold_out(camera: &mut Camera, language: &str, width: f32) {
     camera.update(&shot, |desk, _, cx| desk.open_paint(id, cx));
     camera.settle(&shot);
     camera.save(&shot, &name("paint-sold-out"));
+}
+
+/// A step with as many recipes as there can be.
+fn recipes(camera: &mut Camera, language: &str, width: f32) {
+    let mut knight = common::knight();
+    common::own(&knight, &common::core::PAINTER);
+    let store = common::core::store_in(&common::data(&knight));
+    knight.paints = store.paints().unwrap();
+    let colours = [
+        "#7A5A3C", "#5B6B3A", "#8C8C7A", "#A86E50", "#4A5E70", "#90784A",
+    ];
+    let found = colours.iter().enumerate().find_map(|(n, colour)| {
+        let areas = serde_json::json!([{ "name": "ring", "colours": { "base": colour } }]);
+        let stored = common::save_areas(&knight, &format!("Orc {n}"), areas);
+        let step = &stored.project.areas[0].steps;
+        let base = step.iter().find(|s| s.step == Step::Base)?;
+        (base.alternatives.len() == 3).then_some(stored)
+    });
+    let folder = found.expect("four recipes").folder();
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_project(&folder, window, cx)
+    });
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_step(StepAt::area("ring", Step::Base), window, cx);
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &format!("step-recipes-{language}-{width}"));
 }
 
 /// Goes through the states of refining. The places to press are in `places.txt` beside the photo:

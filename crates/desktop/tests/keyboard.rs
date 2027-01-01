@@ -571,6 +571,42 @@ fn a_changed_shelf_and_the_shopping_list(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_sold_out_paint_and_types_that_are_not_used(cx: &mut TestAppContext) {
+    let mut knight = knight();
+    let (paint, stored) = sold_out(&mut knight);
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+    let recipe = |knight: &core::knight::Knight| {
+        let stored = knight.store.find("Orc").unwrap();
+        format!("{:?}", stored.project.areas[0].steps)
+    };
+    let before = recipe(&knight);
+    let switch = format!("cannot-get-{}-{}", paint.vendor, paint.code);
+    use_it(&screen, cx, "shopping-list", "enter");
+    use_it(&screen, cx, &switch, "space");
+    for way in ["way-mix", "way-same-series", "way-other-series"] {
+        use_it(&screen, cx, way, "enter");
+        assert_ne!(recipe(&knight), before, "{way}");
+        assert_eq!(focus(&screen, cx).as_deref(), Some("Undo"));
+        screen.press(cx, "enter");
+        screen.settle(cx);
+        assert_eq!(recipe(&knight), before);
+        // The ways are shown again.
+        screen.wait_until(cx, "the list as it was", |s, cx| s.shows(cx, &paint.code));
+    }
+    use_it(&screen, cx, &switch, "space");
+
+    screen.press(cx, FIND);
+    screen.settle(cx);
+    use_it(&screen, cx, "kind-airbrush", "space");
+    assert!(screen.is_current(cx, "kind-airbrush"));
+    use_it(&screen, cx, "kind-airbrush", "space");
+    screen.press(cx, FIND);
+    screen.input(cx, "air");
+    use_it(&screen, cx, "all-kinds", "enter");
+}
+
+#[gpui_kit::test]
 fn any_colour_and_a_correction(cx: &mut TestAppContext) {
     let knight = knight();
     let screen = shelf(cx, &data(&knight));

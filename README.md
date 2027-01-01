@@ -13,9 +13,11 @@ data at the same time.
 - "Show me this model from behind", with the folder of its STL files, shows any side, and uses it as a picture.
 - "Save this as Knight", and days later "what's next on the knight?", keeps the plan and your progress.
 - "Make the boots muddy and let the armour rust a bit" adds effects where they suit, each with a recipe.
+- "Silver is sold out everywhere" shows what to take instead, and changes your projects when you choose.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
-The built-in catalogue has 1,414 paints of Vallejo and the 216 of Warpaints Fanatic by The Army Painter. Only matte and satin paints are mixed. Results are
+The built-in catalogue has 1,414 paints of Vallejo and the 216 of Warpaints Fanatic by The Army Painter. Only matte and satin paints are mixed, and only
+paints of one series, such as Game Color, with each other. Results are
 estimates from chart or photo colours, so check a dry swatch before you paint the model.
 
 ## Setup
@@ -93,13 +95,18 @@ claude mcp add --scope user paint-helper -- "C:/Users/<name>/AppData/Local/Progr
   A picture that is copied in the browser can be pasted with Ctrl+V or Cmd+V.
 - **At the icon**: a right-click on it in the Dock or the taskbar offers your newest projects.
 - **Projects**: choose one, then an area in the list or on the picture. Write notes, change areas. To
-  change a recipe, press the colour of a step: take another recipe, or put drops together yourself and see the
-  result before you mix.
+  change a recipe, press the colour of a step: take one of up to three other recipes from clearly different paints, or put
+  drops together yourself and see the result before you mix.
 - **Undo** takes back the last change of a project. Nothing needs saving. Only deleting a project cannot be taken back.
 - **When your shelf changes**, the project shows which open steps would get another recipe, before and after. You decide.
 - **Shopping list**: what is missing, for one project or all. It can be copied.
-- **Shelf**: type a name, a code or a type. Enter adds the paint that matches. A paint you do not own shows how to mix it
-  and whether buying it makes more sense. "Correct" changes the name, range, type or colour of a paint.
+- **Can't get it**: tick this at a paint that is sold out. It shows up to three ways without it, each beside the wanted colour: a
+  mix of your paints, another paint of the same series, or a paint of the other maker, used pure. Press one, and the open steps
+  that need the paint use it. "Undo" takes it back.
+- **Shelf**: type a name, a code or a type. Enter adds the paint that matches. A paint you do not own shows what comes
+  close to it. "Correct" changes the name, range, type or colour of a paint.
+- **Kinds I use**: switch off types of paint that you do not use. Searches, recipes and advice leave them out. Speedpaints
+  and airbrush paints are off at first.
 - **Mix a colour**: recipes for a colour from a picture, a paint or a code, without a project.
 - **Refine colours with a photo**: click something neutral, then each swatch, and save. This gives the same colours as
   the agent.
@@ -158,6 +165,8 @@ The colours include the light in the picture. The plan stays in the conversation
 - "Take that back" undoes the last change.
 - Add photos of your model or of your progress at any time. They do not change the plan.
 - "What do I need for all my projects?" gives one shopping list.
+- "I can't get 72.052" compares what to take instead in all projects. "Take the Warpaints one" changes them.
+- "I don't use inks" leaves them out from then on.
 
 ## Your data
 
@@ -200,8 +209,9 @@ the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 the [window](specs/005-desktop-painting-desk/quickstart.md),
 [projects in it](specs/006-projects-in-the-app/quickstart.md),
 [3D models](specs/007-pictures-from-models/quickstart.md),
-the [app on Mac and Windows](specs/009-native-app/quickstart.md) and
-[effects](specs/012-effects/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
+the [app on Mac and Windows](specs/009-native-app/quickstart.md),
+[effects](specs/012-effects/quickstart.md) and
+[replacing a paint](specs/013-replace-paint/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
 `crates/paint-helper` the program and the agent's access. After an update of `gpui-kit`, run
 `crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild the lists in `data/catalogue` is at the top of
 `crates/core/examples/import_catalogue.rs`.
