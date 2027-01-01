@@ -13,6 +13,8 @@ use paint_core::{
     advice::{Target, Wanted, answer},
     catalogue::{ResolvedPaint, built_in},
     colour::Lab,
+    effects::{Effect, HowMuch},
+    ground::Ground,
     highlights::Choices,
     mix::try_mix,
     mixer::KubelkaMunk,
@@ -27,6 +29,8 @@ use paint_core::{
         to_png,
     },
     stl::Model,
+    strokes::Stroke,
+    weathering::{Layer, Paintwork, Shows, amounts, each_alone, weathered},
 };
 use serde_json::json;
 
@@ -295,6 +299,80 @@ fn paints_highlights_in_time() {
         picture.dimensions()
     );
     assert!(large <= Duration::from_millis(500) && details <= Duration::from_secs(1));
+}
+
+/// SC-002 of the effects: each on the whole of the largest picture that is painted, and all of them
+/// with 500 strokes.
+#[test]
+#[ignore = "needs a release build"]
+fn draws_effects_in_time() {
+    let folder = models::folder_with(&models::box_with_belt());
+    let model = Model::open(folder.path(), None).unwrap();
+    let mut view = View::new(folder.path().to_owned(), &model);
+    view.turn = [40.0, 15.0];
+    let drawn = model.picture(&view);
+    let picture = drawn.picture.image();
+    let relief = Relief::read(Some(&drawn.shape), view.zoom).unwrap();
+    let outlines: Vec<_> =
+        serde_json::from_value(json!([outline([0.05, 0.05, 0.95, 0.95])])).unwrap();
+    let tones = Choices::of(Tones::plain(lab([90, 110, 140]))).tones;
+    let coats = [Coat::new(tones, &outlines)];
+    let of = |picture| {
+        let work = Paintwork {
+            coats: &coats,
+            layers: &[],
+            relief: Some(&relief),
+            above: 15.0,
+        };
+        let start = Instant::now();
+        let seen: (_, Ground) = (work.clean(picture), work.ground(picture));
+        println!("{:?} painted: {:?}", picture.dimensions(), start.elapsed());
+        seen
+    };
+    let layer = |effect: Effect, strokes| Layer {
+        effect,
+        how_much: HowMuch::Lot,
+        colour: lab([110, 70, 40]),
+        second: (effect.steps().len() > 1).then(|| lab([190, 110, 50])),
+        shows: vec![Shows::OnMetal],
+        strokes,
+    };
+
+    let (clean, ground) = of(picture);
+    for effect in Effect::ALL {
+        let start = Instant::now();
+        let with = weathered(&clean, &ground, &[layer(effect, None)]);
+        let time = start.elapsed();
+        println!("{} everywhere: {time:?}", effect.name());
+        assert!(with != clean);
+        assert!(time <= Duration::from_millis(250), "{}", effect.name());
+    }
+    let many = Effect::ALL.map(|effect| {
+        let strokes = (0..100).map(|n| {
+            let y = 0.05 + 0.009 * f64::from(n);
+            let line = [[0.1, y], [0.5, 1.0 - y], [0.9, y]];
+            Stroke::line(&line, 0.03, n % 5 == 4).unwrap()
+        });
+        layer(effect, Some(strokes.collect()))
+    });
+    let start = Instant::now();
+    weathered(&clean, &ground, &many);
+    let time = start.elapsed();
+    println!("500 strokes: {time:?}");
+    assert!(time <= Duration::from_millis(500));
+
+    let small = image::imageops::thumbnail(picture, DETAILS_FROM, DETAILS_FROM);
+    let start = Instant::now();
+    let (clean, ground) = of(&small);
+    each_alone(
+        &clean,
+        &ground,
+        &Effect::ALL.map(|effect| layer(effect, None)),
+    );
+    amounts(&clean, &ground, &layer(Effect::Mud, None)).unwrap();
+    let time = start.elapsed();
+    println!("all small pictures: {time:?}");
+    assert!(time <= Duration::from_secs(1));
 }
 
 /// FR-006.

@@ -332,6 +332,59 @@ fn correcting_is_translated_and_fits(cx: &mut TestAppContext) {
 
 /// Another recipe and colour, and an own mix.
 #[gpui_kit::test]
+fn effects_are_translated_and_fit(cx: &mut TestAppContext) {
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let knight = knight();
+        let mut own: Vec<_> = knight.paints.iter().map(|p| p.name.clone()).collect();
+        own.extend(
+            ["Knight", "front", "back", "cloak", "armour", "belt", "pack"].map(String::from),
+        );
+        let stored = knight.save();
+        let memory = json!({ "version": 1, "language": "en-XA", "project": stored.folder() });
+        fs::write(data(&knight).join("desktop.json"), memory.to_string()).unwrap();
+        let screen = start_in(cx, &data(&knight), "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &own, width);
+        screen.settle(cx);
+        for effect in ["glaze", "chips", "rust", "mud", "blood"] {
+            screen.reach_and_press(cx, "add-effect");
+            screen.settle(cx);
+            check(cx);
+            screen.reach_and_press(cx, &format!("add-{effect}"));
+            screen.settle(cx);
+            check(cx);
+            // Over two areas, one of which can be unsuited.
+            screen.desk.update(cx, |desk, cx| {
+                let own = desk.state.brushing_mut().unwrap();
+                own.stroke(&[[0.2, 0.5], [0.8, 0.5]], 0.15);
+                cx.notify();
+            });
+            screen.refresh(cx);
+            screen.settle(cx);
+            screen.reach_and_press(cx, "made-of-cloak");
+            check(cx);
+            screen.reach_and_press(cx, "material-cloth");
+            screen.settle(cx);
+            check(cx);
+            if effect != "glaze" {
+                let has_two = ["chips", "rust"].contains(&effect);
+                let step = if has_two { "dark" } else { "main" };
+                screen.reach_and_press(cx, &format!("effect-{effect}-{step}"));
+                check(cx);
+                screen.reach_and_press(cx, "colour-from-paint");
+                check(cx);
+                screen.press(cx, "escape");
+            }
+            screen.reach_and_press(cx, "save-effect");
+            screen.settle(cx);
+            check(cx);
+        }
+        screen.reach_and_press(cx, "clean");
+        screen.settle(cx);
+        check(cx);
+    }
+}
+
+#[gpui_kit::test]
 fn mixing_is_translated_and_fits(cx: &mut TestAppContext) {
     for width in [480.0, 700.0, 1100.0, 1440.0] {
         let knight = knight();

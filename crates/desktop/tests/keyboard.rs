@@ -446,6 +446,75 @@ fn an_area_is_outlined_and_gets_a_colour(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_effect_is_added_changed_and_removed(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    use_it(&screen, cx, "add-effect", "enter");
+    use_it(&screen, cx, "cancel-effect", "enter");
+    use_it(&screen, cx, "add-effect", "space");
+    use_it(&screen, cx, "add-chips", "enter");
+    assert_eq!(place(&screen, cx), Place::Effect);
+    use_it(&screen, cx, "canvas", "space");
+    use_it(&screen, cx, "undo-stroke", "enter");
+    use_it(&screen, cx, "canvas", "enter");
+    use_it(&screen, cx, "a-lot", "space");
+    use_it(&screen, cx, "made-of-cloak", "enter");
+    use_it(&screen, cx, "material-metal", "enter");
+    use_it(&screen, cx, "effect-chips-dark", "enter");
+    use_it(&screen, cx, "colour-from-picture", "enter");
+    use_it(&screen, cx, "canvas", "enter");
+    use_it(&screen, cx, "brush-on", "enter");
+    use_it(&screen, cx, "erase", "enter");
+    use_it(&screen, cx, "save-effect", "enter");
+    screen.wait_until(cx, "the project", |s, cx| place(s, cx) == Place::Project);
+    screen.settle(cx);
+    let project = saved(&knight).project;
+    assert_eq!(project.effects.len(), 1);
+    assert_eq!(project.effects[0].places[0].strokes.len(), 1);
+    assert!(project.areas[0].input.material.is_some());
+
+    use_it(&screen, cx, "clean", "enter");
+    use_it(&screen, cx, "with-effects", "enter");
+    use_it(&screen, cx, "edit-effect-chips", "enter");
+    use_it(&screen, cx, "remove-effect", "enter");
+    screen.wait_until(cx, "the project", |s, cx| place(s, cx) == Place::Project);
+    screen.settle(cx);
+    assert!(saved(&knight).project.effects.is_empty());
+}
+
+#[gpui_kit::test]
+fn a_highlight_is_brushed_away_and_back(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    use_it(&screen, cx, "edit-area", "enter");
+    let is_on = screen.desk.read_with(cx, |desk, _| {
+        desk.chosen_steps(desk.state.outlining().unwrap())
+            .contains(&Step::Highlight)
+    });
+    if !is_on {
+        use_it(&screen, cx, "layers", "space");
+    }
+    use_it(&screen, cx, "layers-places", "enter");
+    use_it(&screen, cx, "canvas", "space");
+    let save = |cx: &mut TestAppContext| {
+        use_it(&screen, cx, "back-to-outline", "enter");
+        use_it(&screen, cx, "save-area", "enter");
+        screen.wait_until(cx, "the project", |s, cx| place(s, cx) == Place::Project);
+        screen.settle(cx);
+        saved(&knight).project.areas[0].leave_out.clone()
+    };
+    assert_eq!(save(cx).of(Step::Highlight).len(), 1);
+
+    use_it(&screen, cx, "edit-area", "enter");
+    use_it(&screen, cx, "layers-places", "enter");
+    use_it(&screen, cx, "brush-on", "enter");
+    use_it(&screen, cx, "canvas", "space");
+    assert!(save(cx).is_empty());
+}
+
+#[gpui_kit::test]
 fn steps_notes_and_questions(cx: &mut TestAppContext) {
     let knight = knight();
     let screen = open(cx, &knight, &knight.save());

@@ -1,5 +1,7 @@
 //! Reads the colours of areas in a reference picture. Knows nothing about paints.
 
+use std::ops::Range;
+
 use crate::{
     colour::{Colour, Lab, delta_e},
     photo::Picture,
@@ -108,34 +110,44 @@ fn too_small(
 }
 
 /// Calls `visit` with the index of each pixel whose centre is inside an outline, once per outline.
-pub(crate) fn each_pixel(
-    outlines: &[Outline],
+pub(crate) fn each_pixel(outlines: &[Outline], size: (u32, u32), mut visit: impl FnMut(usize)) {
+    for outline in outlines {
+        each_span(outline, size, 0..size.1, |y, span| {
+            let before = y as usize * size.0 as usize;
+            span.for_each(|x| visit(before + x as usize));
+        });
+    }
+}
+
+/// Calls `visit` with the pixels of each of these rows whose centre is inside an outline.
+pub(crate) fn each_span(
+    outline: &Outline,
     (width, height): (u32, u32),
-    mut visit: impl FnMut(usize),
+    rows: Range<u32>,
+    mut visit: impl FnMut(u32, Range<u32>),
 ) {
     let first_centre_after = |at: f64, size: u32| ((at - 0.5).ceil().max(0.0) as u32).min(size);
-    for outline in outlines {
-        let corners: Vec<[f64; 2]> = outline
+    let corners: Vec<[f64; 2]> = outline
+        .iter()
+        .map(|p| [p[0] * f64::from(width), p[1] * f64::from(height)])
+        .collect();
+    let ys = || corners.iter().map(|c| c[1]);
+    let top = first_centre_after(ys().fold(f64::INFINITY, f64::min), height);
+    let bottom = first_centre_after(ys().fold(0.0, f64::max), height);
+    for y in top.max(rows.start)..bottom.min(rows.end) {
+        let centre = f64::from(y) + 0.5;
+        let mut crossings: Vec<f64> = corners
             .iter()
-            .map(|p| [p[0] * f64::from(width), p[1] * f64::from(height)])
+            .zip(corners.iter().cycle().skip(1))
+            .filter(|(a, b)| (a[1] <= centre) != (b[1] <= centre))
+            .map(|(a, b)| a[0] + (centre - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
             .collect();
-        let ys = || corners.iter().map(|c| c[1]);
-        let top = first_centre_after(ys().fold(f64::INFINITY, f64::min), height);
-        let bottom = first_centre_after(ys().fold(0.0, f64::max), height);
-        for y in top..bottom {
-            let centre = f64::from(y) + 0.5;
-            let mut crossings: Vec<f64> = corners
-                .iter()
-                .zip(corners.iter().cycle().skip(1))
-                .filter(|(a, b)| (a[1] <= centre) != (b[1] <= centre))
-                .map(|(a, b)| a[0] + (centre - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
-                .collect();
-            crossings.sort_by(f64::total_cmp);
-            for span in crossings.as_chunks::<2>().0 {
-                for x in first_centre_after(span[0], width)..first_centre_after(span[1], width) {
-                    visit(y as usize * width as usize + x as usize);
-                }
-            }
+        crossings.sort_by(f64::total_cmp);
+        for span in crossings.as_chunks::<2>().0 {
+            visit(
+                y,
+                first_centre_after(span[0], width)..first_centre_after(span[1], width),
+            );
         }
     }
 }

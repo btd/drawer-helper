@@ -1,12 +1,15 @@
 //! Places on a picture that were brushed or outlined: where an effect shows, or where a highlight
 //! does not.
 
+use std::ops::Range;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    model::{cores, on_threads},
     plan::Step,
-    reference::{Outline, each_pixel},
+    reference::{Outline, each_span},
 };
 
 /// Share of a brush that fades out at its border.
@@ -267,7 +270,20 @@ fn from_line(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     } else {
         0.0
     };
-    (to[0] - share * along[0]).hypot(to[1] - share * along[1])
+    let away = [to[0] - share * along[0], to[1] - share * along[1]];
+    (away[0] * away[0] + away[1] * away[1]).sqrt()
+}
+
+/// The columns of a row that can be closer than `radius` to the endless line through two points,
+/// and with that to the piece between them.
+fn columns_near(a: [f64; 2], b: [f64; 2], radius: f64, middle: f64) -> Range<u32> {
+    let along = [b[0] - a[0], b[1] - a[1]];
+    if along[1].abs() < 1e-6 {
+        return 0..u32::MAX;
+    }
+    let centre = a[0] + (middle - a[1]) / along[1] * along[0];
+    let reach = radius * along[0].hypot(along[1]) / along[1].abs() + 1.0;
+    (centre - reach).floor() as u32..(centre + reach).ceil() as u32
 }
 
 /// The part of a picture that any of them can change.
@@ -350,29 +366,57 @@ pub struct Cover {
 impl Cover {
     /// Of a picture with this size, for the pixels in `part`.
     pub fn of(strokes: &[Stroke], size: (u32, u32), part: Rect) -> Self {
+        /// Strokes are drawn in bands of this many rows, several at once.
+        const ROWS: u32 = 64;
         let part = part.common(Rect::whole(size));
-        let mut cover = Self {
-            part,
-            values: vec![0; part.width() as usize * part.height() as usize],
+        let strokes: Vec<_> = strokes
+            .iter()
+            .map(|s| (s, s.bounds(size).common(part)))
+            .filter(|(_, own)| !own.is_empty())
+            .collect();
+        let bands: Vec<_> = (part.top..part.bottom)
+            .step_by(ROWS as usize)
+            .map(|top| Self {
+                part: Rect {
+                    top,
+                    bottom: (top + ROWS).min(part.bottom),
+                    ..part
+                },
+                values: Vec::new(),
+            })
+            .collect();
+        let draw = |band: &Self| {
+            let mut band = Self {
+                part: band.part,
+                values: vec![0; band.part.width() as usize * band.part.height() as usize],
+            };
+            for (stroke, own) in &strokes {
+                band.put_on(stroke, size, own.common(band.part));
+            }
+            band.values
         };
-        for stroke in strokes {
-            let own = stroke.bounds(size).common(part);
-            if own.is_empty() {
-                continue;
-            }
-            match &stroke.form {
-                Form::Line { points, radius } => {
-                    cover.draw(points, *radius, size, own, stroke.erases);
-                }
-                Form::Shape(shape) => each_pixel(std::slice::from_ref(shape), size, |at| {
-                    let (x, y) = (at as u32 % size.0, at as u32 / size.0);
-                    if let Some(at) = cover.place(x, y) {
-                        cover.values[at] = if stroke.erases { 0 } else { 255 };
-                    }
-                }),
-            }
+        let threads = if strokes.is_empty() { 1 } else { cores() };
+        Self {
+            part,
+            values: on_threads(&bands, threads, draw).concat(),
         }
-        cover
+    }
+
+    /// `own` is the part of this cover that the stroke can change.
+    fn put_on(&mut self, stroke: &Stroke, size: (u32, u32), own: Rect) {
+        if own.is_empty() {
+            return;
+        }
+        match &stroke.form {
+            Form::Line { points, radius } => {
+                self.draw(points, *radius, size, own, stroke.erases);
+            }
+            Form::Shape(shape) => each_span(shape, size, own.top..own.bottom, |y, span| {
+                let value = if stroke.erases { 0 } else { 255 };
+                self.row(y, span.start.max(own.left)..span.end.min(own.right))
+                    .fill(value);
+            }),
+        }
     }
 
     fn draw(
@@ -402,15 +446,21 @@ impl Cover {
             }
             .common(own);
             for y in near.top..near.bottom {
-                for x in near.left..near.right {
-                    let centre = [f64::from(x) + 0.5, f64::from(y) + 0.5];
+                let middle = f64::from(y) + 0.5;
+                let columns = columns_near(*a, *b, radius, middle);
+                let from = near.left.max(columns.start);
+                let to = near.right.min(columns.end);
+                let done = if erases { 0 } else { 255 };
+                for (x, value) in (from..to).zip(self.row(y, from..to)) {
+                    if *value == done {
+                        continue;
+                    }
+                    let centre = [f64::from(x) + 0.5, middle];
                     let inside = (radius - from_line(centre, *a, *b)) / (radius * SOFT);
                     if inside <= 0.0 {
                         continue;
                     }
                     let brushed = (inside.min(1.0) * 255.0).round() as u8;
-                    let Some(at) = self.place(x, y) else { continue };
-                    let value = &mut self.values[at];
                     *value = if erases {
                         (*value).min(255 - brushed)
                     } else {
@@ -419,6 +469,16 @@ impl Cover {
                 }
             }
         }
+    }
+
+    /// A part of a row, which must lie inside the cover. Empty if it ends before it starts.
+    fn row(&mut self, y: u32, columns: Range<u32>) -> &mut [u8] {
+        if columns.is_empty() {
+            return &mut [];
+        }
+        let before = (y - self.part.top) as usize * self.part.width() as usize;
+        let at = |x: u32| before + (x - self.part.left) as usize;
+        &mut self.values[at(columns.start)..at(columns.end)]
     }
 
     fn place(&self, x: u32, y: u32) -> Option<usize> {

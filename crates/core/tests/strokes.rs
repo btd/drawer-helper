@@ -90,6 +90,39 @@ fn a_stroke_changes_nothing_outside_its_rectangle() {
 }
 
 #[test]
+fn slanted_and_steep_lines_cover_all_that_is_near() {
+    const SIZE: (u32, u32) = (300, 260);
+    const RADIUS: f64 = 9.0;
+    let ends = [
+        ([0.1, 0.1], [0.9, 0.8]),
+        ([0.9, 0.2], [0.1, 0.25]),
+        ([0.5, 0.05], [0.52, 0.95]),
+        ([0.3, 0.9], [0.3, 0.1]),
+        ([0.4, 0.4], [0.4, 0.4]),
+    ];
+    for (a, b) in ends {
+        let stroke = line(&[a, b], RADIUS / 300.0);
+        let cover = Cover::of(&[stroke], SIZE, Rect::whole(SIZE));
+        let on_picture = |p: [f64; 2]| [p[0] * 300.0, p[1] * 260.0];
+        let (a, b) = (on_picture(a), on_picture(b));
+        for y in 0..SIZE.1 {
+            for x in 0..SIZE.0 {
+                let centre = [f64::from(x) + 0.5, f64::from(y) + 0.5];
+                let away = (0..=1000).map(|n| {
+                    let share = f64::from(n) / 1000.0;
+                    let on_line = [0, 1].map(|i| a[i] + share * (b[i] - a[i]));
+                    (centre[0] - on_line[0]).hypot(centre[1] - on_line[1])
+                });
+                let away = away.fold(f64::INFINITY, f64::min);
+                let inside = ((RADIUS - away) / (RADIUS * 0.2)).clamp(0.0, 1.0);
+                let covered = f64::from(cover.at(x, y));
+                assert!((covered - inside).abs() < 0.01, "{x}, {y}: {covered}");
+            }
+        }
+    }
+}
+
+#[test]
 fn points_on_a_straight_line_are_left_out() {
     let straight: Vec<_> = (0..=100).map(|n| [f64::from(n) / 100.0, 0.25]).collect();
     let Form::Line { points, .. } = line(&straight, 0.01).form else {

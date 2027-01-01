@@ -12,7 +12,7 @@ use std::{
 use common::{
     core::{
         Card, cell,
-        knight::{CLOAK, on},
+        knight::{ARMOUR, CLOAK, on},
         store_in,
     },
     *,
@@ -219,6 +219,55 @@ fn highlights_are_seen_at_once(cx: &mut TestAppContext) {
     }
     println!("small pictures after {small:?}, a highlight after {slowest:?}");
     assert!(small < Duration::from_secs(1) && slowest < Duration::from_millis(500));
+}
+
+/// SC-002 of the effects, on a picture of 12 megapixels and after 500 strokes.
+#[cfg_attr(debug_assertions, ignore = "measures a release build")]
+#[gpui_kit::test]
+fn effects_are_seen_at_once(cx: &mut TestAppContext) {
+    let knight = knight();
+    let photo = image::RgbImage::from_fn(4000, 4000, |x, y| {
+        let wave = ((x * 7 + y * 3) % 97) as u8;
+        image::Rgb([40 + wave, 60 + (x / 40) as u8, 80 + (y / 40) as u8])
+    });
+    let file = knight.file("large.jpg");
+    photo.save(&file).unwrap();
+    let areas = json!([on("large", "cloak", CLOAK), on("large", "armour", ARMOUR)]);
+    let request = knight.request(json!([{ "label": "large", "file": file }]), areas);
+    let stored = knight.save_as("Knight", &request).unwrap();
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+
+    screen.reach(cx, "add-effect");
+    let begin = Instant::now();
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    let small = begin.elapsed();
+    screen.reach_and_press(cx, "add-mud");
+    screen.settle(cx);
+    let mut stroke = |screen: &Screen, y: f64| {
+        let begin = Instant::now();
+        screen.brush(cx, [0.1, y], [0.9, y]);
+        begin.elapsed()
+    };
+    let first = stroke(&screen, 0.3);
+    let next = stroke(&screen, 0.5);
+    screen.desk.update(cx, |desk, _| {
+        let own = desk.state.brushing_mut().unwrap();
+        for n in 0..500 {
+            let y = 0.05 + 0.0018 * f64::from(n);
+            own.stroke(&[[0.1, y], [0.5, 1.0 - y], [0.9, y]], 0.03);
+        }
+    });
+    screen.brush(cx, [0.1, 0.6], [0.9, 0.6]);
+    let begin = Instant::now();
+    screen.brush(cx, [0.1, 0.7], [0.9, 0.7]);
+    let last = begin.elapsed();
+    println!(
+        "small pictures after {small:?}, strokes after {first:?}, {next:?}, 500 later {last:?}"
+    );
+    assert!(small < Duration::from_secs(1));
+    assert!(first.max(next).max(last) < Duration::from_millis(500));
 }
 
 #[cfg_attr(debug_assertions, ignore = "measures a release build")]
