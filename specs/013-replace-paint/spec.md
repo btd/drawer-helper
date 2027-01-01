@@ -81,13 +81,12 @@ The replacement arrived. The user types its name on the shelf and adds it.
 
 **Why this priority**: Story 1 ends with a pot that the program has to know.
 
-**Independent Test**: Add a paint with a code and one without, use one in a recipe, correct one colour, measure one with a swatch, and remove them.
+**Independent Test**: Add a matte paint and a wash, use one in a recipe, correct one colour, measure one with a swatch, and remove them.
 
 **Acceptance Scenarios**:
 
 1. **Given** a Warpaints paint, **When** the user types its name or code, **Then** it is found with maker and range, and can be added.
-2. **Given** a paint without an article code, **When** it is added, **Then** it shows maker and range and no code, and none is asked for.
-3. **Given** it is on the shelf, **When** the user opens a project, **Then** it tells which open steps would change, as for every new paint.
+2. **Given** it is on the shelf, **When** the user opens a project, **Then** it tells which open steps would change, as for every new paint.
 
 ---
 
@@ -175,7 +174,7 @@ Nothing is missing on either side.
 
 - **FR-001**: Every paint MUST belong to one series, which is its maker and its range. Besides the paints of Vallejo, the program MUST know those of Warpaints Fanatic, with its metallics, washes and effects, and no other range of The Army Painter. Everything that works with a Vallejo paint MUST work with them.
 - **FR-002**: A recipe with more than one paint MUST have paints of one series only. This MUST hold for recipes that are searched, mixed by hand or tried through the agent. There MUST be no way to switch it off.
-- **FR-003**: A paint without an article code MUST be identified by maker, range and name. No code MUST be invented.
+- **FR-003**: Every paint MUST keep being identified by maker and article code.
 - **FR-004**: Only matte and satin paints MUST enter mixes, as today.
 
 **Several ways**
@@ -215,7 +214,6 @@ Nothing is missing on either side.
 |---|---|---|
 | 001, recipes | Any owned matte or satin paints | Those of one series |
 | 001, purchase | Any paint of the catalogue | The series the user paints with |
-| 001 FR-001 | Maker and article code | Maker, range and name if there is no code |
 | Constitution III | Nothing on series | One sentence: a recipe has paints of one series. To be confirmed with the plan |
 
 ### Key Entities
@@ -239,7 +237,8 @@ Nothing is missing on either side.
 
 ## Assumptions
 
-- The list of The Army Painter was downloaded on 2026-12-31: 700 paints, of which 214 are Warpaints Fanatic. The range has 216: 162 acrylics, 18 metallics, 18 washes (17 colours and a medium) and 18 effects. Two effects are missing in the list, probably varnishes, and have to be added by hand. All 162 matte ones have a code and a colour. 51 others, such as the metallics and washes, have no code. 6 effects and mediums have no colour. Within one range no name occurs twice.
+- The list of The Army Painter was downloaded on 2026-12-31: 700 paints, of which 214 are Warpaints Fanatic. The range has 216: 162 acrylics, 18 metallics, 18 washes (17 colours and a medium) and 18 effects. The two effects that the list lacks are Gloss Varnish and Matt Varnish, which the printed overview of the maker shows. All other names are the same.
+- The codes of Warpaints Fanatic run from WP3001 to WP3216 in the order of the printed overview. This is known for the 162 acrylics and for three others (True Blood WP3165, Stabilizer WP3171, Blue Tone WP3210). For the other 51 it follows from the order, and a pot shows whether it is right. 8 effects and mediums have no colour.
 - Warpaints does not always have something close: of the 111 matte Game Color paints, 54 have a Fanatic paint within a difference of 5 (delta E). This is why an own mix comes first and the third tile can be missing.
 - Chart colours are approximate. A swatch decides.
 - Dry paint of one maker can be painted over with that of another.
