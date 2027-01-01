@@ -232,14 +232,14 @@ Nothing is missing on either side.
 - **SC-001**: From a missing paint, the user sees what to do without it after one press and within half a second.
 - **SC-002**: With a shelf that has every paint of both makers, no recipe out of 1,000 random colours mixes two series, and no way in the app or through the agent makes one.
 - **SC-003**: With the owner's shelf of today, all recommended recipes stay the same. Advice to buy differs only where it named a paint outside of Game Color.
-- **SC-004**: Each of the 214 paints of Warpaints Fanatic can be found by name, put on the shelf and taken off.
+- **SC-004**: Each of the 216 paints of Warpaints Fanatic can be found by name, put on the shelf and taken off.
 - **SC-006**: With the owner's shelf of today, at least 40 % of the 235 test colours (the Game Color paints they do not own, and all of Warpaints Fanatic) have two or more clearly different recipes. Measured before the plan: 46 %.
 - **SC-007**: With speedpaints and airbrush paints off, none of them is named in advice, replacements or recipes for the 235 test colours.
 - **SC-005**: The owner tries ten Game Color paints they do not own and says that the offered ways make sense.
 
 ## Assumptions
 
-- The list of The Army Painter was downloaded on 2026-12-31: 700 paints, of which 214 are Warpaints Fanatic. All 162 matte ones have a code and a colour. 51 others, such as the metallics and washes, have no code. 6 effects and mediums have no colour. Within one range no name occurs twice.
+- The list of The Army Painter was downloaded on 2026-12-31: 700 paints, of which 214 are Warpaints Fanatic. The range has 216: 162 acrylics, 18 metallics, 18 washes (17 colours and a medium) and 18 effects. Two effects are missing in the list, probably varnishes, and have to be added by hand. All 162 matte ones have a code and a colour. 51 others, such as the metallics and washes, have no code. 6 effects and mediums have no colour. Within one range no name occurs twice.
 - Warpaints does not always have something close: of the 111 matte Game Color paints, 54 have a Fanatic paint within a difference of 5 (delta E). This is why an own mix comes first and the third tile can be missing.
 - Chart colours are approximate. A swatch decides.
 - Dry paint of one maker can be painted over with that of another.
