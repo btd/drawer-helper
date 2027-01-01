@@ -10,6 +10,7 @@ use paint_core::{
     plan::{PaintPlan, RecipeFrom, Step, plan_in},
     project::{MOVED_LIMIT, Owner, Project, Shelf, ShelfChange, StepAt, StepRef, View},
     render::{plan_svg, to_png},
+    replacements::With,
     solver::Verdict,
 };
 use serde_json::{Value, json};
@@ -901,4 +902,169 @@ fn a_saved_recipe_of_two_series_stays() {
         .find(|s| s.step == Step::Base);
     let recipe = base.unwrap().result.recommended.as_ref().unwrap();
     assert_eq!(recipe.ingredients.len(), 2);
+}
+
+// Paints that the user cannot get
+
+fn without(
+    project: &mut Project,
+    paints: &[ResolvedPaint],
+    gone: &str,
+    with: &With,
+) -> Result<Vec<String>, String> {
+    let gone = paints.iter().find(|p| p.code == gone).unwrap();
+    let steps = project.replace_paint(&KubelkaMunk, &Shelf::new(paints), gone, with)?;
+    Ok(steps.iter().map(ToString::to_string).collect())
+}
+
+/// A pink that stands for the red.
+fn with_pink() -> (Vec<ResolvedPaint>, With) {
+    let mut paints = shelf();
+    let red = paints.iter_mut().find(|p| p.code == "red").unwrap();
+    red.unavailable = true;
+    let pink = paint("pink", [55.0, 50.0, 20.0], false);
+    paints.push(pink.clone());
+    (paints, With::Paint(Box::new(pink)))
+}
+
+#[test]
+fn only_a_paint_to_buy_is_taken_by_the_user() {
+    let mut file = file();
+    let base = |file: &mut Value| file["areas"][1]["steps"][0].take();
+    let waiting = base(&mut file);
+    let with = |change: fn(&mut Value)| {
+        let mut file = file.clone();
+        let mut step = waiting.clone();
+        step["suggested_by_user"] = json!(true);
+        change(&mut step);
+        file["areas"][1]["steps"][0] = step;
+        parse(&file)
+    };
+    let read = with(|_| {}).unwrap();
+    assert!(read.to_json().contains("\"suggested_by_user\": true"));
+    assert!(!project().to_json().contains("suggested_by_user"));
+    for broken in [
+        with(|s| s["advice"] = json!("mix")),
+        with(|s| {
+            s.as_object_mut().unwrap().remove("suggested");
+        }),
+    ] {
+        let error = broken.unwrap_err();
+        assert!(
+            error.contains("suggested_by_user needs suggested"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_step_waits_for_the_paint_that_was_taken_and_uses_it_once_owned() {
+    let (mut paints, pink) = with_pink();
+    let mut project = project();
+    assert_eq!(
+        without(&mut project, &paints, "red", &pink).unwrap(),
+        ["flag base"]
+    );
+    let base = step(&project, "flag", Step::Base);
+    assert!(base.suggested_by_user && !base.is_chosen());
+    assert_eq!(base.suggested.as_ref().unwrap().code, "pink");
+    let seen = view(&project, &paints);
+    assert_eq!(codes(&seen.plan.shopping_list.needed), ["pink"]);
+    assert!(seen.plan.shopping_list.optional.is_empty());
+    parse(&serde_json::from_str(&project.to_json()).unwrap()).unwrap();
+
+    paints.last_mut().unwrap().owned = true;
+    let shelf = Shelf::new(&paints);
+    project.mark(&whole("flag"), true, &shelf).unwrap();
+    let seen = view(&project, &paints);
+    assert!(seen.plan.shopping_list.needed.is_empty());
+    let shown = recipes(&seen.plan);
+    assert!(shown.iter().any(|r| r.contains("pink")), "{shown:?}");
+}
+
+#[test]
+fn taking_a_paint_to_buy_ends_an_earlier_choice() {
+    let (paints, pink) = with_pink();
+    let mut project = project();
+    choose(&mut project, "flag", &[("dark", 1.0), ("light", 1.0)]).unwrap();
+    assert!(step(&project, "flag", Step::Base).is_chosen());
+    without(&mut project, &paints, "red", &pink).unwrap();
+    let base = step(&project, "flag", Step::Base);
+    assert!(!base.is_chosen());
+    let seen = view(&project, &paints);
+    assert_eq!(codes(&seen.plan.shopping_list.needed), ["pink"]);
+}
+
+#[test]
+fn an_own_mix_takes_the_lost_paint_off_the_list() {
+    let (paints, _) = with_pink();
+    let mut project = project();
+    without(&mut project, &paints, "red", &With::Mix).unwrap();
+    let base = step(&project, "flag", Step::Base);
+    assert!(base.is_chosen() && base.suggested.is_none());
+    let list = view(&project, &paints).plan.shopping_list;
+    assert!(list.needed.is_empty() && list.optional.is_empty());
+    let none = without(&mut project, &paints, "red", &With::Mix);
+    assert!(none.unwrap_err().starts_with("no open step needs"));
+}
+
+#[test]
+fn a_recipe_of_the_user_drops_a_paint_that_cannot_be_got() {
+    for (unavailable, left) in [(false, true), (true, false)] {
+        let mut paints = shelf();
+        paints
+            .iter_mut()
+            .find(|p| p.code == "red")
+            .unwrap()
+            .unavailable = unavailable;
+        let mut project = project();
+        choose_on(&mut project, &paints, "flag", &[("middle", 1.0)]).unwrap();
+        let base = step(&project, "flag", Step::Base);
+        assert_eq!(base.suggested.is_some(), left);
+    }
+}
+
+#[test]
+fn a_part_of_a_mix_is_replaced_and_done_steps_stay() {
+    let paints = shelf();
+    let mut project = project();
+    mark(&mut project, &one("cloak", Step::Base), true);
+    let done = step(&project, "cloak", Step::Base).clone();
+    let steps = project.needing(&paints[1]);
+    assert!(steps.iter().all(|(at, _)| at.to_string() != "cloak base"));
+    // The mix of the flag is only until the red is bought.
+    assert!(steps.iter().all(|(at, _)| at.to_string() != "flag base"));
+    let shadow = step(&project, "cloak", Step::Shadow).aim.as_ref().unwrap();
+    assert_eq!(
+        project.needing(&paints[0]),
+        [(at("cloak", Step::Shadow), shadow.lab())]
+    );
+    let changed = without(&mut project, &paints, "dark", &With::Mix).unwrap();
+    assert_eq!(changed, ["cloak shadow"]);
+    let shadow = step(&project, "cloak", Step::Shadow);
+    let used = &shadow.recipe.as_ref().unwrap().ingredients;
+    assert!(used.iter().all(|i| i.paint.code != "dark"));
+    assert_eq!(step(&project, "cloak", Step::Base), &done);
+}
+
+#[test]
+fn a_metallic_is_replaced_also_in_what_the_area_is_planned_from() {
+    let mut paints = shelf();
+    let gold = ResolvedPaint {
+        product_type: ProductType::Metallic,
+        mixable: false,
+        ..paint("gold", [75.0, 5.0, 40.0], false)
+    };
+    paints.push(gold.clone());
+    let mut project = project();
+    let mix = without(&mut project.clone(), &paints, "silver", &With::Mix);
+    assert!(mix.unwrap_err().contains("cannot be mixed"));
+    let with = With::Paint(Box::new(gold));
+    without(&mut project, &paints, "silver", &with).unwrap();
+    let blade = &project.areas[project.area("blade").unwrap()];
+    assert_eq!(blade.steps[0].paint.as_ref().unwrap().code, "gold");
+    assert_eq!(blade.steps[0].advice, Advice::Buy);
+    let input = blade.input.paint.as_ref().unwrap();
+    assert_eq!(input.code.as_deref(), Some("gold"));
+    assert!(codes(&view(&project, &paints).plan.shopping_list.needed).contains(&"gold"));
 }

@@ -20,6 +20,7 @@ async fn completes_the_handshake_and_lists_the_tools() {
         [
             "mix_try",
             "model_view",
+            "paint_replacements",
             "paint_search",
             "project_delete",
             "project_list",
@@ -2076,4 +2077,56 @@ async fn a_warpaints_paint_is_used_like_any_other() {
     let shelf = session.call("shelf_list", json!({})).await;
     assert!(of(&shelf.data, "WP3003").is_none());
     assert!(of(&shelf.data, "WP3200").is_some());
+}
+
+// Paints that the user cannot get
+
+#[tokio::test]
+async fn ways_without_a_paint_are_shown_without_a_project() {
+    let session = with_paints(&SHELF).await;
+    let input = json!({ "paint": { "code": "72.020" } });
+    let answer = session.call("paint_replacements", input.clone()).await;
+    assert_eq!(answer.images, 1);
+    assert_eq!(answer.data["steps"], json!([]));
+    assert_eq!(answer.data["revisions"], json!([]));
+    let ways = answer.data["ways"].as_array().unwrap();
+    assert!(!ways.is_empty(), "{}", answer.text);
+    for way in ways {
+        assert!(way["delta_e"].as_f64().unwrap() <= 5.0);
+        let kind = way["way"].as_str().unwrap();
+        assert!(
+            answer.text.contains(&format!("({kind})")),
+            "{}",
+            answer.text
+        );
+        assert_eq!(way["recipes"].is_array(), kind == "mix");
+        assert_eq!(way["paint"].is_object(), kind != "mix");
+    }
+    assert!(answer.text.contains("No open step needs it"));
+    let same = json!({ "paint": { "code": "72.020" }, "projects": [] });
+    assert_eq!(
+        session.call("paint_replacements", same).await.text,
+        answer.text
+    );
+
+    let owned = json!({ "paint": { "code": "72.021" } });
+    let answer = session.call("paint_replacements", owned).await;
+    assert!(
+        answer.text.contains("It is on the shelf"),
+        "{}",
+        answer.text
+    );
+    let unknown = json!({ "paint": { "code": "1" } });
+    session.fails("paint_replacements", unknown).await;
+}
+
+#[tokio::test]
+async fn an_own_mix_that_is_too_far_away_is_named() {
+    let session = with_paints(&["72.001", "72.051"]).await;
+    let input = json!({ "paint": { "code": "72.021" } });
+    let answer = session.call("paint_replacements", input).await;
+    let ways = answer.data["ways"].as_array().unwrap();
+    assert!(ways.iter().all(|w| w["way"] != "mix"));
+    assert!(answer.data["far_mix"]["difference"].is_string());
+    assert!(answer.text.contains("The best own mix is too far away"));
 }

@@ -18,6 +18,7 @@ use crate::{
     photo::{Area, Picture},
     plan::{AreaPlan, PaintPlan, PlanPicture, PlanStep, Size, Source, Step, Surface, Tones},
     point::PointPicture,
+    replacements::{Instead, Replacement},
     stl::Model,
     weathering::Paintwork,
 };
@@ -195,6 +196,45 @@ pub fn mix_svg(mix: &Mix, wanted: Option<&str>) -> String {
     }
     let columns = rows.iter().map(Vec::len).max().unwrap_or_default();
     svg.finish(2 * MARGIN + columns * CELL, y)
+}
+
+/// One row for each way to do without a paint, with the colour it is furthest from beside what it
+/// gives. `None` if no way has a colour. Without names of the wanted colours, they are that of the
+/// paint.
+pub fn replacement_svg(found: &Replacement, names: &[String]) -> Option<String> {
+    let own = found.paint.label();
+    let rows = found.ways.iter().filter_map(|way| {
+        let furthest = way.furthest.as_ref()?;
+        let recipe = way.recipe(furthest.index, furthest.wanted)?;
+        let mut lines = match &way.instead {
+            Instead::Mix(_) => ingredient_lines(&recipe.ingredients),
+            Instead::Paint(paint) => wrap(&paint.label()),
+        };
+        let difference = furthest.difference();
+        lines.extend(wrap(difference.as_deref().unwrap_or("looks the same")));
+        let offered = Item {
+            title: way.title(&found.paint),
+            lines,
+            colour: furthest.offered,
+        };
+        let name = names.get(furthest.index).unwrap_or(&own);
+        Some([wanted_item(name, furthest.wanted), offered])
+    });
+    let rows: Vec<_> = rows.collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let mut svg = Svg::default();
+    let mut y = MARGIN;
+    for items in &rows {
+        for (column, item) in items.iter().enumerate() {
+            let x = MARGIN + column * CELL;
+            svg.sphere(x, y, item.colour);
+            svg.text(x, y + SPHERE, item);
+        }
+        y += SPHERE + text_height(items) + MARGIN;
+    }
+    Some(svg.finish(2 * MARGIN + 2 * CELL, y))
 }
 
 fn grey(colour: Lab) -> Lab {

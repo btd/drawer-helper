@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::{
+    catalogue::ResolvedPaint,
     effects::Effect,
     mixer::PigmentMixer,
     plan::{DrawnInput, PictureInput, PictureKind, Pictures, PlanStep, SamePicture, same_name},
@@ -12,6 +13,7 @@ use crate::{
         StepRef,
     },
     projects::Stored,
+    replacements::With,
 };
 
 /// Everything in it is applied together or not at all.
@@ -20,6 +22,8 @@ pub struct ProjectEdit {
     pub done: Vec<StepRef>,
     pub not_done: Vec<StepRef>,
     pub recipes: Vec<OwnRecipe>,
+    /// Does without a paint in all open steps that need it.
+    pub replace: Option<(ResolvedPaint, With)>,
     pub notes: Vec<NoteInput>,
     /// The new name.
     pub rename: Option<String>,
@@ -65,7 +69,7 @@ pub enum Did {
         kind: PictureKind,
     },
     SamePicture(SamePicture),
-    /// The step has another recipe.
+    /// The step has another recipe, or waits for another paint.
     Recipe {
         at: StepAt,
         step: Box<PlanStep>,
@@ -156,6 +160,12 @@ impl ProjectEdit {
             let at = project.choose_recipe(mixer, shelf, recipe)?;
             let step = Box::new(project.step_on(&at, shelf)?);
             did.push(Did::Recipe { at, step });
+        }
+        if let Some((paint, with)) = &self.replace {
+            for at in project.replace_paint(mixer, shelf, paint, with)? {
+                let step = Box::new(project.step_on(&at, shelf)?);
+                did.push(Did::Recipe { at, step });
+            }
         }
         for (steps, done) in [(&self.done, true), (&self.not_done, false)] {
             for step in steps {
@@ -328,7 +338,9 @@ fn compare_steps(
             of: of.clone(),
             step: step.step,
         };
-        if old.recipe != step.recipe || old.paint != step.paint {
+        let taken = old.suggested_by_user || step.suggested_by_user;
+        let waits = taken && old.suggested != step.suggested;
+        if old.recipe != step.recipe || old.paint != step.paint || waits {
             did.push(Did::Recipe {
                 at: at.clone(),
                 step: Box::new(step.on(&of.to_string(), shelf)),

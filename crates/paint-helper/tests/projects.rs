@@ -1492,3 +1492,80 @@ async fn a_wash_and_a_metallic_of_warpaints_are_used_as_they_are() {
     let list = session.call("project_shopping", json!({})).await;
     assert_eq!(list.data["needed"][0]["paint"]["code"], "WP3181");
 }
+
+#[tokio::test]
+async fn a_paint_that_cannot_be_got_is_replaced_and_comes_back() {
+    let session = painter().await;
+    session.save("Knight").await;
+    session.save("Paladin").await;
+    let code = first_code(&session.open("Knight").await.data, 1, 1);
+    session.lose(&code).await;
+    let mark = json!({ "paint": { "code": code }, "unavailable": true });
+    session.call("shelf_update", mark).await;
+    let list = session.call("project_shopping", json!({})).await;
+    let wants = list.data["needed"].as_array().unwrap().iter();
+    let mut wants = wants.chain(list.data["optional"].as_array().unwrap());
+    if let Some(want) = wants.find(|w| w["paint"]["code"] == code) {
+        assert_eq!(want["paint"]["unavailable"], true);
+        has(&list.text, &["which the user cannot get"]);
+    }
+
+    let input = json!({ "paint": { "code": code } });
+    let found = session.call("paint_replacements", input.clone()).await;
+    let steps = found.data["steps"].as_array().unwrap();
+    assert!(steps.iter().any(|s| s["project"] == "Paladin"));
+    assert_eq!(found.data["revisions"].as_array().unwrap().len(), 2);
+    assert_eq!(found.images, 1);
+    let ways: Vec<_> = found.data["ways"].as_array().unwrap().clone();
+    let ways: Vec<_> = ways.iter().map(|w| w["way"].as_str().unwrap()).collect();
+    assert!(!ways.is_empty(), "{}", found.text);
+    has(&found.text, &["Knight", "Paladin", "revision", &code]);
+
+    for way in ["mix", "same_series", "other_series"] {
+        let replace = json!({ "replace": { "paint": { "code": code }, "with": way } });
+        let before = session.open("Knight").await;
+        let one = json!({ "paint": { "code": code }, "projects": ["Knight"] });
+        let here = session.call("paint_replacements", one).await;
+        let here = here.data["ways"].as_array().unwrap().clone();
+        if !here.iter().any(|w| w["way"] == way) {
+            let error = session.change_fails("project_update", replace).await;
+            has(&error, &[&format!("nothing of {way} comes near"), &code]);
+            continue;
+        }
+        let taken = session.change("project_update", replace.clone()).await;
+        has(&taken.text, &["Recipe saved for", "project_undo"]);
+        let after = session.call("paint_replacements", input.clone()).await;
+        let left = after.data["steps"].as_array().unwrap();
+        assert!(left.iter().all(|s| s["project"] == "Paladin"));
+        let error = session.change_fails("project_update", replace).await;
+        has(&error, &["no open step needs", &code]);
+
+        let undone = session.change("project_undo", json!({})).await;
+        has(&undone.text, &["Taken back", "Recipe saved for", &code]);
+        assert_eq!(session.open("Knight").await.data, before.data);
+    }
+}
+
+#[tokio::test]
+async fn a_metallic_is_replaced_by_another_one() {
+    let session = painter().await;
+    let whole = json!({ "paint": { "code": "72.053" }, "steps": ["base"] });
+    let knight = json!({ "name": "Knight", "picture": knight(&session), "areas": [area("armour", ARMOUR, whole)] });
+    session.call("project_save", knight).await;
+    let input = json!({ "paint": { "code": "72.053" } });
+    let found = session.call("paint_replacements", input).await;
+    let ways = found.data["ways"].as_array().unwrap();
+    assert!(
+        ways.iter()
+            .all(|w| w["way"] != "mix" && w["paint"]["product_type"] == "metallic")
+    );
+    let way = &ways[0];
+    let replace = json!({ "replace": { "paint": { "code": "72.053" }, "with": way["way"] } });
+    let taken = session.change("project_update", replace).await;
+    has(
+        &taken.text,
+        &[way["paint"]["code"].as_str().unwrap(), "as it is"],
+    );
+    let list = session.call("project_shopping", json!({})).await;
+    assert!(!list.text.contains("72.053"), "{}", list.text);
+}

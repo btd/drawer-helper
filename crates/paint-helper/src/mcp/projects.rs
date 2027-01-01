@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 
 use paint_core::{
+    advice::find_paint,
+    catalogue::{PaintRef, ResolvedPaint},
     colour::screen_hex,
     edit::{Did, NoteInput, PictureChange, ProjectEdit, compare},
     effects::Effect,
@@ -19,8 +21,9 @@ use paint_core::{
     project::{
         Marked, OwnRecipe, Project, ProjectPicture, Shelf, ShelfChange, StepAt, StepRef, View,
     },
-    projects::{ProjectStore, ProjectWant, Replace, Stored},
+    projects::{Needing, NeedingStep, ProjectStore, ProjectWant, Replace, Stored},
     render,
+    replacements::{Instead, Way, WayKind, With, replace},
     replan::{AreaChange, AreaRename, EffectChange, Replan, StepChange, replan},
     shelf::ShelfStore,
     weathering::{Layer, Paintwork, amounts, each_alone},
@@ -33,8 +36,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    Answer, JPEG, PaintServer, add_placed, add_points, area_data, area_pictures, check_outlines,
-    choices_image, plan_picture, point_pictures, recipe_data, round, shopping_data, step_data,
+    Answer, JPEG, PNG, PaintServer, add_placed, add_points, area_data, area_pictures,
+    check_outlines, choices_image, plan_picture, point_pictures, recipe_data, round, shopping_data,
+    step_data,
 };
 use crate::text::{
     highlights as highlights_text,
@@ -143,6 +147,10 @@ pub struct UpdateInput {
     /// Recipes the user chose. For a done step, what was used.
     #[serde(default)]
     recipes: Vec<OwnRecipe>,
+    /// Does without a paint in all open steps that need it, after the user chose one of the ways
+    /// that paint_replacements showed.
+    #[serde(default)]
+    replace: Option<ReplaceInput>,
     #[serde(default)]
     notes: Vec<NoteInput>,
     /// The new name.
@@ -229,6 +237,27 @@ pub struct ShoppingInput {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct ReplaceInput {
+    /// The paint that the user cannot get.
+    paint: PaintRef,
+    /// mix: owned paints. same_series: another paint of the same series. other_series: a paint of
+    /// the other maker, used pure.
+    with: WayKind,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReplacementsInput {
+    /// The paint that the user cannot get.
+    paint: PaintRef,
+    /// Names of projects with steps that need it. Without it, all unfinished ones. [] compares only
+    /// with the colour of the paint.
+    #[serde(default)]
+    projects: Option<Vec<String>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 #[schemars(extend("required" = ["project", "revision"]))]
 pub struct DeleteInput {
     project: String,
@@ -292,7 +321,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Mark steps of a project as done, record the recipe that was used, set notes, rename or finish it, and add, relabel or remove pictures. Everything in one call is saved together. The planned colours stay.",
+        description = "Mark steps of a project as done, record the recipe that was used, replace a paint that the user cannot get, set notes, rename or finish it, and add, relabel or remove pictures. Everything in one call is saved together. The planned colours stay.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -344,6 +373,18 @@ impl PaintServer {
         Parameters(input): Parameters<ShoppingInput>,
     ) -> Result<CallToolResult, ErrorData> {
         self.run_project(move |shelf, projects| shopping(shelf, projects, &input))
+            .await
+    }
+
+    #[tool(
+        description = "What to do without a paint that the user cannot get: a mix of owned paints, another paint of the same series, or a pure paint of the other maker. Compares them for all open steps that need the paint. Saves nothing. Show the image and name the own mix first. project_update with replace takes one of them.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn paint_replacements(
+        &self,
+        Parameters(input): Parameters<ReplacementsInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run_project(move |shelf, projects| replacements(shelf, projects, &input))
             .await
     }
 
@@ -632,7 +673,13 @@ fn update(
         .map_err(|e| e.to_string())?;
     let paints = shelf.paints().map_err(|e| e.to_string())?;
     let shelf = Shelf::new(&paints);
+    let replace = input.replace.map(|wanted| {
+        let paint = find_paint(&paints, &wanted.paint)?.clone();
+        let with = way_for(&stored.project, &paints, &paint, wanted.with)?;
+        Ok::<_, String>((paint, with))
+    });
     let edit = ProjectEdit {
+        replace: replace.transpose()?,
         done: input.done,
         not_done: input.not_done,
         recipes: input.recipes,
@@ -646,7 +693,7 @@ fn update(
     };
     let edited = edit.apply(&KubelkaMunk, &shelf, &stored)?;
     if edited.did.is_empty() {
-        return Err("nothing to change. Give at least one of done, not_done, recipes, notes, rename, finished, add_pictures, change_pictures and remove_pictures. To change the plan, use project_replan".into());
+        return Err("nothing to change. Give at least one of done, not_done, recipes, replace, notes, rename, finished, add_pictures, change_pictures and remove_pictures. To change the plan, use project_replan".into());
     }
     let saved = projects
         .save_change(&stored, edited.project, &edited.pictures)
@@ -977,6 +1024,94 @@ fn shopping(
             "not_read": not_read.collect::<Vec<_>>(),
         }),
     ))
+}
+
+/// What to take instead of a paint in a project. The error names the ways that there are.
+fn way_for(
+    project: &Project,
+    paints: &[ResolvedPaint],
+    paint: &ResolvedPaint,
+    kind: WayKind,
+) -> Result<With, String> {
+    let needing = project.needing(paint);
+    if needing.is_empty() {
+        return Err(format!("no open step needs {}", paint.label()));
+    }
+    let wanted: Vec<_> = needing.into_iter().map(|(_, lab)| lab).collect();
+    let found = replace(&KubelkaMunk, paints, paint, &wanted);
+    let way = found.way(kind).map(Way::taken);
+    way.ok_or_else(|| text::no_such_way(&found, kind))
+}
+
+fn replacements(
+    shelf: &ShelfStore,
+    projects: &ProjectStore,
+    input: &ReplacementsInput,
+) -> Result<Answer, String> {
+    let paints = shelf.paints().map_err(|e| e.to_string())?;
+    let paint = find_paint(&paints, &input.paint)?;
+    let needing = match &input.projects {
+        Some(names) if names.is_empty() => Needing::default(),
+        names => {
+            let names = names.as_deref().unwrap_or_default();
+            projects.needing(names, paint).map_err(|e| e.to_string())?
+        }
+    };
+    let wanted: Vec<_> = needing.steps.iter().map(|s| s.wanted).collect();
+    let found = replace(&KubelkaMunk, &paints, paint, &wanted);
+    let place = |step: &NeedingStep, data| {
+        let mut data = with_place(&step.at, data);
+        data["project"] = json!(step.project);
+        data
+    };
+    // The steps do not count for a paint that is used as it is.
+    let compared = if paint.mixable {
+        needing.steps.as_slice()
+    } else {
+        &[]
+    };
+    let names = compared.iter().map(|s| format!("{} {}", s.project, s.at));
+    let svg = render::replacement_svg(&found, &names.collect::<Vec<_>>());
+    let image = svg.map(|svg| render::to_png(&svg).map(|png| (png, PNG)));
+    let image = image.transpose().map_err(|e| e.to_string())?;
+    let way_data = |way: &Way| {
+        let mut data = json!({ "way": way.kind });
+        match &way.instead {
+            Instead::Paint(paint) => data["paint"] = json!(paint),
+            Instead::Mix(recipes) if compared.is_empty() => {
+                data["recipes"] = recipes.iter().map(recipe_data).collect();
+            }
+            Instead::Mix(recipes) => {
+                let all = compared.iter().zip(recipes);
+                data["recipes"] = all.map(|(s, r)| place(s, recipe_data(r))).collect();
+            }
+        }
+        if let Some(furthest) = &way.furthest {
+            data["difference"] = json!(furthest.difference());
+            data["delta_e"] = json!(round(furthest.delta_e));
+            let step = compared.get(furthest.index);
+            data["furthest"] = json!(step.map(|s| place(s, json!({}))));
+        }
+        data
+    };
+    let steps = needing.steps.iter();
+    let steps = steps.map(|s| place(s, json!({ "wanted": screen_hex(s.wanted) })));
+    let revisions = needing.projects.iter();
+    let revisions = revisions.map(|p| json!({ "project": p.name, "revision": p.revision }));
+    let not_read = needing.not_read.iter();
+    let not_read = not_read.map(|d| json!({ "file": d.file, "problem": d.problem }));
+    Ok(Answer {
+        data: json!({
+            "paint": paint,
+            "steps": steps.collect::<Vec<_>>(),
+            "ways": found.ways.iter().map(way_data).collect::<Vec<_>>(),
+            "far_mix": found.far_mix.as_ref().map(way_data),
+            "revisions": revisions.collect::<Vec<_>>(),
+            "not_read": not_read.collect::<Vec<_>>(),
+        }),
+        text: text::replacements(&found, &needing, compared),
+        images: image.into_iter().collect(),
+    })
 }
 
 /// Where effects and highlights of a project are.

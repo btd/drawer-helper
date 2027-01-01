@@ -691,7 +691,9 @@ fn combine_step<M: PigmentMixer>(
         (None, Some(_)) => ChangeKind::Added,
         (Some(_), None) => ChangeKind::Removed,
         (Some(old), Some(after)) => {
-            choice_dropped = old.is_chosen() && !keep_choice(mixer, shelf, old, after);
+            let taken = old.suggested_by_user && old.bought(shelf).is_none();
+            choice_dropped = (old.is_chosen() && !keep_choice(mixer, shelf, old, after))
+                || (taken && !keep_paint(shelf, old, after));
             ChangeKind::Changed
         }
     };
@@ -718,6 +720,22 @@ fn combine_step<M: PigmentMixer>(
     after
 }
 
+/// Lets the new step wait for the paint that the user took, if it is for the same colour.
+fn keep_paint(shelf: &Shelf<'_>, old: &ProjectStep, new: &mut ProjectStep) -> bool {
+    let paint = old.suggested.as_ref().map(|s| shelf.find(s));
+    let paint = paint.filter(|p| !p.unavailable && new.paint.is_none() && is_same_colour(old, new));
+    if let Some(paint) = &paint {
+        new.wait_for(paint, None);
+    }
+    paint.is_some()
+}
+
+fn is_same_colour(old: &ProjectStep, new: &ProjectStep) -> bool {
+    let colours = old.original_colour.as_ref();
+    let colours = colours.zip(new.original_colour.as_ref());
+    colours.is_some_and(|(a, b)| delta_e(a.lab(), b.lab()) < SAME_COLOUR)
+}
+
 /// Gives the new step the recipe that the user chose for the old one, if it is for the same colour.
 fn keep_choice<M: PigmentMixer>(
     mixer: &M,
@@ -725,11 +743,7 @@ fn keep_choice<M: PigmentMixer>(
     old: &ProjectStep,
     new: &mut ProjectStep,
 ) -> bool {
-    let colours = old
-        .original_colour
-        .as_ref()
-        .zip(new.original_colour.as_ref());
-    let same = colours.is_some_and(|(a, b)| delta_e(a.lab(), b.lab()) < SAME_COLOUR);
+    let same = is_same_colour(old, new);
     let (true, None, Some(aim), Some(recipe)) = (same, &new.paint, &new.aim, &old.recipe) else {
         return false;
     };

@@ -10,6 +10,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    catalogue::ResolvedPaint,
+    colour::Lab,
     file::DataFile,
     highlights::{Found, Suggestion, share_in},
     message::{PictureProblem, Problem},
@@ -67,7 +69,7 @@ pub struct Replace {
 /// A paint to buy with the steps it is for.
 #[derive(Clone, Debug)]
 pub struct ProjectWant {
-    pub paint: crate::catalogue::ResolvedPaint,
+    pub paint: ResolvedPaint,
     /// Name of the project and the step.
     pub needed_for: Vec<(String, StepAt)>,
 }
@@ -78,6 +80,29 @@ pub struct ProjectShopping {
     pub optional: Vec<ProjectWant>,
     /// How many projects were read.
     pub projects: usize,
+    pub not_read: Vec<Damaged>,
+}
+
+/// An open step that needs a paint.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NeedingStep {
+    pub project: String,
+    pub at: StepAt,
+    pub wanted: Lab,
+}
+
+/// A project in the state that someone saw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub name: String,
+    pub revision: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Needing {
+    pub steps: Vec<NeedingStep>,
+    /// The projects of the steps.
+    pub projects: Vec<Seen>,
     pub not_read: Vec<Damaged>,
 }
 
@@ -128,6 +153,13 @@ impl Stored {
     pub fn folder(&self) -> String {
         let name = self.folder.file_name().unwrap_or_default();
         name.to_string_lossy().into_owned()
+    }
+
+    pub fn seen(&self) -> Seen {
+        Seen {
+            name: self.project.name.clone(),
+            revision: self.revision.clone(),
+        }
     }
 
     /// The file with the plan. The pictures are beside it.
@@ -593,22 +625,10 @@ impl ProjectStore {
     pub fn shopping(
         &self,
         names: &[String],
-        paints: &[crate::catalogue::ResolvedPaint],
+        paints: &[ResolvedPaint],
     ) -> Result<ProjectShopping, DataError> {
         let listing = self.list()?;
-        let mut chosen: Vec<usize> = Vec::new();
-        for name in names {
-            let index = listing.position(name).map_err(request)?;
-            if !chosen.contains(&index) {
-                chosen.push(index);
-            }
-        }
-        if names.is_empty() {
-            let all = 0..listing.projects.len();
-            chosen = all
-                .filter(|i| !listing.projects[*i].project.finished)
-                .collect();
-        }
+        let chosen = listing.chosen(names).map_err(request)?;
         let shelf = Shelf::new(paints);
         let wants = chosen.iter().flat_map(|index| {
             let project = &listing.projects[*index].project;
@@ -632,6 +652,29 @@ impl ProjectStore {
             not_read: listing.damaged,
         })
     }
+
+    /// The open steps that need a paint in the named projects, or in all unfinished ones.
+    pub fn needing(&self, names: &[String], paint: &ResolvedPaint) -> Result<Needing, DataError> {
+        let listing = self.list()?;
+        let mut needing = Needing::default();
+        for index in listing.chosen(names).map_err(request)? {
+            let stored = &listing.projects[index];
+            let steps = stored.project.needing(paint);
+            if steps.is_empty() {
+                continue;
+            }
+            needing.projects.push(stored.seen());
+            let name = &stored.project.name;
+            let steps = steps.into_iter().map(|(at, wanted)| NeedingStep {
+                project: name.clone(),
+                at,
+                wanted,
+            });
+            needing.steps.extend(steps);
+        }
+        needing.not_read = listing.damaged;
+        Ok(needing)
+    }
 }
 
 pub(crate) fn lost(done: &[StepAt]) -> String {
@@ -643,6 +686,23 @@ pub(crate) fn lost(done: &[StepAt]) -> String {
 }
 
 impl Listing {
+    /// The named projects, or all unfinished ones.
+    fn chosen(&self, names: &[String]) -> Result<Vec<usize>, String> {
+        if names.is_empty() {
+            let all = 0..self.projects.len();
+            let open = all.filter(|i| !self.projects[*i].project.finished);
+            return Ok(open.collect());
+        }
+        let mut chosen = Vec::new();
+        for name in names {
+            let index = self.position(name)?;
+            if !chosen.contains(&index) {
+                chosen.push(index);
+            }
+        }
+        Ok(chosen)
+    }
+
     fn position(&self, wanted: &str) -> Result<usize, String> {
         let names = || self.projects.iter().map(|p| p.project.name.as_str());
         if let Some(index) = names().position(|name| same_name(name, wanted)) {

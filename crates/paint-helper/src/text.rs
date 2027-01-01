@@ -16,6 +16,7 @@ use paint_core::{
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Step, Surface, step_names},
     point::PointPicture,
     shelf::{AddOutcome, Change, Updated},
+    solver::Verdict,
     swatches::{PaintReadings, Photo, Restored, SavedPhoto},
 };
 
@@ -717,7 +718,12 @@ fn plan_step(step: &PlanStep) -> String {
         (Advice::Buy, Some(paint)) if step.optional => {
             lines.push(format!("Optional to buy, for this optional step: {paint}"));
         }
-        (Advice::Buy, Some(paint)) => lines.push(format!("No mix comes near. Buy {paint}")),
+        (Advice::Buy, Some(paint)) if result.verdict == Some(Verdict::OutOfReach) => {
+            lines.push(format!("No mix comes near. Buy {paint}"));
+        }
+        (Advice::Buy, Some(paint)) => {
+            lines.push(format!("Chosen to buy: {paint}. Until then, the mix works"));
+        }
         (_, Some(paint)) => lines.push(format!("Optional to buy, closer to {original}: {paint}")),
         _ => {}
     }

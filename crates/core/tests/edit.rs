@@ -9,6 +9,7 @@ use paint_core::{
     plan::{PictureKind, RecipeFrom, Step},
     project::{Project, Shelf, StepRef},
     projects::Stored,
+    replacements::With,
 };
 use serde_json::json;
 
@@ -89,6 +90,7 @@ fn everything(knight: &Knight) -> ProjectEdit {
         }],
         remove_pictures: Vec::new(),
         add_drawn: Vec::new(),
+        replace: None,
     }
 }
 
@@ -238,5 +240,30 @@ fn comparing_finds_changes_of_the_areas() {
         let others = found.iter().filter(|f| !expected.contains(&f.as_str()));
         let others: Vec<_> = others.filter(|f| !f.starts_with("recipe belt")).collect();
         assert!(others.is_empty(), "{change}: {others:?}");
+    }
+}
+
+#[test]
+fn a_replaced_paint_is_reported_for_each_step_and_when_taken_back() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let base = step(&stored.project, "armour", Step::Base);
+    let gone = &base.recipe.as_ref().unwrap().ingredients[0].paint.code;
+    let find = |code: &str| knight.paints.iter().find(|p| p.code == code).unwrap();
+    let gone = find(gone).clone();
+    let steps = stored.project.needing(&gone).len();
+    for with in [With::Mix, With::Paint(Box::new(find("72.050").clone()))] {
+        let edit = ProjectEdit {
+            replace: Some((gone.clone(), with)),
+            ..Default::default()
+        };
+        let edited = apply(&knight, &stored, &edit).unwrap();
+        let did = short(&edited.did);
+        assert_eq!(did.len(), steps);
+        assert!(did.contains(&"recipe armour base".into()), "{did:?}");
+        let undone = differences(&knight, &edited.project, &stored.project);
+        assert_eq!(undone.len(), steps, "{:?}", short(&undone));
+
+        assert!(edited.project.needing(&gone).is_empty());
     }
 }

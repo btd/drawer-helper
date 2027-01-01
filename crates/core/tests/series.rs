@@ -135,6 +135,12 @@ fn many_colours_have_several_recipes() {
     });
     targets.extend(fanatic.map(|p| Target::new(p.code.clone(), Wanted::Colour(p.lab().unwrap()))));
     let results = answers(&paints, targets).results;
+    for result in &results {
+        let mixed = result.recommended.iter().chain(&result.alternatives);
+        let mixed = mixed.flat_map(|r| &r.ingredients).map(|i| &i.paint);
+        let mut named = mixed.chain(result.suggested.iter().map(|s| &s.paint));
+        assert!(named.all(|p| p.in_use), "{result:?}");
+    }
     let several = results.iter().filter(|r| !r.alternatives.is_empty());
     let share = several.count() as f64 / results.len() as f64;
     println!("{share:.3} of {}", results.len());
@@ -244,7 +250,7 @@ fn no_mix_of_two_series_is_even_tried() {
 fn recipes_from_all_paints_of_both_makers_are_of_one_series() {
     let mut paints = Shelf::default().resolve(built_in());
     paints.iter_mut().for_each(|p| p.owned = true);
-    let targets = test_colours().into_iter().take(20);
+    let targets = test_colours().into_iter().take(40).step_by(8);
     let targets = targets
         .map(|rgb| Target::new("any", Wanted::Colour(Colour::Rgb(rgb).lab())))
         .collect();

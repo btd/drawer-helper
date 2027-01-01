@@ -7,11 +7,13 @@ use common::{
     outline,
 };
 use paint_core::{
+    catalogue::ResolvedPaint,
     colour::delta_e,
     mixer::KubelkaMunk,
     plan::{Pictures, PlanStep, RecipeFrom, Size, Step},
     project::{Project, ProjectArea, Shelf, StepRef},
     projects::Stored,
+    replacements::{With, replace_in},
     replan::{ChangeKind, Replanned},
     strokes::{LeaveOut, Stroke},
 };
@@ -952,4 +954,50 @@ fn a_wrong_place_without_a_highlight_says_what_is_wrong() {
         let error = knight.try_replan(&stored, wrong).unwrap_err();
         assert!(error.contains(message), "{error}");
     }
+}
+
+#[test]
+fn a_paint_that_was_taken_stays_while_its_colour_does() {
+    let mut knight = Knight::new();
+    let stored = knight.save();
+    let base = step(&stored.project, "armour", Step::Base);
+    let gone = base.recipe.as_ref().unwrap().ingredients[0]
+        .paint
+        .code
+        .clone();
+    let find = |paints: &[ResolvedPaint], code: &str| {
+        paints.iter().find(|p| p.code == code).unwrap().clone()
+    };
+    let gone = find(&knight.paints, &gone);
+    let new = With::Paint(Box::new(find(&knight.paints, "72.050")));
+    let seen = [stored.seen()];
+    let changed = replace_in(
+        &knight.store,
+        &KubelkaMunk,
+        &knight.paints,
+        (&gone, &new),
+        &seen,
+    );
+    assert!(changed.left_out.is_empty());
+    let stored = knight.store.find("Knight").unwrap();
+    assert!(step(&stored.project, "armour", Step::Base).suggested_by_user);
+
+    let surface = json!({ "areas": [{ "name": "armour", "surface": "textured" }] });
+    let new = knight.replan(&stored, surface.clone());
+    let base = step(&new.project, "armour", Step::Base);
+    assert!(base.suggested_by_user);
+    assert_eq!(base.suggested.as_ref().unwrap().code, "72.050");
+    assert!(new.changes.iter().all(|c| !c.choice_dropped));
+
+    let other = json!({ "areas": [{ "name": "armour", "colours": { "base": "#7a3020" } }] });
+    let new = knight.replan(&stored, other);
+    assert!(!step(&new.project, "armour", Step::Base).suggested_by_user);
+    let dropped = new.changes.iter().filter(|c| c.choice_dropped);
+    let dropped: Vec<_> = dropped.map(|c| c.at.to_string()).collect();
+    assert!(dropped.contains(&"armour base".into()), "{dropped:?}");
+
+    let taken = knight.paints.iter_mut().find(|p| p.code == "72.050");
+    taken.unwrap().unavailable = true;
+    let new = knight.replan(&stored, surface);
+    assert!(!step(&new.project, "armour", Step::Base).suggested_by_user);
 }

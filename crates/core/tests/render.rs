@@ -1,6 +1,6 @@
 mod common;
 
-use common::{cell, paints_with, tile};
+use common::{cell, painter, paints_with, tile};
 use image::RgbImage;
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
@@ -19,8 +19,9 @@ use paint_core::{
     render::{
         amounts_picture, area_outlines_svg, area_picture, check_picture, choices_picture,
         colour_sheet_svg, comparison_svg, effects_picture, outlines_svg, overview, overview_side,
-        overview_svg, plan_svg, point_picture, points_svg, to_png,
+        overview_svg, plan_svg, point_picture, points_svg, replacement_svg, to_png,
     },
+    replacements::replace,
     weathering::{Layer, Paintwork, Shows},
 };
 
@@ -693,4 +694,33 @@ fn recipes_of_two_series_name_them() {
     );
     let one = of(&["72.011", "72.012"]);
     assert!(!one.contains("Game Color"), "{one}");
+}
+
+#[test]
+fn ways_without_a_paint_have_a_row_each_beside_the_wanted_colour() {
+    let paints = painter();
+    let paint = |code: &str| paints.iter().find(|p| p.code == code).unwrap();
+    let found = replace(&KubelkaMunk, &paints, paint("72.011"), &[]);
+    let svg = replacement_svg(&found, &[]).unwrap();
+    assert_eq!(svg.matches(">Target<").count(), found.ways.len());
+    let text = labels(&svg);
+    for way in &found.ways {
+        assert!(text.contains(&way.title(&found.paint)), "{text}");
+        let wanted = way.furthest.as_ref().unwrap();
+        let recipe = way.recipe(wanted.index, wanted.wanted).unwrap();
+        for i in &recipe.ingredients {
+            assert!(text.contains(&i.paint.code), "{text}");
+        }
+        if let Some(difference) = wanted.difference() {
+            let first = difference.split(' ').next().unwrap();
+            assert!(text.contains(first), "{text}");
+        }
+    }
+    let named = replacement_svg(&found, &["Knight cloak base".into()]).unwrap();
+    assert!(labels(&named).contains("Knight cloak base"));
+    let (width, height) = size(&to_png(&svg).unwrap());
+    assert!(width > 400 && height > 200);
+    // A varnish has no colour to show.
+    let varnish = replace(&KubelkaMunk, &paints, paint("WP3173"), &[]);
+    assert!(replacement_svg(&varnish, &[]).is_none());
 }

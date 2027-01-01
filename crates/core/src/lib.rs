@@ -25,6 +25,7 @@ pub mod projects;
 pub mod reference;
 pub mod relief;
 pub mod render;
+pub mod replacements;
 pub mod replan;
 pub mod shelf;
 pub mod shows;

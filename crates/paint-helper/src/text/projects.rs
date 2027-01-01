@@ -10,12 +10,13 @@ use paint_core::{
         step_names,
     },
     project::{Marked, Next, Owner, Progress, ShelfChange, StepAt, View},
-    projects::{Deleted, Listing, ProjectShopping, ProjectWant},
+    projects::{Deleted, Listing, Needing, NeedingStep, ProjectShopping, ProjectWant},
+    replacements::{Instead, Replacement, Way, WayKind},
     replan::{ChangeKind, Replanned, StepChange},
     shows::{Lies, Spread},
 };
 
-use super::{DRY_SWATCH, areas, count, plan_notes, plan_step, recipe, take_from_shelf};
+use super::{DRY_SWATCH, areas, count, describe, plan_notes, plan_step, recipe, take_from_shelf};
 
 /// Where effects and highlights of a project are.
 pub struct Found {
@@ -637,7 +638,16 @@ pub fn shopping(list: &ProjectShopping) -> String {
         let reasons: Vec<_> = reasons
             .map(|(name, steps)| format!("{name} ({})", steps.join(", ")))
             .collect();
-        format!("\n- {} for {}", want.paint.label(), reasons.join(", "))
+        let gone = if want.paint.unavailable {
+            ", which the user cannot get"
+        } else {
+            ""
+        };
+        format!(
+            "\n- {}{gone} for {}",
+            want.paint.label(),
+            reasons.join(", ")
+        )
     };
     let lines = |wants: &[ProjectWant]| match wants {
         [] => "\n- none".to_owned(),
@@ -660,6 +670,78 @@ pub fn shopping(list: &ProjectShopping) -> String {
     });
     parts.extend(damaged(&list.not_read));
     parts.join("\n\n")
+}
+
+/// The ways to do without a paint. `compared` are the steps whose colours count.
+pub fn replacements(found: &Replacement, needing: &Needing, compared: &[NeedingStep]) -> String {
+    let paint = &found.paint;
+    let name = |s: &NeedingStep| format!("{} {}", s.project, s.at);
+    let mut lines = vec![format!("Without {}", describe(paint))];
+    if paint.owned {
+        lines.push("It is on the shelf, so nothing has to be replaced.".into());
+    }
+    if needing.steps.is_empty() {
+        lines.push("No open step needs it, so this compares with its own colour.".into());
+    } else {
+        let steps: Vec<_> = needing.steps.iter().map(name).collect();
+        let number = count(steps.len(), "open step");
+        lines.push(format!("{number} without it: {}", steps.join(", ")));
+    }
+    let way = |way: &Way| {
+        let what = match &way.instead {
+            Instead::Paint(paint) => {
+                let owned = if paint.owned { "owned" } else { "not owned" };
+                format!("{}, {owned}", paint.label())
+            }
+            Instead::Mix(recipes) if compared.is_empty() => {
+                let recipes: Vec<_> = recipes.iter().map(recipe).collect();
+                recipes.join("; ")
+            }
+            Instead::Mix(recipes) => {
+                let all = compared.iter().zip(recipes);
+                let all = all.map(|(s, r)| format!("\n  - {}: {}", name(s), recipe(r)));
+                all.collect()
+            }
+        };
+        let Some(furthest) = &way.furthest else {
+            return format!("{what}. Same type and name, without a colour to compare");
+        };
+        let step = compared.get(furthest.index).filter(|_| compared.len() > 1);
+        let step = step.map_or_else(String::new, |s| format!(", most in {}", name(s)));
+        let difference = furthest.difference().map_or_else(
+            || "Looks the same".into(),
+            |d| format!("The result is {d}{step}"),
+        );
+        let end = if what.starts_with('\n') { "\n  " } else { ". " };
+        format!("{what}{end}{difference}, delta E {:.1}", furthest.delta_e)
+    };
+    if found.ways.is_empty() {
+        lines.push("Nothing comes near it.".into());
+    }
+    lines.extend(found.ways.iter().map(|own| {
+        let title = own.title(paint);
+        format!("- {title} ({}): {}", own.kind.name(), way(own))
+    }));
+    let far = found.far_mix.as_ref();
+    lines.extend(far.map(|own| format!("The best own mix is too far away: {}", way(own))));
+    if !found.ways.is_empty() && !needing.steps.is_empty() {
+        lines.push("To take one, use project_update with replace for each project:".into());
+        let projects = needing.projects.iter();
+        lines.extend(projects.map(|p| format!("- {}, revision {}", p.name, p.revision)));
+    }
+    lines.extend(damaged(&needing.not_read));
+    lines.join("\n")
+}
+
+pub fn no_such_way(found: &Replacement, wanted: WayKind) -> String {
+    let ways: Vec<_> = found.ways.iter().map(|w| w.kind.name()).collect();
+    let others = if ways.is_empty() {
+        "No other way comes near it either".into()
+    } else {
+        format!("There is: {}", ways.join(", "))
+    };
+    let paint = found.paint.label();
+    format!("nothing of {} comes near {paint}. {others}", wanted.name())
 }
 
 pub fn deleted(deleted: &Deleted) -> String {
