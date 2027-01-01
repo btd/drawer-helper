@@ -144,7 +144,7 @@
 - [X] T032 [P] Add effects to the project that `crates/desktop/tests/screens.rs` shows, and look at project, page of an effect, page of an area and overview at 480, 700, 1100 and 1440 in both languages
 - [X] T033 [P] Update `README.md`: effects, materials, highlights in places, and what the agent can be asked
 - [X] T034 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
-- [ ] T035 Go through quickstart.md, "In the real app" and "Through the agent", with a copy of the data, in both languages, and compare with spec.md, "User Experience"
+- [X] T035 Go through quickstart.md, "In the real app" and "Through the agent", with a copy of the data, in both languages, and compare with spec.md, "User Experience"
 
 ---
 
