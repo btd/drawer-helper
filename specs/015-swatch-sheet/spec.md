@@ -93,6 +93,8 @@ The photo is blurred, a corner is missing or a lamp shines on the sheet. The pro
 - **The primer does not belong to the shelf any more, or its colour was corrected**: the colours follow the primer, as for every reference today.
 - **The paint left the shelf between printing and the photo**: it is shown, and not saved. The user can add it.
 - **The same sheet is photographed again**, for example after more boxes were painted: it is another photo with its own readings, and the colours are combined as today. The same file is recognised as the same photo.
+- **No grey primer on the shelf**: the sheet cannot be made. The program says which kind of paint is needed.
+- **The page is small in the photo, or blurred**: it may not be recognised. Then it is measured by clicking, or the user takes a closer photo.
 - **Two sheets in one photo**: the user is asked to take one photo of each.
 - **A page is printed smaller or larger than A4**: it is measured all the same.
 - **A wrong paint in a box**: the user changes the paint of the box before saving. After saving, it is corrected as today.
@@ -110,7 +112,7 @@ The photo is blurred, a corner is missing or a lamp shines on the sheet. The pro
 1. Left: the owned paints, each with its colour and name, chosen or not. Two groups: "Worth a swatch" (chosen), and "Other paints", those without a measured colour first. One field shows which primer is used for the light. It is the one of the last measurement.
 2. Right: a picture of the page as it will be printed, large, with a small picture for each further page.
 
-One main button: "Save as PDF". Then a message says where the file is, with "Show in folder".
+One main button: "Save as PDF". Then a message says where the file is, with "Open", to print it, and "Show in folder".
 
 **The printed page**: boxes of one size in a grid. Name and code stand below each box, and no print is inside it. The four corner boxes are for the primer, with its name. At the top: "Paint each box so that no paper shows through. Let it dry. Take a photo of the whole page in even light." It is in the language of the app, and uses little ink.
 
@@ -148,18 +150,18 @@ Nothing is missing on either side.
 - **FR-001**: Both clients MUST make a sheet from a list of owned paints. If the user names none, it MUST start with the paints that are worth a swatch, as feature 014 names them, and no others.
 - **FR-002**: The sheet MUST be a file with A4 pages that prints without this program. Each page MUST have up to 32 boxes for paints and four for the primer, one in each corner. All boxes MUST have one size, at least 20 by 20 mm.
 - **FR-003**: Each paint MUST be on the sheet once, with maker, name and code outside of its box. Nothing MUST be printed inside a box.
-- **FR-004**: The primer MUST be an owned paint that is neutral grey, white or black, with a known colour. The one of the last measurement MUST be proposed. Without one, the user MUST choose it.
+- **FR-004**: The primer MUST be an owned paint that is neutral grey, with a known colour. White is not possible here, because its box cannot be told from an empty one, and black is too dark to show the light. The one of the last measurement MUST be proposed. Without one, the user MUST choose it.
 - **FR-005**: A page MUST carry everything that is needed to recognise it and its paints, so that a photo of it is understood with another data folder or on another computer.
 
 **The photo**
 
-- **FR-006**: When a photo is given to be measured without areas, the program MUST look for a sheet in it and find all boxes, for any rotation, for a camera that is tilted up to 30 degrees, and for any print size from half to full A4.
+- **FR-006**: When a photo is given to be measured without areas, the program MUST look for a sheet in it and find all boxes, for any rotation, for a camera that is tilted up to 30 degrees, and for any print size. The photo MUST be in focus, and the page MUST take up at least two thirds of its height or width.
 - **FR-007**: The program MUST measure with the painted primer places, and MUST correct for light that differs between them.
 - **FR-008**: Only the middle of each box MUST be measured, so that paint that misses the edge or goes over it does not matter.
 - **FR-009**: Boxes without paint MUST be recognised and left out. If that is not certain, the user MUST be asked.
 - **FR-010**: Nothing MUST be saved before the user confirms. The user MUST be able to leave out a box or change its paint before.
 - **FR-011**: What is saved MUST be the same as for a photo that was measured by clicking: a reading for each paint with its photo. It MUST be possible to correct and to remove it in the same way.
-- **FR-012**: If the sheet or one of its corners is not found, the program MUST say what is missing and MUST NOT guess. Measuring by clicking MUST stay possible.
+- **FR-012**: If the sheet or one of its corners is not found, the program MUST say what is missing and how to take a better photo, and MUST NOT guess. Measuring by clicking MUST stay possible.
 
 **Agent**
 
@@ -167,7 +169,7 @@ Nothing is missing on either side.
 
 ### Key Entities
 
-- **Swatch sheet**: one or more pages with boxes, made from a list of paints and a primer. It is not kept by the program, because each page describes itself.
+- **Swatch sheet**: one or more pages with boxes, made from a list of paints and a primer. The program writes the file and does not read it again, because each page describes itself.
 - **Box**: a place on a page that belongs to one paint, or to the primer.
 - **Reading**: as today, the colour of one paint in one photo.
 
@@ -177,7 +179,7 @@ Nothing is missing on either side.
 
 - **SC-001**: From the shelf to the saved file, the paints worth a swatch need two presses.
 - **SC-002**: From the opened photo to saved colours, a sheet where all is well needs one press, for any number of boxes.
-- **SC-003**: In 50 generated photos of sheets with different angles, rotations, sizes and light, every box is either assigned to its paint or named as not measured. None is assigned to a wrong paint.
+- **SC-003**: In 50 generated photos within the limits of FR-006, with different angles, rotations, sizes and light, at least 48 sheets are recognised. No box is assigned to a wrong paint in any of them.
 - **SC-004**: In these photos, the measured colours are within 2 (delta E 2000) of the true ones in at least 95 % of the boxes.
 - **SC-005**: A photo of 12 megapixels is measured within 5 seconds.
 - **SC-006**: App and agent give the same colours for the same photo.
