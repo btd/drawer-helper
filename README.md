@@ -12,6 +12,7 @@ data at the same time.
   one shopping list and a black-and-white contrast check.
 - "Show me this model from behind", with the folder of its STL files, shows any side, and uses it as a picture.
 - "Save this as Knight", and days later "what's next on the knight?", keeps the plan and your progress.
+- "Make the boots muddy and let the armour rust a bit" adds effects where they suit, each with a recipe.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
 The built-in catalogue has 1,414 Vallejo paints. Only matte and satin paints are mixed. Results are
@@ -33,7 +34,7 @@ Start a new Claude session. To update the program, run the first command again. 
 - **Several programs, one data folder**: after an update, rebuild the program everywhere before you use it, on Windows and
   in WSL too. An older program cannot read what a newer one saved. It also calls `desktop.json` damaged, and then the
   language, the last project and the place of the window are lost. Your paints and projects are not. The same goes for
-  projects with dry brush or edges: a program from before these highlights cannot open them.
+  projects with dry brush, edges or effects: a program from before these cannot open them.
 - **Building on WSL or Linux**: first install `build-essential pkg-config libfontconfig-dev libxkbcommon-dev
   libxkbcommon-x11-dev`. The window also needs `mesa-vulkan-drivers`, and an XDG desktop portal such as
   `xdg-desktop-portal-gtk` to choose photos. Without a window, add `--no-default-features` to the first command; none
@@ -79,6 +80,11 @@ claude mcp add --scope user paint-helper -- "C:/Users/<name>/AppData/Local/Progr
 - **Add area**: choose a colour, which is one of your paints, an own mix or a point in a picture, and brush it on. The part
   takes the colour at once and keeps its light and shadow. Unpainted parts are grey like primer. Without a colour, the area
   takes the one in the picture. A name is optional. Saving shows the recipes, from dark to light.
+- **Shadow and highlights**: tick the small pictures on the page of an area. "Only in places" takes the brush to erase a
+  highlight where you do not want it, or to bring it back.
+- **Add effect**: glaze, chipped paint, rust, mud or blood. Choose one by its picture and brush it on. Under "Made of" say
+  what an area is, such as metal or cloth: rust goes only on metal, for example, and areas that are left out are named. Choose how
+  much from three pictures. Saving shows the recipe and how to paint it. "Clean" shows the picture without effects.
 - **Change a colour**: all areas that have it change together, or only this one. "Original" shows the picture as it is.
 - **From a 3D model**: choose the folder with the STL files, turn the model, hide parts that are in the way, and take
   pictures of it. In these pictures the brush follows grooves and edges. The model has no colours, so give each area a paint
@@ -132,6 +138,8 @@ go away with more photos. If a code or a reference was wrong, say so, and the sa
   textured ones, edges on hard edges and plates, layers on round ones. Small areas get one colour, unless they are textured.
 - To choose yourself, tick the small pictures under "Highlight" in the app, or ask "how would the cape look dry brushed?". They
   show a direction, not the exact brush strokes.
+- A plan has no effects until you ask for them. "How would it look with effects?" shows the choices, and "add some mud to the
+  boots" adds one to a saved project. The agent finds out from the picture what each area is made of, and you can correct it.
 - Colours that your paints cannot reach become less vivid. Paints that only come closer to the picture are listed as
   optional.
 
@@ -154,8 +162,8 @@ The colours include the light in the picture. The plan stays in the conversation
 ## Your data
 
 Your paints are in `.paint-helper/shelf.json` in your home folder, and readings from photos in
-`swatches.json` next to it. Swatch photos are not copied. Each project has a folder in `paint-helper/projects`, with
-`project.json` and copies of its pictures. Copy the whole `paint-helper` folder to back everything up. You can edit the
+`swatches.json` next to it. Swatch photos are not copied. Each project has a folder in `.paint-helper/projects`, with
+`project.json` and copies of its pictures. Copy the whole `.paint-helper` folder to back everything up. You can edit the
 JSON files by hand; the next request uses the change. `desktop.json` only remembers the language, the last project and
 the place of the window. `--data-dir <folder>` uses another folder. Nothing is sent
 anywhere by the program itself.
@@ -191,8 +199,9 @@ the quickstarts for [recipes](specs/001-find-paint-recipe/quickstart.md),
 [projects](specs/004-save-paint-projects/quickstart.md),
 the [window](specs/005-desktop-painting-desk/quickstart.md),
 [projects in it](specs/006-projects-in-the-app/quickstart.md),
-[3D models](specs/007-pictures-from-models/quickstart.md) and
-the [app on Mac and Windows](specs/009-native-app/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
+[3D models](specs/007-pictures-from-models/quickstart.md),
+the [app on Mac and Windows](specs/009-native-app/quickstart.md) and
+[effects](specs/012-effects/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
 `crates/paint-helper` the program and the agent's access. After an update of `gpui-kit`, run
 `crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild `data/catalogue/vallejo.json` is at the top of
 `crates/core/examples/import_catalogue.rs`.

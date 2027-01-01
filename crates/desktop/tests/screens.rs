@@ -856,6 +856,9 @@ fn effects(camera: &mut Camera, language: &str, width: f32) {
         camera.settle(&shot);
     }
     camera.save(&shot, &name("effects"));
+    camera.update(&shot, Desk::pick_overview);
+    camera.settle(&shot);
+    camera.save(&shot, &name("effects-overview"));
 }
 
 /// Takes pictures of a model for a new project. `PAINT_HELPER_MODEL` may name the folder of one.

@@ -159,7 +159,7 @@ fn first_comes_the_part_then_the_colour_then_the_highlights(cx: &mut TestAppCont
             "The picture shows a direction, not the exact brush strokes.",
         ],
     );
-    screen.sees_not(cx, &["It is guessed from light and dark."]);
+    screen.sees_not(cx, &["The shape is guessed from light and dark."]);
     assert!(!cards(&screen, cx).is_empty());
 }
 
@@ -170,7 +170,7 @@ fn highlights_are_combined_and_seen_on_the_picture(cx: &mut TestAppContext) {
     let screen = drawing(cx, &knight);
     screen.brush(cx, [0.6, 0.2], [0.9, 0.8]);
     choose_paint(cx, &screen, BLUE);
-    screen.sees(cx, &["Suggested", "It is guessed from light and dark."]);
+    screen.sees(cx, &["Suggested", "The shape is guessed from light and dark."]);
     assert_eq!(ticked(&screen, cx), [Step::Highlight]);
     assert_eq!(used(tones(&screen, cx)), [true, false, false]);
     let drawn = |cx: &mut TestAppContext| cx.read(|cx| screen.desk.read(cx).painted().len());
@@ -404,7 +404,7 @@ fn without_its_shape_the_highlights_are_guessed(cx: &mut TestAppContext) {
     }
     screen.click(cx, "close-shape");
     choose_paint(cx, &screen, BLUE);
-    screen.sees(cx, &["It is guessed from light and dark."]);
+    screen.sees(cx, &["The shape is guessed from light and dark."]);
     assert_eq!(ticked(&screen, cx), [Step::Highlight]);
     assert_eq!(cards(&screen, cx), Step::HIGHLIGHTS);
 }

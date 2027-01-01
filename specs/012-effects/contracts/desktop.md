@@ -47,7 +47,7 @@ Bar at the picture: choice "Brush on" / "Erase", and the button "Undo". Pictures
 | The effect is being worked out | The trace stays until then. Brushing on is possible |
 | Leaving with changes that are not saved | Does not ask. What was brushed is still there when the page is opened again, as on the page of an area |
 | Saved by someone else meanwhile | As the page of an area |
-| No shape | Help text: "It is guessed from light and dark." |
+| No shape | Help text: "The shape is guessed from light and dark." |
 | It hardly differs | "Hardly differs from the colour below." at the colour |
 
 The brush is 64 wide on the screen, four times the brush for outlines, because effects cover boots and bases. It gets smaller on the model when the window shows it larger. For highlights in places it stays 16.

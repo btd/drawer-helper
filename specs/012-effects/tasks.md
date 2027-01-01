@@ -141,9 +141,9 @@
 
 - [X] T030 [P] Extend `crates/core/tests/performance.rs` and `crates/desktop/tests/performance.rs`: each effect on a whole picture, SC-002 from the end of a stroke to the picture, small pictures within 1 s, a project with 500 strokes
 - [X] T031 [P] Extend `crates/desktop/tests/keyboard.rs` and `crates/desktop/tests/languages.rs`: everything but the brush without the mouse; nothing cut off or left in English at every width
-- [ ] T032 [P] Add effects to the project that `crates/desktop/tests/screens.rs` shows, and look at project, page of an effect, page of an area and overview at 480, 700, 1100 and 1440 in both languages
-- [ ] T033 [P] Update `README.md`: effects, materials, highlights in places, and what the agent can be asked
-- [ ] T034 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
+- [X] T032 [P] Add effects to the project that `crates/desktop/tests/screens.rs` shows, and look at project, page of an effect, page of an area and overview at 480, 700, 1100 and 1440 in both languages
+- [X] T033 [P] Update `README.md`: effects, materials, highlights in places, and what the agent can be asked
+- [X] T034 Run all checks of quickstart.md, "Automatic checks", for `--no-default-features` too, and build with `packaging/mac.sh`
 - [ ] T035 Go through quickstart.md, "In the real app" and "Through the agent", with a copy of the data, in both languages, and compare with spec.md, "User Experience"
 
 ---
