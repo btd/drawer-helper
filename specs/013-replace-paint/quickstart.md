@@ -25,7 +25,7 @@ cargo test -p paint-desktop --test screens
 | A shelf file of today reads the same | FR-013 |
 | Each row of the [parity table](./contracts/mcp-tools.md#parity) | FR-011 |
 
-The 1,000 colours use a release build or a smaller shelf in the normal run, so that the tests stay fast.
+Instead of 1,000 colours on the full shelf, one test shows that the search forms no mix of two series at all. Random colours run on a smaller shelf, so that the tests stay fast.
 
 ## In the real app
 
@@ -34,7 +34,7 @@ The 1,000 colours use a release build or a smaller shelf in the normal run, so t
 | Open a colour of a project | Up to four recipes with different main paints |
 | Take Moon Yellow off the shelf, open the shopping list | It is there for the steps that need it |
 | "Can't get it" | Tiles, wanted colour beside each |
-| Press "Warpaints, pure" | Warped Yellow or another is on the list instead. "Undo" brings Moon Yellow back |
+| Press "Warpaints Fanatic, pure" | Warped Yellow or another is on the list instead. "Undo" brings Moon Yellow back |
 | Add that paint to the shelf | The step uses it |
 | Mix by hand with Magic Blue | Only Game Color can be added |
 | Search "green" | No airbrush paints, one line with their number |

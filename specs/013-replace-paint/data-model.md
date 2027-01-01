@@ -23,7 +23,7 @@ Files of today stay valid as they are. An older program will refuse a file with 
 
 | Field | Meaning |
 | :---- | :---- |
-| `steps[].suggested_by_user` | New, optional, `true` only with `suggested` and advice `buy`. The user took this paint instead of another one. Planning again keeps it, as it keeps a recipe the user chose |
+| `steps[].suggested_by_user` | New, optional, `true` only with `suggested` and advice `buy`. The user took this paint instead of another one. Planning again keeps it, as it keeps a recipe the user chose. An earlier choice of a recipe ends: its `from` is `tool` again, so that the step waits for the paint |
 
 ## `data/catalogue/army-painter.json`
 
@@ -60,5 +60,6 @@ For a metallic, wash, ink, varnish, primer or effect: no `mix`; the others are t
 - An owned paint that is close enough is a `mix` with one paint.
 - A way never uses the paint itself, an unavailable or discontinued one, or a kind that is off.
 - Taking a way changes every open step of the chosen projects that needs the paint. Done steps stay.
+- A paint that is used as it is, such as a metallic, is also replaced in the input of its area or effect. Planning again then keeps the new one. No mark is needed.
 - After taking, the paint is no longer on the list for these steps, also not as optional.
 - Each project is one change with its own undo. If one was changed by someone else meanwhile, it is left out and named.

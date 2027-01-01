@@ -51,7 +51,7 @@ The user presses a colour and sees up to four recipes from clearly different pai
 
 **Acceptance Scenarios**:
 
-1. **Given** a colour that owned paints reach in several ways, **When** the user presses it, **Then** they see up to four recipes as tiles of one size, each beside the wanted colour. The recommended one comes first.
+1. **Given** a colour that owned paints reach in several ways, **When** the user presses it, **Then** they see up to four recipes as tiles of one size, each beside the wanted colour. The closest comes first, and the one in use is marked.
 2. **Given** two of the recipes, **When** the user compares them, **Then** their main paints differ, and at most half of the paints are the same.
 3. **Given** the user owns matte paints of two series, **When** both reach the colour, **Then** recipes of both can be among them, each from one series.
 4. **Given** only one way comes close, **When** the user looks, **Then** only that one is shown. Poor recipes are not added to fill the row.
@@ -138,7 +138,7 @@ The user paints with a brush and has no use for speedpaints. They switch these k
 
 **Situation**: the user has the shop open beside the shopping list. A paint is sold out.
 
-**A missing paint**, in the shopping list, beside a recipe and on its own page, has "Can't get it". It opens up to three tiles of one size: "Mix it", "Another Game Color", "Warpaints, pure". Each is split
+**A missing paint**, in the shopping list, beside a recipe and on its own page, has "Can't get it". It opens up to three tiles of one size: "Mix it", "Another Game Color", "Warpaints Fanatic, pure". Each is split
 into the wanted colour and the offered one, with the paints and the difference in words. A press takes it. If several steps need the paint, the tiles show the step where the difference is largest, and the number of steps.
 
 **A colour** shows its recipes where "Other recipes and colours" shows them today. There are more of them, and nothing else is added.
@@ -150,7 +150,7 @@ into the wanted colour and the offered one, with the paints and the difference i
 | Nothing close without the paint | "Nothing you can get comes close." |
 | A paint marked as not available | "Can't get it" is pressed at the paint, and a press takes it back |
 | One of the three is missing | Only the others are shown |
-| Replacement taken | What changed, with "Undo" |
+| Replacement taken | What changed, with "Undo". The paint stays marked |
 
 **Both ways to each outcome**:
 

@@ -9,9 +9,9 @@ A switch with text, at every paint that is not owned: in the shopping list, at t
 | When | Shown |
 | :---- | :---- |
 | Pressed | The paint is marked, and the tiles open below it. If steps need it in several projects: "For 3 steps in 2 projects" |
-| Tiles | "Mix it", "Another Game Color" (the name of the series), "Warpaints, pure". Equal size, side by side, below each other when narrow. Large halves "Wanted" and "Instead", below them paints as everywhere, and the difference in words. A paint to buy has "Not on your shelf" |
+| Tiles | "Mix it", "Another Game Color" (the name of the series), "Warpaints Fanatic, pure". Equal size, side by side, below each other when narrow. Large halves "Wanted" and "Instead", below them paints as everywhere, and the difference in words. A paint to buy has "Not on your shelf" |
 | Several steps | The tile shows the one with the largest difference and its name |
-| A tile is pressed | Steps and list change. Line "Instead of Moon Yellow: Warped Yellow." with "Undo" |
+| A tile is pressed | Steps and list change. Line "Instead of Moon Yellow: Warped Yellow." with "Undo". The paint stays marked after "Undo" |
 | No tile | "Nothing you can get comes close." |
 | Opened again later | A marked paint shows its tiles on a press on its line, not by itself |
 | Switched off | The mark is gone, the tiles close. What was taken stays |
@@ -21,7 +21,7 @@ In the list of all projects, a tile changes all of them, and "Undo" takes all ba
 
 ## Recipes of a step
 
-As today, up to four cards. The recommended one is first and stays there when another is chosen.
+As today, up to four cards. The closest is first, as today, and the one in use is marked. Choosing another does not move them.
 
 ## Own mix
 
@@ -45,7 +45,7 @@ As today, up to four cards. The recommended one is first and stays there when an
 | Can't get it | Нет в продаже |
 | Mix it | Смешать |
 | Another { series } | Другая из { series } |
-| { maker }, pure | { maker }, без смешивания |
+| { series }, pure | { series }, без смешивания |
 | Instead | Взамен |
 | Instead of { paint }: { paints } | Вместо { paint }: { paints } |
 | For { steps } steps in { projects } projects | Для { steps } шагов в { projects } проектах (with plural forms) |
