@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::{
     catalogue::{
         CataloguePaint, ColourUsed, Lookup, PaintRef, ProductType, ResolvedPaint, look_up,
-        same_vendor, simplify,
+        same_vendor, simple_code, simplify,
     },
     colour::Colour,
     file::DataFile,
@@ -33,7 +33,7 @@ pub struct Details {
     /// The vendor's range, for example "Game Color".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<String>,
-    /// matte, satin, metallic, wash, ink, primer, varnish, effect, contrast, airbrush, fluorescent or other
+    /// matte, satin, metallic, wash, ink, primer, varnish, effect, speedpaint, airbrush, fluorescent or other
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product_type: Option<ProductType>,
     /// The colour the vendor states.
@@ -63,24 +63,46 @@ pub struct ShelfEntry {
     pub owned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measured_colour: Option<Colour>,
+    /// The user cannot get it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unavailable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<Details>,
 }
 
 /// The same for every way of writing one paint's vendor and code.
 pub(crate) fn key(vendor: &str, code: &str) -> (String, String) {
-    (vendor.trim().to_lowercase(), simplify(code))
+    (vendor.trim().to_lowercase(), simple_code(code))
 }
 
 impl ShelfEntry {
     fn is_paint(&self, vendor: &str, code: &str) -> bool {
-        same_vendor(&self.vendor, vendor) && simplify(&self.code) == simplify(code)
+        same_vendor(&self.vendor, vendor) && simple_code(&self.code) == simple_code(code)
+    }
+
+    fn says_nothing(&self) -> bool {
+        let nothing_known = self.measured_colour.is_none() && self.details.is_none();
+        nothing_known && !self.owned && !self.unavailable
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+/// Types that are not used until the user says otherwise.
+pub const OFF_AT_FIRST: [ProductType; 2] = [ProductType::Speedpaint, ProductType::Airbrush];
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Shelf {
     pub entries: Vec<ShelfEntry>,
+    /// Types of paint that the user does not use, in the order of `ProductType::ALL`.
+    pub kinds_off: Vec<ProductType>,
+}
+
+impl Default for Shelf {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            kinds_off: OFF_AT_FIRST.to_vec(),
+        }
+    }
 }
 
 impl Shelf {
@@ -94,7 +116,7 @@ impl Shelf {
         }
         if let Some(field) = file
             .keys()
-            .find(|k| !["version", "paints"].contains(&k.as_str()))
+            .find(|k| !["version", "kinds_off", "paints"].contains(&k.as_str()))
         {
             return Err(format!("unknown field {field}"));
         }
@@ -105,6 +127,11 @@ impl Shelf {
 
         let known: HashSet<_> = catalogue.iter().map(|p| key(&p.vendor, &p.code)).collect();
         let mut shelf = Self::default();
+        if let Some(kinds) = file.get("kinds_off") {
+            let off = Vec::<ProductType>::deserialize(kinds)
+                .map_err(|e| format!("\"kinds_off\" must be a list of types: {e}"))?;
+            shelf.set_kinds(&off, &ProductType::ALL);
+        }
         for (index, value) in paints.iter().enumerate() {
             let text = |key| value.get(key).and_then(Value::as_str).unwrap_or("?");
             let place = format!("paint {} ({} {})", index + 1, text("vendor"), text("code"));
@@ -133,8 +160,20 @@ impl Shelf {
     }
 
     fn to_json(&self) -> String {
-        let file = json!({ "version": VERSION, "paints": self.entries });
+        let mut file = json!({ "version": VERSION });
+        if self.kinds_off != OFF_AT_FIRST {
+            file["kinds_off"] = json!(self.kinds_off);
+        }
+        file["paints"] = json!(self.entries);
         serde_json::to_string_pretty(&file).expect("a shelf is always valid JSON") + "\n"
+    }
+
+    /// Switches types of paint off and on. Those that are in both are off.
+    pub fn set_kinds(&mut self, off: &[ProductType], on: &[ProductType]) {
+        let is_off = |kind: &ProductType| {
+            off.contains(kind) || (self.kinds_off.contains(kind) && !on.contains(kind))
+        };
+        self.kinds_off = ProductType::ALL.into_iter().filter(is_off).collect();
     }
 
     /// Catalogue paints with the user's changes, followed by paints only the user has.
@@ -149,6 +188,9 @@ impl Shelf {
             .map(|p| resolve(Some(p), entries.remove(&key(&p.vendor, &p.code))))
             .collect();
         paints.extend(entries.into_values().map(|e| resolve(None, Some(e))));
+        for paint in &mut paints {
+            paint.in_use = !self.kinds_off.contains(&paint.product_type);
+        }
         paints.sort_by(|a, b| (&a.vendor, &a.code).cmp(&(&b.vendor, &b.code)));
         paints
     }
@@ -161,6 +203,7 @@ impl Shelf {
                 code: code.to_owned(),
                 owned: false,
                 measured_colour: None,
+                unavailable: false,
                 details: None,
             });
             self.entries.len() - 1
@@ -208,6 +251,8 @@ fn resolve(paint: Option<&CataloguePaint>, entry: Option<&ShelfEntry>) -> Resolv
         photos: 0,
         rough: false,
         discontinued: paint.is_some_and(|p| p.discontinued),
+        in_use: true,
+        unavailable: entry.is_some_and(|e| e.unavailable),
     }
 }
 
@@ -241,6 +286,7 @@ pub struct PaintChange {
     pub owned: Option<bool>,
     /// `Some(None)` removes the measured colour.
     pub measured_colour: Option<Option<Colour>>,
+    pub unavailable: Option<bool>,
     pub details: Details,
 }
 
@@ -363,6 +409,23 @@ impl ShelfStore {
         Ok(result)
     }
 
+    /// Switches types of paint off and on. Returns those that are off.
+    pub fn set_kinds(
+        &self,
+        off: &[ProductType],
+        on: &[ProductType],
+    ) -> Result<Vec<ProductType>, ShelfError> {
+        if let Some(both) = off.iter().find(|kind| on.contains(kind)) {
+            return Err(ShelfError::Request(
+                format!("{} is in off and in on. Give it once", both.name()).into(),
+            ));
+        }
+        self.edit(|shelf| {
+            shelf.set_kinds(off, on);
+            Ok(shelf.kinds_off.clone())
+        })
+    }
+
     pub fn add(&self, new: Vec<NewPaint>) -> Result<Vec<AddOutcome>, ShelfError> {
         self.edit(|shelf| {
             let swatches = self.read_swatches(shelf)?;
@@ -431,7 +494,7 @@ impl ShelfStore {
     pub fn update(&self, wanted: &PaintRef, change: PaintChange) -> Result<Updated, ShelfError> {
         if change == PaintChange::default() {
             return Err(ShelfError::Request(
-                "nothing to change. Give owned, measured_colour or details".into(),
+                "nothing to change. Give owned, measured_colour, unavailable or details".into(),
             ));
         }
         self.edit(|shelf| {
@@ -443,11 +506,15 @@ impl ShelfStore {
             };
             let entry = shelf.entry_mut(&before.vendor, &before.code);
             entry.owned = change.owned.unwrap_or(entry.owned);
+            entry.unavailable = change.unavailable.unwrap_or(entry.unavailable);
             if let Some(measured) = change.measured_colour {
                 entry.measured_colour = measured;
             }
             if !change.details.is_empty() {
                 entry.details.get_or_insert_default().update(change.details);
+            }
+            if change.unavailable == Some(false) {
+                shelf.entries.retain(|e| !e.says_nothing());
             }
             let after = self.find(shelf, &swatches, &before.vendor, &before.code);
             let now = self.resolve(shelf, &swatches);

@@ -19,7 +19,7 @@ fn finds_by_code_name_and_vendor_without_case() {
     assert_eq!(codes("72.021"), ["72.021"]);
     assert_eq!(codes("vallejo 72021"), ["72.021"]);
     assert!(codes("MAGIC blue").contains(&"72.021".into()));
-    assert_eq!(codes("vallejo").len(), built_in().len());
+    assert_eq!(codes("vallejo").len(), 1414);
     assert!(codes("game color black").contains(&"72.051".into()));
 }
 

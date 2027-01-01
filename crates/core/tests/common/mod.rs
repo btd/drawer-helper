@@ -10,6 +10,7 @@ use paint_core::{
     measure::{MeasureRequest, ReferenceInput, TileInput},
     photo::Area,
     shelf::{NewPaint, ShelfStore},
+    solver::Mixable,
 };
 
 /// Game Color paints the shelf tests use as the user's collection.
@@ -75,6 +76,15 @@ pub fn test_colours() -> Vec<[u8; 3]> {
 
 pub fn lab(rgb: [u8; 3]) -> Lab {
     Colour::Rgb(rgb).lab()
+}
+
+/// Colours as paints of one series.
+pub fn one_series(colours: &[Lab]) -> Vec<Mixable> {
+    let mixable = |colour: &Lab| Mixable {
+        colour: *colour,
+        series: 0,
+    };
+    colours.iter().map(mixable).collect()
 }
 
 pub type Rgb = [u8; 3];

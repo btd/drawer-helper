@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use paint_core::{
     advice::{self, Recipe, Report, Suggestion, Target, TargetResult, Wanted},
-    catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, look_up, search},
+    catalogue::{
+        Lookup, PaintRef, ProductType, ResolvedPaint, built_in, in_use_only, look_up, search,
+    },
     colour::{Colour, Lab, screen_hex},
     effects::Effect,
     highlights::{self, Choices},
@@ -119,6 +121,23 @@ pub struct PaintSearchInput {
     /// Most paints to return. Default 20.
     #[serde(default)]
     limit: Option<usize>,
+    /// true also finds paints of types that the user does not use.
+    #[serde(default)]
+    all_kinds: bool,
+}
+
+/// Without off and on, only shows which types are used.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShelfKindsInput {
+    /// Types that the user does not use, for example ["ink"].
+    #[serde(default)]
+    #[schemars(with = "Vec<ProductType>")]
+    off: Vec<String>,
+    /// Types that the user uses again.
+    #[serde(default)]
+    #[schemars(with = "Vec<ProductType>")]
+    on: Vec<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -160,15 +179,16 @@ struct DetailsInput {
     chart_colour: Option<Value>,
 }
 
+fn read_type(text: &str) -> Result<ProductType, String> {
+    ProductType::parse(text).ok_or_else(|| {
+        let known = ProductType::ALL.map(ProductType::name).join(", ");
+        format!("unknown product type \"{text}\". Use one of: {known}")
+    })
+}
+
 impl DetailsInput {
     fn read(self) -> Result<Details, String> {
-        let product_type = match self.product_type {
-            None => None,
-            Some(text) => Some(ProductType::parse(&text).ok_or_else(|| {
-                let known = ProductType::ALL.map(ProductType::name).join(", ");
-                format!("unknown product type \"{text}\". Use one of: {known}")
-            })?),
-        };
+        let product_type = self.product_type.as_deref().map(read_type).transpose()?;
         Ok(Details {
             name: self.name,
             range: self.range,
@@ -189,6 +209,9 @@ pub struct ShelfUpdateInput {
     #[serde(default, deserialize_with = "present")]
     #[schemars(with = "Option<Colour>")]
     measured_colour: Option<Value>,
+    /// true when the user cannot get it anywhere. It is then not suggested until this is false again.
+    #[serde(default)]
+    unavailable: Option<bool>,
     /// Corrections. Only the given fields change.
     #[serde(default)]
     details: Option<DetailsInput>,
@@ -434,7 +457,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Find paints in the catalogue and on the shelf by vendor, name, article code, range or type.",
+        description = "Find paints in the catalogue and on the shelf by vendor, name, article code, range or type. Leaves out types that the user does not use and says how many.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn paint_search(
@@ -444,10 +467,14 @@ impl PaintServer {
         self.run(move |store| {
             let paints = store.paints().map_err(|e| e.to_string())?;
             let found = search(&paints, &input.query);
+            let (found, left_out) = match input.all_kinds {
+                true => (found, 0),
+                false => in_use_only(found),
+            };
             let shown = &found[..found.len().min(input.limit.unwrap_or(20))];
             Ok(Answer::new(
-                text::search(&input.query, shown, found.len()),
-                json!({ "paints": shown, "total": found.len() }),
+                text::search(&input.query, shown, found.len(), left_out),
+                json!({ "paints": shown, "total": found.len(), "left_out": left_out }),
             ))
         })
         .await
@@ -469,7 +496,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Change a paint's details, measured colour or whether the user owns it.",
+        description = "Change a paint's details, measured colour, whether the user owns it, or whether it cannot be got in any shop.",
         annotations(
             destructive_hint = true,
             idempotent_hint = true,
@@ -489,6 +516,7 @@ impl PaintServer {
             let change = PaintChange {
                 owned: input.owned,
                 measured_colour,
+                unavailable: input.unavailable,
                 details: input.details.unwrap_or_default().read()?,
             };
             let updated = store
@@ -511,12 +539,37 @@ impl PaintServer {
                 .iter()
                 .filter(|p| p.mixable && p.colour().is_some())
                 .count();
+            let unavailable: Vec<_> = paints
+                .iter()
+                .filter(|p| p.unavailable && !p.owned)
+                .collect();
+            let off = store.read().map_err(|e| e.to_string())?.kinds_off;
             Ok(Answer::new(
-                text::shelf(&owned, mixable),
-                json!({ "paints": owned, "mixable_count": mixable }),
+                text::shelf(&owned, mixable, &unavailable, &off),
+                json!({
+                    "paints": owned,
+                    "mixable_count": mixable,
+                    "unavailable": unavailable,
+                    "kinds_off": off,
+                }),
             ))
         })
         .await
+    }
+
+    #[tool(
+        description = "Show or change which types of paint the user uses, such as speedpaint, ink or airbrush. Paints of other types are left out of search, recipes and advice to buy.",
+        annotations(
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn shelf_kinds(
+        &self,
+        Parameters(input): Parameters<ShelfKindsInput>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run(move |store| shelf_kinds(store, &input)).await
     }
 
     #[tool(
@@ -642,6 +695,29 @@ impl ServerHandler for PaintServer {
                  them. Show the user the returned images.",
             )
     }
+}
+
+fn shelf_kinds(store: &ShelfStore, input: &ShelfKindsInput) -> Result<Answer, String> {
+    let read = |types: &[String]| -> Result<Vec<ProductType>, String> {
+        types.iter().map(|t| read_type(t)).collect()
+    };
+    let (off, on) = (read(&input.off)?, read(&input.on)?);
+    if !off.is_empty() || !on.is_empty() {
+        store.set_kinds(&off, &on).map_err(|e| e.to_string())?;
+    }
+    let off = store.read().map_err(|e| e.to_string())?.kinds_off;
+    let paints = store.paints().map_err(|e| e.to_string())?;
+    let owned = |kind| {
+        let of_kind = paints.iter().filter(|p| p.owned && p.product_type == kind);
+        of_kind.count()
+    };
+    let kinds = ProductType::ALL.map(|kind| (kind, !off.contains(&kind), owned(kind)));
+    Ok(Answer::new(
+        text::kinds(&kinds),
+        json!({ "kinds": kinds.map(|(kind, used, owned)| {
+            json!({ "type": kind, "used": used, "owned": owned })
+        }) }),
+    ))
 }
 
 fn shelf_add(store: &ShelfStore, input: ShelfAddInput) -> Result<Answer, String> {

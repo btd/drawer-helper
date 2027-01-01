@@ -1,6 +1,6 @@
 # Contract: Desktop App
 
-States are in the [spec](../spec.md#user-experience-mandatory). Values are named as in the [foundation](../../010-design-foundation/data-model.md). No new element.
+States are in the [spec](../spec.md#user-experience-mandatory). Values are named as in the [foundation](../../010-design-foundation/data-model.md). No new element. One new value in the foundation: `DIMMED`.
 
 ## "Can't get it"
 

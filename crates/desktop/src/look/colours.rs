@@ -289,7 +289,11 @@ pub fn paint_to_buy(words: &Words, paint: &ResolvedPaint) -> Div {
 }
 
 fn about(words: &Words, paint: &ResolvedPaint, title: AnyElement, is_missing: bool) -> Div {
-    let marks = [(is_missing, "not-owned"), (paint.rough, "rough")];
+    let marks = [
+        (is_missing, "not-owned"),
+        (paint.owned && !paint.in_use, "not-used"),
+        (paint.rough, "rough"),
+    ];
     let marks = marks.into_iter().filter(|(applies, _)| *applies);
     // Beside the code, so that a card with a mark is not higher than the others.
     let code = div()
@@ -634,7 +638,8 @@ pub fn paint_card(
     cx: &App,
 ) -> Pressable {
     let top = wide_colour(words, shown.lab(), COLOUR_MEDIUM, Surface::Panel);
-    let content = framed(top, paint(words, shown, None));
+    let is_dimmed = shown.owned && !shown.in_use;
+    let content = framed(top, paint(words, shown, None)).when(is_dimmed, |d| d.opacity(DIMMED));
     ringed(
         id.into(),
         label.into(),

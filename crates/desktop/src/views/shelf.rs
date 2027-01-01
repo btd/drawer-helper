@@ -11,8 +11,8 @@ use crate::{
         self,
         colours::paint_card,
         elements::{
-            button, button_shown_as, field, heading, normal, note, quiet_button, scrolled_panel,
-            small, toggle,
+            button, button_shown_as, choice, field, heading, named_choices, normal, note,
+            quiet_button, scrolled_panel, small, toggle,
         },
         foundation::*,
     },
@@ -164,9 +164,18 @@ impl Desk {
         let Found {
             groups: owned,
             not_owned,
+            left_out,
         } = found.unwrap_or_default();
         let is_empty = !self.state.has_paints();
         let list = column().min_h_full().gap(APART).px(AROUND).pb(AROUND);
+        let kinds = self.state.kinds().into_iter().map(|(kind, is_used)| {
+            let key = format!("kind-{}", kind.name());
+            let name = words.product_type(kind);
+            choice(key, name, is_used, cx)
+                .on_click(cx.listener(move |desk, _, _, cx| desk.use_kind(kind, !is_used, cx)))
+        });
+        let kinds: Vec<_> = kinds.collect();
+        let kinds = (!kinds.is_empty()).then(|| named_choices(words.get("kinds-in-use"), kinds));
         let is_searching = !self.state.shelf.query.trim().is_empty();
         let has_match = !owned.is_empty() || !not_owned.is_empty();
         let nothing = (!has_match && is_searching).then(|| {
@@ -201,10 +210,29 @@ impl Desk {
                 .on_click(cx.listener(|desk, _, window, cx| desk.describe_new(window, cx)));
             row().child(button)
         });
-        list.children(nothing)
+        list.children(kinds)
+            .children(nothing)
             .children(empty)
             .children(groups)
+            .children(self.left_out("all-kinds", left_out, cx))
             .children(other)
+    }
+
+    /// That a search left something out. Pressing it shows that too.
+    pub(super) fn left_out(
+        &self,
+        id: &'static str,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        (count > 0).then(|| {
+            let text = self.words.count("left-out", count);
+            let show = quiet_button(id, IconName::Plus, text, cx);
+            row().child(show.on_click(cx.listener(|desk, _, _, cx| {
+                desk.state.all_kinds = true;
+                cx.notify();
+            })))
+        })
     }
 
     fn group(

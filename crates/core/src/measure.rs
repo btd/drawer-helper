@@ -449,7 +449,7 @@ fn has_special_finish(product_type: ProductType) -> bool {
             | ProductType::Ink
             | ProductType::Varnish
             | ProductType::Effect
-            | ProductType::Contrast
+            | ProductType::Speedpaint
             | ProductType::Fluorescent
     )
 }

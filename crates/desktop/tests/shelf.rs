@@ -206,7 +206,8 @@ fn the_keyboard_brings_hidden_paints_into_view(cx: &mut TestAppContext) {
     screen.press(cx, FIND);
     screen.wait_for(cx, "Magic Blue");
     let start = screen.find(cx, "paint-Vallejo-72.001").bounds();
-    for _ in 0..8 {
+    // Past the types of paint too.
+    for _ in 0..20 {
         screen.press(cx, "tab");
     }
     screen.refresh(cx);
@@ -248,4 +249,46 @@ fn an_opened_paint_stays_in_view(cx: &mut TestAppContext) {
         "the list is as wide as before"
     );
     assert!(after.bottom() <= height, "{after:?}");
+}
+
+#[gpui_kit::test]
+fn a_type_is_switched_off_and_on(cx: &mut TestAppContext) {
+    let knight = knight();
+    own(&knight, &["73.201"]);
+    let screen = shelf(cx, &data(&knight));
+    screen.sees(cx, &["Kinds I use"]);
+    screen.sees_not(cx, &["Not used"]);
+    assert!(screen.is_current(cx, "kind-wash"));
+    for off in ["kind-speedpaint", "kind-airbrush"] {
+        assert!(!screen.is_current(cx, off), "{off}");
+    }
+    screen.reach_and_press(cx, "kind-wash");
+    screen.settle(cx);
+    assert!(!screen.is_current(cx, "kind-wash"));
+    // The owned one stays where it was.
+    screen.sees(cx, &["Wash", "Not used"]);
+    screen.find(cx, "paint-Vallejo-73.201");
+    let store = core::store_in(&data(&knight));
+    assert!(store.read().unwrap().kinds_off.contains(&ProductType::Wash));
+
+    screen.reach_and_press(cx, "kind-wash");
+    screen.settle(cx);
+    assert!(screen.is_current(cx, "kind-wash"));
+    screen.sees_not(cx, &["Not used"]);
+}
+
+#[gpui_kit::test]
+fn a_search_says_what_it_leaves_out_and_shows_it_when_asked(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = shelf(cx, &data(&knight));
+    screen.input(cx, "magic blue");
+    screen.sees(cx, &["1 more in kinds you don't use"]);
+    screen.sees_not(cx, &["76.021"]);
+    screen.reach_and_press(cx, "all-kinds");
+    screen.sees(cx, &["76.021"]);
+    screen.sees_not(cx, &["1 more in kinds you don't use"]);
+    // Only for this search.
+    screen.press(cx, FIND);
+    screen.replace(cx, "magic blue ");
+    screen.sees_not(cx, &["76.021"]);
 }

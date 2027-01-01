@@ -20,7 +20,7 @@ use paint_desktop::{NAME, chrome::Chrome, look::foundation::PREVIEW, state::Plac
 use serde_json::json;
 
 /// Names that are the same in every language.
-const OWN: [&str; 3] = ["Vallejo", "English", "Русский"];
+const OWN: [&str; 5] = ["Vallejo", "The Army Painter", "WP3", "English", "Русский"];
 
 #[track_caller]
 fn check(cx: &mut TestAppContext, screen: &Screen, own: &[String], width: f32) {

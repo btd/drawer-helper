@@ -94,6 +94,7 @@ impl Desk {
     }
 
     pub(crate) fn ask_paint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.all_kinds = false;
         self.naming
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.naming.focus_handle(cx).focus(window, cx);
@@ -193,14 +194,17 @@ impl Desk {
 
     /// One more drop of a paint, which may be a new one.
     pub fn more_of(&mut self, paint: &PaintId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(known) = self.state.paint(paint).cloned() else {
+        let Some(Ok(paints)) = self.state.shelf.paints.clone() else {
+            return;
+        };
+        let Some(known) = paint.find(&paints) else {
             return;
         };
         let Some(mixing) = self.state.mixing_mut() else {
             return;
         };
         let was_choosing = mixing.is_choosing;
-        mixing.more(&known);
+        mixing.more(known, &paints);
         if was_choosing && !mixing.is_choosing {
             look::focus_of(&plus_id(paint).into(), cx).focus(window, cx);
             look::follow_focus();

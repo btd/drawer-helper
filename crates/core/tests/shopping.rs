@@ -10,7 +10,7 @@ fn paint(code: &str, lab: [f64; 3], owned: bool) -> ResolvedPaint {
         vendor: "Test".into(),
         code: code.into(),
         name: format!("Paint {code}"),
-        range: None,
+        range: Some("Paints".into()),
         product_type: ProductType::Matte,
         owned,
         mixable: true,
@@ -20,6 +20,8 @@ fn paint(code: &str, lab: [f64; 3], owned: bool) -> ResolvedPaint {
         photos: 0,
         rough: false,
         discontinued: false,
+        in_use: true,
+        unavailable: false,
     }
 }
 

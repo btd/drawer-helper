@@ -379,6 +379,8 @@ impl SavedPaint {
             photos: 0,
             rough: false,
             discontinued: false,
+            in_use: true,
+            unavailable: false,
         }
     }
 }
@@ -1781,6 +1783,11 @@ pub(crate) fn read_ingredients(
         {
             return Err(format!("{label} is there twice. Add its drops together"));
         }
+        if let Some((first, _)) = read.first()
+            && !first.mixes_with(paint)
+        {
+            return Err(other_series(first, paint));
+        }
         let drops = ingredient.drops;
         if !(1.0..=1000.0).contains(&drops) || drops.fract() != 0.0 {
             return Err(format!(
@@ -1790,6 +1797,23 @@ pub(crate) fn read_ingredients(
         read.push((paint.clone(), drops as u64));
     }
     Ok(read)
+}
+
+fn other_series(first: &ResolvedPaint, second: &ResolvedPaint) -> String {
+    let no_range = |paint: &ResolvedPaint| {
+        format!(
+            "{} has no range, and only paints of one range are mixed. Set its range with shelf_update",
+            paint.label()
+        )
+    };
+    match (first.series(), second.series()) {
+        (Some(a), Some(b)) => format!(
+            "{} is {a} and {} is {b}. Paints of different series are never mixed",
+            first.name, second.name
+        ),
+        (None, _) => no_range(first),
+        (_, None) => no_range(second),
+    }
 }
 
 impl OwnRecipe {

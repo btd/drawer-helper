@@ -266,7 +266,7 @@ impl Words {
             ProductType::Primer => "type-primer",
             ProductType::Varnish => "type-varnish",
             ProductType::Effect => "type-effect",
-            ProductType::Contrast => "type-contrast",
+            ProductType::Speedpaint => "type-speedpaint",
             ProductType::Airbrush => "type-airbrush",
             ProductType::Fluorescent => "type-fluorescent",
             ProductType::Other => "type-other",

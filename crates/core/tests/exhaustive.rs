@@ -1,6 +1,6 @@
 mod common;
 
-use common::{SHELF, lab, paints_with, test_colours};
+use common::{SHELF, lab, one_series, paints_with, test_colours};
 use paint_core::{
     colour::{Colour, Lab, delta_e},
     mixer::{KubelkaMunk, PigmentMixer},
@@ -53,7 +53,7 @@ fn shelf_labs() -> Vec<Lab> {
 fn no_allowed_recipe_is_closer_than_the_one_found() {
     let shelf = &shelf_labs()[..7];
     let targets: Vec<Lab> = test_colours().into_iter().map(lab).collect();
-    let found = closest_recipes(&KubelkaMunk, shelf, &targets);
+    let found = closest_recipes(&KubelkaMunk, &one_series(shelf), &targets);
     for (target, closest) in targets.iter().zip(found) {
         let expected = brute_force(shelf, *target);
         for (recipe, expected) in closest.iter().zip(expected) {
@@ -73,7 +73,7 @@ fn every_way_of_writing_a_colour_gives_the_same_recipe() {
             Colour::Hex(format!("#{r:02x}{g:02x}{b:02x}")).lab(),
             Colour::Lab([exact.l, exact.a, exact.b]).lab(),
         ];
-        let found = closest_recipes(&KubelkaMunk, &shelf, &forms);
+        let found = closest_recipes(&KubelkaMunk, &one_series(&shelf), &forms);
         assert!(found[0] == found[1] && found[1] == found[2], "{rgb:?}");
     }
 }
@@ -83,7 +83,7 @@ fn repeated_runs_give_the_same_result() {
     let shelf = shelf_labs();
     let targets: Vec<Lab> = test_colours().into_iter().map(lab).collect();
     assert_eq!(
-        closest_recipes(&KubelkaMunk, &shelf, &targets),
-        closest_recipes(&KubelkaMunk, &shelf, &targets)
+        closest_recipes(&KubelkaMunk, &one_series(&shelf), &targets),
+        closest_recipes(&KubelkaMunk, &one_series(&shelf), &targets)
     );
 }

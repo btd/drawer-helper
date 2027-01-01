@@ -34,6 +34,20 @@ pub enum Unfit {
     NotOwned(String),
     NotMixable(String),
     NoColour(String),
+    /// The range that the mix is of.
+    OtherSeries(String),
+    /// A paint of the mix without a range.
+    NoRange(String),
+}
+
+/// What can be added to a mix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kin {
+    Any,
+    /// Only paints of this range.
+    Of(String),
+    /// Nothing, because this paint has no range.
+    Nothing(String),
 }
 
 impl Unfit {
@@ -130,9 +144,41 @@ impl Mixing {
         }
     }
 
+    fn first<'a>(&self, paints: &'a [ResolvedPaint]) -> Option<&'a ResolvedPaint> {
+        self.parts.iter().find_map(|p| p.paint.find(paints))
+    }
+
+    pub fn kin(&self, paints: &[ResolvedPaint]) -> Kin {
+        match self.first(paints) {
+            None => Kin::Any,
+            Some(first) => match &first.range {
+                Some(range) => Kin::Of(range.clone()),
+                None => Kin::Nothing(first.label()),
+            },
+        }
+    }
+
+    /// Why this paint cannot be beside those of the mix.
+    fn apart(&self, paint: &ResolvedPaint, paints: &[ResolvedPaint]) -> Option<Unfit> {
+        let first = self.first(paints)?;
+        if PaintId::of(first) == PaintId::of(paint) || first.mixes_with(paint) {
+            return None;
+        }
+        Some(match self.kin(paints) {
+            Kin::Of(range) => Unfit::OtherSeries(range),
+            _ => Unfit::NoRange(first.label()),
+        })
+    }
+
+    /// Whether the paint can be added as a new one.
+    pub fn takes(&self, paint: &ResolvedPaint, paints: &[ResolvedPaint]) -> bool {
+        !self.has(paint) && Unfit::of(paint).is_none() && self.apart(paint, paints).is_none()
+    }
+
     /// One more drop of a paint, which may be a new one.
-    pub fn more(&mut self, paint: &ResolvedPaint) {
-        self.problem = Unfit::of(paint).map(MixProblem::Unfit);
+    pub fn more(&mut self, paint: &ResolvedPaint, paints: &[ResolvedPaint]) {
+        let unfit = Unfit::of(paint).or_else(|| self.apart(paint, paints));
+        self.problem = unfit.map(MixProblem::Unfit);
         if self.problem.is_some() {
             return;
         }
@@ -182,7 +228,9 @@ impl Mixing {
     /// Paints of the mix that can no longer be used.
     pub fn unfit(&self, paints: &[ResolvedPaint]) -> Vec<Unfit> {
         let known = self.parts.iter().filter_map(|p| p.paint.find(paints));
-        known.filter_map(Unfit::of).collect()
+        known
+            .filter_map(|p| Unfit::of(p).or_else(|| self.apart(p, paints)))
+            .collect()
     }
 
     /// `None` if there is nothing to mix, or a paint can no longer be used.
@@ -248,7 +296,7 @@ mod tests {
     fn drops_are_added_and_taken_away_one_by_one() {
         let paints = paints();
         let mut own = mix(&[("72.021", 2), ("72.001", 2)]);
-        own.more(paint(&paints, "72.021"));
+        own.more(paint(&paints, "72.021"), &paints);
         assert_eq!(drops(&own), [("72.021", 3), ("72.001", 2)]);
         own.less(&id("72.001"), true);
         own.less(&id("72.001"), true);
@@ -265,9 +313,9 @@ mod tests {
         let mut own = mix(&[("72.021", 1)]);
         own.choose_paint();
         assert!(own.is_choosing);
-        own.more(paint(&paints, "72.001"));
+        own.more(paint(&paints, "72.001"), &paints);
         assert!(!own.is_choosing);
-        own.more(paint(&paints, "72.001"));
+        own.more(paint(&paints, "72.001"), &paints);
         assert_eq!(drops(&own), [("72.021", 1), ("72.001", 2)]);
         // A paint that cannot be in a mix is refused with the reason.
         for (code, why) in [
@@ -275,7 +323,7 @@ mod tests {
             ("72.010", Unfit::NotOwned),
         ] {
             let paint = paint(&paints, code);
-            own.more(paint);
+            own.more(paint, &paints);
             let why = why(paint.label());
             assert!(matches!(&own.problem, Some(MixProblem::Unfit(p)) if *p == why));
         }
@@ -286,7 +334,7 @@ mod tests {
     fn each_limit_is_named_and_changes_nothing() {
         let paints = paints();
         let mut full = mix(&[("72.021", 5), ("72.001", 1)]);
-        full.more(paint(&paints, "72.021"));
+        full.more(paint(&paints, "72.021"), &paints);
         assert_eq!(limit(&full), Some(Limit::Drops));
         full.choose_paint();
         assert_eq!(limit(&full), Some(Limit::Drops));
@@ -298,7 +346,7 @@ mod tests {
         let mut three = mix(&[("72.021", 1), ("72.001", 1), ("72.051", 1)]);
         three.choose_paint();
         assert_eq!(limit(&three), Some(Limit::Paints));
-        three.more(paint(&paints, "72.023"));
+        three.more(paint(&paints, "72.023"), &paints);
         assert_eq!(limit(&three), Some(Limit::Paints));
         assert_eq!(three.parts.len(), 3);
 
@@ -306,6 +354,42 @@ mod tests {
         last.less(&id("72.021"), true);
         assert_eq!(limit(&last), Some(Limit::LastDrop));
         assert_eq!(drops(&last), [("72.021", 1)]);
+    }
+
+    #[test]
+    fn only_paints_of_one_series_are_put_together() {
+        let mut paints = paints();
+        for paint in &mut paints {
+            paint.owned |= paint.code == "70.951";
+            if paint.code == "72.051" {
+                paint.range = None;
+            }
+        }
+        let takes = |own: &Mixing, code: &str| own.takes(paint(&paints, code), &paints);
+        let mut own = mix(&[]);
+        assert_eq!(own.kin(&paints), Kin::Any);
+        assert!(takes(&own, "70.951") && takes(&own, "72.051"));
+
+        own.more(paint(&paints, "72.021"), &paints);
+        assert_eq!(own.kin(&paints), Kin::Of("Game Color".into()));
+        assert!(takes(&own, "72.001"));
+        for code in ["70.951", "72.051"] {
+            assert!(!takes(&own, code), "{code}");
+            own.more(paint(&paints, code), &paints);
+            let why = Unfit::OtherSeries("Game Color".into());
+            assert!(matches!(&own.problem, Some(MixProblem::Unfit(p)) if *p == why));
+        }
+        assert_eq!(drops(&own), [("72.021", 1)]);
+
+        let mut own = mix(&[("72.051", 1)]);
+        assert!(matches!(own.kin(&paints), Kin::Nothing(_)));
+        assert!(!takes(&own, "72.001"));
+        own.more(paint(&paints, "72.051"), &paints);
+        assert_eq!(drops(&own), [("72.051", 2)]);
+
+        // From a time when this was possible.
+        let old = mix(&[("72.021", 1), ("70.951", 1)]);
+        assert_eq!(old.unfit(&paints).len(), 1);
     }
 
     #[test]
@@ -323,7 +407,7 @@ mod tests {
         own.less(&id("72.021"), false);
         assert!(own.parts.is_empty() && own.is_choosing);
         assert!(own.result(&paints, wanted).is_none());
-        own.more(paint(&paints, "72.001"));
+        own.more(paint(&paints, "72.001"), &paints);
         assert!(own.result(&paints, wanted).is_some());
     }
 

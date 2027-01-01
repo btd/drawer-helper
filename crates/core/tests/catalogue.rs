@@ -1,7 +1,10 @@
 use std::collections::HashSet;
 
 use paint_core::{
-    catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, built_in, by_last_digits, look_up},
+    catalogue::{
+        CataloguePaint, Lookup, PaintRef, ProductType, ResolvedPaint, built_in, by_last_digits,
+        in_use_only, look_up, search,
+    },
     shelf::Shelf,
 };
 
@@ -135,4 +138,145 @@ fn finds_a_paint_by_its_last_digits() {
     for unknown in ["1", "", "x", "99999", "Black"] {
         assert_eq!(found(&own, unknown).0, 0, "{unknown}");
     }
+}
+
+#[test]
+fn ranges_for_the_airbrush_have_one_type() {
+    let airbrush = [
+        "Game Air",
+        "Model Air",
+        "Mecha Color",
+        "Mecha Color Fluorescent",
+        "Mecha Color Metallic",
+        "Premium Airbrush Color",
+        "True Metallic Metal Airbrush",
+    ];
+    let paints = built_in().iter();
+    let is_airbrush = |p: &&CataloguePaint| p.product_type == ProductType::Airbrush;
+    assert_eq!(paints.clone().filter(is_airbrush).count(), 451);
+    for paint in paints {
+        let expected = airbrush.contains(&paint.range.as_str());
+        assert_eq!(is_airbrush(&paint), expected, "{paint:?}");
+    }
+    let speed = built_in()
+        .iter()
+        .filter(|p| p.range.starts_with("Xpress Color"));
+    assert!(speed.clone().count() == 60);
+    assert!(
+        speed
+            .clone()
+            .all(|p| p.product_type == ProductType::Speedpaint)
+    );
+}
+
+#[test]
+fn a_name_finds_owned_paints_and_used_types_first() {
+    let mut paints = paints();
+    let named = |paints: &[ResolvedPaint]| match look_up(paints, &by_name("Wolf Grey")) {
+        Lookup::One(paint) => vec![paint.code.clone()],
+        Lookup::Several(found) => found.iter().map(|p| p.code.clone()).collect(),
+        Lookup::None(_) => vec![],
+    };
+    // The one for the airbrush is left out.
+    assert_eq!(named(&paints), ["28.020", "72.047"]);
+    for paint in &mut paints {
+        paint.owned = paint.code == "72.047";
+    }
+    assert_eq!(named(&paints), ["72.047"]);
+
+    let airbrush = paints.iter().find(|p| !p.in_use).unwrap().code.clone();
+    assert!(matches!(
+        look_up(&paints, &by_code(&airbrush)),
+        Lookup::One(_)
+    ));
+}
+
+#[test]
+fn a_code_of_the_shop_is_the_same_as_the_printed_one() {
+    let mut paints = paints();
+    paints[0].vendor = "The Army Painter".into();
+    paints[0].code = "WP3001".into();
+    for code in ["WP3001", "wp3001p", "WP 3001P"] {
+        assert!(
+            matches!(look_up(&paints, &by_code(code)), Lookup::One(_)),
+            "{code}"
+        );
+        assert!(paints[0].is_same("the army painter", code));
+        assert_eq!(search(&paints, code).len(), 1, "{code}");
+    }
+    for typed in ["3001", "3001P", "wp3001p"] {
+        assert!(
+            matches!(by_last_digits(&paints, typed), Lookup::One(_)),
+            "{typed}"
+        );
+    }
+}
+
+#[test]
+fn types_that_are_not_used_are_counted_apart() {
+    let paints = paints();
+    let all = search(&paints, "wolf grey");
+    let (used, left_out) = in_use_only(all.clone());
+    assert!(left_out > 0 && used.iter().all(|p| p.in_use));
+    assert_eq!(used.len() + left_out, all.len());
+}
+
+#[test]
+fn every_warpaints_fanatic_paint_is_found() {
+    const MAKER: &str = "the army painter";
+    let paints = paints();
+    let of_maker: Vec<_> = paints
+        .iter()
+        .filter(|p| p.vendor == "The Army Painter")
+        .collect();
+    assert_eq!(of_maker.len(), 216);
+    assert_eq!(paints.len() - of_maker.len(), 1414);
+    let count = |kind| of_maker.iter().filter(|p| p.product_type == kind).count();
+    let counts = [
+        (ProductType::Matte, 162),
+        (ProductType::Metallic, 18),
+        (ProductType::Wash, 17),
+        (ProductType::Effect, 13),
+        (ProductType::Varnish, 2),
+        (ProductType::Primer, 1),
+        (ProductType::Other, 3),
+    ];
+    for (kind, expected) in counts {
+        assert_eq!(count(kind), expected, "{kind:?}");
+    }
+    assert!(of_maker.iter().all(|p| p.in_use));
+    let is = |lookup: Lookup, paint: &ResolvedPaint| match lookup {
+        Lookup::One(found) => found == paint,
+        _ => false,
+    };
+    for paint in of_maker {
+        let digits = &paint.code[2..];
+        let name = PaintRef {
+            vendor: Some(MAKER.into()),
+            name: Some(paint.name.clone()),
+            ..Default::default()
+        };
+        assert!(is(look_up(&paints, &name), paint), "{}", paint.name);
+        for code in [paint.code.clone(), format!("{}P", paint.code)] {
+            assert!(is(look_up(&paints, &by_code(&code)), paint), "{code}");
+            assert_eq!(search(&paints, &code), [paint], "{code}");
+        }
+        for typed in [digits.to_owned(), format!("{digits}p")] {
+            assert!(is(by_last_digits(&paints, &typed), paint), "{typed}");
+        }
+    }
+}
+
+#[test]
+fn a_name_of_both_makers_asks_which_one() {
+    let paints = paints();
+    let name = PaintRef {
+        vendor: None,
+        ..by_name("Ice Yellow")
+    };
+    let Lookup::Several(found) = look_up(&paints, &name) else {
+        panic!("there are two");
+    };
+    let makers: Vec<_> = found.iter().map(|p| p.vendor.as_str()).collect();
+    assert!(makers.contains(&"The Army Painter") && makers.contains(&"Vallejo"));
 }

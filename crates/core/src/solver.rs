@@ -60,6 +60,13 @@ impl Recipe {
     }
 }
 
+/// A paint that recipes can use. Only paints of one series are mixed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mixable {
+    pub colour: Lab,
+    pub series: usize,
+}
+
 /// The closest recipe for 1, 2 and 3 paints.
 pub type Closest = [Option<Recipe>; MAX_PAINTS];
 
@@ -67,7 +74,7 @@ pub type Closest = [Option<Recipe>; MAX_PAINTS];
 /// then the paint that comes first in `paints`.
 pub fn closest_recipes<M: PigmentMixer>(
     mixer: &M,
-    paints: &[Lab],
+    paints: &[Mixable],
     targets: &[Lab],
 ) -> Vec<Closest> {
     let mut search = Search {
@@ -82,19 +89,26 @@ pub fn closest_recipes<M: PigmentMixer>(
 
 fn each_recipe<M: PigmentMixer>(
     mixer: &M,
-    paints: &[Lab],
+    paints: &[Mixable],
     mut offer: impl FnMut(Lab, &[(usize, u8)]),
 ) {
-    let pigments: Vec<_> = paints.iter().map(|c| mixer.pigment(*c)).collect();
+    let pigments: Vec<_> = paints.iter().map(|p| mixer.pigment(p.colour)).collect();
+    let same_series = |a: usize, b: usize| paints[a].series == paints[b].series;
     let ratios = [ratios(1), ratios(2), ratios(3)];
     for (a, first) in pigments.iter().enumerate() {
         offer(mixer.mix(&[(first, 1)]), &[(a, 1)]);
         for (b, second) in pigments.iter().enumerate().skip(a + 1) {
+            if !same_series(a, b) {
+                continue;
+            }
             for r in &ratios[1] {
                 let mix = mixer.mix(&[(first, r[0]), (second, r[1])]);
                 offer(mix, &[(a, r[0]), (b, r[1])]);
             }
             for (c, third) in pigments.iter().enumerate().skip(b + 1) {
+                if !same_series(a, c) {
+                    continue;
+                }
                 for r in &ratios[2] {
                     let mix = mixer.mix(&[(first, r[0]), (second, r[1]), (third, r[2])]);
                     offer(mix, &[(a, r[0]), (b, r[1]), (c, r[2])]);
@@ -145,7 +159,7 @@ impl Search<'_> {
 /// The recipe with the fewest paints that is at most `limit` away, and of those the closest.
 pub fn simplest_near<M: PigmentMixer>(
     mixer: &M,
-    paints: &[Lab],
+    paints: &[Mixable],
     target: Lab,
     limit: f64,
 ) -> Option<Recipe> {
@@ -237,7 +251,7 @@ pub const SHARING_MARGIN: f64 = 1.5;
 /// one for each set of paints, with the verdict of the closest offered recipe. Closest first.
 pub fn candidates<M: PigmentMixer>(
     mixer: &M,
-    paints: &[Lab],
+    paints: &[Mixable],
     targets: &[(Lab, &Choice)],
 ) -> Vec<Vec<Recipe>> {
     struct Wish {

@@ -1,0 +1,1757 @@
+[
+  {
+    "name": "72.002",
+    "recipe": [
+      [
+        "72.001",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.006",
+    "recipe": [
+      [
+        "72.005",
+        4
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.007",
+    "recipe": [
+      [
+        "72.005",
+        2
+      ],
+      [
+        "72.008",
+        3
+      ],
+      [
+        "72.030",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.009",
+    "recipe": [
+      [
+        "72.008",
+        1
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "72.009"
+  },
+  {
+    "name": "72.010",
+    "recipe": [
+      [
+        "72.008",
+        1
+      ],
+      [
+        "72.106",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.012",
+    "recipe": [
+      [
+        "72.011",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.017",
+    "recipe": [
+      [
+        "72.015",
+        3
+      ],
+      [
+        "72.021",
+        1
+      ],
+      [
+        "72.096",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.018",
+    "recipe": [
+      [
+        "72.004",
+        1
+      ],
+      [
+        "72.014",
+        3
+      ],
+      [
+        "72.026",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.020",
+    "recipe": [
+      [
+        "72.021",
+        1
+      ],
+      [
+        "72.116",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.022",
+    "recipe": [
+      [
+        "72.015",
+        3
+      ],
+      [
+        "72.025",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.027",
+    "recipe": [
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.120",
+        5
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.031",
+    "recipe": [
+      [
+        "72.032",
+        1
+      ],
+      [
+        "72.039",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.033",
+    "recipe": [
+      [
+        "72.005",
+        2
+      ],
+      [
+        "72.096",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.034",
+    "recipe": [
+      [
+        "72.030",
+        1
+      ],
+      [
+        "72.099",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.037",
+    "recipe": [
+      [
+        "72.005",
+        3
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.038",
+    "recipe": [
+      [
+        "72.039",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "72.038"
+  },
+  {
+    "name": "72.040",
+    "recipe": [
+      [
+        "72.039",
+        2
+      ],
+      [
+        "72.043",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.041",
+    "recipe": [
+      [
+        "72.001",
+        2
+      ],
+      [
+        "72.039",
+        2
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.042",
+    "recipe": [
+      [
+        "72.008",
+        3
+      ],
+      [
+        "72.120",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.046",
+    "recipe": [
+      [
+        "72.015",
+        1
+      ],
+      [
+        "72.101",
+        3
+      ],
+      [
+        "72.120",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.047",
+    "recipe": [
+      [
+        "72.001",
+        3
+      ],
+      [
+        "72.045",
+        1
+      ],
+      [
+        "72.120",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.048",
+    "recipe": [
+      [
+        "72.019",
+        2
+      ],
+      [
+        "72.096",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.049",
+    "recipe": [
+      [
+        "72.011",
+        1
+      ],
+      [
+        "72.096",
+        2
+      ],
+      [
+        "72.099",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.061",
+    "recipe": [
+      [
+        "72.035",
+        1
+      ],
+      [
+        "72.045",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.062",
+    "recipe": [
+      [
+        "72.043",
+        3
+      ],
+      [
+        "72.045",
+        2
+      ],
+      [
+        "72.096",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.063",
+    "recipe": [
+      [
+        "72.039",
+        2
+      ],
+      [
+        "72.045",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.064",
+    "recipe": [
+      [
+        "72.026",
+        2
+      ],
+      [
+        "72.028",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.065",
+    "recipe": [
+      [
+        "72.044",
+        3
+      ],
+      [
+        "72.096",
+        1
+      ],
+      [
+        "72.112",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.066",
+    "recipe": [
+      [
+        "72.003",
+        2
+      ],
+      [
+        "72.044",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.067",
+    "recipe": [
+      [
+        "72.043",
+        2
+      ],
+      [
+        "72.120",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.068",
+    "recipe": [
+      [
+        "72.106",
+        3
+      ],
+      [
+        "72.119",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.071",
+    "recipe": [
+      [
+        "72.003",
+        1
+      ],
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.015",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.076",
+    "recipe": [
+      [
+        "72.015",
+        3
+      ],
+      [
+        "72.118",
+        2
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "72.076"
+  },
+  {
+    "name": "72.092",
+    "recipe": [
+      [
+        "72.008",
+        5
+      ],
+      [
+        "72.021",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.095",
+    "recipe": [
+      [
+        "72.001",
+        2
+      ],
+      [
+        "72.013",
+        1
+      ],
+      [
+        "72.118",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "72.095"
+  },
+  {
+    "name": "72.097",
+    "recipe": [
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.013",
+        1
+      ],
+      [
+        "72.098",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.100",
+    "recipe": [
+      [
+        "72.039",
+        1
+      ],
+      [
+        "72.099",
+        3
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.102",
+    "recipe": [
+      [
+        "72.112",
+        2
+      ],
+      [
+        "72.118",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.105",
+    "recipe": [
+      [
+        "72.004",
+        2
+      ],
+      [
+        "72.025",
+        1
+      ],
+      [
+        "72.028",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.107",
+    "recipe": [
+      [
+        "72.011",
+        1
+      ],
+      [
+        "72.099",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.108",
+    "recipe": [
+      [
+        "72.013",
+        1
+      ],
+      [
+        "72.016",
+        1
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.109",
+    "recipe": [
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.098",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.110",
+    "recipe": [
+      [
+        "72.005",
+        2
+      ],
+      [
+        "72.099",
+        3
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "72.110"
+  },
+  {
+    "name": "72.111",
+    "recipe": [
+      [
+        "72.011",
+        2
+      ],
+      [
+        "72.112",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.113",
+    "recipe": [
+      [
+        "72.014",
+        3
+      ],
+      [
+        "72.028",
+        1
+      ],
+      [
+        "72.112",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.114",
+    "recipe": [
+      [
+        "72.015",
+        1
+      ],
+      [
+        "72.101",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "72.114"
+  },
+  {
+    "name": "72.115",
+    "recipe": [
+      [
+        "72.043",
+        2
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.117",
+    "recipe": [
+      [
+        "72.003",
+        1
+      ],
+      [
+        "72.014",
+        1
+      ],
+      [
+        "72.021",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.122",
+    "recipe": [
+      [
+        "72.001",
+        2
+      ],
+      [
+        "72.005",
+        2
+      ],
+      [
+        "72.096",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "72.122"
+  },
+  {
+    "name": "72.123",
+    "recipe": [
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.028",
+        4
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.124",
+    "recipe": [
+      [
+        "72.044",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.130",
+    "recipe": [
+      [
+        "72.001",
+        5
+      ],
+      [
+        "72.051",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.131",
+    "recipe": [
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.106",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.132",
+    "recipe": [
+      [
+        "72.011",
+        1
+      ],
+      [
+        "72.043",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "72.133",
+    "recipe": [
+      [
+        "72.044",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "70.946"
+  },
+  {
+    "name": "72.134",
+    "recipe": [
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.032",
+        2
+      ],
+      [
+        "72.039",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.136",
+    "recipe": [
+      [
+        "72.015",
+        1
+      ],
+      [
+        "72.044",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.140",
+    "recipe": [
+      [
+        "72.003",
+        3
+      ],
+      [
+        "72.045",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.141",
+    "recipe": [
+      [
+        "72.004",
+        1
+      ],
+      [
+        "72.014",
+        3
+      ],
+      [
+        "72.043",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.142",
+    "recipe": [
+      [
+        "72.015",
+        4
+      ],
+      [
+        "72.025",
+        1
+      ],
+      [
+        "72.099",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.143",
+    "recipe": [
+      [
+        "72.013",
+        2
+      ],
+      [
+        "72.120",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.144",
+    "recipe": [
+      [
+        "72.001",
+        2
+      ],
+      [
+        "72.051",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.145",
+    "recipe": [
+      [
+        "72.008",
+        1
+      ],
+      [
+        "72.030",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.146",
+    "recipe": [
+      [
+        "72.023",
+        1
+      ],
+      [
+        "72.030",
+        4
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.147",
+    "recipe": [
+      [
+        "72.026",
+        3
+      ],
+      [
+        "72.106",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.148",
+    "recipe": [
+      [
+        "72.023",
+        1
+      ],
+      [
+        "72.098",
+        3
+      ],
+      [
+        "72.112",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.149",
+    "recipe": [
+      [
+        "72.016",
+        1
+      ],
+      [
+        "72.035",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.150",
+    "recipe": [
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.039",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.151",
+    "recipe": [
+      [
+        "72.035",
+        2
+      ],
+      [
+        "72.039",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.152",
+    "recipe": [
+      [
+        "72.005",
+        1
+      ],
+      [
+        "72.008",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.153",
+    "recipe": [
+      [
+        "72.004",
+        1
+      ],
+      [
+        "72.051",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.154",
+    "recipe": [
+      [
+        "72.016",
+        3
+      ],
+      [
+        "72.039",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "72.155",
+    "recipe": [
+      [
+        "72.001",
+        1
+      ],
+      [
+        "72.051",
+        5
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "0-0 shadow",
+    "recipe": [
+      [
+        "72.028",
+        5
+      ],
+      [
+        "72.035",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "0-0 base",
+    "recipe": [
+      [
+        "72.028",
+        2
+      ],
+      [
+        "72.035",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "0-0 highlight",
+    "recipe": [
+      [
+        "72.032",
+        1
+      ],
+      [
+        "72.116",
+        1
+      ],
+      [
+        "72.118",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "0-1 shadow",
+    "recipe": [
+      [
+        "72.039",
+        1
+      ],
+      [
+        "72.112",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "0-1 base",
+    "recipe": [
+      [
+        "72.004",
+        3
+      ],
+      [
+        "72.112",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "0-1 highlight",
+    "recipe": [
+      [
+        "72.004",
+        2
+      ],
+      [
+        "72.014",
+        1
+      ],
+      [
+        "72.099",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "0-2 shadow",
+    "recipe": [
+      [
+        "72.014",
+        1
+      ],
+      [
+        "72.021",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "0-2 base",
+    "recipe": [
+      [
+        "72.014",
+        2
+      ],
+      [
+        "72.021",
+        1
+      ],
+      [
+        "72.118",
+        2
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "0-2 highlight",
+    "recipe": [
+      [
+        "72.014",
+        1
+      ],
+      [
+        "72.118",
+        2
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "1-0 shadow",
+    "recipe": [
+      [
+        "72.015",
+        2
+      ],
+      [
+        "72.023",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "1-0 base",
+    "recipe": [
+      [
+        "72.015",
+        3
+      ],
+      [
+        "72.050",
+        1
+      ],
+      [
+        "72.118",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "1-0 highlight",
+    "recipe": [
+      [
+        "72.013",
+        3
+      ],
+      [
+        "72.118",
+        2
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "1-1 shadow",
+    "recipe": [
+      [
+        "72.025",
+        1
+      ],
+      [
+        "72.030",
+        5
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "1-1 base",
+    "recipe": [
+      [
+        "72.030",
+        3
+      ],
+      [
+        "72.118",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "1-1 highlight",
+    "recipe": [
+      [
+        "72.008",
+        1
+      ],
+      [
+        "72.121",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "1-2 shadow",
+    "recipe": [
+      [
+        "72.019",
+        3
+      ],
+      [
+        "72.043",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "1-2 base",
+    "recipe": [
+      [
+        "72.019",
+        2
+      ],
+      [
+        "72.043",
+        1
+      ],
+      [
+        "72.099",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "1-2 highlight",
+    "recipe": [
+      [
+        "72.050",
+        2
+      ],
+      [
+        "72.099",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "2-0 shadow",
+    "recipe": [
+      [
+        "72.015",
+        4
+      ],
+      [
+        "72.021",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "2-0 base",
+    "recipe": [
+      [
+        "72.015",
+        2
+      ],
+      [
+        "72.118",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": "70.811"
+  },
+  {
+    "name": "2-0 highlight",
+    "recipe": [
+      [
+        "72.001",
+        1
+      ],
+      [
+        "72.015",
+        3
+      ],
+      [
+        "72.118",
+        2
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "2-1 shadow",
+    "recipe": [
+      [
+        "72.032",
+        2
+      ],
+      [
+        "72.045",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "2-1 base",
+    "recipe": [
+      [
+        "72.003",
+        1
+      ],
+      [
+        "72.032",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "2-1 highlight",
+    "recipe": [
+      [
+        "72.032",
+        2
+      ],
+      [
+        "72.098",
+        3
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "2-2 shadow",
+    "recipe": [
+      [
+        "72.013",
+        1
+      ],
+      [
+        "72.015",
+        2
+      ],
+      [
+        "72.118",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "2-2 base",
+    "recipe": [
+      [
+        "72.001",
+        2
+      ],
+      [
+        "72.015",
+        3
+      ],
+      [
+        "72.118",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "2-2 highlight",
+    "recipe": [
+      [
+        "72.001",
+        2
+      ],
+      [
+        "72.014",
+        1
+      ],
+      [
+        "72.118",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "3-0 shadow",
+    "recipe": [
+      [
+        "72.025",
+        1
+      ],
+      [
+        "72.043",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "3-0 base",
+    "recipe": [
+      [
+        "72.004",
+        2
+      ],
+      [
+        "72.025",
+        1
+      ],
+      [
+        "72.039",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "3-0 highlight",
+    "recipe": [
+      [
+        "72.039",
+        1
+      ],
+      [
+        "72.121",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "3-1 shadow",
+    "recipe": [
+      [
+        "72.003",
+        1
+      ],
+      [
+        "72.014",
+        2
+      ],
+      [
+        "72.015",
+        2
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "3-1 base",
+    "recipe": [
+      [
+        "72.013",
+        3
+      ],
+      [
+        "72.014",
+        2
+      ],
+      [
+        "72.028",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "3-1 highlight",
+    "recipe": [
+      [
+        "72.013",
+        3
+      ],
+      [
+        "72.101",
+        1
+      ]
+    ],
+    "advice": "Mix",
+    "suggested": null
+  },
+  {
+    "name": "3-2 shadow",
+    "recipe": [
+      [
+        "72.015",
+        3
+      ],
+      [
+        "72.118",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "3-2 base",
+    "recipe": [
+      [
+        "72.014",
+        1
+      ],
+      [
+        "72.118",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  },
+  {
+    "name": "3-2 highlight",
+    "recipe": [
+      [
+        "72.001",
+        1
+      ],
+      [
+        "72.015",
+        1
+      ]
+    ],
+    "advice": "UsableMix",
+    "suggested": null
+  }
+]

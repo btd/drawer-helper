@@ -1,7 +1,7 @@
 use std::fs;
 
 use paint_core::{
-    catalogue::{ColourUsed, built_in},
+    catalogue::{ColourUsed, ProductType, ResolvedPaint, built_in},
     shelf::ShelfStore,
 };
 use serde_json::{Value, json};
@@ -101,5 +101,44 @@ fn names_the_entry_and_the_problem() {
             message.contains("paint 2") && message.contains(problem),
             "{message}"
         );
+    }
+}
+
+#[test]
+fn a_shelf_from_before_has_the_usual_kinds() {
+    let old = json!({ "version": 1, "paints": [
+        { "vendor": "Vallejo", "code": "72.021", "owned": true, "measured_colour": "#1F4E9A" }
+    ] });
+    let (_dir, store) = store(&old.to_string());
+    let shelf = store.read().unwrap();
+    assert_eq!(
+        shelf.kinds_off,
+        [ProductType::Speedpaint, ProductType::Airbrush]
+    );
+    assert!(!shelf.entries[0].unavailable && shelf.entries[0].measured_colour.is_some());
+}
+
+#[test]
+fn reads_kinds_and_marks() {
+    let file = |kinds: Value| {
+        json!({ "version": 1, "kinds_off": kinds, "paints": [
+            { "vendor": "Vallejo", "code": "72.043", "owned": false, "unavailable": true }
+        ] })
+        .to_string()
+    };
+    let (_dir, all_on) = store(&file(json!([])));
+    assert!(all_on.paints().unwrap().iter().all(|p| p.in_use));
+    let (_dir, some) = store(&file(json!(["ink"])));
+    let paints = some.paints().unwrap();
+    let is_ink = |p: &ResolvedPaint| p.product_type == ProductType::Ink;
+    assert!(paints.iter().all(|p| p.in_use != is_ink(p)));
+    let marked: Vec<_> = paints.iter().filter(|p| p.unavailable).collect();
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0].code, "72.043");
+
+    let (_dir, wrong) = store(&file(json!(["contrast"])));
+    let error = wrong.read().unwrap_err().to_string();
+    for part in ["kinds_off", "contrast"] {
+        assert!(error.contains(part), "{error}");
     }
 }

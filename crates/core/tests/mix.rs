@@ -145,3 +145,27 @@ fn the_picture_shows_the_mix_beside_the_wanted_colour() {
     let without = mix_svg(&attempt(&paints, &parts, None).unwrap(), None);
     assert!(!without.contains("Target") && !without.contains("delta E"));
 }
+
+#[test]
+fn paints_of_two_series_are_never_mixed() {
+    let mut paints = paints_with(&["72.021", "72.001", "70.951"]);
+    let error = attempt(&paints, &[("72.021", 2.0), ("70.951", 1.0)], None).unwrap_err();
+    assert_eq!(
+        error,
+        "Magic Blue is Vallejo Game Color and White is Vallejo Model Color. Paints of different series are never mixed"
+    );
+    attempt(&paints, &[("70.951", 1.0)], None).unwrap();
+
+    let white = paints.iter_mut().find(|p| p.code == "72.001").unwrap();
+    white.range = None;
+    for parts in [
+        [("72.021", 2.0), ("72.001", 1.0)],
+        [("72.001", 2.0), ("72.021", 1.0)],
+    ] {
+        let error = attempt(&paints, &parts, None).unwrap_err();
+        for part in ["72.001 ", "has no range", "shelf_update"] {
+            assert!(error.contains(part), "{error}");
+        }
+    }
+    attempt(&paints, &[("72.001", 1.0)], None).unwrap();
+}

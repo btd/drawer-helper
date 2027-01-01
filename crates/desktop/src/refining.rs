@@ -129,6 +129,13 @@ impl Desk {
             .named(&typed, |kind| self.words.product_type(kind))
     }
 
+    /// How many paints fit what is typed, but are of types that the user does not use.
+    pub(crate) fn left_out_of_naming(&self, cx: &gpui_kit::App) -> usize {
+        let typed = self.naming.read(cx).value();
+        self.state
+            .left_out_of_naming(&typed, |kind| self.words.product_type(kind))
+    }
+
     /// What the choice of a neutral area says, if that is settled.
     fn neutral(&self, cx: &gpui_kit::App) -> Option<Neutral> {
         match &self.state.refine.as_ref()?.photo.as_ref()?.choice {

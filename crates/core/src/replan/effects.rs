@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
+    advice::{Recipe, Stock},
     catalogue::{PaintRef, ProductType, ResolvedPaint},
     colour::{Lab, delta_e},
     effects::{BARE_METAL, COLOURED_METAL, Effect, HowMuch, NEAR_USUAL, glaze_over},
@@ -378,20 +379,11 @@ impl<M: PigmentMixer> World<'_, M> {
                 own.effect.name()
             ));
         };
-        let owned = self.shelf.paints.iter().filter(|p| p.owned && p.mixable);
-        let owned: Vec<_> = owned.filter_map(|p| Some((p, p.lab()?))).collect();
-        let colours: Vec<Lab> = owned.iter().map(|(_, lab)| *lab).collect();
-        if let Some(near) = simplest_near(self.mixer, &colours, colour, NEAR_USUAL) {
-            let paints = near.ingredients.iter();
-            let recipe = crate::advice::Recipe {
-                ingredients: paints
-                    .map(|(index, drops)| crate::advice::Ingredient {
-                        paint: owned[*index].0.clone(),
-                        drops: *drops,
-                    })
-                    .collect(),
-                predicted: near.predicted,
+        let stock = Stock::new(self.shelf.paints);
+        if let Some(near) = simplest_near(self.mixer, &stock.mixables(), colour, NEAR_USUAL) {
+            let recipe = Recipe {
                 delta_e: 0.0,
+                ..stock.recipe(near)
             };
             return Ok(Some(ProjectStep::usual(step, colour, &recipe)));
         }
@@ -492,7 +484,7 @@ fn usual_colour(effect: Effect, step: Step) -> Option<Lab> {
 pub(super) fn bare_metal(paints: &[ResolvedPaint]) -> Option<&ResolvedPaint> {
     let metallics = paints
         .iter()
-        .filter(|p| p.owned && p.product_type == ProductType::Metallic);
+        .filter(|p| p.owned && p.in_use && p.product_type == ProductType::Metallic);
     let plain = metallics.filter_map(|p| {
         let lab = p.lab()?;
         let chroma = lab.a.hypot(lab.b);

@@ -606,7 +606,7 @@ fn a_paint_bought_after_painting_does_not_change_the_done_step() {
     let mut knight = Knight::new();
     let request = knight.request(
         knight.front_and_back(),
-        json!([{ "name": "flag", "colours": { "base": "#506e8c", "highlight": "#7d9bb9" } }]),
+        json!([{ "name": "flag", "colours": { "base": "#535d69", "highlight": "#9fa8b2" } }]),
     );
     let stored = knight.save_as("Knight", &request).unwrap();
     let stored = mark(&knight, &stored, "flag", Some(Step::Base));

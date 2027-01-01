@@ -177,6 +177,8 @@ pub const RING_GAP: Pixels = px(2.0);
 /// Width of the edge of a colour, and of a line.
 pub const THIN: Pixels = px(1.0);
 pub const ROW: Pixels = px(56.0);
+/// Of something that is there, but not used.
+pub const DIMMED: f32 = 0.7;
 pub const ICON: Pixels = px(16.0);
 pub const COLOUR_LARGE: Pixels = px(120.0);
 pub const COLOUR_MEDIUM: Pixels = px(80.0);

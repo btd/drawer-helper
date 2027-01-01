@@ -170,7 +170,10 @@ fn highlights_are_combined_and_seen_on_the_picture(cx: &mut TestAppContext) {
     let screen = drawing(cx, &knight);
     screen.brush(cx, [0.6, 0.2], [0.9, 0.8]);
     choose_paint(cx, &screen, BLUE);
-    screen.sees(cx, &["Suggested", "The shape is guessed from light and dark."]);
+    screen.sees(
+        cx,
+        &["Suggested", "The shape is guessed from light and dark."],
+    );
     assert_eq!(ticked(&screen, cx), [Step::Highlight]);
     assert_eq!(used(tones(&screen, cx)), [true, false, false]);
     let drawn = |cx: &mut TestAppContext| cx.read(|cx| screen.desk.read(cx).painted().len());

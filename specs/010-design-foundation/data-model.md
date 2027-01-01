@@ -24,6 +24,7 @@ A `Surface` is what something lies on: ground, panel, control, hover, selected, 
 | `PRESS`, `FACE`, `RING` | 36, 30, 3* |
 | `RING_GAP`, `THIN` | 2*, 1* |
 | `ROW` | 56 |
+| `DIMMED` | 0.7, of something that is there, but not used |
 | `ICON` | 16 |
 | `COLOUR_LARGE`, `COLOUR_MEDIUM`, `COLOUR_SMALL`, `DOT` | 120, 80, 44, 20 |
 | `CARD_PICTURE`, `PREVIEW` | 200, 64 |

@@ -12,7 +12,7 @@ use crate::{
         elements::{field, main_button, normal, note},
         foundation::*,
     },
-    state::{Named, Place, Unfit, colour_of},
+    state::{Named, Place, colour_of},
     work::PaintId,
 };
 
@@ -67,7 +67,9 @@ impl Desk {
                 Some(list.children(more))
             }
         };
-        group().child(field).children(meant)
+        let left_out = self.left_out_of_naming(cx);
+        let left_out = self.left_out("naming-kinds", left_out, cx);
+        group().child(field).children(meant).children(left_out)
     }
 
     /// The field, and all paints of the user with their colours until something is typed.
@@ -78,7 +80,10 @@ impl Desk {
             Some(Ok(paints)) if !is_typed => paints.as_slice(),
             _ => &[],
         };
-        let mut own: Vec<_> = own.iter().filter(|p| p.owned && self.fits(p)).collect();
+        let mut own: Vec<_> = own
+            .iter()
+            .filter(|p| p.owned && p.in_use && self.fits(p))
+            .collect();
         own.sort_by(|a, b| (&a.code, &a.vendor).cmp(&(&b.code, &b.vendor)));
         let own = own.into_iter().map(|p| self.candidate(p, true, cx));
         let own: Vec<_> = own.collect();
@@ -94,8 +99,11 @@ impl Desk {
             Place::Step if self.state.is_step_of_effect() => paint.colour().is_some(),
             Place::Step | Place::Colour => colour_of(paint).is_ok(),
             Place::Mixing | Place::Outline | Place::Effect if self.state.mixing().is_some() => {
-                let is_new = self.state.mixing().is_none_or(|m| !m.has(paint));
-                is_new && Unfit::of(paint).is_none()
+                let Some(Ok(paints)) = &self.state.shelf.paints else {
+                    return false;
+                };
+                let mixing = self.state.mixing();
+                mixing.is_none_or(|m| m.takes(paint, paints))
             }
             _ => true,
         }

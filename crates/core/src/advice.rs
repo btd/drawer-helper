@@ -1,15 +1,18 @@
 //! Answers a request: recipes for each target, whether to mix or buy, and one shopping list.
 
-use std::{cmp::Ordering, collections::HashMap};
+use std::{
+    cmp::{Ordering, Reverse},
+    collections::HashMap,
+};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
+    catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, Series, look_up},
     colour::{Lab, delta_e, describe_difference},
     mixer::PigmentMixer,
     shelf::no_match,
-    solver::{self, NEAR_LIMIT, THIRD_PAINT_MARGIN, Verdict},
+    solver::{self, Mixable, NEAR_LIMIT, THIRD_PAINT_MARGIN, Verdict},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,7 +181,7 @@ pub fn answer<M: PigmentMixer>(
         .filter(|t| t.unmixable().is_none())
         .filter_map(Target::lab)
         .collect();
-    let mut closest = solver::closest_recipes(mixer, &stock.colours(), &to_mix).into_iter();
+    let mut closest = solver::closest_recipes(mixer, &stock.mixables(), &to_mix).into_iter();
 
     let mut results: Vec<TargetResult> = targets
         .into_iter()
@@ -211,10 +214,13 @@ pub(crate) struct Stock<'a> {
 
 impl<'a> Stock<'a> {
     pub fn new(paints: &'a [ResolvedPaint]) -> Self {
-        let mixable = paints.iter().filter(|p| p.mixable);
+        let mixable = paints.iter().filter(|p| p.mixable && p.in_use);
         let with_colour = mixable.filter_map(|p| Some((p, p.lab()?)));
         let (usable, others): (Vec<_>, Vec<_>) = with_colour.partition(|(p, _)| p.owned);
-        let for_sale = others.into_iter().filter(|(p, _)| !p.discontinued);
+        let series = Some(series_to_buy(paints));
+        let for_sale = others
+            .into_iter()
+            .filter(|(p, _)| p.can_be_bought() && p.series() == series);
         Self {
             usable,
             for_sale: for_sale
@@ -223,8 +229,19 @@ impl<'a> Stock<'a> {
         }
     }
 
-    pub fn colours(&self) -> Vec<Lab> {
-        self.usable.iter().map(|(_, lab)| *lab).collect()
+    /// The usable paints for the solver. A paint without a range is a series of its own.
+    pub fn mixables(&self) -> Vec<Mixable> {
+        let first_of_series = |index: usize| {
+            let (paint, _) = self.usable[index];
+            let before = self.usable[..index].iter();
+            before.take_while(|(p, _)| !p.mixes_with(paint)).count()
+        };
+        let all = self.usable.iter().enumerate();
+        all.map(|(index, (_, colour))| Mixable {
+            colour: *colour,
+            series: first_of_series(index),
+        })
+        .collect()
     }
 
     pub fn recipe(&self, recipe: solver::Recipe) -> Recipe {
@@ -238,6 +255,27 @@ impl<'a> Stock<'a> {
             delta_e: recipe.delta_e,
         }
     }
+}
+
+/// The series that the user paints with: the one with the most owned paints that can be mixed.
+pub fn series_to_buy(paints: &[ResolvedPaint]) -> Series {
+    let usual = || Series {
+        vendor: "Vallejo".into(),
+        range: "Game Color".into(),
+    };
+    let mut counts: Vec<(Series, usize)> = Vec::new();
+    let owned = paints.iter().filter(|p| p.owned && p.mixable);
+    for series in owned.filter_map(ResolvedPaint::series) {
+        match counts.iter_mut().find(|(s, _)| *s == series) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((series, 1)),
+        }
+    }
+    let most = counts.into_iter().min_by_key(|(series, count)| {
+        let is_other = *series != usual();
+        (Reverse(*count), is_other, series.to_string())
+    });
+    most.map_or_else(usual, |(series, _)| series)
 }
 
 pub(crate) fn without_colour(paints: &[ResolvedPaint]) -> Vec<ResolvedPaint> {

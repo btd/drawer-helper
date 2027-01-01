@@ -119,6 +119,7 @@ fn needed_and_optional_paints_are_copied_in_the_language_of_the_app(cx: &mut Tes
         projects(&knight);
         knight.save();
         take_off(&knight, "72.001");
+        save_areas(&knight, "Goblin", json!([colour("boots", "#603429")]));
         let list = list(&knight, &[]);
         assert!(
             !list.needed.is_empty() && !list.optional.is_empty(),

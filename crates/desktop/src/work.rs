@@ -19,7 +19,7 @@ use std::{
 use image::{ImageFormat, RgbImage};
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer, find_paint},
-    catalogue::{PaintRef, ResolvedPaint, built_in},
+    catalogue::{PaintRef, ProductType, ResolvedPaint, built_in},
     colour::{Lab, screen_hex},
     ground::Ground,
     highlights::{Choices, Suggestion},
@@ -91,6 +91,8 @@ pub enum Ask {
     Add(Box<NewPaint>),
     /// Whether the user has this paint.
     Own(PaintId, bool),
+    /// Whether the user uses paints of this type.
+    UseKind(ProductType, bool),
     Correct(Box<Correction>),
     /// What photos say about this paint, and what owned paints can do in its place. Also answers
     /// again after every change, until another one is asked for.
@@ -282,6 +284,7 @@ pub enum Told {
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
     Added(Outcome<Box<AddOutcome>>),
     Owned(Outcome<Box<Updated>>),
+    KindsSet(Outcome<()>),
     /// `None` if someone else changed the same in the meantime. Nothing is saved then.
     PaintCorrected(Outcome<Option<Box<Updated>>>),
     ColourOpened(Result<ColourPicture, PictureProblem>),
@@ -748,6 +751,17 @@ impl Core {
                 self.again();
                 let updated = updated.map(Box::new).map_err(Arc::new);
                 self.answers.send(Told::Owned(updated));
+            }
+            Ask::UseKind(kind, is_used) => {
+                let (off, on): (&[_], &[_]) = if is_used {
+                    (&[], &[kind])
+                } else {
+                    (&[kind], &[])
+                };
+                let set = self.shelf.set_kinds(off, on);
+                self.again();
+                let set = set.map(drop).map_err(Arc::new);
+                self.answers.send(Told::KindsSet(set));
             }
             Ask::Paint(paint) => {
                 self.paint = paint;

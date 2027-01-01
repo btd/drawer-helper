@@ -8,7 +8,8 @@ use std::{
 use paint_core::{
     advice::{TargetResult, Wanted},
     catalogue::{
-        Lookup, PaintRef, ProductType, ResolvedPaint, by_last_digits, look_up, search_with,
+        Lookup, PaintRef, ProductType, ResolvedPaint, by_last_digits, in_use_only, look_up,
+        search_with,
     },
     colour::delta_e,
     edit::Did,
@@ -191,6 +192,8 @@ pub struct Found<'a> {
     /// Owned ones by type, in the order of their codes.
     pub groups: Vec<(ProductType, Vec<&'a ResolvedPaint>)>,
     pub not_owned: Vec<&'a ResolvedPaint>,
+    /// How many others fit, but are of types that the user does not use.
+    pub left_out: usize,
 }
 
 /// The paint that a typed code or name means.
@@ -248,6 +251,8 @@ pub struct Keeping {
 #[derive(Debug, Default)]
 pub struct State {
     pub place: Place,
+    /// What is typed also finds paints of types that the user does not use. Ends with the next text.
+    pub all_kinds: bool,
     pub list: Option<Outcome<Listing>>,
     pub open: Option<Open>,
     pub create: Option<Create>,
@@ -1022,10 +1027,10 @@ impl State {
             return None;
         };
         let is_searching = !self.shelf.query.trim().is_empty();
-        let fitting = if is_searching {
-            search_with(paints, &self.shelf.query, type_words)
+        let (fitting, left_out) = if is_searching {
+            self.used(search_with(paints, &self.shelf.query, type_words))
         } else {
-            paints.iter().filter(|p| p.owned).collect()
+            (paints.iter().filter(|p| p.owned).collect(), 0)
         };
         let (mut owned, not_owned): (Vec<_>, Vec<_>) = fitting.into_iter().partition(|p| p.owned);
         if let Some(needed) = self.only_needed() {
@@ -1040,7 +1045,43 @@ impl State {
         Some(Found {
             groups: groups.collect(),
             not_owned,
+            left_out,
         })
+    }
+
+    /// Without paints of types that the user does not use, unless they asked for all.
+    fn used<'a>(&self, found: Vec<&'a ResolvedPaint>) -> (Vec<&'a ResolvedPaint>, usize) {
+        if self.all_kinds {
+            (found, 0)
+        } else {
+            in_use_only(found)
+        }
+    }
+
+    /// Each type of which there are paints, and whether the user uses it.
+    pub fn kinds(&self) -> Vec<(ProductType, bool)> {
+        let Some(Ok(paints)) = &self.shelf.paints else {
+            return Vec::new();
+        };
+        let kinds = ProductType::ALL.into_iter().filter_map(|kind| {
+            let first = paints.iter().find(|p| p.product_type == kind)?;
+            Some((kind, first.in_use))
+        });
+        kinds.collect()
+    }
+
+    /// How many paints [`Self::named`] leaves out.
+    pub fn left_out_of_naming(
+        &self,
+        typed: &str,
+        type_words: impl Fn(ProductType) -> String,
+    ) -> usize {
+        match (self.named(typed, &type_words), &self.shelf.paints) {
+            (Named::Several(_) | Named::Unknown, Some(Ok(paints))) => {
+                self.used(search_with(paints, typed, type_words)).1
+            }
+            _ => 0,
+        }
     }
 
     /// Finds a paint by its code, the last digits of it, or its name. Owned ones come first.
@@ -1055,10 +1096,12 @@ impl State {
             name: Some(typed.into()),
             ..Default::default()
         };
+        let search = |words| self.used(search_with(paints, typed, words)).0;
         let by_name = || match look_up(paints, &whole_name) {
+            _ if self.all_kinds => search(type_words),
             Lookup::One(paint) => vec![paint],
             Lookup::Several(paints) => paints,
-            Lookup::None(_) => search_with(paints, typed, type_words),
+            Lookup::None(_) => search(type_words),
         };
         let all = match by_last_digits(paints, typed) {
             Lookup::One(paint) => vec![paint],
@@ -1267,6 +1310,13 @@ impl State {
                     Said::Removed(PaintId::of(paint), paint.label())
                 });
             }
+            Err(error) => self.not_saved(error),
+        }
+    }
+
+    pub fn kinds_set(&mut self, outcome: Outcome<()>) {
+        match outcome {
+            Ok(()) => self.saved(),
             Err(error) => self.not_saved(error),
         }
     }

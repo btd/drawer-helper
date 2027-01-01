@@ -19,7 +19,7 @@ fn paint(code: &str, lab: [f64; 3], owned: bool) -> ResolvedPaint {
         vendor: "Test".into(),
         code: code.into(),
         name: format!("Paint {code}"),
-        range: None,
+        range: Some("Paints".into()),
         product_type: ProductType::Matte,
         owned,
         mixable: true,
@@ -29,6 +29,8 @@ fn paint(code: &str, lab: [f64; 3], owned: bool) -> ResolvedPaint {
         photos: 0,
         rough: false,
         discontinued: false,
+        in_use: true,
+        unavailable: false,
     }
 }
 
@@ -878,4 +880,25 @@ fn strokes_follow_their_picture() {
     assert!(project.remove_picture("back").unwrap().is_empty());
     assert_eq!(project.remove_picture("left").unwrap(), [Effect::Mud]);
     assert!(project.effects.is_empty());
+}
+
+#[test]
+fn a_saved_recipe_of_two_series_stays() {
+    let mut paints = shelf();
+    paints[0].range = Some("Another".into());
+    let mut changed = project();
+    let drops = [("dark", 1.0), ("light", 1.0)];
+    let error = choose_on(&mut changed, &paints, "cloak", &drops).unwrap_err();
+    assert!(error.contains("never mixed"), "{error}");
+
+    choose(&mut changed, "cloak", &drops).unwrap();
+    let text = serde_json::to_string(&changed).unwrap();
+    assert!(text.contains("\"light\""));
+    let shown = changed.view(&KubelkaMunk, &Shelf::new(&paints), &[]);
+    let base = shown.plan.areas[0]
+        .steps
+        .iter()
+        .find(|s| s.step == Step::Base);
+    let recipe = base.unwrap().result.recommended.as_ref().unwrap();
+    assert_eq!(recipe.ingredients.len(), 2);
 }

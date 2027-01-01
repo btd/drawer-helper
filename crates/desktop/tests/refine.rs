@@ -498,7 +498,8 @@ fn a_metallic_says_that_one_colour_is_not_enough(cx: &mut TestAppContext) {
     screen.click(cx, "neutral-grey");
     screen.click_photo(cx, cell(0, 0));
     let paints = store_in(&data).paints().unwrap();
-    let metallic = paints.iter().find(|p| p.product_type.name() == "metallic");
+    let mut all = paints.iter().filter(|p| p.vendor == "Vallejo");
+    let metallic = all.find(|p| p.product_type.name() == "metallic");
     let metallic = metallic.unwrap();
     screen.measure(cx, patch("72.021"), &format!("Vallejo {}", metallic.code));
     assert!(screen.mentions(cx, "One colour does not describe this kind of paint."));

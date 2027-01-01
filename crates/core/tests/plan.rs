@@ -2,7 +2,7 @@ mod common;
 
 use std::{collections::HashSet, path::PathBuf};
 
-use common::{Fill, SHELF, even, outline, paints_with, picture, tones};
+use common::{Fill, SHELF, even, one_series, outline, paints_with, picture, tones};
 use paint_core::{
     advice::{Advice, ListedPaint},
     catalogue::{ProductType, ResolvedPaint},
@@ -117,7 +117,7 @@ fn owned(code: &str, lab: [f64; 3]) -> ResolvedPaint {
         vendor: "Test".into(),
         code: code.into(),
         name: format!("Paint {code}"),
-        range: None,
+        range: Some("Paints".into()),
         product_type: ProductType::Matte,
         owned: true,
         mixable: true,
@@ -127,6 +127,8 @@ fn owned(code: &str, lab: [f64; 3]) -> ResolvedPaint {
         photos: 0,
         rough: false,
         discontinued: false,
+        in_use: true,
+        unavailable: false,
     }
 }
 
@@ -514,7 +516,7 @@ fn steps_share_paints_when_the_colour_stays_almost_as_close() {
         let cloak = &plan.areas[0];
         let mixed: Vec<_> = cloak.steps.iter().map(|s| &s.result).collect();
         let aims: Vec<_> = mixed.iter().map(|r| r.target.lab().unwrap()).collect();
-        let choices: Vec<_> = closest_recipes(&KubelkaMunk, &labs, &aims)
+        let choices: Vec<_> = closest_recipes(&KubelkaMunk, &one_series(&labs), &aims)
             .into_iter()
             .map(|c| choose(c).unwrap())
             .collect();
@@ -535,7 +537,7 @@ fn steps_share_paints_when_the_colour_stays_almost_as_close() {
             continue;
         }
         let own: Vec<_> = aims.iter().copied().zip(&choices).collect();
-        let sets: Vec<Vec<HashSet<usize>>> = candidates(&KubelkaMunk, &labs, &own)
+        let sets: Vec<Vec<HashSet<usize>>> = candidates(&KubelkaMunk, &one_series(&labs), &own)
             .iter()
             .map(|c| c.iter().map(|r| r.paints().collect()).collect())
             .collect();
@@ -895,7 +897,7 @@ fn a_problem_with_one_area_does_not_stop_the_others() {
             "steps",
         ),
         (json!({ "paint": { "code": "99.999" } }), "99.999"),
-        (json!({ "paint": { "name": "Black" } }), "Black"),
+        (json!({ "paint": { "name": "Wolf Grey" } }), "Wolf Grey"),
     ];
     for (fields, expected) in problems {
         let gem = with(json!({ "name": "gem" }), fields.clone());

@@ -1,3 +1,6 @@
+mod common;
+
+use common::one_series;
 use paint_core::{
     colour::{Colour, Lab, delta_e},
     mixer::KubelkaMunk,
@@ -68,7 +71,7 @@ fn recipes_have_whole_drops_in_lowest_terms() {
     let targets: Vec<_> = ["#777777", "#D06010", "#305030", "#E8B0B0", "#2F6F73"]
         .map(lab)
         .into();
-    for closest in closest_recipes(&KubelkaMunk, &paints, &targets) {
+    for closest in closest_recipes(&KubelkaMunk, &one_series(&paints), &targets) {
         for (index, recipe) in closest.iter().enumerate() {
             let recipe = recipe.as_ref().unwrap();
             assert_eq!(recipe.ingredients.len(), index + 1);
@@ -82,7 +85,7 @@ fn recipes_have_whole_drops_in_lowest_terms() {
 #[test]
 fn equal_recipes_prefer_fewer_drops_then_the_first_paint() {
     let grey = lab("#808080");
-    let [closest] = closest_recipes(&KubelkaMunk, &[grey, grey, grey], &[grey])
+    let [closest] = closest_recipes(&KubelkaMunk, &one_series(&[grey, grey, grey]), &[grey])
         .try_into()
         .unwrap();
     assert_eq!(closest[0].as_ref().unwrap().ingredients, [(0, 1)]);
@@ -93,9 +96,9 @@ fn equal_recipes_prefer_fewer_drops_then_the_first_paint() {
 #[test]
 fn few_or_no_paints_still_work() {
     let target = lab("#2F6F73");
-    let none = closest_recipes(&KubelkaMunk, &[], &[target]).remove(0);
+    let none = closest_recipes(&KubelkaMunk, &one_series(&[]), &[target]).remove(0);
     assert!(choose(none).is_none());
-    let one = closest_recipes(&KubelkaMunk, &[lab("#FFFFFF")], &[target]).remove(0);
+    let one = closest_recipes(&KubelkaMunk, &one_series(&[lab("#FFFFFF")]), &[target]).remove(0);
     let choice = choose(one).unwrap();
     assert_eq!(choice.recommended.ingredients, [(0, 1)]);
     assert!((choice.recommended.delta_e - delta_e(target, lab("#FFFFFF"))).abs() < 1e-12);
@@ -113,12 +116,12 @@ fn candidates_are_the_best_recipes_near_the_closest_one() {
     ]
     .map(lab)
     .into();
-    let choices: Vec<_> = closest_recipes(&KubelkaMunk, &paints, &targets)
+    let choices: Vec<_> = closest_recipes(&KubelkaMunk, &one_series(&paints), &targets)
         .into_iter()
         .map(|c| choose(c).unwrap())
         .collect();
     let asked: Vec<_> = targets.iter().copied().zip(&choices).collect();
-    let found = candidates(&KubelkaMunk, &paints, &asked);
+    let found = candidates(&KubelkaMunk, &one_series(&paints), &asked);
     let sets: Vec<Vec<usize>> = (1_usize..1 << paints.len())
         .filter(|bits| bits.count_ones() <= 3)
         .map(|bits| (0..paints.len()).filter(|p| bits >> p & 1 == 1).collect())
@@ -136,7 +139,7 @@ fn candidates_are_the_best_recipes_near_the_closest_one() {
         let mut expected = Vec::new();
         for set in &sets {
             let own: Vec<_> = set.iter().map(|p| paints[*p]).collect();
-            let [best] = closest_recipes(&KubelkaMunk, &own, &[*target])
+            let [best] = closest_recipes(&KubelkaMunk, &one_series(&own), &[*target])
                 .try_into()
                 .unwrap();
             let best = best[set.len() - 1].clone().unwrap();

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use paint_core::{
     advice::{Advice, Confidence, Ingredient, ListedPaint, Recipe, Report, TargetResult, Wanted},
-    catalogue::{ColourUsed, PaintRef, ResolvedPaint},
+    catalogue::{ColourUsed, PaintRef, ProductType, ResolvedPaint},
     colour::{delta_e, screen_hex},
     highlights::{Reason, Suggestion},
     measure::{Measurement, Outcome, Tile, TileWarning},
@@ -50,6 +50,12 @@ fn describe(paint: &ResolvedPaint) -> String {
     if paint.discontinued {
         parts.push("discontinued".into());
     }
+    if paint.unavailable {
+        parts.push("the user cannot get it".into());
+    }
+    if !paint.in_use {
+        parts.push("of a type the user does not use".into());
+    }
     if !paint.mixable {
         parts.push("cannot be mixed".into());
     }
@@ -87,7 +93,27 @@ fn list(paints: &[impl std::borrow::Borrow<ResolvedPaint>]) -> String {
     lines.join("\n")
 }
 
-pub fn search(query: &str, shown: &[&ResolvedPaint], total: usize) -> String {
+fn names(kinds: &[ProductType]) -> String {
+    let names: Vec<_> = kinds.iter().map(|k| k.name()).collect();
+    names.join(", ")
+}
+
+pub fn kinds(kinds: &[(ProductType, bool, usize)]) -> String {
+    let lines = kinds.iter().map(|(kind, used, owned)| {
+        let used = if *used { "used" } else { "not used" };
+        format!("- {}: {used}, {owned} owned", kind.name())
+    });
+    let lines: Vec<_> = lines.collect();
+    format!("Types of paint:\n{}", lines.join("\n"))
+}
+
+pub fn search(query: &str, shown: &[&ResolvedPaint], total: usize, left_out: usize) -> String {
+    let more = format!(
+        "{left_out} more of types that the user does not use. all_kinds shows them, shelf_kinds changes what is used."
+    );
+    if total == 0 && left_out > 0 {
+        return format!("No paint that the user would use matches \"{query}\". {more}");
+    }
     if total == 0 {
         return format!(
             "No paint matches \"{query}\". Try fewer words or the article code. A paint that is not in the catalogue can be added with shelf_add and details."
@@ -97,18 +123,37 @@ pub fn search(query: &str, shown: &[&ResolvedPaint], total: usize) -> String {
     if shown.len() < total {
         text += &format!("\n{} more. Raise limit or add words.", total - shown.len());
     }
+    if left_out > 0 {
+        text += &format!("\n{more}");
+    }
     text
 }
 
-pub fn shelf(owned: &[&ResolvedPaint], mixable: usize) -> String {
-    if owned.is_empty() {
-        return format!("No paints on the shelf yet. {HOW_TO_ADD}");
+pub fn shelf(
+    owned: &[&ResolvedPaint],
+    mixable: usize,
+    unavailable: &[&ResolvedPaint],
+    off: &[ProductType],
+) -> String {
+    let mut text = if owned.is_empty() {
+        format!("No paints on the shelf yet. {HOW_TO_ADD}")
+    } else {
+        format!(
+            "{} paints owned, {mixable} can be mixed:\n{}",
+            owned.len(),
+            list(owned)
+        )
+    };
+    if !unavailable.is_empty() {
+        text += &format!(
+            "\nNot owned, and the user cannot get them:\n{}",
+            list(unavailable)
+        );
     }
-    format!(
-        "{} paints owned, {mixable} can be mixed:\n{}",
-        owned.len(),
-        list(owned)
-    )
+    if !off.is_empty() {
+        text += &format!("\nTypes the user does not use: {}", names(off));
+    }
+    text
 }
 
 pub fn added(wanted: &PaintRef, outcome: &AddOutcome) -> String {

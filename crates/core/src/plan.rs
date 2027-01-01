@@ -27,7 +27,7 @@ use crate::{
     project::{Owner, StepAt},
     reference::{Outline, Reading, STEP_LIMIT, read_areas},
     relief::Relief,
-    solver::{self, Choice, Verdict},
+    solver::{self, Choice, Mixable, Verdict},
     stl::Model,
 };
 
@@ -1560,7 +1560,7 @@ fn solve<M: PigmentMixer>(mixer: &M, stock: &Stock<'_>, drafts: &[&Draft]) -> Ve
             draft.steps.iter().map(goal).collect()
         })
         .collect();
-    let colours = stock.colours();
+    let colours = stock.mixables();
     let mut open: Vec<&mut Goal> = goals.iter_mut().flatten().collect();
     open.retain(|g| !g.is_special());
     find_choices(mixer, &colours, &mut open);
@@ -1621,7 +1621,7 @@ impl Goal {
     }
 }
 
-fn find_choices<M: PigmentMixer>(mixer: &M, colours: &[Lab], goals: &mut [&mut Goal]) {
+fn find_choices<M: PigmentMixer>(mixer: &M, colours: &[Mixable], goals: &mut [&mut Goal]) {
     let aims: Vec<Lab> = goals.iter().map(|g| g.aim()).collect();
     let closest = solver::closest_recipes(mixer, colours, &aims);
     for (goal, closest) in goals.iter_mut().zip(closest) {
@@ -1635,7 +1635,7 @@ fn find_choices<M: PigmentMixer>(mixer: &M, colours: &[Lab], goals: &mut [&mut G
 fn aim_less_vivid<M: PigmentMixer>(
     mixer: &M,
     stock: &Stock<'_>,
-    colours: &[Lab],
+    colours: &[Mixable],
     goals: &mut [&mut Goal],
 ) {
     let mut out_of_reach: Vec<_> = goals

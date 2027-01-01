@@ -18,7 +18,7 @@ pub enum ProductType {
     Primer,
     Varnish,
     Effect,
-    Contrast,
+    Speedpaint,
     Airbrush,
     Fluorescent,
     Other,
@@ -34,7 +34,7 @@ impl ProductType {
         Self::Primer,
         Self::Varnish,
         Self::Effect,
-        Self::Contrast,
+        Self::Speedpaint,
         Self::Airbrush,
         Self::Fluorescent,
         Self::Other,
@@ -54,7 +54,7 @@ impl ProductType {
             Self::Primer => "primer",
             Self::Varnish => "varnish",
             Self::Effect => "effect",
-            Self::Contrast => "contrast",
+            Self::Speedpaint => "speedpaint",
             Self::Airbrush => "airbrush",
             Self::Fluorescent => "fluorescent",
             Self::Other => "other",
@@ -83,8 +83,12 @@ pub struct CataloguePaint {
 }
 
 static BUILT_IN: LazyLock<Vec<CataloguePaint>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../data/catalogue/vallejo.json"))
-        .expect("the built-in catalogue is valid")
+    let read = |text| -> Vec<CataloguePaint> {
+        serde_json::from_str(text).expect("the built-in catalogue is valid")
+    };
+    let mut paints = read(include_str!("../../../data/catalogue/army-painter.json"));
+    paints.extend(read(include_str!("../../../data/catalogue/vallejo.json")));
+    paints
 });
 
 pub fn built_in() -> &'static [CataloguePaint] {
@@ -119,6 +123,29 @@ pub struct ResolvedPaint {
     /// The colour used comes only from photos whose neutral area was estimated.
     pub rough: bool,
     pub discontinued: bool,
+    /// The user uses paints of this type.
+    pub in_use: bool,
+    /// The user cannot get it.
+    pub unavailable: bool,
+}
+
+/// Paints that are made to be mixed with each other: a maker and its range.
+#[derive(Clone, Debug)]
+pub struct Series {
+    pub vendor: String,
+    pub range: String,
+}
+
+impl PartialEq for Series {
+    fn eq(&self, other: &Self) -> bool {
+        same_vendor(&self.vendor, &other.vendor) && simplify(&self.range) == simplify(&other.range)
+    }
+}
+
+impl std::fmt::Display for Series {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {}", self.vendor, self.range)
+    }
 }
 
 impl ResolvedPaint {
@@ -131,8 +158,25 @@ impl ResolvedPaint {
         self.colour().map(Colour::lab)
     }
 
+    /// `None` without a range. Such a paint is never mixed with another one.
+    pub fn series(&self) -> Option<Series> {
+        Some(Series {
+            vendor: self.vendor.clone(),
+            range: self.range.clone()?,
+        })
+    }
+
+    /// Whether both can be in one mix.
+    pub fn mixes_with(&self, other: &Self) -> bool {
+        self.series().is_some_and(|own| other.series() == Some(own))
+    }
+
+    pub fn can_be_bought(&self) -> bool {
+        !self.owned && !self.discontinued && !self.unavailable && self.in_use
+    }
+
     pub fn is_same(&self, vendor: &str, code: &str) -> bool {
-        same_vendor(&self.vendor, vendor) && simplify(&self.code) == simplify(code)
+        same_vendor(&self.vendor, vendor) && simple_code(&self.code) == simple_code(code)
     }
 
     pub fn label(&self) -> String {
@@ -150,6 +194,16 @@ pub(crate) fn simplify(text: &str) -> String {
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+/// Like [`simplify`]. The Army Painter writes a "P" at the end of some codes in its shop.
+pub(crate) fn simple_code(code: &str) -> String {
+    let code = simplify(code);
+    let number = code.strip_prefix("wp").and_then(|c| c.strip_suffix('p'));
+    match number {
+        Some(n) if n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty() => format!("wp{n}"),
+        _ => code,
+    }
 }
 
 /// How a user names a paint: vendor with a code or a name.
@@ -186,8 +240,20 @@ pub enum Lookup<'a> {
     None(Vec<&'a ResolvedPaint>),
 }
 
+/// Owned paints if there are any, otherwise those of types that the user uses.
+fn most_likely(found: Vec<&ResolvedPaint>) -> Vec<&ResolvedPaint> {
+    for likely in [|p: &ResolvedPaint| p.owned, |p: &ResolvedPaint| p.in_use] {
+        let some: Vec<_> = found.iter().copied().filter(|p| likely(p)).collect();
+        if !some.is_empty() {
+            return some;
+        }
+    }
+    found
+}
+
+/// A code finds its paint always. Of several paints with one name, the most likely ones count.
 pub fn look_up<'a>(paints: &'a [ResolvedPaint], wanted: &PaintRef) -> Lookup<'a> {
-    let code = wanted.code.as_deref().map(simplify).unwrap_or_default();
+    let code = wanted.code.as_deref().map(simple_code).unwrap_or_default();
     let name = wanted.name.as_deref().map(simplify).unwrap_or_default();
     if code.is_empty() && name.is_empty() {
         return Lookup::None(Vec::new());
@@ -199,9 +265,14 @@ pub fn look_up<'a>(paints: &'a [ResolvedPaint], wanted: &PaintRef) -> Lookup<'a>
     let found: Vec<_> = paints
         .iter()
         .filter(in_vendor)
-        .filter(|p| code.is_empty() || simplify(&p.code) == code)
+        .filter(|p| code.is_empty() || simple_code(&p.code) == code)
         .filter(|p| name.is_empty() || simplify(&p.name) == name)
         .collect();
+    let found = if code.is_empty() {
+        most_likely(found)
+    } else {
+        found
+    };
     match found.as_slice() {
         [one] => Lookup::One(one),
         [] => Lookup::None(closest(paints.iter().filter(in_vendor), &code, &name)),
@@ -209,24 +280,26 @@ pub fn look_up<'a>(paints: &'a [ResolvedPaint], wanted: &PaintRef) -> Lookup<'a>
     }
 }
 
-/// Finds a paint by its code or the end of it, at least two digits. Owned paints come first: the
-/// others only count if no owned one fits.
+/// Finds a paint by its code or the end of it, at least two digits. Of several that fit, the most
+/// likely ones count.
 pub fn by_last_digits<'a>(paints: &'a [ResolvedPaint], typed: &str) -> Lookup<'a> {
     const FEWEST: usize = 2;
-    let end = simplify(typed);
+    let end = simple_code(typed);
+    let number = end.strip_suffix('p');
+    let number = number.filter(|n| n.chars().all(|c| c.is_ascii_digit()));
+    let end = number.unwrap_or(&end);
     if end.chars().filter(char::is_ascii_digit).count() < FEWEST {
         return Lookup::None(Vec::new());
     }
-    let codes = || paints.iter().map(|p| (p, simplify(&p.code)));
-    let whole: Vec<_> = codes().filter(|(_, code)| *code == end).collect();
+    let codes = || paints.iter().map(|p| (p, simple_code(&p.code)));
+    let is_whole = |code: &str| code == end || code.strip_prefix("wp") == Some(end);
+    let whole: Vec<_> = codes().filter(|(_, code)| is_whole(code)).collect();
     let found = if whole.is_empty() {
-        codes().filter(|(_, code)| code.ends_with(&end)).collect()
+        codes().filter(|(_, code)| code.ends_with(end)).collect()
     } else {
         whole
     };
-    let all: Vec<_> = found.into_iter().map(|(paint, _)| paint).collect();
-    let owned: Vec<_> = all.iter().copied().filter(|p| p.owned).collect();
-    let found = if owned.is_empty() { all } else { owned };
+    let found = most_likely(found.into_iter().map(|(paint, _)| paint).collect());
     match found.as_slice() {
         [] => Lookup::None(Vec::new()),
         [one] => Lookup::One(one),
@@ -246,12 +319,12 @@ pub fn search_with<'a>(
     query: &str,
     type_words: impl Fn(ProductType) -> String,
 ) -> Vec<&'a ResolvedPaint> {
-    let words: Vec<String> = query.split_whitespace().map(simplify).collect();
+    let words: Vec<String> = query.split_whitespace().map(simple_code).collect();
     let words: Vec<_> = words.into_iter().filter(|w| !w.is_empty()).collect();
     if words.is_empty() {
         return Vec::new();
     }
-    let whole = simplify(query);
+    let whole = simple_code(query);
     let mut types: HashMap<ProductType, String> = HashMap::new();
     let mut found: Vec<_> = paints
         .iter()
@@ -263,14 +336,23 @@ pub fn search_with<'a>(
                 format!("{} {}", kind.name(), simplify(&type_words(kind)))
             });
             let fields = fields.iter().chain([&*kind]);
-            words.iter().all(|w| fields.clone().any(|f| f.contains(w)))
+            simple_code(&p.code) == whole
+                || words.iter().all(|w| fields.clone().any(|f| f.contains(w)))
         })
         .collect();
     found.sort_by_key(|p| {
-        let exact = simplify(&p.code) == whole || simplify(&p.name) == whole;
+        let exact = simple_code(&p.code) == whole || simplify(&p.name) == whole;
         (!exact, p.discontinued)
     });
     found
+}
+
+/// Those of types that the user uses, and how many others there are.
+pub fn in_use_only(found: Vec<&ResolvedPaint>) -> (Vec<&ResolvedPaint>, usize) {
+    let all = found.len();
+    let used: Vec<_> = found.into_iter().filter(|p| p.in_use).collect();
+    let left_out = all - used.len();
+    (used, left_out)
 }
 
 fn closest<'a>(
@@ -280,6 +362,7 @@ fn closest<'a>(
 ) -> Vec<&'a ResolvedPaint> {
     const SHOWN: usize = 5;
     let mut scored: Vec<_> = paints
+        .filter(|p| p.in_use || p.owned)
         .filter_map(|p| {
             let by_code = (!code.is_empty()).then(|| distance(code, &simplify(&p.code)));
             let by_name = (!name.is_empty()).then(|| {

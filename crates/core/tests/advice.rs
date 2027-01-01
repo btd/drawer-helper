@@ -19,7 +19,7 @@ fn paint(code: &str, l: f64, owned: bool) -> ResolvedPaint {
         vendor: "Test".into(),
         code: code.into(),
         name: format!("Paint {code}"),
-        range: None,
+        range: Some("Paints".into()),
         product_type: ProductType::Matte,
         owned,
         mixable: true,
@@ -29,6 +29,16 @@ fn paint(code: &str, l: f64, owned: bool) -> ResolvedPaint {
         photos: 0,
         rough: false,
         discontinued: false,
+        in_use: true,
+        unavailable: false,
+    }
+}
+
+fn of_series(code: &str, l: f64, owned: bool, vendor: &str, range: Option<&str>) -> ResolvedPaint {
+    ResolvedPaint {
+        vendor: vendor.into(),
+        range: range.map(Into::into),
+        ..paint(code, l, owned)
     }
 }
 
@@ -131,7 +141,8 @@ fn never_suggests_a_paint_that_cannot_help() {
 
 #[test]
 fn an_empty_shelf_can_only_buy() {
-    let result = ask_grey(&[paint("shop", 50.0, false)], 50.0);
+    let shop = of_series("shop", 50.0, false, "Vallejo", Some("Game Color"));
+    let result = ask_grey(&[shop], 50.0);
     assert_eq!(result.verdict, Some(Verdict::OutOfReach));
     assert_eq!(result.advice, Advice::Buy);
     assert!(result.recommended.is_none() && result.difference.is_none());
@@ -239,4 +250,57 @@ fn a_recipe_can_be_predicted_again() {
     unknown[0].paint.chart_colour = None;
     assert!(predict(&mixer, &unknown).is_none());
     assert!(predict(&mixer, &[]).is_none());
+}
+
+fn suggested(paints: &[ResolvedPaint]) -> Option<String> {
+    ask_grey(paints, 50.0).suggested.map(|s| s.paint.code)
+}
+
+#[test]
+fn only_the_series_with_the_most_owned_paints_is_bought() {
+    let game = |code, l, owned| of_series(code, l, owned, "Vallejo", Some("Game Color"));
+    let model = |code, l, owned| of_series(code, l, owned, "Vallejo", Some("Model Color"));
+    let fanatic = |code, l, owned| of_series(code, l, owned, "Maker", Some("Fanatic"));
+    let shop = || {
+        vec![
+            model("model", 50.0, false),
+            game("game", 51.0, false),
+            fanatic("fanatic", 50.5, false),
+        ]
+    };
+    let with = |mut own: Vec<ResolvedPaint>| {
+        own.extend(shop());
+        suggested(&own)
+    };
+    assert_eq!(with(vec![]).unwrap(), "game");
+    let one = || game("1", 90.0, true);
+    assert_eq!(with(vec![one()]).unwrap(), "game");
+    assert_eq!(with(vec![one(), fanatic("2", 91.0, true)]).unwrap(), "game");
+    let more = vec![one(), fanatic("2", 91.0, true), fanatic("3", 92.0, true)];
+    assert_eq!(with(more).unwrap(), "fanatic");
+    let without_range = vec![of_series("2", 90.0, true, "Vallejo", None)];
+    assert_eq!(with(without_range).unwrap(), "game");
+}
+
+#[test]
+fn paints_that_cannot_be_got_or_are_not_used_are_not_suggested() {
+    let all = |change: fn(&mut ResolvedPaint)| {
+        let mut first = paint("first", 50.0, false);
+        change(&mut first);
+        suggested(&[paint("own", 90.0, true), first, paint("next", 52.0, false)])
+    };
+    assert_eq!(all(|_| {}).unwrap(), "first");
+    assert_eq!(all(|p| p.unavailable = true).unwrap(), "next");
+    assert_eq!(all(|p| p.in_use = false).unwrap(), "next");
+}
+
+#[test]
+fn an_owned_paint_that_cannot_be_got_is_still_used() {
+    let mut own = paint("own", 50.0, true);
+    own.unavailable = true;
+    let result = ask_grey(&[own.clone()], 50.0);
+    assert_eq!(result.advice, Advice::Mix);
+    own.in_use = false;
+    let result = ask_grey(&[own], 50.0);
+    assert!(result.recommended.is_none());
 }

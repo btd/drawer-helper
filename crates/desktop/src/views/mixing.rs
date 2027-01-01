@@ -15,12 +15,12 @@ use crate::{
     look::{
         colours::{self, card, colour, pair, wide_colour},
         elements::{
-            button, large, main_button, name, normal, panel, panel_heading, scrolled_panel,
+            button, large, main_button, name, normal, note, panel, panel_heading, scrolled_panel,
             sign_button, small,
         },
         foundation::*,
     },
-    state::{Limit, MixProblem, Mixing, Part, Unfit},
+    state::{Kin, Limit, MixProblem, Mixing, Part, Unfit},
     words::Told,
     work::PaintId,
 };
@@ -153,6 +153,11 @@ impl Desk {
             Unfit::NotOwned(paint) => ("unfit-not-owned", paint),
             Unfit::NotMixable(paint) => ("unfit-not-mixable", paint),
             Unfit::NoColour(paint) => ("no-paint-colour", paint),
+            Unfit::OtherSeries(series) => {
+                let args = [("series", series.as_str().into())];
+                return self.words.with("only-series", args);
+            }
+            Unfit::NoRange(_) => return self.words.get("needs-range"),
         };
         self.words.with(key, [("paint", paint.as_str().into())])
     }
@@ -193,16 +198,25 @@ impl Desk {
                 button("cancel", IconName::X, words.get("cancel"), cx)
                     .on_click(cx.listener(|desk, _, window, cx| desk.keep_mix(window, cx)))
             });
+            let only = match mixing.kin(paints) {
+                Kin::Of(range) => Some(self.unfit(&Unfit::OtherSeries(range))),
+                _ => None,
+            };
             return page
                 .children(self.no_paints(cx))
                 .child(panel_heading(
                     words.get("add-to-mix"),
                     cancel.into_iter().collect(),
                 ))
+                .children(only.map(note))
                 .child(self.paint_chooser(window, cx));
         }
-        let add = button(ADD_TO_MIX, IconName::Plus, words.get("add-to-mix"), cx)
-            .on_click(cx.listener(|desk, _, window, cx| desk.choose_mix_paint(window, cx)));
+        let add = match mixing.kin(paints) {
+            Kin::Nothing(paint) => note(self.unfit(&Unfit::NoRange(paint))).into_any_element(),
+            _ => button(ADD_TO_MIX, IconName::Plus, words.get("add-to-mix"), cx)
+                .on_click(cx.listener(|desk, _, window, cx| desk.choose_mix_paint(window, cx)))
+                .into_any_element(),
+        };
         let more = mix.map(|m| m.one_more.as_slice()).unwrap_or_default();
         let more = more.iter().map(|more| self.one_more(more, cx));
         let more: Vec<_> = more.collect();

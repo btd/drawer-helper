@@ -33,6 +33,7 @@ async fn completes_the_handshake_and_lists_the_tools() {
             "recipe_find",
             "reference_plan",
             "shelf_add",
+            "shelf_kinds",
             "shelf_list",
             "shelf_update",
             "swatch_list",
@@ -221,13 +222,13 @@ async fn names_a_closer_paint_for_a_usable_mix() {
     let measured =
         json!({ "paint": { "code": "72.001" }, "measured_colour": { "lab": [50, 0, 0] } });
     session.call("shelf_update", measured).await;
-    let extra = json!({ "paints": [{ "vendor": "Mine", "code": "1", "details": {
-        "name": "Exact Grey", "product_type": "matte", "chart_colour": { "lab": [54, 0, 0] } } }] });
+    let extra = json!({ "paints": [{ "vendor": "Vallejo", "code": "1", "details": {
+        "name": "Exact Grey", "range": "Game Color", "product_type": "matte", "chart_colour": { "lab": [54, 0, 0] } } }] });
     session.call("shelf_add", extra).await;
     session
         .call(
             "shelf_update",
-            json!({ "paint": { "vendor": "Mine", "code": "1" }, "owned": false }),
+            json!({ "paint": { "vendor": "Vallejo", "code": "1" }, "owned": false }),
         )
         .await;
 
@@ -293,8 +294,8 @@ async fn plans_several_targets_with_one_shopping_list() {
 async fn a_stand_in_is_named_in_the_list_and_in_each_result() {
     let session = connect().await;
     let grey = |code: &str, l: f64| {
-        json!({ "vendor": "Mine", "code": code, "details": {
-            "name": format!("Violet {code}"), "product_type": "matte",
+        json!({ "vendor": "Vallejo", "code": code, "details": {
+            "name": format!("Violet {code}"), "range": "Game Color", "product_type": "matte",
             "chart_colour": { "lab": [l, 90, -110] } } })
     };
     let paints = json!({ "paints": [grey("a", 60.0), grey("b", 61.0), grey("c", 62.0)] });
@@ -303,7 +304,7 @@ async fn a_stand_in_is_named_in_the_list_and_in_each_result() {
         session
             .call(
                 "shelf_update",
-                json!({ "paint": { "vendor": "Mine", "code": code }, "owned": false }),
+                json!({ "paint": { "vendor": "Vallejo", "code": code }, "owned": false }),
             )
             .await;
     }
@@ -392,7 +393,10 @@ async fn searches_the_catalogue() {
     let answer = session
         .call("paint_search", json!({ "query": "unobtainium" }))
         .await;
-    assert_eq!(answer.data, json!({ "paints": [], "total": 0 }));
+    assert_eq!(
+        answer.data,
+        json!({ "paints": [], "total": 0, "left_out": 0 })
+    );
 }
 
 // Shelf
@@ -455,7 +459,15 @@ async fn adds_a_mixed_batch_and_reports_each_paint() {
 async fn an_empty_shelf_list_explains_how_to_start() {
     let session = connect().await;
     let list = session.call("shelf_list", json!({})).await;
-    assert_eq!(list.data, json!({ "paints": [], "mixable_count": 0 }));
+    assert_eq!(
+        list.data,
+        json!({
+            "paints": [],
+            "mixable_count": 0,
+            "unavailable": [],
+            "kinds_off": ["speedpaint", "airbrush"],
+        })
+    );
     assert!(list.text.contains("shelf_add"));
 }
 
@@ -779,7 +791,7 @@ async fn saved_colours_are_used_by_the_next_recipe() {
         ["card.png", "shelf.json", "shelf.lock", "swatches.json"]
     );
 
-    let recipe = session.find(json!([{ "colour": "#1E6AA0" }])).await;
+    let recipe = session.find(json!([{ "colour": "#4399B2" }])).await;
     let result = &recipe.data["results"][0];
     assert_eq!(
         result["recommended"]["ingredients"][0]["colour_used"],
@@ -1694,7 +1706,7 @@ async fn explains_plans_it_cannot_make() {
         (belt(json!({ "colours": { "base": "brown" } })), "brown"),
         (belt(json!({ "paint": { "code": "99.999" } })), "99.999"),
         (
-            belt(json!({ "paint": { "name": "Black" } })),
+            belt(json!({ "paint": { "name": "Wolf Grey" } })),
             "Give the code",
         ),
     ];
@@ -1875,4 +1887,112 @@ async fn finds_a_recipe_for_a_place_in_a_picture() {
             .await;
         assert!(error.contains(expected), "{error}");
     }
+}
+
+// Series, types and paints that cannot be got
+
+#[tokio::test]
+async fn refuses_a_mix_of_two_series() {
+    let session = with_paints(&["72.021", "70.951"]).await;
+    let parts = |list: &[&str]| -> Vec<Value> {
+        let part = |code: &&str| json!({ "paint": { "code": code }, "drops": 1 });
+        list.iter().map(part).collect()
+    };
+    let error = session
+        .fails(
+            "mix_try",
+            json!({ "ingredients": parts(&["72.021", "70.951"]) }),
+        )
+        .await;
+    for part in [
+        "Magic Blue is Vallejo Game Color",
+        "White is Vallejo Model Color",
+        "never mixed",
+    ] {
+        assert!(error.contains(part), "{error}");
+    }
+    session
+        .call("mix_try", json!({ "ingredients": parts(&["70.951"]) }))
+        .await;
+}
+
+#[tokio::test]
+async fn types_of_paint_are_switched_off_and_on() {
+    let session = with_paints(&["72.021", "72.085"]).await;
+    let used = |answer: &Answer, kind: &str| {
+        let kinds = answer.data["kinds"].as_array().unwrap().clone();
+        kinds.into_iter().find(|k| k["type"] == kind).unwrap()
+    };
+    let shown = session.call("shelf_kinds", json!({})).await;
+    assert_eq!(
+        used(&shown, "ink"),
+        json!({ "type": "ink", "used": true, "owned": 1 })
+    );
+    for kind in ["speedpaint", "airbrush"] {
+        assert_eq!(used(&shown, kind)["used"], false);
+    }
+    assert!(shown.text.contains("- airbrush: not used, 0 owned"));
+
+    let search = |more: Value| {
+        let mut input = json!({ "query": "yellow ink" });
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        input
+    };
+    let before = session.call("paint_search", search(json!({}))).await;
+    assert!(before.data["total"].as_u64().unwrap() > 0);
+    let changed = session
+        .call("shelf_kinds", json!({ "off": ["ink"], "on": ["airbrush"] }))
+        .await;
+    assert_eq!(used(&changed, "ink")["used"], false);
+    assert_eq!(used(&changed, "airbrush")["used"], true);
+    let after = session.call("paint_search", search(json!({}))).await;
+    assert_eq!(after.data["total"], 0);
+    assert_eq!(after.data["left_out"], before.data["total"]);
+    assert!(after.text.contains("all_kinds"), "{}", after.text);
+    let all = session
+        .call("paint_search", search(json!({ "all_kinds": true })))
+        .await;
+    assert_eq!(all.data["total"], before.data["total"]);
+    let shelf = session.call("shelf_list", json!({})).await;
+    assert_eq!(shelf.data["kinds_off"], json!(["ink", "speedpaint"]));
+    assert!(shelf.text.contains("of a type the user does not use"));
+
+    let both = json!({ "off": ["ink"], "on": ["ink"] });
+    assert!(
+        session
+            .fails("shelf_kinds", both)
+            .await
+            .contains("Give it once")
+    );
+    let unknown = session
+        .fails("shelf_kinds", json!({ "off": ["contrast"] }))
+        .await;
+    assert!(unknown.contains("speedpaint"), "{unknown}");
+}
+
+#[tokio::test]
+async fn a_paint_that_cannot_be_got_is_not_suggested() {
+    let session = with_paints(&SHELF).await;
+    let red = json!([{ "colour": "#D41C1C" }]);
+    let suggested = |answer: &Answer| {
+        answer.data["results"][0]["suggested"]["paint"]["code"]
+            .as_str()
+            .map(str::to_owned)
+    };
+    let first = suggested(&session.find(red.clone()).await).unwrap();
+    let mark =
+        |unavailable: bool| json!({ "paint": { "code": first }, "unavailable": unavailable });
+    let marked = session.call("shelf_update", mark(true)).await;
+    assert!(marked.text.contains("the user cannot get it"));
+    assert_ne!(
+        suggested(&session.find(red.clone()).await),
+        Some(first.clone())
+    );
+    let shelf = session.call("shelf_list", json!({})).await;
+    assert_eq!(shelf.data["unavailable"][0]["code"], json!(first));
+    session.call("shelf_update", mark(false)).await;
+    assert_eq!(suggested(&session.find(red).await), Some(first.clone()));
 }

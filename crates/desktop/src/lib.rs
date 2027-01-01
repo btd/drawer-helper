@@ -339,7 +339,10 @@ impl Desk {
         )
         .detach();
         cx.subscribe_in(&naming, window, |desk, _, event, window, cx| match event {
-            InputEvent::Change => cx.notify(),
+            InputEvent::Change => {
+                desk.state.all_kinds = false;
+                cx.notify();
+            }
             InputEvent::PressEnter { .. } => desk.take_named(window, cx),
             _ => {}
         })
@@ -550,6 +553,7 @@ impl Desk {
                         self.focus_search(window, cx);
                     }
                 }
+                Told::KindsSet(outcome) => self.state.kinds_set(outcome),
                 Told::PaintCorrected(outcome) => self.paint_corrected(outcome, window, cx),
                 Told::ColourOpened(opened) => self.colour_opened(opened, window, cx),
                 Told::Recipes(number, result) => {
@@ -901,6 +905,7 @@ impl Desk {
 
     fn search_changed(&mut self, cx: &mut Context<Self>) {
         self.state.shelf.query = self.search.read(cx).value().to_string();
+        self.state.all_kinds = false;
         self.paint_list.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
@@ -954,6 +959,14 @@ impl Desk {
         if !self.state.shelf.is_saving {
             self.state.shelf.is_saving = true;
             self.work.ask(Ask::Own(paint, owned));
+            cx.notify();
+        }
+    }
+
+    pub fn use_kind(&mut self, kind: ProductType, is_used: bool, cx: &mut Context<Self>) {
+        if !self.state.shelf.is_saving {
+            self.state.shelf.is_saving = true;
+            self.work.ask(Ask::UseKind(kind, is_used));
             cx.notify();
         }
     }

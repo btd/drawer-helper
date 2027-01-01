@@ -15,7 +15,7 @@ data at the same time.
 - "Make the boots muddy and let the armour rust a bit" adds effects where they suit, each with a recipe.
 - "72.021 dries as #1F4E9A" makes later recipes use the colour of your own swatch.
 
-The built-in catalogue has 1,414 Vallejo paints. Only matte and satin paints are mixed. Results are
+The built-in catalogue has 1,414 paints of Vallejo and the 216 of Warpaints Fanatic by The Army Painter. Only matte and satin paints are mixed. Results are
 estimates from chart or photo colours, so check a dry swatch before you paint the model.
 
 ## Setup
@@ -203,7 +203,7 @@ the [window](specs/005-desktop-painting-desk/quickstart.md),
 the [app on Mac and Windows](specs/009-native-app/quickstart.md) and
 [effects](specs/012-effects/quickstart.md). `crates/core` has the rules, `crates/desktop` the window,
 `crates/paint-helper` the program and the agent's access. After an update of `gpui-kit`, run
-`crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild `data/catalogue/vallejo.json` is at the top of
+`crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild the lists in `data/catalogue` is at the top of
 `crates/core/examples/import_catalogue.rs`.
 
 ## Licence
@@ -214,6 +214,7 @@ Everything in this repository is under the [MIT licence](LICENSE), except these 
 | :---- | :---- | :---- |
 | `data/catalogue/vallejo.json`: codes, names, ranges and types | [Paint Commons catalog](https://github.com/paintcommons/catalog) | CC0 1.0, no conditions. About a third of the paints came there from miniature-paints: MIT, as below |
 | `data/catalogue/vallejo.json`: colours | [miniature-paints](https://github.com/Arcturus5404/miniature-paints) by Rick Fleuren | [MIT](data/catalogue/LICENSE-miniature-paints) |
+| `data/catalogue/army-painter.json`: names, most codes, and colours | [Paint Commons catalog](https://github.com/paintcommons/catalog) | CC0 1.0. Some of the colours came there from miniature-paints: MIT, as above |
 | `data/fonts/NotoSans-Regular.ttf` | [Noto](https://github.com/notofonts/latin-greek-cyrillic) | [SIL Open Font License 1.1](data/fonts/OFL.txt) |
 | `crates/desktop/shaders/*.cso` | Compiled from GPUI, the window library of Zed | [Apache 2.0](crates/desktop/shaders/LICENSE-APACHE) |
 | `.specify` without `memory`, and `.claude/skills/speckit-*` | [Spec Kit](https://github.com/github/spec-kit) | [MIT](.specify/LICENSE-spec-kit) |
@@ -223,5 +224,5 @@ and the Lucide icons (ISC). `licences.txt` in each release has all
 their texts. `packaging/licences.sh` makes it, with [cargo-about](https://github.com/EmbarkStudios/cargo-about). It stops the
 build if a library brings a licence that is not in `packaging/licences.toml`.
 
-Your own paints, projects and pictures are not part of this repository. Vallejo and the names of its paints are trademarks
-of their owner. This project has no connection to it.
+Your own paints, projects and pictures are not part of this repository. Vallejo, The Army Painter and the
+names of their paints are trademarks of their owners. This project has no connection to them.

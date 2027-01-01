@@ -54,7 +54,7 @@ impl Part {
         match self {
             Self::Foundation => 1460.0,
             Self::Elements => 1800.0,
-            Self::Colours => 3200.0,
+            Self::Colours => 3400.0,
         }
     }
 }
@@ -733,7 +733,16 @@ impl Sheet {
             .child(cards(State::Rest, "72.021", false))
             .child(cards(State::Hovered, "72.001", false))
             .child(cards(State::Rest, "72.023", true))
-            .child(cards(State::Focused, "72.051", false));
+            .child(cards(State::Focused, "72.051", false))
+            .child({
+                let unused = ResolvedPaint {
+                    owned: true,
+                    in_use: false,
+                    ..self.paint("72.085").clone()
+                };
+                let label = format!("{}, {DIMMED}", unused.name);
+                paint_card(words, "unused", label, &unused, false, cx).w(CARD)
+            });
         let project =
             |id: &'static str, title: &'static str, about: Option<&'static str>, picture| {
                 project_card(id, title, title, about.map(Into::into), picture, cx).w(CARD)

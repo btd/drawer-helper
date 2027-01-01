@@ -240,3 +240,96 @@ fn an_invalid_shelf_is_never_overwritten() {
     ));
     assert_eq!(fs::read_to_string(store.path()).unwrap(), "{");
 }
+
+fn mark(store: &ShelfStore, wanted: &str, unavailable: bool) -> bool {
+    let change = PaintChange {
+        unavailable: Some(unavailable),
+        ..Default::default()
+    };
+    store
+        .update(&code(wanted), change)
+        .unwrap()
+        .after
+        .unavailable
+}
+
+#[test]
+fn a_paint_that_cannot_be_got_is_marked_until_it_is_taken_back() {
+    let (_dir, store) = store();
+    store.add(vec![new(code("72.021"))]).unwrap();
+    let before = fs::read_to_string(store.path()).unwrap();
+    assert!(mark(&store, "72.005", true));
+    assert!(mark(&store, "72.021", true));
+    let used_up = PaintChange {
+        owned: Some(false),
+        ..Default::default()
+    };
+    assert!(
+        store
+            .update(&code("72.021"), used_up)
+            .unwrap()
+            .after
+            .unavailable
+    );
+    store.add(vec![new(code("72.021"))]).unwrap();
+    assert!(!mark(&store, "72.005", false));
+    assert!(!mark(&store, "72.021", false));
+    assert_eq!(fs::read_to_string(store.path()).unwrap(), before);
+}
+
+#[test]
+fn kinds_are_switched_off_and_on() {
+    let (_dir, store) = store();
+    store.add(vec![new(code("72.021"))]).unwrap();
+    let in_use = |wanted: &str| {
+        let paints = store.paints().unwrap();
+        paints.iter().find(|p| p.code == wanted).unwrap().in_use
+    };
+    let (speed, air, ink) = (
+        ProductType::Speedpaint,
+        ProductType::Airbrush,
+        ProductType::Ink,
+    );
+    assert!(in_use("72.021") && in_use("72.085") && !in_use("72.401"));
+    assert!(
+        !fs::read_to_string(store.path())
+            .unwrap()
+            .contains("kinds_off")
+    );
+
+    assert_eq!(store.set_kinds(&[ink], &[speed]).unwrap(), [ink, air]);
+    assert!(!in_use("72.085") && in_use("72.401"));
+    assert_eq!(store.set_kinds(&[], &[ink, air]).unwrap(), []);
+    assert!(in_use("72.085"));
+    assert_eq!(store.read().unwrap().kinds_off, []);
+
+    let error = store.set_kinds(&[ink], &[ink]).unwrap_err().to_string();
+    assert!(error.contains("ink is in off and in on"), "{error}");
+}
+
+#[test]
+fn every_warpaints_fanatic_paint_can_be_added_and_removed() {
+    let (_dir, store) = store();
+    let codes: Vec<_> = (3001..=3216).map(|n| format!("WP{n}P")).collect();
+    let paint = |code: &String| PaintRef {
+        vendor: Some("the army painter".into()),
+        code: Some(code.clone()),
+        ..Default::default()
+    };
+    let new = codes.iter().map(|code| NewPaint {
+        paint: paint(code),
+        ..Default::default()
+    });
+    store.add(new.collect()).unwrap();
+    let owned = || store.paints().unwrap().into_iter().filter(|p| p.owned);
+    assert_eq!(owned().count(), 216);
+    assert!(owned().all(|p| p.vendor == "The Army Painter" && !p.code.ends_with('P')));
+    for code in codes.iter().take(5) {
+        let gone = PaintChange {
+            owned: Some(false),
+            ..Default::default()
+        };
+        store.update(&paint(code), gone).unwrap();
+    }
+    assert_eq!(owned().count(), 211);
+}

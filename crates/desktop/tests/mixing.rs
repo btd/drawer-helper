@@ -9,12 +9,12 @@ use common::{
 use gpui_kit::{TestAppContext, px};
 use paint_core::{
     advice::Advice,
-    catalogue::PaintRef,
-    colour::{delta_e, screen_hex},
+    catalogue::{PaintRef, ProductType},
+    colour::{Colour, delta_e, screen_hex},
     plan::Step,
     project::ProjectStep,
     projects::Stored,
-    shelf::PaintChange,
+    shelf::{Details, NewPaint, PaintChange},
 };
 use paint_desktop::{
     state::{Place, ready_recipes},
@@ -466,4 +466,86 @@ fn mix_and_wanted_colour_are_heard_with_their_names(cx: &mut TestAppContext) {
     let labels = screen.labels(cx);
     let both = |l: &String| l.starts_with("Your mix: Colour #") && l.contains(". Wanted: Colour #");
     assert_eq!(labels.iter().filter(|l| both(l)).count(), 1, "{labels:#?}");
+}
+
+/// Own paints of another range, and one without a range.
+fn own_others(knight: &Knight) {
+    own(knight, &["70.951"]);
+    let paint = |code: &str| PaintRef {
+        vendor: Some("Mine".into()),
+        code: Some(code.into()),
+        name: Some("Plain".into()),
+    };
+    let details = Details {
+        product_type: Some(ProductType::Matte),
+        chart_colour: Some(Colour::parse(&json!("#777777")).unwrap()),
+        ..Default::default()
+    };
+    let plain = NewPaint {
+        paint: paint("P1"),
+        details,
+    };
+    common::core::store_in(&data(knight))
+        .add(vec![plain])
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn only_paints_of_one_series_can_be_added(cx: &mut TestAppContext) {
+    let knight = knight();
+    own_others(&knight);
+    let screen = open_armour(cx, &knight);
+    start_with(cx, &screen, FIRST);
+    screen.reach_and_press(cx, "add-to-mix");
+    let only = "Only Game Color, because series are not mixed.";
+    screen.sees(cx, &[only, "Dead White"]);
+    screen.sees_not(cx, &["Plain", "70.951"]);
+    for code in ["70.951", "P1"] {
+        screen.replace(cx, code);
+        screen.press(cx, "enter");
+        assert_eq!(mix(&screen, cx), [(FIRST.to_owned(), 1)]);
+    }
+    screen.replace(cx, "72.001");
+    screen.press(cx, "enter");
+    assert_eq!(mix(&screen, cx).len(), 2);
+}
+
+#[gpui_kit::test]
+fn nothing_is_added_to_a_paint_without_a_range(cx: &mut TestAppContext) {
+    let knight = knight();
+    own_others(&knight);
+    let screen = open_armour(cx, &knight);
+    screen.reach_and_press(cx, "mix-own");
+    screen.update(cx, |window, cx| {
+        screen.desk.update(cx, |desk, cx| {
+            let mixing = desk.state.step.as_mut().unwrap().mixing.as_mut().unwrap();
+            mixing.parts.clear();
+            mixing.is_choosing = true;
+            let plain = PaintId {
+                vendor: "Mine".into(),
+                code: "P1".into(),
+            };
+            desk.more_of(&plain, window, cx);
+        });
+    });
+    screen.refresh(cx);
+    assert_eq!(mix(&screen, cx), [("P1".to_owned(), 1)]);
+    screen.sees(cx, &["Set its range to mix it.", "Use this mix"]);
+    screen.sees_not(cx, &["Add a paint from your shelf"]);
+}
+
+#[gpui_kit::test]
+fn the_choice_of_a_paint_leaves_out_unused_types(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_base(cx, &knight);
+    screen.reach_and_press(cx, "step-paint");
+    screen.input(cx, "blue");
+    let labels = screen.labels(cx);
+    assert!(
+        labels.iter().any(|l| l.ends_with("in kinds you don't use")),
+        "{labels:#?}"
+    );
+    screen.reach_and_press(cx, "naming-kinds");
+    let labels = screen.labels(cx);
+    assert!(!labels.iter().any(|l| l.ends_with("in kinds you don't use")));
 }
