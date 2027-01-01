@@ -94,7 +94,7 @@ The replacement arrived. The user types its name on the shelf and adds it.
 
 The user paints with a brush and has no use for speedpaints. They switch these kinds off once. From then on nothing offers them.
 
-**Why this priority**: The list of Vallejo has 60 speedpaints (Xpress Color) and 431 airbrush paints, many with names and colours like those of the brush paints.
+**Why this priority**: The list of Vallejo has 60 speedpaints (Xpress Color) and 451 airbrush paints, many with names and colours like those of the brush paints.
 
 **Independent Test**: Switch a kind off and on, and look for its paints in the search, the advice, the replacements and the recipes.
 
