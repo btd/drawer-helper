@@ -19,7 +19,8 @@ use paint_core::{
     },
     point::read_points,
     project::{
-        Marked, OwnRecipe, Project, ProjectPicture, Shelf, ShelfChange, StepAt, StepRef, View,
+        Marked, OwnRecipe, Project, ProjectPicture, Shelf, ShelfChange, StepAt, StepRef, ToBuy,
+        View,
     },
     projects::{Needing, NeedingStep, ProjectStore, ProjectWant, Replace, Stored},
     render,
@@ -37,8 +38,8 @@ use serde_json::{Value, json};
 
 use super::{
     Answer, JPEG, PNG, PaintServer, add_placed, add_points, area_data, area_pictures,
-    check_outlines, choices_image, plan_picture, point_pictures, recipe_data, round, shopping_data,
-    step_data,
+    check_outlines, choices_image, far_picture, plan_picture, point_pictures, recipe_data, round,
+    shopping_data, step_data,
 };
 use crate::text::{
     highlights as highlights_text,
@@ -147,6 +148,10 @@ pub struct UpdateInput {
     /// Recipes the user chose. For a done step, what was used.
     #[serde(default)]
     recipes: Vec<OwnRecipe>,
+    /// Paints that the user wants to buy for steps that nothing owned is close to, from closer. The
+    /// step waits for the paint, and it is on the shopping list.
+    #[serde(default)]
+    buy: Vec<ToBuy>,
     /// Does without a paint in all open steps that need it, after the user chose one of the ways
     /// that paint_replacements showed.
     #[serde(default)]
@@ -594,6 +599,7 @@ fn images(
 /// The plan picture first: it shows how far the user is.
 fn plan_images(view: &View) -> Result<Vec<super::Image>, String> {
     let mut images = vec![plan_picture(&view.plan)?];
+    images.extend(far_picture(&view.plan)?);
     images.extend(area_pictures(&view.plan)?);
     Ok(images)
 }
@@ -683,6 +689,7 @@ fn update(
         done: input.done,
         not_done: input.not_done,
         recipes: input.recipes,
+        buy: input.buy,
         notes: input.notes,
         rename: input.rename,
         finished: input.finished,
@@ -693,7 +700,7 @@ fn update(
     };
     let edited = edit.apply(&KubelkaMunk, &shelf, &stored)?;
     if edited.did.is_empty() {
-        return Err("nothing to change. Give at least one of done, not_done, recipes, replace, notes, rename, finished, add_pictures, change_pictures and remove_pictures. To change the plan, use project_replan".into());
+        return Err("nothing to change. Give at least one of done, not_done, recipes, buy, replace, notes, rename, finished, add_pictures, change_pictures and remove_pictures. To change the plan, use project_replan".into());
     }
     let saved = projects
         .save_change(&stored, edited.project, &edited.pictures)
@@ -1243,6 +1250,7 @@ fn change_data(change: &StepChange) -> Value {
             "paint": text::special_paint(step),
             "recommended": step.result.recommended.as_ref().map(recipe_data),
             "suggested": suggested.map(|s| &s.paint),
+            "suggested_mix": step.result.suggested_mix.as_ref().map(recipe_data),
         }))
     };
     with_place(

@@ -138,7 +138,7 @@ mod tests {
         let mut any = AnyColour::default();
         any.mix(None);
         assert!(any.mixing.is_none());
-        let grey = Lab::new(30.0, 0.0, -15.0);
+        let grey = Lab::new(45.0, 0.0, -15.0);
         any.ask(1, Want::Colour(grey));
         any.answered(1, Ok(result(grey)));
         let last = recipes_of(any.result().unwrap()).len() - 1;

@@ -6,6 +6,7 @@ use crate::{
     advice::{Ingredient, Recipe, Stock},
     catalogue::{ResolvedPaint, Series, same_vendor},
     colour::{Lab, delta_e, describe_difference},
+    compromise::settle,
     edit::ProjectEdit,
     message::Problem,
     mixer::PigmentMixer,
@@ -192,8 +193,7 @@ pub fn replace<M: PigmentMixer>(
     let others = others(paints, paint);
     let (mut mixed, mut far_mix) = (None, None);
     let [same, other] = if paint.mixable {
-        let colours: Vec<_> = wanted.iter().map(|w| w.colour).collect();
-        let recipes = best_mixes(mixer, &others, &colours);
+        let recipes = best_mixes(mixer, &others, wanted);
         let pure = pure(&others, paint, wanted, &recipes);
         let mut all = wanted.iter().zip(&recipes);
         let is_near = all.all(|(wanted, recipe)| wanted.allows(recipe.predicted));
@@ -216,16 +216,25 @@ pub(crate) fn others(paints: &[ResolvedPaint], paint: &ResolvedPaint) -> Vec<Res
     others.cloned().collect()
 }
 
-/// The recipe to recommend for each colour. Empty if no paint can be mixed.
+/// The recipe to recommend for each colour. Empty if no paint can be mixed. What is not near enough
+/// is the best compromise.
 pub(crate) fn best_mixes<M: PigmentMixer>(
     mixer: &M,
     paints: &[ResolvedPaint],
-    wanted: &[Lab],
+    wanted: &[Needed],
 ) -> Vec<Recipe> {
     let stock = Stock::new(paints);
-    let found = solver::closest_recipes(mixer, &stock.mixables(), wanted).into_iter();
-    let recipes = found.filter_map(|c| Some(stock.recipe(solver::choose(c)?.recommended)));
-    recipes.collect()
+    let mixables = stock.mixables();
+    let colours: Vec<_> = wanted.iter().map(|w| w.colour).collect();
+    let found = solver::closest_recipes(mixer, &mixables, &colours).into_iter();
+    let mut choices: Vec<_> = found.map(solver::choose).collect();
+    let all = wanted.iter().zip(&mut choices);
+    let all = all.filter_map(|(wanted, choice)| Some((wanted, choice.as_mut()?)));
+    let far = all.filter(|(wanted, choice)| !wanted.allows(choice.recommended.predicted));
+    let far = far.map(|(wanted, choice)| (wanted.colour, choice));
+    settle(mixer, &mixables, far.collect());
+    let recipes = choices.into_iter().flatten();
+    recipes.map(|c| stock.recipe(c.recommended)).collect()
 }
 
 fn mix(wanted: &[Needed], recipes: Vec<Recipe>) -> Option<Way> {
@@ -267,13 +276,13 @@ fn pure(
     };
     [
         of(WayKind::SameSeries, paint.series()),
-        of(WayKind::OtherSeries, Some(other_series(paint))),
+        of(WayKind::OtherSeries, Some(other_series(&paint.vendor))),
     ]
 }
 
 /// A paint of the same type, which may be owned, from each maker.
 fn as_it_is(paints: &[ResolvedPaint], paint: &ResolvedPaint) -> [Option<Way>; 2] {
-    let other = other_series(paint).vendor;
+    let other = other_series(&paint.vendor).vendor;
     [
         (WayKind::SameSeries, &paint.vendor),
         (WayKind::OtherSeries, &other),
@@ -319,9 +328,9 @@ fn closest<'a>(
 }
 
 /// Where a pure paint comes from: Warpaints Fanatic, and for its own paints Game Color.
-pub fn other_series(paint: &ResolvedPaint) -> Series {
+pub fn other_series(vendor: &str) -> Series {
     const ARMY_PAINTER: &str = "The Army Painter";
-    let (vendor, range) = if same_vendor(&paint.vendor, ARMY_PAINTER) {
+    let (vendor, range) = if same_vendor(vendor, ARMY_PAINTER) {
         ("Vallejo", "Game Color")
     } else {
         (ARMY_PAINTER, "Warpaints Fanatic")

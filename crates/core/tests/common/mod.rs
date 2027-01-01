@@ -1,11 +1,13 @@
 #![allow(dead_code)]
 
 pub mod knight;
+mod painter;
 
+pub use painter::{FAR, MEASURED, PAINTER};
 use std::path::{Path, PathBuf};
 
 use paint_core::{
-    catalogue::{PaintRef, ResolvedPaint, built_in},
+    catalogue::{ColourUsed, PaintRef, ResolvedPaint, built_in},
     colour::{Colour, Lab},
     measure::{MeasureRequest, ReferenceInput, TileInput},
     photo::Area,
@@ -19,21 +21,32 @@ pub const SHELF: [&str; 11] = [
     "72.118", "72.119",
 ];
 
-/// A shelf of the size that a painter has after some miniatures: dark browns, oranges, reds and
-/// greys, metallics and washes, but no paint made for weathering and no gloss varnish.
-pub const PAINTER: [&str; 46] = [
-    "72.001", "72.003", "72.004", "72.005", "72.008", "72.011", "72.013", "72.014", "72.015",
-    "72.016", "72.019", "72.021", "72.023", "72.024", "72.025", "72.026", "72.028", "72.029",
-    "72.030", "72.032", "72.035", "72.039", "72.043", "72.044", "72.045", "72.050", "72.051",
-    "72.096", "72.098", "72.099", "72.101", "72.106", "72.112", "72.116", "72.118", "72.119",
-    "72.120", "72.121", "72.052", "72.056", "72.059", "72.060", "73.200", "73.201", "70.520",
-    "74.601",
-];
 pub const METALLICS: [&str; 4] = ["72.052", "72.056", "72.059", "72.060"];
 pub const GLOSS_VARNISH: &str = "70.510";
 
 pub fn painter() -> Vec<ResolvedPaint> {
     paints_with(&PAINTER)
+}
+
+pub fn painter_with_swatches() -> Vec<ResolvedPaint> {
+    let mut paints = painter();
+    for (code, [l, a, b]) in MEASURED {
+        let paint = paints
+            .iter_mut()
+            .find(|p| p.vendor == "Vallejo" && p.code == code);
+        let paint = paint.unwrap();
+        paint.measured_colour = Some(Colour::Lab([l, a, b]));
+        paint.colour_used = Some(ColourUsed::Photo);
+    }
+    paints
+}
+
+pub fn far_colours() -> Vec<Lab> {
+    FAR.map(hex).to_vec()
+}
+
+pub fn hex(text: &str) -> Lab {
+    Colour::Hex(text.into()).lab()
 }
 
 pub fn painter_without_metallics() -> Vec<ResolvedPaint> {

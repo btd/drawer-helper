@@ -2,6 +2,8 @@
 #![cfg(feature = "desktop")]
 
 mod common;
+#[path = "../../core/tests/common/painter.rs"]
+mod painter;
 #[path = "../../core/tests/models/mod.rs"]
 mod shapes;
 
@@ -18,7 +20,8 @@ use common::{ARMOUR, Answer, BELT, CLOAK, SHELF, Session, area, knight, with_pai
 use paint_core::{
     advice::{Recipe, TargetResult},
     catalogue::{PaintRef, ProductType, ResolvedPaint},
-    colour::{Colour, screen_hex},
+    colour::{Colour, difference, screen_hex},
+    compromise::to_buy,
     edit::{PictureChange, ProjectEdit},
     effects::{Effect, HowMuch, Material},
     measure::{Measurement, ReferenceInput, TileInput},
@@ -257,12 +260,35 @@ fn same_result(app: &TargetResult, tool: &Value) {
     assert_eq!(json!(app.advice), tool["advice"]);
     assert_eq!(json!(app.verdict), tool["verdict"]);
     assert_eq!(json!(app.confidence), tool["confidence"]);
-    assert_eq!(
-        json!(app.recommended.as_ref().map(recipe)),
-        tool["recommended"]
-    );
-    let others: Vec<_> = app.alternatives.iter().map(recipe).collect();
-    assert_eq!(json!(others), tool["alternatives"]);
+    let than = |own: &Recipe| {
+        let wanted = app.target.lab().unwrap();
+        json!(difference(wanted, own.predicted).to_string())
+    };
+    let mut best = app.best_in().into_iter();
+    let mut ways = app.recommended.iter().chain(&app.alternatives).map(|own| {
+        let mut data = recipe(own);
+        if let Some(best) = best.next() {
+            data["best_in"] = json!(best);
+            data["difference"] = than(own);
+        }
+        data
+    });
+    let first = app.recommended.as_ref().and_then(|_| ways.next());
+    assert_eq!(json!(first), tool["recommended"]);
+    assert_eq!(json!(ways.collect::<Vec<_>>()), tool["alternatives"]);
+    let to_buy = app.closer.iter().map(|own| {
+        let mix = own.ingredients.len() > 1;
+        json!({
+            "paint": to_buy(own),
+            "recipe": mix.then(|| recipe(own)),
+            "delta_e": recipe(own)["delta_e"],
+            "difference": than(own),
+        })
+    });
+    let to_buy: Vec<_> = to_buy.collect();
+    assert_eq!(json!(app.is_far().then_some(to_buy)), tool["closer"]);
+    let mix = app.suggested_mix.as_ref().map(recipe);
+    assert_eq!(json!(mix), tool["suggested_mix"]);
     let suggested = app.suggested.as_ref().map(|s| &s.paint);
     assert_eq!(json!(suggested), tool["suggested"]["paint"]);
 }
@@ -1992,7 +2018,8 @@ async fn a_pure_paint_with_a_mix_for_the_shadow_is_the_same() {
     let session = with_paints(&[&SHELF[..], &["72.035", "72.039"]].concat()).await;
     let moon = vallejo("72.005");
     let input = json!({ "name": "Lion", "picture": knight(&session), "areas": [
-        { "name": "mane", "surface": "textured", "paint": moon },
+        { "name": "mane", "surface": "textured", "paint": moon,
+            "colours": { "shadow": { "lab": [62.6, 5.1, 60.4] } } },
     ] });
     session.call("project_save", input).await;
     let input = json!({ "paint": moon, "owned": false });
@@ -2183,6 +2210,56 @@ async fn recipes_of_any_colour_are_the_same() {
         let answer = session.find(json!([target])).await;
         same_result(&own, &answer.data["results"][0]);
     }
+}
+
+/// The same ways, names and paints to buy for colours that nothing owned is close to. 100 of them, in
+/// parts that run side by side.
+async fn far_colours_are_the_same(part: usize) {
+    let session = with_paints(&painter::PAINTER).await;
+    for (code, colour) in painter::MEASURED {
+        let measured = json!({ "paint": vallejo(code), "measured_colour": { "lab": colour } });
+        session.call("shelf_update", measured).await;
+    }
+    let app = App::beside(&session);
+    let colours = painter::FAR.as_chunks::<20>().0[part];
+    let targets = colours.map(|c| json!({ "colour": c }));
+    let answer = session.find(json!(targets)).await;
+    let theirs = answer.data["results"].as_array().unwrap();
+    assert_eq!(theirs.len(), colours.len());
+    for (number, (colour, theirs)) in (1..).zip(colours.iter().zip(theirs)) {
+        let want = Want::Colour(Colour::parse(&json!(colour)).unwrap().lab());
+        let own = app.ask(Ask::Recipes(Some((number, want))), |told| match told {
+            Told::Recipes(of, result) if of == number => Some(result.unwrap()),
+            _ => None,
+        });
+        assert!(own.is_far(), "{colour}");
+        same_result(&own, theirs);
+    }
+}
+
+#[tokio::test]
+async fn far_colours_1_to_20_are_the_same() {
+    far_colours_are_the_same(0).await;
+}
+
+#[tokio::test]
+async fn far_colours_21_to_40_are_the_same() {
+    far_colours_are_the_same(1).await;
+}
+
+#[tokio::test]
+async fn far_colours_41_to_60_are_the_same() {
+    far_colours_are_the_same(2).await;
+}
+
+#[tokio::test]
+async fn far_colours_61_to_80_are_the_same() {
+    far_colours_are_the_same(3).await;
+}
+
+#[tokio::test]
+async fn far_colours_81_to_100_are_the_same() {
+    far_colours_are_the_same(4).await;
 }
 
 #[tokio::test]

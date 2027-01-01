@@ -274,7 +274,11 @@ fn a_pure_paint_leaves_the_shadow_to_a_mix(cx: &mut TestAppContext) {
     let mut knight = knight();
     own(&knight, &["72.005", "72.035", "72.039"]);
     knight.paints = core::store_in(&data(&knight)).paints().unwrap();
-    let mane = json!([{ "name": "mane", "surface": "textured", "paint": { "code": "72.005" } }]);
+    let shadow = json!({ "lab": [62.6, 5.1, 60.4] });
+    let mane = json!([{
+        "name": "mane", "surface": "textured",
+        "paint": { "code": "72.005" }, "colours": { "shadow": shadow },
+    }]);
     let lion = save_areas(&knight, "Lion", mane);
     take_off(&knight, "72.005");
     let screen = open(cx, &knight, &lion);

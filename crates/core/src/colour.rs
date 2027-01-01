@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use palette::{
-    FromColor, LinSrgb, Srgb, color_difference::Ciede2000, convert::FromColorUnclamped,
+    FromColor, LinSrgb, Oklab, Srgb, color_difference::Ciede2000, convert::FromColorUnclamped,
     white_point::D65,
 };
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
@@ -138,6 +138,46 @@ pub fn delta_e(a: Lab, b: Lab) -> f64 {
     a.difference(b)
 }
 
+/// How far apart colours are that do not match. CIEDE2000 is made for small differences, and puts
+/// strong blue in the wrong order. In Oklab, lightness counts too much for dark colours, so the
+/// other two parts count twice.
+pub fn large_difference(a: Lab, b: Lab) -> f64 {
+    Uniform::of(a).distance(Uniform::of(b))
+}
+
+/// A colour in the form that `large_difference` compares.
+#[derive(Clone, Copy)]
+pub(crate) struct Uniform([f64; 3]);
+
+impl Uniform {
+    pub fn of(colour: Lab) -> Self {
+        let colour = Oklab::<f64>::from_color_unclamped(colour);
+        Self([100.0 * colour.l, 200.0 * colour.a, 200.0 * colour.b])
+    }
+
+    pub fn distance(self, other: Self) -> f64 {
+        let parts = self.0.iter().zip(other.0);
+        parts.map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
+    }
+}
+
+pub(crate) fn chroma(colour: Lab) -> f64 {
+    colour.a.hypot(colour.b)
+}
+
+/// In degrees.
+fn hue(colour: Lab) -> f64 {
+    colour.b.atan2(colour.a).to_degrees().rem_euclid(360.0)
+}
+
+/// From one hue to another, the short way round, in degrees.
+pub(crate) fn hue_turn(from: Lab, to: Lab) -> f64 {
+    (hue(to) - hue(from) + 540.0).rem_euclid(360.0) - 180.0
+}
+
+/// Below this chroma a colour is a grey without a clear hue.
+pub(crate) const GREY: f64 = 6.0;
+
 /// The nearest colour a screen can show.
 pub(crate) fn screen_rgb(lab: Lab) -> [u8; 3] {
     let rgb: Srgb<u8> = Srgb::<f64>::from_linear(LinSrgb::from_color(lab)).into_format();
@@ -250,14 +290,9 @@ pub fn describe_difference(target: Lab, mix: Lab) -> String {
 pub fn difference(target: Lab, mix: Lab) -> Difference {
     // Smaller steps than this are hard to see.
     const VISIBLE: f64 = 1.0;
-    // Below this chroma a colour is a grey without a clear hue.
-    const GREY: f64 = 6.0;
-
-    let chroma = |c: Lab| c.a.hypot(c.b);
-    let hue = |c: Lab| c.b.atan2(c.a).to_degrees().rem_euclid(360.0);
     let lightness = mix.l - target.l;
     let colourfulness = chroma(mix) - chroma(target);
-    let turn = (hue(mix) - hue(target) + 540.0).rem_euclid(360.0) - 180.0;
+    let turn = hue_turn(target, mix);
     let hue_shift = if chroma(target) < GREY || chroma(mix) < GREY {
         0.0
     } else {

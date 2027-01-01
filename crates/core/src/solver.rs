@@ -2,6 +2,7 @@
 
 use crate::{
     colour::{Lab, delta_e},
+    compromise::settle,
     mixer::PigmentMixer,
 };
 
@@ -87,7 +88,7 @@ pub fn closest_recipes<M: PigmentMixer>(
     search.found
 }
 
-fn each_recipe<M: PigmentMixer>(
+pub(crate) fn each_recipe<M: PigmentMixer>(
     mixer: &M,
     paints: &[Mixable],
     mut offer: impl FnMut(Lab, &[(usize, u8)]),
@@ -168,7 +169,7 @@ pub fn simplest_near<M: PigmentMixer>(
 }
 
 /// Every way to share up to `MAX_DROPS` between `paints` paints, in lowest terms.
-fn ratios(paints: usize) -> Vec<Vec<u8>> {
+pub(crate) fn ratios(paints: usize) -> Vec<Vec<u8>> {
     fn fill(left: usize, drops: u8, current: &mut Vec<u8>, all: &mut Vec<Vec<u8>>) {
         if left == 0 {
             if current.iter().copied().reduce(gcd) == Some(1) {
@@ -276,6 +277,9 @@ pub fn choices<M: PigmentMixer>(
     for (choice, near) in choices.iter_mut().flatten().zip(near) {
         choice.offer_different(&near);
     }
+    let all = targets.iter().zip(&mut choices);
+    let all = all.filter_map(|(target, choice)| Some((*target, choice.as_mut()?)));
+    settle(mixer, paints, all.collect());
     choices
 }
 

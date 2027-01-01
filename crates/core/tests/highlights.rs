@@ -4,6 +4,7 @@ mod shapes;
 
 use common::{SHELF, paints_with, picture};
 use paint_core::{
+    advice::{Target, Wanted, answer},
     colour::{Lab, delta_e},
     highlights::{self, Choices, Found, Reason, Suggestion, share_in},
     mixer::KubelkaMunk,
@@ -347,4 +348,58 @@ fn a_plan_follows_what_the_model_shows() {
     assert_eq!(planned[2].size, Size::Normal, "its share was given");
     let dry = [Step::Shadow, Step::Base, Step::DryBrush];
     assert_eq!(names(&planned[1]), dry);
+}
+
+#[test]
+fn a_shadow_keeps_its_hue_and_gets_less_vivid() {
+    for base in [[60.0, 10.0, -40.0], [25.0, 27.0, -37.0], [70.0, 0.5, 60.0]] {
+        let steps = json!({ "steps": ["shadow", "base"], "colours": { "base": lab(base) } });
+        let shadow = colour(&planned(steps), Step::Shadow);
+        let [l, a, b] = base;
+        let share = (shadow.l + 16.0) / (l + 16.0);
+        assert!((l - shadow.l - 15.0).abs() < 1e-3, "{shadow:?}");
+        let shares = [shadow.a / a, shadow.b / b];
+        assert!((shares[0] - shares[1]).abs() < 1e-3, "{shares:?}");
+        assert!(
+            shares[0] <= share + 1e-3 && shares[0] > 0.3,
+            "{shares:?} {share}"
+        );
+    }
+    let grey = json!({ "steps": ["shadow", "base"], "colours": { "base": lab([50.0, 0.0, 0.0]) } });
+    let grey = colour(&planned(grey), Step::Shadow);
+    assert!((grey.l - 35.0).abs() < 1e-3 && grey.a.abs() + grey.b.abs() < 1e-3);
+}
+
+#[test]
+fn a_given_shadow_stays() {
+    let given = json!({ "colours": { "base": lab([40.0, 30.0, -40.0]), "shadow": lab([20.0, 40.0, -50.0]) } });
+    let shadow = colour(&planned(given), Step::Shadow);
+    assert!(
+        delta_e(shadow, Lab::new(20.0, 40.0, -50.0)) < 1e-3,
+        "{shadow:?}"
+    );
+}
+
+#[test]
+fn most_shadows_of_matte_paints_are_near_an_owned_recipe() {
+    let paints = common::painter_with_swatches();
+    let bases = paints.iter().filter(|p| {
+        p.range.as_deref() == Some("Game Color") && p.mixable && p.lab().is_some_and(|c| c.l > 4.0)
+    });
+    let shadow = |base: Lab| {
+        let known = Tones::plain(base);
+        highlights::wanted(known, &[Step::Shadow])
+            .0
+            .of(Step::Shadow)
+    };
+    let shadows: Vec<_> = bases.filter_map(|p| shadow(p.lab()?)).collect();
+    let all = shadows.len();
+    let targets = shadows.into_iter();
+    let targets = targets
+        .map(|c| Target::new("shadow", Wanted::Colour(c)))
+        .collect();
+    let results = answer(&KubelkaMunk, &paints, targets).results;
+    let near = results.iter().filter(|r| !r.is_far()).count();
+    println!("{near} of {all}");
+    assert!(near * 110 >= 90 * all, "{near} of {all}");
 }

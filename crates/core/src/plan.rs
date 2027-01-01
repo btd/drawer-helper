@@ -16,6 +16,7 @@ use crate::{
     },
     catalogue::{PaintRef, ResolvedPaint},
     colour::{Colour, Lab, delta_e},
+    compromise::{add_closer, settle},
     effects::{Effect, HowMuch, Material},
     highlights::{Found, ROUNDING, Suggestion, with_chroma, worked_out},
     message::PictureProblem,
@@ -1103,6 +1104,7 @@ pub(crate) fn solve_areas<M: PigmentMixer>(
     let planned: Vec<&Draft> = drafts.iter().flatten().collect();
     let mut results = solve(mixer, &stock, &planned);
     let shopping_list = advice::shopping_list(&mut results, &stock);
+    add_closer(mixer, &stock, &mut results);
     let mut results = results.into_iter();
     let areas = drafts
         .into_iter()
@@ -1565,6 +1567,9 @@ fn solve<M: PigmentMixer>(mixer: &M, stock: &Stock<'_>, drafts: &[&Draft]) -> Ve
     open.retain(|g| !g.is_special());
     find_choices(mixer, &colours, &mut open);
     aim_less_vivid(mixer, stock, &colours, &mut open);
+    let all = open.iter_mut();
+    let all = all.filter_map(|goal| Some((goal.aim(), goal.choice.as_mut()?)));
+    settle(mixer, &colours, all.collect());
     let to_share: Vec<(Lab, &Choice)> = open.iter().filter_map(|g| g.mixed()).collect();
     let mut candidates = solver::candidates(mixer, &colours, &to_share).into_iter();
     for area in &mut goals {
@@ -1572,7 +1577,9 @@ fn solve<M: PigmentMixer>(mixer: &M, stock: &Stock<'_>, drafts: &[&Draft]) -> Ve
         let near: Vec<_> = candidates.by_ref().take(mixed.len()).collect();
         share_paints(&mut mixed, &near);
         for (goal, near) in mixed.into_iter().zip(&near) {
-            if let Some(choice) = &mut goal.choice {
+            if goal.verdict() != Verdict::OutOfReach
+                && let Some(choice) = &mut goal.choice
+            {
                 choice.offer_different(near);
             }
         }

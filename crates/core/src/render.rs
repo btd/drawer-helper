@@ -82,22 +82,16 @@ fn items(result: &TargetResult, with_alternatives: bool) -> Vec<Item> {
         return Vec::new();
     };
     let mut items = vec![wanted_item(&result.target.name, colour)];
-    if let Some(recipe) = &result.recommended {
-        items.push(recipe_item(
-            result.recommended_label().into(),
-            recipe,
-            result,
-        ));
+    let recipes = result.recommended.iter().chain(&result.alternatives);
+    let recipes = recipes.zip(result.labels());
+    let recipes = recipes.map(|(recipe, label)| recipe_item(label, recipe, result));
+    if result.is_far() {
+        items.extend(recipes);
+        let to_buy = result.closer.iter();
+        items.extend(to_buy.map(|recipe| recipe_item("To buy".into(), recipe, result)));
+        return items;
     }
-    if with_alternatives {
-        for (n, recipe) in result.alternatives.iter().enumerate() {
-            items.push(recipe_item(
-                format!("Alternative {}", n + 1),
-                recipe,
-                result,
-            ));
-        }
-    }
+    items.extend(recipes.take(if with_alternatives { usize::MAX } else { 1 }));
     if let Some(suggested) = &result.suggested
         && let Some(colour) = suggested.paint.lab()
     {
@@ -135,7 +129,7 @@ pub fn comparison_svg(result: &TargetResult) -> Option<String> {
 }
 
 /// One row for each target with its recommended recipe and any paint to buy, in colour on the
-/// left and in greyscale on the right. `None` when no target has a colour value.
+/// left and in greyscale on the right. A target that is not reached has all its ways. `None` when no target has a colour value.
 pub fn overview_svg(results: &[TargetResult]) -> Option<String> {
     let rows: Vec<_> = results
         .iter()
@@ -155,6 +149,15 @@ pub fn overview_svg(results: &[TargetResult]) -> Option<String> {
         y += SPHERE + text_height(items) + MARGIN;
     }
     Some(svg.finish(2 * MARGIN + 2 * columns * CELL, y))
+}
+
+/// The open steps of a plan that nothing owned is close to, each with every way and every paint to
+/// buy. `None` if there are none.
+pub fn far_svg(plan: &PaintPlan) -> Option<String> {
+    let steps = plan.areas.iter().flat_map(|a| &a.steps);
+    let steps = steps.chain(plan.effects.iter().flat_map(|e| &e.steps));
+    let far = steps.filter(|s| !s.done && s.result.is_far());
+    overview_svg(&far.map(|s| s.result.clone()).collect::<Vec<_>>())
 }
 
 /// A mix beside the wanted colour, and below it the same mix with one more drop of each paint.
@@ -1288,6 +1291,8 @@ fn step_text(step: &PlanStep) -> (String, Vec<String>) {
         && step.result.advice == Advice::Buy
     {
         lines.extend(wrap(&format!("to buy: {}", suggested.paint.label())));
+    } else if step.result.is_far() {
+        lines.push("nothing owned is close".into());
     }
     (title, lines)
 }

@@ -205,16 +205,59 @@ async fn says_whether_to_mix_or_buy() {
     assert_eq!(result["advice"], "buy");
     assert_eq!(result["suggested"]["paint"]["code"], "72.010");
     assert_eq!(result["suggested"]["paint"]["owned"], false);
-    assert!(text.contains("Stop mixing and buy") && text.contains("not owned"));
-    assert!(text.contains("Compare the pot"));
-    assert!(text.contains(" than the target."));
+    assert!(
+        text.contains("Nothing owned is close. Buy a match: Vallejo 72.010"),
+        "{text}"
+    );
+    assert!(text.contains("not owned") && text.contains("Compare the pot"));
+    assert!(text.contains(" than wanted"));
 
     let (result, text) = advice(&session, json!({ "colour": { "lab": [60, -120, 100] } })).await;
     assert_eq!(
         (&result["advice"], &result["suggested"]),
         (&json!("not_reachable"), &Value::Null)
     );
-    assert!(text.contains("Not reachable"));
+    assert!(text.contains("Nothing owned is close"), "{text}");
+}
+
+#[tokio::test]
+async fn a_colour_that_is_not_reached_has_named_ways_and_paints_to_buy() {
+    let session = with_paints(&["72.015", "72.016", "72.019", "72.026", "72.051"]).await;
+    let (shadow, text) = advice(&session, json!({ "colour": "#130747" })).await;
+    assert_eq!(shadow["advice"], "not_reachable");
+    let ways = shadow["alternatives"].as_array().unwrap();
+    let ways = std::iter::once(&shadow["recommended"]).chain(ways);
+    let ways: Vec<_> = ways.collect();
+    assert!(
+        ways[0]["best_in"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("overall"))
+    );
+    assert!(
+        ways.iter().all(|w| w["difference"].is_string()),
+        "{ways:#?}"
+    );
+    let closer = shadow["closer"].as_array().unwrap();
+    assert!(!closer.is_empty());
+    for paint in closer {
+        assert_eq!(paint["paint"]["owned"], false);
+        assert_eq!(paint["paint"]["colour_used"], "chart");
+        assert!(paint["difference"].is_string());
+    }
+    assert!(text.contains("Nothing owned is close. Closer, but no match: "));
+    assert!(text.contains("Closest overall: "), "{text}");
+
+    let (green, text) = advice(&session, json!({ "colour": "#00FF40" })).await;
+    let mix = &green["closer"][0];
+    assert_eq!(mix["paint"]["code"], "72.122");
+    let parts = mix["recipe"]["ingredients"].as_array().unwrap();
+    assert_eq!(parts.len(), 2);
+    assert!(text.contains("drops Vallejo 72.122 Bile Green (chart colour, not owned) + "));
+
+    let (reached, _) = advice(&session, json!({ "colour": "#202430" })).await;
+    assert_eq!(reached.get("closer"), None);
+    assert_eq!(reached["recommended"].get("best_in"), None);
 }
 
 #[tokio::test]
@@ -1343,7 +1386,7 @@ async fn plans_a_miniature_from_a_picture() {
     let before = session.files();
     let answer = session.plan(areas).await;
     assert_eq!(session.files(), before);
-    assert_eq!(answer.formats, ["image/jpeg", "image/png"]);
+    assert_eq!(answer.formats, ["image/jpeg", "image/png", "image/png"]);
 
     let data = &answer.data;
     let [cloak, armour, belt] = [0, 1, 2].map(|i| &data["areas"][i]);
@@ -1749,7 +1792,10 @@ async fn plans_from_several_pictures() {
     ]);
     let input = json!({ "pictures": pictures, "areas": areas });
     let answer = session.call("reference_plan", input).await;
-    assert_eq!(answer.formats, ["image/jpeg", "image/jpeg", "image/png"]);
+    assert_eq!(
+        answer.formats,
+        ["image/jpeg", "image/jpeg", "image/png", "image/png"]
+    );
     let of = |n: usize| answer.data["areas"][n]["picture"].clone();
     assert_eq!([of(0), of(1), of(2)], ["front", "front", "back"]);
     assert_eq!(answer.data["not_planned"][0]["name"], "boots");

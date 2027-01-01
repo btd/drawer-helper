@@ -80,7 +80,7 @@ The user sees at a paint whether its colour was measured from their own pot. For
 
 **Acceptance Scenarios**:
 
-1. **Given** a paint without a measured colour, **When** it is shown in a recipe or on the shelf, **Then** it is marked "Colour from the catalogue".
+1. **Given** a paint without a measured colour, **When** it is shown in a recipe or on the shelf, **Then** it is marked "Catalogue colour".
 2. **Given** projects whose recipes use owned paints without a measured colour, **When** the user looks at the shelf, **Then** one line names those paints, and nothing else asks for swatches.
 3. **Given** all paints in use are measured, **When** the user looks, **Then** the line is not there.
 
@@ -108,9 +108,12 @@ The user asks the agent for the colour. It answers with the same message, the sa
 - **Steps that are done**: they keep their colour and recipe, also if the shadow would be worked out differently now.
 - **Saved shadows that were worked out and are not done**: they change when the plan of the area is worked out again, not before.
 - **A rough measured colour**: it counts as measured, and keeps its present mark "Rough colour".
-- **A mix with a paint to buy, and the owned paint leaves the shelf**: the step is planned again, as for every recipe.
+- **A mix with a paint to buy, and the owned paint leaves the shelf**: the mix is dropped and the step is planned again, as for every recipe. What changed is told.
 - **The paint of such a mix is bought and its measured colour is different**: the mix stays, and its colour and difference follow, as for every recipe.
-- **A paint to buy has only a catalogue colour**: always the case. It is marked like every other one.
+- **A paint to buy is a good match, while nothing owned is close**: it is called a match, and stands first among the paints to buy. The sentence about the owned paints stays.
+- **"Can't get it" for a colour that nothing else owned is close to**: the mix that is offered instead is the closest overall.
+- **The page for an own mix**: for such a colour it shows the same sentence and the same ways.
+- **A paint to buy has only a catalogue colour**: it is marked like every other one.
 
 ## User Experience *(mandatory)*
 
@@ -124,9 +127,9 @@ offered one, large, with maker, range, name, code and the difference in words.
 
 A press on a tile takes it. When something owned is close, the step looks as it does today.
 
-**The catalogue mark** is a small text in the line of maker and range. It does not change the colour square.
+**The catalogue mark** is a small text beside the code, where "Rough colour" stands. It does not change the colour square.
 
-**The shelf** gets one line: "Worth a swatch for your projects: Night Blue, Black, Dead White". A press opens "Refine colours with a photo", which exists.
+**The shelf** gets one line: "Worth a swatch for your projects: Night Blue, Black, Dead White". The button "Refine colours with a photo", which exists, stands beside it.
 
 | State | What is shown |
 |---|---|
@@ -152,14 +155,14 @@ Nothing is missing on either side.
 
 **Nothing is close**
 
-- **FR-001**: A colour MUST count as not reached when no recipe from owned paints comes within the limit that exists for a usable mix. Both clients MUST say so before they show a recipe.
-- **FR-002**: For such a colour, both clients MUST name the closest paint to buy of the user's series, and the closest of Warpaints Fanatic (or of Game Color, if the user's series is Warpaints), each only if it is closer than the closest owned way. How much closer MUST be one named value, set in the plan.
+- **FR-001**: A colour MUST count as not reached when no recipe from owned paints comes within the limit that exists for a usable mix. Both clients MUST say so before they show a recipe, also after the user chose one of the owned ways.
+- **FR-002**: For such a colour, both clients MUST name the closest paint to buy of the user's series, and the closest of Warpaints Fanatic (or of Game Color, if the user's series is Warpaints), each only if it is closer than every owned way that is shown, pure or in its mix (FR-003). How much closer MUST be one named value, set in the plan.
 - **FR-003**: A paint to buy of the other maker MUST be used pure. One of the user's series MUST be offered pure or, if that is clearly closer, in a mix with exactly one owned paint of the same series, with whole drops. It MUST be shown as not owned, and MUST NOT be called a match unless it is within the limit of FR-001. Paints marked as not available and kinds that are switched off MUST NOT be named.
 - **FR-004**: When an owned recipe is within the limit, the advice to buy MUST stay as it is today.
 
 **Compromises**
 
-- **FR-005**: For such a colour, both clients MUST offer up to three owned ways: the closest overall, the closest in darkness and the most vivid. Each MUST still have about the wanted hue, so that no other colour family is offered. A way that wins twice MUST be shown once.
+- **FR-005**: For such a colour, both clients MUST offer up to three owned ways: the closest overall, the closest in darkness and the most vivid. Each MUST still have about the wanted hue, so that no other colour family is offered. Only if no owned recipe has that hue, the closest one without this rule MUST be shown, alone. A way that wins twice MUST be shown once.
 - **FR-006**: The closest overall MUST be the recommended one. The choice of the user MUST be kept as every other chosen recipe.
 
 **Comparing**
@@ -174,7 +177,7 @@ Nothing is missing on either side.
 **Measured and not measured**
 
 - **FR-010**: Wherever a paint is shown or returned, it MUST be visible whether its colour is measured or from the catalogue.
-- **FR-011**: The program MUST name the paints that are worth a swatch: owned paints without a measured colour that are used in recipes of steps that are not done, in saved projects. Those used in most steps come first. It MUST NOT name any other, and MUST NOT ask for swatches anywhere else.
+- **FR-011**: The program MUST name the paints that are worth a swatch: owned paints without a measured colour that are used in recipes of steps that are not done, in projects that are not finished. Those used in most steps come first. It MUST NOT name any other, and MUST NOT ask for swatches anywhere else.
 
 **Agent**
 
@@ -193,7 +196,7 @@ The constitution does not change. Principle II asks already to name a paint when
 ### Key Entities
 
 - **Compromise**: an owned way to a colour that nothing is close to, with what it is best in.
-- **Paint to buy**: a paint that is not owned, with its difference in words.
+- **Paint to buy**: a paint that is not owned, pure or in a mix with one owned paint, with its difference in words.
 - **Worth a swatch**: a list of paints, worked out each time and not saved.
 
 ## Success Criteria *(mandatory)*

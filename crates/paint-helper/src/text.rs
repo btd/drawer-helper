@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use paint_core::{
     advice::{Advice, Confidence, Ingredient, ListedPaint, Recipe, Report, TargetResult, Wanted},
     catalogue::{ColourUsed, PaintRef, ProductType, ResolvedPaint},
-    colour::{delta_e, screen_hex},
+    colour::{delta_e, difference, screen_hex},
     highlights::{Reason, Suggestion},
     measure::{Measurement, Outcome, Tile, TileWarning},
     mix::{Compared, Mix},
@@ -16,7 +16,7 @@ use paint_core::{
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Step, Surface, step_names},
     point::PointPicture,
     shelf::{AddOutcome, Change, Updated},
-    solver::Verdict,
+    solver::NEAR_LIMIT,
     swatches::{PaintReadings, Photo, Restored, SavedPhoto},
 };
 
@@ -362,6 +362,7 @@ fn target(result: &TargetResult) -> String {
         .map(|s| format!("{} (not owned, delta E {:.1})", s.paint.label(), s.delta_e))
         .unwrap_or_default();
     let advice = match (result.advice, result.recommended.is_some()) {
+        (Advice::Buy | Advice::NotReachable, true) if result.is_far() => not_close(result),
         (Advice::Mix, _) => "Mix it. The match is close.".into(),
         (Advice::UsableMix, _) if result.suggested.is_some() => {
             format!("The mix is usable. Closer, if you want to buy: {suggested}.")
@@ -375,11 +376,8 @@ fn target(result: &TargetResult) -> String {
                 .map(|s| s.paint.label())
                 .unwrap_or_default()
         ),
-        (Advice::Buy, true) => format!("Stop mixing and buy {suggested}."),
-        (Advice::Buy, false) => format!("Nothing to mix it from. Buy {suggested}."),
-        (Advice::NotReachable, _) => {
-            "Not reachable. Neither your paints nor a paint to buy come near.".into()
-        }
+        (Advice::Buy, _) => format!("Nothing to mix it from. Buy {suggested}."),
+        (Advice::NotReachable, _) => not_close(result),
         (Advice::UseOwned, _) => "It cannot be mixed, but you own it. Use it as it is.".into(),
         (Advice::Discontinued, _) => {
             "It cannot be mixed, you do not own it, and it is discontinued.".into()
@@ -394,9 +392,10 @@ fn target(result: &TargetResult) -> String {
         ));
     }
     if let Some(r) = &result.recommended {
-        lines.push(offered(result, result.recommended_label(), r));
+        let label = result.labels().swap_remove(0);
+        lines.push(offered(result, &label, r));
     }
-    if let Some(difference) = &result.difference {
+    if let Some(difference) = result.difference.as_ref().filter(|_| !result.is_far()) {
         lines.push(format!("The mix is {difference} than the target."));
     }
     lines.extend(alternatives(result));
@@ -411,15 +410,49 @@ fn target(result: &TargetResult) -> String {
     lines.join("\n")
 }
 
+/// For a colour that no owned recipe is near: what to buy, if anything gets closer.
+fn not_close(result: &TargetResult) -> String {
+    let paint = |recipe: &Recipe| match recipe.ingredients.as_slice() {
+        [only] => format!("{} ({}, not owned)", only.paint.label(), used(&only.paint)),
+        all => ingredients(all),
+    };
+    let mut to_buy = result.closer.iter();
+    let mut text = "Nothing owned is close".to_owned();
+    if result.advice == Advice::Buy
+        && let Some(taken) = to_buy.next()
+    {
+        let is_match = taken.ingredients.len() == 1 && taken.delta_e <= NEAR_LIMIT;
+        let how = if is_match {
+            "Buy a match:"
+        } else {
+            "Waits for"
+        };
+        text += &format!(". {how} {}", paint(taken));
+    } else if result.closer.is_empty() {
+        return text + ", and no paint to buy gets closer.";
+    }
+    let others: Vec<_> = to_buy.map(paint).collect();
+    if !others.is_empty() {
+        text += &format!(". Closer, but no match: {}", others.join(" or "));
+    }
+    text + "."
+}
+
 fn offered(result: &TargetResult, label: &str, offered: &Recipe) -> String {
     let series = result.series_to_name(offered);
     let series = series.map_or_else(String::new, |s| format!(", {s}"));
-    format!("{label}{series}: {}", recipe(offered))
+    let far = result.target.lab().filter(|_| result.is_far());
+    let far = far.map(|wanted| format!(", {} than wanted", difference(wanted, offered.predicted)));
+    let far = far.unwrap_or_default();
+    format!("{label}{series}: {}{far}", recipe(offered))
 }
 
 fn alternatives(result: &TargetResult) -> impl Iterator<Item = String> {
-    let all = result.alternatives.iter().enumerate();
-    all.map(|(n, r)| offered(result, &format!("Alternative {}", n + 1), r))
+    let all = result
+        .alternatives
+        .iter()
+        .zip(result.labels().into_iter().skip(1));
+    all.map(|(r, label)| offered(result, &label, r))
 }
 
 fn recipe(recipe: &Recipe) -> String {
@@ -698,8 +731,14 @@ fn plan_step(step: &PlanStep) -> String {
             "Your paints do not reach it, so this aims for {aim}, less vivid with the same hue"
         ));
     }
+    if result.is_far() && !step.done {
+        lines.push(not_close(result).trim_end_matches('.').into());
+        if result.advice == Advice::Buy && step.optional {
+            lines.push("It is optional to buy, because the step is optional".into());
+        }
+    }
     if let Some(r) = &result.recommended {
-        lines.push(offered(result, projects::recipe_label(step), r));
+        lines.push(offered(result, &projects::recipe_label(step), r));
         if let Some(error) = step.original_delta_e.filter(|_| step.less_vivid) {
             lines.push(format!("Delta E to {original} is {error:.1}"));
         }
@@ -712,14 +751,9 @@ fn plan_step(step: &PlanStep) -> String {
         .as_ref()
         .map(|s| format!("{} (not owned, delta E {:.1})", s.paint.label(), s.delta_e));
     match (result.advice, suggested) {
-        (Advice::NotReachable, _) => {
-            lines.push("Neither your paints nor a paint to buy come near".into());
-        }
+        (Advice::Buy | Advice::NotReachable, _) if result.is_far() => {}
         (Advice::Buy, Some(paint)) if step.optional => {
             lines.push(format!("Optional to buy, for this optional step: {paint}"));
-        }
-        (Advice::Buy, Some(paint)) if result.verdict == Some(Verdict::OutOfReach) => {
-            lines.push(format!("No mix comes near. Buy {paint}"));
         }
         (Advice::Buy, Some(paint)) => {
             lines.push(format!("Chosen to buy: {paint}. Until then, the mix works"));

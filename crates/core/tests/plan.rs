@@ -523,6 +523,9 @@ fn steps_share_paints_when_the_colour_stays_almost_as_close() {
         for (result, choice) in mixed.iter().zip(&choices) {
             let recommended = result.recommended.as_ref().unwrap();
             assert_eq!(result.verdict, Some(Verdict::of(choice.closest)));
+            if result.is_far() {
+                continue;
+            }
             let main = |r: &Recipe| {
                 let most = r.ingredients.iter().map(|i| i.drops).max();
                 let mut all = r.ingredients.iter();

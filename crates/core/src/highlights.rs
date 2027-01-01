@@ -35,6 +35,8 @@ const FLAT: f64 = 0.50;
 
 /// How much darker than the base a worked-out shadow is.
 const SHADOW_BELOW: f64 = 15.0;
+/// Chroma goes down with lightness plus this, as in CIELAB for the same surface in less light.
+const SHADOW_CHROMA: f64 = 16.0;
 /// How much lighter than the base each highlight is at least.
 const LAYERS_ABOVE: f64 = 15.0;
 const DRY_BRUSH_ABOVE: f64 = 20.0;
@@ -59,7 +61,9 @@ pub(crate) fn worked_out(base: Lab, lightest: Lab, step: Step) -> Option<Lab> {
     let above = match step {
         Step::Base => return None,
         Step::Shadow => {
-            let colour = with_lightness(base, (base.l - SHADOW_BELOW).max(0.0))?;
+            let lightness = (base.l - SHADOW_BELOW).max(0.0);
+            let share = (lightness + SHADOW_CHROMA) / (base.l + SHADOW_CHROMA);
+            let colour = with_lightness(with_chroma(base, share), lightness)?;
             return (delta_e(base, colour) >= STEP_LIMIT).then_some(colour);
         }
         Step::Highlight => LAYERS_ABOVE,

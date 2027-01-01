@@ -74,10 +74,10 @@ plugin/skills/plan-miniature/, paint-project/, measure-swatches/
 Each leaves a working program.
 
 1. **Shadows (US3)**: one rule, first, because it changes which colours are not reached.
-2. **Compromises and paints to buy in the core (US1, US2)**.
-3. **Agent (US5)**: texts, pictures, taking a paint, skills.
-4. **App (US1, US2)**: step and single colour.
-5. **Measured or not, worth a swatch (US4)**: core, agent, app.
+2. **Compromises (US2)**: core, agent, app.
+3. **Paints to buy (US1)**: core, agent, app.
+4. **Measured or not, worth a swatch (US4)**: core, agent, app.
+5. **Parity and the instructions of the agent (US5)**.
 6. Readme, screenshots in both languages, release build, walk through both clients.
 
 ## Risks

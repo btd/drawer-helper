@@ -1,6 +1,6 @@
 mod common;
 
-use common::{cell, painter, paints_with, tile};
+use common::{cell, painter, painter_with_swatches, paints_with, tile};
 use image::RgbImage;
 use paint_core::{
     advice::{Target, TargetResult, Wanted, answer},
@@ -62,20 +62,15 @@ fn shows_target_recipes_and_paint_to_buy_in_colour_and_grey() {
         .iter()
         .chain(&result.alternatives)
         .collect();
-    for expected in [
-        "Target",
-        "cloak",
-        "Best available mix",
-        "To buy",
-        "not owned",
-    ] {
+    for expected in ["Target", "cloak", "Closest overall", "To buy", "not owned"] {
         assert!(text.contains(expected), "{expected} missing in {text}");
     }
-    assert!(text.contains(&suggested.paint.label()));
+    assert!(text.contains(&suggested.paint.name));
     for ingredient in recipes.iter().flat_map(|r| &r.ingredients) {
         assert!(text.contains(&ingredient.paint.name));
     }
-    let mut colours = vec![hex("#C4202B"), suggested.paint.lab().unwrap()];
+    let mut colours = vec![hex("#C4202B")];
+    colours.extend(result.closer.iter().map(|r| r.predicted));
     colours.extend(recipes.iter().map(|r| r.predicted));
     for colour in &colours {
         assert!(svg.contains(&screen_hex(*colour)));
@@ -122,12 +117,30 @@ fn the_overview_has_a_row_for_every_named_target() {
     let paints = paints_with(&["72.001", "72.051"]);
     let results = ask(
         &paints,
-        &[("cloak", hex("#808080")), ("trim", hex("#C4202B"))],
+        &[("cloak", hex("#808080")), ("trim", hex("#303030"))],
     );
     let svg = overview_svg(&results).unwrap();
     let text = labels(&svg);
     assert!(text.contains("cloak") && text.contains("trim") && !text.contains("Alternative"));
-    assert_eq!(size(&to_png(&svg).unwrap()).0, 40 + 2 * 3 * 260);
+    assert_eq!(size(&to_png(&svg).unwrap()).0, 40 + 2 * 2 * 260);
+}
+
+#[test]
+fn a_colour_that_is_not_reached_has_every_way_in_every_picture() {
+    let paints = painter_with_swatches();
+    let results = ask(&paints, &[("shadow", hex("#130747"))]);
+    for svg in [comparison_svg(&results[0]), overview_svg(&results)] {
+        let text = labels(&svg.unwrap());
+        for expected in [
+            "Closest overall 1 drop 72.016 Royal Purple",
+            "Closest in darkness 1 drop 72.019 Night Blue",
+            "Most vivid 1 drop 72.015 Hexed Lichen",
+            "To buy 1 drop 72.020 Imperial Blue (not owned)",
+            "WP3019 Triumphant Navy (not owned)",
+        ] {
+            assert!(text.contains(expected), "{expected} missing in {text}");
+        }
+    }
 }
 
 #[test]
@@ -676,23 +689,17 @@ fn effects_are_seen_in_colour_and_in_grey_and_the_clean_picture_is_without() {
 
 #[test]
 fn recipes_of_two_series_name_them() {
-    let red = paints_with(&[])
-        .iter()
-        .find(|p| p.code == "72.011")
-        .unwrap()
-        .lab()
-        .unwrap();
     let of = |codes: &[&str]| {
-        let result = ask(&paints_with(codes), &[("coat", red)]).remove(0);
+        let result = ask(&paints_with(codes), &[("coat", hex("#FFFFFF"))]).remove(0);
         assert!(!result.alternatives.is_empty());
         labels(&comparison_svg(&result).unwrap())
     };
-    let both = of(&["72.106", "70.909"]);
+    let both = of(&["72.001", "70.951"]);
     assert!(
         both.contains("Vallejo Game Color") && both.contains("Vallejo Model Color"),
         "{both}"
     );
-    let one = of(&["72.011", "72.012"]);
+    let one = of(&["72.001", "72.002"]);
     assert!(!one.contains("Game Color"), "{one}");
 }
 

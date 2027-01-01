@@ -183,9 +183,10 @@ async fn a_saved_plan_opens_with_the_same_recipes() {
     let opened = session.open("knight").await;
     assert_eq!(recipes(&opened.data), recipes(&plan.data));
     assert_eq!(opened.data["revision"], saved.data["revision"]);
-    assert_eq!(opened.formats, ["image/png", "image/jpeg"]);
+    assert_eq!(opened.formats, ["image/png", "image/png", "image/jpeg"]);
     // The same pictures as those of the plan, in the other order.
-    assert!(opened.files[0] == plan.files[1] && opened.files[1] == plan.files[0]);
+    assert_eq!(opened.files[..2], plan.files[1..]);
+    assert_eq!(opened.files[2], plan.files[0]);
     for text in ["shopping_list", "take_from_shelf", "alike"] {
         assert_eq!(opened.data[text], plan.data[text], "{text}");
     }
@@ -310,7 +311,7 @@ async fn a_project_can_start_without_areas() {
     let more = json!({ "areas": [first] });
     let added = session.change("project_replan", more).await;
     has(&added.text, &["cloak base added", "Knight: 0 of 3 steps"]);
-    assert_eq!(added.formats, ["image/png", "image/jpeg"]);
+    assert_eq!(added.formats, ["image/png", "image/png", "image/jpeg"]);
 
     let plan = json!({ "picture": knight(&session) });
     has(
@@ -431,7 +432,7 @@ async fn a_missing_copy_is_named_and_the_rest_is_shown() {
         fs::remove_file(copy.unwrap().path()).unwrap();
     }
     let opened = session.open("Knight").await;
-    assert_eq!(opened.formats, ["image/png"]);
+    assert_eq!(opened.formats, ["image/png", "image/png"]);
     has(
         &opened.text,
         &["Next: cloak shadow", "reference cannot be shown"],
@@ -503,7 +504,7 @@ async fn one_area_changes_and_the_others_stay() {
         ],
     );
     assert_eq!(changed.data["saved"], true);
-    assert_eq!(changed.formats, ["image/png", "image/jpeg"]);
+    assert_eq!(changed.formats, ["image/png", "image/png", "image/jpeg"]);
     assert_ne!(changed.data["revision"], saved.data["revision"]);
     for n in [0, 2] {
         assert_eq!(
@@ -562,7 +563,10 @@ async fn an_area_moves_to_a_new_picture() {
     let more =
         json!({ "areas": [moved], "pictures": [{ "label": "back", "file": back(&session) }] });
     let changed = session.change("project_replan", more).await;
-    assert_eq!(changed.formats, ["image/png", "image/jpeg", "image/jpeg"]);
+    assert_eq!(
+        changed.formats,
+        ["image/png", "image/png", "image/jpeg", "image/jpeg"]
+    );
     assert_eq!(changed.data["areas"][0]["picture"], "back");
     has(
         &changed.text,
@@ -693,7 +697,7 @@ async fn marking_a_step_names_the_next_one() {
 
     let next = json!({ "project": "Knight", "next": true });
     let next = session.call("project_open", next).await;
-    assert_eq!(next.formats, ["image/png", "image/jpeg"]);
+    assert_eq!(next.formats, ["image/png", "image/png", "image/jpeg"]);
     in_order(
         &next.text,
         &[
@@ -895,7 +899,7 @@ async fn pictures_are_added_shown_changed_and_removed() {
     );
     let opened = session.open("Knight").await;
     assert_eq!(opened.data["areas"], saved.data["areas"]);
-    assert_eq!(opened.images, 2);
+    assert_eq!(opened.images, 3);
     has(&opened.text, &["- 1 progress photo: day 1"]);
 
     let look = |label: &str| json!({ "project": "Knight", "picture": label });
@@ -1411,10 +1415,10 @@ async fn a_colour_comes_from_a_point_in_a_picture() {
     );
     assert_eq!(
         changed.formats,
-        ["image/png", "image/jpeg", "image/jpeg"],
-        "plan, outlines, marked place"
+        ["image/png", "image/png", "image/jpeg", "image/jpeg"],
+        "plan, what is not close, outlines, marked place"
     );
-    let marked = image::load_from_memory(&changed.files[2]).unwrap();
+    let marked = image::load_from_memory(&changed.files[3]).unwrap();
     assert_eq!((marked.width(), marked.height()), (1200, 400));
     let base = &changed.data["areas"][0]["steps"][1];
     assert_eq!(base["step"], "base");
@@ -1448,7 +1452,10 @@ async fn a_plan_with_points_is_saved_as_it_was_planned() {
     areas[0]["colours"] = json!({ "base": { "at": [0.1, 0.5] }, "shadow": { "at": [0.2, 0.5] } });
     let request = json!({ "picture": knight(&session), "areas": areas });
     let planned = session.call("reference_plan", request.clone()).await;
-    assert_eq!(planned.formats, ["image/jpeg", "image/png", "image/jpeg"]);
+    assert_eq!(
+        planned.formats,
+        ["image/jpeg", "image/png", "image/png", "image/jpeg"]
+    );
     assert_eq!(planned.data["points"].as_array().unwrap().len(), 2);
 
     let named = with(request, json!({ "name": "Knight" }));
@@ -1568,4 +1575,59 @@ async fn a_metallic_is_replaced_by_another_one() {
     );
     let list = session.call("project_shopping", json!({})).await;
     assert!(!list.text.contains("72.053"), "{}", list.text);
+}
+
+/// The user takes a paint to buy for a step that nothing owned is close to.
+#[tokio::test]
+async fn a_paint_to_buy_is_taken_for_a_step() {
+    let session = with_paints(&["72.001", "72.005", "72.026", "72.051"]).await;
+    let green = json!({ "steps": ["base"], "colours": { "base": "#00FF40" } });
+    let input = json!({ "name": "Knight", "picture": knight(&session),
+        "areas": [area("cloak", CLOAK, green)] });
+    session.call("project_save", input).await;
+    let opened = session.open("Knight").await;
+    let base = &opened.data["areas"][0]["steps"][0];
+    assert_eq!(base["advice"], "not_reachable");
+    has(
+        &opened.text,
+        &["Nothing owned is close. Closer, but no match: "],
+    );
+    let offered = &base["closer"][0]["recipe"]["ingredients"];
+    let [new, own] = offered.as_array().unwrap().as_slice() else {
+        panic!("{offered}")
+    };
+    let code = |part: &Value| json!({ "code": part["paint"]["code"] });
+    let with = json!({ "drops": new["drops"], "paint": code(own), "paint_drops": own["drops"] });
+    let buy = |paint: Value, with: Value| {
+        let step = json!({ "area": "cloak", "step": "base", "paint": paint, "with": with });
+        json!({ "buy": [step] })
+    };
+    let error = buy(code(own), Value::Null);
+    let error = session.change_fails("project_update", error).await;
+    has(&error, &["cloak base cannot wait for this paint"]);
+
+    let taken = session.change("project_update", buy(code(new), with)).await;
+    has(&taken.text, &["(to buy)", "Bile Green"]);
+    let opened = session.open("Knight").await;
+    let base = &opened.data["areas"][0]["steps"][0];
+    assert_eq!(
+        (&base["advice"], &base["suggested"]["paint"]),
+        (&json!("buy"), &new["paint"])
+    );
+    assert_eq!(base["suggested_mix"]["ingredients"], *offered);
+    has(
+        &opened.text,
+        &["Nothing owned is close. Waits for 2 drops Vallejo 72.122 Bile Green"],
+    );
+    let list = session.call("project_shopping", json!({})).await;
+    has(&list.text, &["72.122 Bile Green"]);
+
+    session.own(&["72.122"]).await;
+    let opened = session.open("Knight").await;
+    let base = &opened.data["areas"][0]["steps"][0];
+    assert_eq!(base["advice"], "use_owned");
+    assert_eq!(
+        base["recommended"]["ingredients"].as_array().unwrap().len(),
+        2
+    );
 }

@@ -11,7 +11,8 @@ use paint_core::{
     catalogue::{
         Lookup, PaintRef, ProductType, ResolvedPaint, built_in, in_use_only, look_up, search,
     },
-    colour::{Colour, Lab, screen_hex},
+    colour::{Colour, Lab, difference, screen_hex},
+    compromise::to_buy,
     effects::Effect,
     highlights::{self, Choices},
     measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
@@ -1149,6 +1150,7 @@ fn reference_plan(store: &ShelfStore, input: &PlanRequest) -> Result<Answer, Str
     let plan = plan(&KubelkaMunk, &paints, input)?;
     let mut images = area_pictures(&plan)?;
     images.push(plan_picture(&plan)?);
+    images.extend(far_picture(&plan)?);
     images.extend(point_pictures(&plan.points)?);
     let mut highlights = Vec::new();
     for name in shown {
@@ -1307,6 +1309,13 @@ fn plan_picture(plan: &PaintPlan) -> Result<Image, String> {
     Ok((png, PNG))
 }
 
+/// What there is for the steps that nothing owned is close to.
+fn far_picture(plan: &PaintPlan) -> Result<Option<Image>, String> {
+    let image = render::far_svg(plan).map(|svg| Ok((render::to_png(&svg)?, PNG)));
+    let image: Result<_, render::RenderError> = image.transpose();
+    image.map_err(|e| e.to_string())
+}
+
 /// The highlights that suit an area. Nothing is added for a saved one.
 fn planned_data(area: &AreaPlan) -> Value {
     let mut data = area_data(area);
@@ -1366,16 +1375,52 @@ fn result_data(result: &TargetResult) -> Value {
         s.as_ref()
             .map(|s| json!({ "paint": s.paint, "delta_e": round(s.delta_e) }))
     };
-    json!({
+    let far = result.target.lab().filter(|_| result.is_far());
+    let mut recipes = result.recommended.iter().chain(&result.alternatives);
+    let mut best = result.best_in().into_iter();
+    let mut next = || {
+        let recipe = recipes.next()?;
+        let mut data = recipe_data(recipe);
+        if let (Some(wanted), Some(best)) = (far, best.next()) {
+            data["best_in"] = json!(best);
+            data["difference"] = json!(difference(wanted, recipe.predicted).to_string());
+        }
+        Some(data)
+    };
+    let recommended = result.recommended.as_ref().and_then(|_| next());
+    let alternatives: Vec<_> = std::iter::from_fn(next).collect();
+    let mut data = json!({
         "name": result.target.name,
         "verdict": result.verdict,
         "advice": result.advice,
         "confidence": result.confidence,
         "difference": result.difference,
-        "recommended": result.recommended.as_ref().map(recipe_data),
-        "alternatives": result.alternatives.iter().map(recipe_data).collect::<Vec<_>>(),
+        "recommended": recommended,
+        "alternatives": alternatives,
         "suggested": suggestion(&result.suggested),
         "closest": suggestion(&result.closest),
+    });
+    if let Some(mix) = &result.suggested_mix {
+        data["suggested_mix"] = recipe_data(mix);
+    }
+    if let Some(wanted) = far {
+        let closer = result
+            .closer
+            .iter()
+            .map(|recipe| closer_data(wanted, recipe));
+        data["closer"] = closer.collect();
+    }
+    data
+}
+
+/// A paint to buy that is closer than what the user owns.
+fn closer_data(wanted: Lab, recipe: &Recipe) -> Value {
+    let is_mix = recipe.ingredients.len() > 1;
+    json!({
+        "paint": to_buy(recipe),
+        "recipe": is_mix.then(|| recipe_data(recipe)),
+        "delta_e": round(recipe.delta_e),
+        "difference": difference(wanted, recipe.predicted).to_string(),
     })
 }
 

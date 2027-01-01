@@ -724,8 +724,9 @@ fn combine_step<M: PigmentMixer>(
 fn keep_paint(shelf: &Shelf<'_>, old: &ProjectStep, new: &mut ProjectStep) -> bool {
     let paint = old.suggested.as_ref().map(|s| shelf.find(s));
     let paint = paint.filter(|p| !p.unavailable && new.paint.is_none() && is_same_colour(old, new));
+    let paint = paint.filter(|_| old.partner(shelf).is_none_or(|p| p.owned));
     if let Some(paint) = &paint {
-        new.wait_for(paint, None);
+        new.wait_for(paint, &old.suggested_mix(shelf), None);
     }
     paint.is_some()
 }

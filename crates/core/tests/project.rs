@@ -453,7 +453,7 @@ fn a_chosen_recipe_makes_the_paint_to_buy_optional() {
         base.recipe.as_ref().unwrap().from,
         Some(RecipeFrom::Alternative)
     );
-    assert_eq!(base.advice, Advice::UsableMix);
+    assert_eq!(base.advice, Advice::NotReachable);
     let shown = view(&project, &shelf());
     assert!(shown.plan.shopping_list.needed.is_empty());
     assert_eq!(codes(&shown.plan.shopping_list.optional), ["red"]);

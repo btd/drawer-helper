@@ -10,7 +10,7 @@ use crate::{
     plan::{DrawnInput, PictureInput, PictureKind, Pictures, PlanStep, SamePicture, same_name},
     project::{
         Marked, OwnRecipe, Owner, Project, ProjectArea, ProjectEffect, ProjectStep, Shelf, StepAt,
-        StepRef,
+        StepRef, ToBuy,
     },
     projects::Stored,
     replacements::With,
@@ -22,6 +22,8 @@ pub struct ProjectEdit {
     pub done: Vec<StepRef>,
     pub not_done: Vec<StepRef>,
     pub recipes: Vec<OwnRecipe>,
+    /// Paints to buy that steps are to wait for.
+    pub buy: Vec<ToBuy>,
     /// Does without a paint in all open steps that need it.
     pub replace: Option<(ResolvedPaint, With)>,
     pub notes: Vec<NoteInput>,
@@ -158,6 +160,11 @@ impl ProjectEdit {
         did.extend(pictures.same.iter().cloned().map(Did::SamePicture));
         for recipe in &self.recipes {
             let at = project.choose_recipe(mixer, shelf, recipe)?;
+            let step = Box::new(project.step_on(&at, shelf)?);
+            did.push(Did::Recipe { at, step });
+        }
+        for wanted in &self.buy {
+            let at = project.wait_for(shelf, wanted)?;
             let step = Box::new(project.step_on(&at, shelf)?);
             did.push(Did::Recipe { at, step });
         }
@@ -339,7 +346,8 @@ fn compare_steps(
             step: step.step,
         };
         let taken = old.suggested_by_user || step.suggested_by_user;
-        let waits = taken && old.suggested != step.suggested;
+        let waiting = |s: &ProjectStep| (s.suggested.clone(), s.suggested_mix.clone());
+        let waits = taken && waiting(old) != waiting(step);
         if old.recipe != step.recipe || old.paint != step.paint || waits {
             did.push(Did::Recipe {
                 at: at.clone(),

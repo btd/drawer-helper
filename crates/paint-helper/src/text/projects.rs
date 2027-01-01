@@ -16,7 +16,9 @@ use paint_core::{
     shows::{Lies, Spread},
 };
 
-use super::{DRY_SWATCH, areas, count, describe, plan_notes, plan_step, recipe, take_from_shelf};
+use super::{
+    DRY_SWATCH, areas, count, describe, ingredients, plan_notes, plan_step, recipe, take_from_shelf,
+};
 
 /// Where effects and highlights of a project are.
 pub struct Found {
@@ -78,6 +80,9 @@ pub fn special_paint(step: &PlanStep) -> Option<&ResolvedPaint> {
 fn painted_with(step: &PlanStep) -> String {
     if let Some(paint) = special_paint(step) {
         return format!("{} as it is", paint.label());
+    }
+    if let Some(mix) = &step.result.suggested_mix {
+        return format!("{} (to buy)", ingredients(&mix.ingredients));
     }
     let bought = step.result.suggested.as_ref();
     match (&step.result.recommended, bought) {
@@ -768,10 +773,14 @@ pub fn deleted(deleted: &Deleted) -> String {
 }
 
 /// What to call the recipe of a step.
-pub(super) fn recipe_label(step: &PlanStep) -> &'static str {
+pub(super) fn recipe_label(step: &PlanStep) -> String {
+    let result = &step.result;
     match step.recipe_from {
-        RecipeFrom::Tool => step.result.recommended_label(),
-        RecipeFrom::Alternative => "Chosen",
-        RecipeFrom::Own => "Your recipe",
+        RecipeFrom::Tool => result.labels().swap_remove(0),
+        RecipeFrom::Alternative if result.best_in().first().is_some_and(|b| !b.is_empty()) => {
+            format!("Chosen, {}", result.labels()[0].to_lowercase())
+        }
+        RecipeFrom::Alternative => "Chosen".into(),
+        RecipeFrom::Own => "Your recipe".into(),
     }
 }

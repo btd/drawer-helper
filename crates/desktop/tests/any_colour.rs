@@ -168,7 +168,7 @@ fn mixing_starts_with_a_recipe_and_changes_nothing(cx: &mut TestAppContext) {
     let before = files(&data(&knight));
     screen.click(cx, "mix-colour");
     screen.click(cx, "colour-code");
-    screen.input(cx, NAVY);
+    screen.input(cx, "#505a66");
     screen.press(cx, "enter");
     screen.settle(cx);
 

@@ -233,8 +233,7 @@ fn what_is_as_close_as_the_paint_itself_is_close_enough() {
     let off_by = delta_e(wanted, night.lab().unwrap());
     assert!(off_by > NEAR_LIMIT);
     let found = without(&paints, "72.019", &[wanted]);
-    let far = found.far_mix.as_ref().unwrap().furthest.as_ref().unwrap();
-    assert!(found.ways.is_empty() && far.delta_e < off_by, "{far:?}");
+    assert!(found.ways.is_empty() && found.far_mix.is_some());
 
     let with = |off_by| {
         let wanted = Needed {
@@ -244,8 +243,9 @@ fn what_is_as_close_as_the_paint_itself_is_close_enough() {
         replace(&KubelkaMunk, &paints, night, &[wanted])
     };
     let found = with(off_by);
-    assert!(found.way(WayKind::Mix).is_some() && found.far_mix.is_none());
-    assert!(with(far.delta_e - 0.1).way(WayKind::Mix).is_none());
+    let mix = found.way(WayKind::Mix).unwrap().furthest.as_ref().unwrap();
+    assert!(found.far_mix.is_none() && mix.delta_e <= off_by, "{mix:?}");
+    assert!(with(mix.delta_e - 0.1).way(WayKind::Mix).is_none());
 }
 
 // In saved projects
@@ -255,7 +255,8 @@ fn what_is_as_close_as_the_paint_itself_is_close_enough() {
 fn a_pure_paint_covers_what_it_fits_and_the_rest_is_mixed() {
     let mut knight = Knight::new();
     knight.paints = painter();
-    let areas = json!([{ "name": "mane", "surface": "textured", "paint": { "code": "72.005" } }]);
+    let areas = json!([{ "name": "mane", "surface": "textured", "paint": { "code": "72.005" },
+        "colours": { "shadow": { "lab": [62.6, 5.1, 60.4] } } }]);
     let mane = knight.save_as("Lion", &knight.request(knight.front_and_back(), areas));
     let mane = mane.unwrap();
     let moon = knight.paints.iter_mut().find(|p| p.code == "72.005");

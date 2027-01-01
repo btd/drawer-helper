@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, Series, look_up},
     colour::{Lab, delta_e, describe_difference},
+    compromise::add_closer,
     mixer::PigmentMixer,
+    replacements::other_series,
     shelf::no_match,
     solver::{self, Mixable, NEAR_LIMIT, THIRD_PAINT_MARGIN, Verdict},
 };
@@ -132,17 +134,15 @@ pub struct TargetResult {
     pub suggested: Option<Suggestion>,
     /// The closest paint, when the shopping list uses another one instead.
     pub closest: Option<Suggestion>,
+    /// The drops in which the suggested paint is to be used with an owned one. Missing if pure.
+    pub suggested_mix: Option<Recipe>,
+    /// Paints to buy that are closer than all recipes, pure or with one owned paint, if nothing
+    /// owned is near.
+    pub closer: Vec<Recipe>,
 }
 
 impl TargetResult {
     /// What to call `recommended` in text and images.
-    pub fn recommended_label(&self) -> &'static str {
-        match self.verdict {
-            Some(Verdict::OutOfReach) => "Best available mix",
-            _ => "Recommended",
-        }
-    }
-
     /// The series of a recipe, if the recipes of this answer are from more than one.
     pub fn series_to_name(&self, recipe: &Recipe) -> Option<Series> {
         let series = |r: &Recipe| r.ingredients.first()?.paint.series();
@@ -202,6 +202,7 @@ pub fn answer<M: PigmentMixer>(
         })
         .collect();
     let shopping_list = shopping_list(&mut results, &stock);
+    add_closer(mixer, &stock, &mut results);
     for result in &mut results {
         result.confidence = confidence(result);
     }
@@ -217,7 +218,10 @@ pub fn answer<M: PigmentMixer>(
 /// The paints that recipes can use and those that can be bought.
 pub(crate) struct Stock<'a> {
     pub usable: Vec<(&'a ResolvedPaint, Lab)>,
+    /// Of the series that the user paints with.
     for_sale: Vec<Candidate<'a>>,
+    /// Of the other maker.
+    for_sale_of_other: Vec<Candidate<'a>>,
 }
 
 impl<'a> Stock<'a> {
@@ -225,16 +229,28 @@ impl<'a> Stock<'a> {
         let mixable = paints.iter().filter(|p| p.mixable && p.in_use);
         let with_colour = mixable.filter_map(|p| Some((p, p.lab()?)));
         let (usable, others): (Vec<_>, Vec<_>) = with_colour.partition(|(p, _)| p.owned);
-        let series = Some(series_to_buy(paints));
-        let for_sale = others
-            .into_iter()
-            .filter(|(p, _)| p.can_be_bought() && p.series() == series);
+        let own = series_to_buy(paints);
+        let for_sale = |series: &Series| {
+            let of_series = |p: &ResolvedPaint| p.series().as_ref() == Some(series);
+            let here = others
+                .iter()
+                .filter(|(p, _)| p.can_be_bought() && of_series(p));
+            here.map(|(paint, lab)| Candidate { paint, lab: *lab })
+                .collect()
+        };
         Self {
             usable,
-            for_sale: for_sale
-                .map(|(paint, lab)| Candidate { paint, lab })
-                .collect(),
+            for_sale: for_sale(&own),
+            for_sale_of_other: for_sale(&other_series(&own.vendor)),
         }
+    }
+
+    pub fn for_sale(&self) -> impl Iterator<Item = (&'a ResolvedPaint, Lab)> {
+        self.for_sale.iter().map(|c| (c.paint, c.lab))
+    }
+
+    pub fn for_sale_of_other(&self) -> impl Iterator<Item = (&'a ResolvedPaint, Lab)> {
+        self.for_sale_of_other.iter().map(|c| (c.paint, c.lab))
     }
 
     /// The usable paints for the solver. A paint without a range is a series of its own.
@@ -327,6 +343,8 @@ pub(crate) fn unmixable_result(target: Target, paint: Option<ResolvedPaint>) -> 
                 delta_e: 0.0,
             }),
         closest: None,
+        suggested_mix: None,
+        closer: Vec::new(),
     }
 }
 
@@ -376,6 +394,8 @@ pub(crate) fn mixed_result(
         alternatives,
         suggested,
         closest: None,
+        suggested_mix: None,
+        closer: Vec::new(),
     }
 }
 

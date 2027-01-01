@@ -4,6 +4,7 @@
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
+    sync::OnceLock,
 };
 
 use jiff::{Timestamp, civil::Date};
@@ -13,14 +14,15 @@ use serde_json::Value;
 
 use crate::{
     advice::{
-        Advice, Ingredient, ListedPaint, Recipe, ShoppingList, Suggestion, Target, TargetResult,
-        Wanted, confidence, predict, unmixable_result,
+        Advice, Ingredient, ListedPaint, Recipe, ShoppingList, Stock, Suggestion, Target,
+        TargetResult, Wanted, confidence, predict, unmixable_result,
     },
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e, describe_difference},
+    compromise::{add_closer, pure, to_buy},
     effects::{Effect, HowMuch, has_gloss},
     message::PictureProblem,
-    mixer::PigmentMixer,
+    mixer::{KubelkaMunk, PigmentMixer},
     model::{ModelView, Side},
     painting::Coat,
     photo::Picture,
@@ -32,7 +34,7 @@ use crate::{
     projects::OpenedPicture,
     replacements::{Needed, With, best_mixes, others},
     shelf::{key, no_match},
-    solver::{MAX_DROPS, MAX_PAINTS, Verdict},
+    solver::{MAX_DROPS, MAX_PAINTS, NEAR_LIMIT, Verdict},
     strokes::{LeaveOut, Stroke, adds_any},
 };
 
@@ -134,6 +136,9 @@ pub struct ProjectStep {
     /// The user took the suggested paint instead of another one. Only with advice buy.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suggested_by_user: bool,
+    /// The suggested paint with one owned paint, if the user took it for this mix.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suggested_mix: Vec<SavedIngredient>,
     /// What the shelf would change in the step, if the user kept the recipe instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub declined: Option<Declined>,
@@ -248,6 +253,7 @@ macro_rules! schema_from {
 
 schema_from!(StepRef, StepInput);
 schema_from!(OwnRecipe, RecipeInput);
+schema_from!(ToBuy, BuyInput);
 
 /// Give either area or effect.
 #[derive(Deserialize, JsonSchema)]
@@ -320,6 +326,144 @@ impl TryFrom<RecipeInput> for OwnRecipe {
     }
 }
 
+/// A paint to buy that a step is to wait for.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(try_from = "BuyInput")]
+pub struct ToBuy {
+    pub at: StepAt,
+    pub paint: PaintRef,
+    /// Without it, the paint is used pure.
+    pub with: Option<MixWith>,
+}
+
+/// Give either area or effect.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct BuyInput {
+    #[serde(default)]
+    area: Option<String>,
+    #[serde(default)]
+    effect: Option<Effect>,
+    step: Step,
+    /// A paint that is not owned, for example one from closer.
+    paint: PaintRef,
+    /// To use it in a mix with one owned paint. Leave it out to use it pure.
+    #[serde(default)]
+    with: Option<MixWith>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MixWith {
+    /// Whole drops of the paint to buy.
+    #[schemars(with = "u8")]
+    pub drops: f64,
+    /// One owned paint of the same series.
+    pub paint: PaintRef,
+    /// Whole drops of the owned paint. At most 6 drops together.
+    #[schemars(with = "u8")]
+    pub paint_drops: f64,
+}
+
+impl TryFrom<BuyInput> for ToBuy {
+    type Error = String;
+
+    fn try_from(input: BuyInput) -> Result<Self, String> {
+        let of = Owner::read(input.area, input.effect)?;
+        let at = StepAt {
+            of,
+            step: input.step,
+        };
+        Ok(Self {
+            at,
+            paint: input.paint,
+            with: input.with,
+        })
+    }
+}
+
+impl ToBuy {
+    /// Takes an offered paint or mix.
+    pub fn offered(at: StepAt, recipe: &Recipe) -> Option<Self> {
+        let paint = to_buy(recipe)?;
+        let parts = || recipe.ingredients.iter();
+        let drops = |own: &ResolvedPaint| {
+            let own = parts().find(|i| i.paint.is_same(&own.vendor, &own.code));
+            own.map_or(0.0, |i| f64::from(i.drops))
+        };
+        let partner = parts().find(|i| i.paint.owned);
+        let to_ref = |p: &ResolvedPaint| SavedPaint::of(p).to_ref();
+        Some(Self {
+            at,
+            paint: to_ref(paint),
+            with: partner.map(|partner| MixWith {
+                drops: drops(paint),
+                paint: to_ref(&partner.paint),
+                paint_drops: f64::from(partner.drops),
+            }),
+        })
+    }
+
+    /// The paint to buy, and its mix. Empty if it is used pure.
+    fn read(&self, shelf: &Shelf<'_>) -> Result<(ResolvedPaint, Vec<Ingredient>), String> {
+        let paint = match look_up(shelf.paints, &self.paint) {
+            Lookup::One(paint) => paint,
+            other => return Err(no_match(&self.paint, &other).to_string()),
+        };
+        let label = paint.label();
+        let problem = if paint.owned {
+            "is owned already. Choose its recipe with recipes instead"
+        } else if paint.discontinued {
+            "is not made any more"
+        } else if paint.unavailable {
+            "is marked as one that the user cannot get"
+        } else if !paint.in_use {
+            "is of a kind that the user does not use"
+        } else if !paint.mixable {
+            "is not a paint for plain colours. Plan the step with it instead, with project_replan"
+        } else if paint.lab().is_none() {
+            "has no colour value"
+        } else {
+            ""
+        };
+        if !problem.is_empty() {
+            return Err(format!("{label} {problem}"));
+        }
+        let Some(with) = &self.with else {
+            return Ok((paint.clone(), Vec::new()));
+        };
+        // Read as a recipe of owned paints, which has all its rules.
+        let partner = OwnIngredient {
+            paint: with.paint.clone(),
+            drops: with.paint_drops,
+        };
+        let read = read_ingredients(&[partner], shelf)?;
+        let [(partner, partner_drops)] = read.as_slice() else {
+            return Err("with has no paint".into());
+        };
+        if !partner.mixes_with(paint) {
+            return Err(two_series(paint, partner));
+        }
+        let drops = with.drops;
+        if !(1.0..=f64::from(MAX_DROPS)).contains(&drops) || drops.fract() != 0.0 {
+            return Err(format!(
+                "{drops} drops of {label}. Drops are whole numbers from 1"
+            ));
+        }
+        let divisor = common_divisor(drops as u64, *partner_drops);
+        let parts = [drops as u64 / divisor, partner_drops / divisor];
+        if parts.iter().sum::<u64>() > u64::from(MAX_DROPS) {
+            return Err(format!("a mix has at most {MAX_DROPS} drops"));
+        }
+        let ingredient = |(paint, drops): (&ResolvedPaint, u64)| Ingredient {
+            paint: paint.clone(),
+            drops: drops as u8,
+        };
+        let mix = [paint, partner].into_iter().zip(parts).map(ingredient);
+        Ok((paint.clone(), mix.collect()))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OwnIngredient {
@@ -333,6 +477,7 @@ pub struct OwnIngredient {
 pub struct Shelf<'a> {
     pub paints: &'a [ResolvedPaint],
     index: HashMap<(String, String), &'a ResolvedPaint>,
+    stock: OnceLock<Stock<'a>>,
 }
 
 impl<'a> Shelf<'a> {
@@ -341,7 +486,12 @@ impl<'a> Shelf<'a> {
         Self {
             paints,
             index: index.collect(),
+            stock: OnceLock::new(),
         }
+    }
+
+    fn stock(&self) -> &Stock<'a> {
+        self.stock.get_or_init(|| Stock::new(self.paints))
     }
 
     /// A paint that is no longer known counts as not owned.
@@ -406,27 +556,36 @@ pub(crate) fn saved_colour(lab: Lab) -> Colour {
     ])
 }
 
+impl SavedIngredient {
+    fn of(ingredient: &Ingredient) -> Self {
+        Self {
+            paint: SavedPaint::of(&ingredient.paint),
+            drops: ingredient.drops,
+        }
+    }
+
+    fn on(&self, shelf: &Shelf<'_>) -> Ingredient {
+        Ingredient {
+            paint: shelf.find(&self.paint),
+            drops: self.drops,
+        }
+    }
+}
+
 impl SavedRecipe {
     fn of(recipe: &Recipe, from: Option<RecipeFrom>) -> Self {
-        let ingredient = |i: &Ingredient| SavedIngredient {
-            paint: SavedPaint::of(&i.paint),
-            drops: i.drops,
-        };
+        let ingredients = recipe.ingredients.iter();
         Self {
             from,
-            ingredients: recipe.ingredients.iter().map(ingredient).collect(),
+            ingredients: ingredients.map(SavedIngredient::of).collect(),
             predicted: saved_colour(recipe.predicted),
             delta_e: rounded(recipe.delta_e),
         }
     }
 
     pub(crate) fn on(&self, shelf: &Shelf<'_>) -> Recipe {
-        let ingredient = |i: &SavedIngredient| Ingredient {
-            paint: shelf.find(&i.paint),
-            drops: i.drops,
-        };
         Recipe {
-            ingredients: self.ingredients.iter().map(ingredient).collect(),
+            ingredients: self.ingredients.iter().map(|i| i.on(shelf)).collect(),
             predicted: self.predicted.lab(),
             delta_e: self.delta_e,
         }
@@ -506,6 +665,7 @@ impl ProjectStep {
             advice: Advice::Mix,
             suggested: None,
             suggested_by_user: false,
+            suggested_mix: Vec::new(),
             declined: None,
         }
     }
@@ -526,6 +686,7 @@ impl ProjectStep {
             advice: Advice::UseOwned,
             suggested: None,
             suggested_by_user: false,
+            suggested_mix: Vec::new(),
             declined: None,
         }
     }
@@ -557,6 +718,7 @@ impl ProjectStep {
             advice: result.advice,
             suggested: suggested.map(|s| SavedPaint::of(&s.paint)),
             suggested_by_user: false,
+            suggested_mix: Vec::new(),
             declined: None,
         }
     }
@@ -578,7 +740,31 @@ impl ProjectStep {
     /// The suggested paint, if the step waited for it and it is owned now.
     pub(crate) fn bought(&self, shelf: &Shelf<'_>) -> Option<ResolvedPaint> {
         let paint = shelf.find(self.suggested.as_ref().filter(|_| self.is_waiting())?);
-        (paint.owned && paint.lab().is_some()).then_some(paint)
+        let has_partner = || self.partner(shelf).is_none_or(|p| p.owned);
+        (paint.owned && paint.lab().is_some() && has_partner()).then_some(paint)
+    }
+
+    /// The owned paint that the suggested one is to be mixed with.
+    pub(crate) fn partner(&self, shelf: &Shelf<'_>) -> Option<ResolvedPaint> {
+        let suggested = self.suggested.as_ref()?;
+        let mut paints = self.suggested_mix.iter().map(|i| &i.paint);
+        let other = paints.find(|p| !shelf.find(suggested).is_same(&p.vendor, &p.code))?;
+        Some(shelf.find(other))
+    }
+
+    pub(crate) fn suggested_mix(&self, shelf: &Shelf<'_>) -> Vec<Ingredient> {
+        self.suggested_mix.iter().map(|i| i.on(shelf)).collect()
+    }
+
+    /// The mix that the suggested paint is for, with the colours of today.
+    fn suggested_mix_on(&self, shelf: &Shelf<'_>) -> Option<Recipe> {
+        let ingredients = self.suggested_mix(shelf);
+        let predicted = predict(&KubelkaMunk, &ingredients)?;
+        Some(Recipe {
+            delta_e: delta_e(self.aim(), predicted),
+            predicted,
+            ingredients,
+        })
     }
 
     /// Paints with the bought paint, if the step waited for one.
@@ -586,17 +772,20 @@ impl ProjectStep {
         let Some(paint) = self.bought(shelf) else {
             return;
         };
-        let predicted = paint.lab().unwrap_or_default();
-        let unmixed = Recipe {
-            delta_e: delta_e(self.aim(), predicted),
-            predicted,
-            ingredients: vec![Ingredient { paint, drops: 1 }],
+        let mixed = self.suggested_mix_on(shelf);
+        let Some(used) = mixed.or_else(|| pure(self.aim(), &paint)) else {
+            return;
         };
-        self.verdict = Some(Verdict::of(unmixed.delta_e));
+        self.verdict = Some(Verdict::of(used.delta_e));
         self.advice = Advice::UseOwned;
+        self.forget_suggested();
+        self.replace_recipe(SavedRecipe::of(&used, Some(RecipeFrom::Tool)));
+    }
+
+    fn forget_suggested(&mut self) {
         self.suggested = None;
         self.suggested_by_user = false;
-        self.replace_recipe(SavedRecipe::of(&unmixed, Some(RecipeFrom::Tool)));
+        self.suggested_mix.clear();
     }
 
     fn replace_recipe(&mut self, new: SavedRecipe) {
@@ -622,22 +811,32 @@ impl ProjectStep {
         self.verdict = Some(verdict);
         self.advice = match verdict {
             Verdict::Close => Advice::Mix,
-            _ => Advice::UsableMix,
+            Verdict::Near => Advice::UsableMix,
+            Verdict::OutOfReach => Advice::NotReachable,
         };
         let predicted = recipe.predicted.lab();
         self.replace_recipe(recipe);
         let better = self.suggested.take().filter(|suggested| {
             let paint = shelf.find(suggested);
             let wanted = self.bought_for();
-            let closer = |lab| delta_e(wanted, lab) < delta_e(wanted, predicted);
+            let closer = |lab| {
+                let distance = delta_e(wanted, lab);
+                distance < delta_e(wanted, predicted) && distance <= NEAR_LIMIT
+            };
             !paint.owned && !paint.unavailable && paint.lab().is_some_and(closer)
         });
+        self.forget_suggested();
         self.suggested = better;
-        self.suggested_by_user = false;
     }
 
-    /// Waits for a paint that the user took. Until then the best mix stands beside it.
-    pub(crate) fn wait_for(&mut self, paint: &ResolvedPaint, best: Option<&Recipe>) {
+    /// Waits for a paint that the user took, pure or for `mix`. Until then the best mix of owned
+    /// paints stands beside it.
+    pub(crate) fn wait_for(
+        &mut self,
+        paint: &ResolvedPaint,
+        mix: &[Ingredient],
+        best: Option<&Recipe>,
+    ) {
         if let Some(best) = best {
             self.verdict = Some(Verdict::of(best.delta_e));
             self.replace_recipe(SavedRecipe::of(best, Some(RecipeFrom::Tool)));
@@ -647,6 +846,7 @@ impl ProjectStep {
         self.advice = Advice::Buy;
         self.suggested = Some(SavedPaint::of(paint));
         self.suggested_by_user = true;
+        self.suggested_mix = mix.iter().map(SavedIngredient::of).collect();
         self.declined = None;
     }
 
@@ -671,6 +871,8 @@ impl ProjectStep {
         let recipe = self.recipe.iter().filter(|_| !self.is_waiting());
         let mut mixed = recipe.flat_map(|r| &r.ingredients);
         let pure = self.paint.iter().chain(&self.suggested).any(is_it);
+        let mut with_suggested = self.suggested_mix.iter();
+        let pure = pure || with_suggested.any(|i| is_it(&i.paint));
         !self.done && (pure || mixed.any(|i| is_it(&i.paint)))
     }
 
@@ -685,7 +887,8 @@ impl ProjectStep {
             (a, b) => a.is_none() && b.is_none(),
         };
         let saved = |step: &Self| (step.paint.clone(), step.suggested.clone(), step.optional);
-        recipe && colour && saved(self) == saved(other)
+        let mix = same_drops(&self.suggested_mix, &other.suggested_mix);
+        recipe && colour && mix && saved(self) == saved(other)
     }
 
     fn is_less_vivid(&self) -> bool {
@@ -754,8 +957,17 @@ impl ProjectStep {
             suggested,
             recommended,
             closest: None,
+            suggested_mix: step.suggested_mix_on(shelf),
+            closer: Vec::new(),
         };
         result.confidence = confidence(&result);
+        if !step.done {
+            add_closer(
+                &KubelkaMunk,
+                shelf.stock(),
+                std::slice::from_mut(&mut result),
+            );
+        }
         let bought = || result.suggested.as_ref()?.paint.lab();
         PlanStep {
             step: step.step,
@@ -819,6 +1031,10 @@ impl ProjectStep {
                 return changes;
             }
         }
+        if let Some(partner) = self.partner(shelf).filter(|p| !p.owned) {
+            changes.push(ShelfChange::PaintMissing(vec![partner]));
+            return changes;
+        }
         let Some(recipe) = self.recipe.as_ref().map(|r| r.on(shelf)) else {
             return changes;
         };
@@ -866,6 +1082,17 @@ impl ProjectStep {
         if self.suggested_by_user && (self.suggested.is_none() || self.advice != Advice::Buy) {
             return Err("suggested_by_user needs suggested and advice buy".into());
         }
+        if !self.suggested_mix.is_empty() {
+            check_drops(&self.suggested_mix).map_err(|e| format!("suggested_mix: {e}"))?;
+            let mut paints = self.suggested_mix.iter().map(|i| &i.paint);
+            let has_it = paints.any(|p| Some(p) == self.suggested.as_ref());
+            if !self.suggested_by_user || self.suggested_mix.len() != 2 || !has_it {
+                return Err(
+                    "suggested_mix has the suggested paint and one more, and needs suggested_by_user"
+                        .into(),
+                );
+            }
+        }
         let declined = self.declined.as_ref();
         if let Some(offer) = declined {
             if !offer.ingredients.is_empty() {
@@ -877,6 +1104,7 @@ impl ProjectStep {
         let own = self.recipe.iter().chain(&self.alternatives);
         let own = own.map(|r| &r.ingredients);
         let own = own.chain(declined.map(|d| &d.ingredients));
+        let own = own.chain([&self.suggested_mix]);
         let paints = own.flat_map(|list| list.iter().map(|i| &i.paint));
         let paints = paints.chain(&self.paint).chain(&self.suggested);
         let mut paints = paints.chain(declined.and_then(|d| d.suggested.as_ref()));
@@ -1625,6 +1853,24 @@ impl Project {
         Ok(at)
     }
 
+    /// Lets a step wait for a paint to buy. Until then it has the recipe that it has now.
+    pub fn wait_for(&mut self, shelf: &Shelf<'_>, wanted: &ToBuy) -> Result<StepAt, String> {
+        let (at, step) = self.step(&wanted.at)?;
+        let problem = |e: String| format!("{at} cannot wait for this paint: {e}");
+        if let Some(paint) = &step.paint {
+            return Err(problem(format!(
+                "the step uses {} {} as it is. Change it with project_replan instead",
+                paint.code, paint.name
+            )));
+        }
+        if step.done {
+            return Err(problem("the step is done".into()));
+        }
+        let (paint, mix) = wanted.read(shelf).map_err(problem)?;
+        step.wait_for(&paint, &mix, None);
+        Ok(at)
+    }
+
     /// The open steps that need a paint, with the colour that each is to have.
     pub fn needing(&self, paint: &ResolvedPaint) -> Vec<(StepAt, Needed)> {
         let steps = self.all_steps().filter(|(_, step)| step.needs(paint));
@@ -1633,9 +1879,13 @@ impl Project {
             let colour = s.aim.as_ref().map_or(own, Colour::lab);
             let waits = s.is_waiting() || s.recipe.is_none();
             let recipe = s.recipe.as_ref().filter(|_| !waits);
+            let off_by = recipe.map(|r| r.delta_e);
+            // The colour of a paint that is for a mix says nothing about how near the mix is.
+            let for_mix = s.recipe.as_ref().filter(|_| !s.suggested_mix.is_empty());
+            let off_by = off_by.or_else(|| Some(for_mix?.delta_e));
             Needed {
                 colour,
-                off_by: recipe.map_or_else(|| delta_e(colour, own), |r| r.delta_e),
+                off_by: off_by.unwrap_or_else(|| delta_e(colour, own)),
             }
         };
         steps.map(|(at, step)| (at, wanted(step))).collect()
@@ -1653,7 +1903,7 @@ impl Project {
         if needing.is_empty() {
             return Err(format!("no open step needs {}", paint.label()));
         }
-        let wanted: Vec<Lab> = needing.iter().map(|(_, w)| w.colour).collect();
+        let wanted: Vec<Needed> = needing.iter().map(|(_, w)| *w).collect();
         let mixes = best_mixes(mixer, &others(shelf.paints, paint), &wanted);
         for (index, (at, wanted)) in needing.iter().enumerate() {
             let (_, step) = self.step(at)?;
@@ -1668,7 +1918,7 @@ impl Project {
                         step.source = Source::Given;
                     }
                 }
-                (With::Paint(new), mix) if !only_mixed(new) => step.wait_for(new, mix),
+                (With::Paint(new), mix) if !only_mixed(new) => step.wait_for(new, &[], mix),
                 (_, Some(mix)) if step.paint.is_none() => {
                     step.choose(mix, RecipeFrom::Alternative, shelf);
                     let gone = |s: &mut SavedPaint| paint.is_same(&s.vendor, &s.code);
@@ -1895,7 +2145,7 @@ pub(crate) fn read_ingredients(
         && let Some(other) =
             mixable.find(|p| !first.mixes_with(p) && !first.is_same(&p.vendor, &p.code))
     {
-        return Err(other_series(first, other));
+        return Err(two_series(first, other));
     }
     let mut read: Vec<(ResolvedPaint, u64)> = Vec::new();
     for (ingredient, paint) in ingredients.iter().zip(paints) {
@@ -1933,7 +2183,7 @@ pub(crate) fn read_ingredients(
     Ok(read)
 }
 
-fn other_series(first: &ResolvedPaint, second: &ResolvedPaint) -> String {
+fn two_series(first: &ResolvedPaint, second: &ResolvedPaint) -> String {
     let no_range = |paint: &ResolvedPaint| {
         format!(
             "{} has no range, and only paints of one range are mixed. Set its range with shelf_update",

@@ -108,7 +108,7 @@ impl Desk {
         let (title, used, names) = match &way.instead {
             Instead::Paint(new) => {
                 let range = new.range.as_ref().unwrap_or(&new.vendor).clone();
-                let other = || other_series(paint).range;
+                let other = || other_series(&paint.vendor).range;
                 let (key, series) = match way.kind {
                     WayKind::SameSeries if paint.mixable => ("way-same", range),
                     WayKind::SameSeries => ("way-same", new.vendor.clone()),

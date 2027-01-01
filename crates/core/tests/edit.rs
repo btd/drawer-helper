@@ -2,12 +2,17 @@
 
 mod common;
 
-use common::knight::{Knight, area, step};
+use common::{
+    knight::{Knight, area, step},
+    painter_with_swatches,
+};
 use paint_core::{
+    advice::Advice,
+    catalogue::ResolvedPaint,
     edit::{Did, Edited, NoteInput, PictureChange, ProjectEdit, compare},
     mixer::KubelkaMunk,
     plan::{PictureKind, RecipeFrom, Step},
-    project::{Project, Shelf, StepRef},
+    project::{Project, Shelf, StepAt, StepRef, ToBuy},
     projects::Stored,
     replacements::With,
 };
@@ -91,6 +96,7 @@ fn everything(knight: &Knight) -> ProjectEdit {
         remove_pictures: Vec::new(),
         add_drawn: Vec::new(),
         replace: None,
+        buy: Vec::new(),
     }
 }
 
@@ -266,4 +272,278 @@ fn a_replaced_paint_is_reported_for_each_step_and_when_taken_back() {
 
         assert!(edited.project.needing(&gone).is_empty());
     }
+}
+
+/// A knight whose cloak has a colour that no owned paint comes near.
+fn far_from(colour: &str) -> (Knight, Stored) {
+    let mut knight = Knight::new();
+    knight.paints = painter_with_swatches();
+    let areas = json!([
+        { "name": "cloak", "steps": ["base"], "colours": { "base": colour } },
+        { "name": "belt", "steps": ["base"], "colours": { "base": colour } },
+    ]);
+    let request = knight.request(knight.front_and_back(), areas);
+    let stored = knight.save_as("Knight", &request).unwrap();
+    (knight, stored)
+}
+
+const GREEN: &str = "#00FF40";
+
+fn cloak() -> StepAt {
+    serde_json::from_value::<ToBuy>(json!({ "area": "cloak", "step": "base", "paint": {} }))
+        .unwrap()
+        .at
+}
+
+/// The first offer to buy is taken for the cloak.
+fn take_first(knight: &Knight, stored: &Stored) -> Edited {
+    let offered = stored
+        .project
+        .step_on(&cloak(), &Shelf::new(&knight.paints));
+    let offered = ToBuy::offered(cloak(), &offered.unwrap().result.closer[0]).unwrap();
+    let edit = ProjectEdit {
+        buy: vec![offered],
+        ..Default::default()
+    };
+    apply(knight, stored, &edit).unwrap()
+}
+
+fn own(knight: &mut Knight, code: &str, owned: bool) {
+    let paint = knight.paints.iter_mut();
+    let paint = paint
+        .filter(|p| p.vendor == "Vallejo")
+        .find(|p| p.code == code);
+    paint.unwrap().owned = owned;
+}
+
+fn names(paints: &[ResolvedPaint]) -> Vec<&str> {
+    paints.iter().map(|p| p.name.as_str()).collect()
+}
+
+#[test]
+fn a_mix_with_a_paint_to_buy_is_taken_bought_and_used() {
+    let (mut knight, stored) = far_from(GREEN);
+    let edited = take_first(&knight, &stored);
+    assert_eq!(short(&edited.did), ["recipe cloak base"]);
+    let base = step(&edited.project, "cloak", Step::Base);
+    assert_eq!((base.advice, base.suggested_by_user), (Advice::Buy, true));
+    assert_eq!(base.suggested_mix.len(), 2);
+    assert!(base.recipe.is_some(), "an own way stands beside it");
+    let other = step(&edited.project, "belt", Step::Base);
+    assert_eq!(other, step(&stored.project, "belt", Step::Base));
+    let read = Project::parse(edited.project.to_json().as_bytes()).unwrap();
+    assert_eq!(read, edited.project);
+
+    let shelf = Shelf::new(&knight.paints);
+    let wants = edited.project.to_buy(&shelf);
+    let wanted: Vec<_> = wants.iter().map(|w| w.paint.clone()).collect();
+    assert_eq!(names(&wanted), ["Bile Green"]);
+    let shown = edited.project.step_on(&cloak(), &shelf).unwrap().result;
+    assert_eq!(shown.suggested_mix.as_ref().unwrap().ingredients.len(), 2);
+    assert_eq!(shown.closer[0].ingredients.len(), 2);
+    drop(shelf);
+
+    own(&mut knight, "72.122", true);
+    let shelf = Shelf::new(&knight.paints);
+    let used = edited.project.step_on(&cloak(), &shelf).unwrap().result;
+    let recipe = used.recommended.unwrap();
+    let drops: Vec<_> = recipe
+        .ingredients
+        .iter()
+        .map(|i| (i.paint.name.as_str(), i.drops))
+        .collect();
+    assert_eq!(drops, [("Bile Green", 2), ("Jade Green", 1)]);
+    assert!(edited.project.to_buy(&shelf).is_empty());
+}
+
+#[test]
+fn a_mix_with_a_paint_to_buy_is_checked_when_read() {
+    let (knight, stored) = far_from(GREEN);
+    let taken = take_first(&knight, &stored).project.to_json();
+    let taken: serde_json::Value = serde_json::from_str(&taken).unwrap();
+    let with = |change: fn(&mut serde_json::Value)| {
+        let mut file = taken.clone();
+        change(&mut file["areas"][0]["steps"][0]);
+        Project::parse(file.to_string().as_bytes())
+    };
+    with(|_| {}).unwrap();
+    let broken: [fn(&mut serde_json::Value); 4] = [
+        |step| step["suggested_by_user"] = json!(false),
+        |step| step["suggested"]["code"] = json!("72.001"),
+        |step| {
+            step["suggested_mix"].as_array_mut().unwrap().pop();
+        },
+        |step| step["suggested_mix"][0]["drops"] = json!(0),
+    ];
+    for change in broken {
+        let error = with(change).unwrap_err().to_string();
+        assert!(error.contains("suggested_mix"), "{error}");
+    }
+}
+
+#[test]
+fn taking_a_mix_with_a_paint_to_buy_is_taken_back() {
+    let (knight, stored) = far_from(GREEN);
+    let taken = take_first(&knight, &stored);
+    let saved = knight
+        .store
+        .save_change(&stored, taken.project, &taken.pictures)
+        .unwrap();
+    let undone = knight.store.undo("Knight", &saved.revision).unwrap();
+    assert_eq!(undone.after.project, stored.project);
+    let did = differences(&knight, &saved.project, &undone.after.project);
+    assert_eq!(short(&did), ["recipe cloak base"]);
+}
+
+#[test]
+fn taking_a_paint_stays_with_the_colour_and_ends_with_another_choice() {
+    let (mut knight, stored) = far_from(GREEN);
+    let taken = take_first(&knight, &stored);
+    let taken = knight
+        .store
+        .save_change(&stored, taken.project, &taken.pictures)
+        .unwrap();
+    let base = |project: &Project| step(project, "cloak", Step::Base).clone();
+
+    let same = knight.replan(&taken, json!({ "use_shelf": true })).project;
+    assert_eq!(
+        base(&same).suggested_mix,
+        base(&taken.project).suggested_mix
+    );
+    let change = json!({ "areas": [{ "name": "cloak", "colours": { "base": "#FF0000" } }] });
+    let other = knight.replan(&taken, change).project;
+    assert!(base(&other).suggested_mix.is_empty() && !base(&other).suggested_by_user);
+
+    let way = base(&taken.project).recipe.unwrap();
+    let ingredients: Vec<_> = way
+        .ingredients
+        .iter()
+        .map(|i| {
+            json!({
+                "paint": { "vendor": i.paint.vendor, "code": i.paint.code }, "drops": i.drops,
+            })
+        })
+        .collect();
+    let recipes = json!([{ "area": "cloak", "step": "base", "ingredients": ingredients }]);
+    let edit = ProjectEdit {
+        recipes: serde_json::from_value(recipes).unwrap(),
+        ..Default::default()
+    };
+    let chosen = base(&apply(&knight, &taken, &edit).unwrap().project);
+    assert!(chosen.is_chosen() && chosen.suggested.is_none() && chosen.suggested_mix.is_empty());
+    assert_eq!(chosen.advice, Advice::NotReachable);
+
+    let paints = knight.paints.iter();
+    let gone = paints.clone().find(|p| p.code == "72.122").unwrap().clone();
+    let edit = ProjectEdit {
+        replace: Some((gone, With::Mix)),
+        ..Default::default()
+    };
+    let without = base(&apply(&knight, &taken, &edit).unwrap().project);
+    assert!(without.suggested.is_none() && without.suggested_mix.is_empty());
+
+    // The owned half of the mix is gone.
+    own(&mut knight, "72.026", false);
+    let new = knight.replan(&taken, json!({ "use_shelf": true })).project;
+    assert!(base(&new).suggested_mix.is_empty() && !base(&new).suggested_by_user);
+}
+
+#[test]
+fn a_mix_is_a_difference_of_its_own() {
+    let (knight, stored) = far_from(GREEN);
+    let mixed = take_first(&knight, &stored).project;
+    let pure: ToBuy = serde_json::from_value(
+        json!({ "area": "cloak", "step": "base", "paint": { "vendor": "Vallejo", "code": "72.122" } }),
+    )
+    .unwrap();
+    let edit = ProjectEdit {
+        buy: vec![pure],
+        ..Default::default()
+    };
+    let pure = apply(&knight, &stored, &edit).unwrap().project;
+    assert!(step(&pure, "cloak", Step::Base).suggested_mix.is_empty());
+    assert_eq!(
+        short(&differences(&knight, &mixed, &pure)),
+        ["recipe cloak base"]
+    );
+}
+
+#[test]
+fn what_cannot_be_bought_or_mixed_says_why() {
+    let (mut knight, stored) = far_from(GREEN);
+    let gone = knight.paints.iter_mut().find(|p| p.code == "72.006");
+    gone.unwrap().unavailable = true;
+    let take = |knight: &Knight, stored: &Stored, paint: &str, with: serde_json::Value| {
+        let mut wanted = json!({ "area": "cloak", "step": "base", "paint": { "code": paint } });
+        if !with.is_null() {
+            wanted["with"] = with;
+        }
+        let edit = ProjectEdit {
+            buy: vec![serde_json::from_value(wanted).unwrap()],
+            ..Default::default()
+        };
+        apply(knight, stored, &edit).unwrap_err()
+    };
+    let with = |drops: f64, code: &str, own: f64| json!({ "drops": drops, "paint": { "code": code }, "paint_drops": own });
+    let none = serde_json::Value::Null;
+    for (paint, with, expected) in [
+        ("72.051", none.clone(), "is owned already"),
+        ("72.006", none.clone(), "cannot get"),
+        ("72.053", none.clone(), "not a paint for plain colours"),
+        ("72.122", with(1.0, "72.020", 1.0), "is not owned"),
+        ("72.122", with(4.0, "72.026", 3.0), "at most 6 drops"),
+        ("72.122", with(1.5, "72.026", 3.0), "whole numbers"),
+        ("WP3019P", with(1.0, "72.026", 1.0), "never mixed"),
+    ] {
+        let error = take(&knight, &stored, paint, with);
+        assert!(
+            error.contains("cloak base") && error.contains(expected),
+            "{error}"
+        );
+    }
+    let done = ProjectEdit {
+        done: vec![all("cloak")],
+        ..Default::default()
+    };
+    let done = apply(&knight, &stored, &done).unwrap();
+    let done = knight
+        .store
+        .save_change(&stored, done.project, &done.pictures)
+        .unwrap();
+    assert!(take(&knight, &done, "72.122", none).contains("is done"));
+}
+
+#[test]
+fn a_chosen_way_stays_and_is_still_not_close() {
+    let (knight, stored) = far_from("#130747");
+    let second = &step(&stored.project, "cloak", Step::Base).alternatives[0];
+    let code = second.ingredients[0].paint.code.clone();
+    let recipes = json!([{ "area": "cloak", "step": "base",
+        "ingredients": [{ "paint": { "code": code }, "drops": 1 }] }]);
+    let edit = ProjectEdit {
+        recipes: serde_json::from_value(recipes).unwrap(),
+        ..Default::default()
+    };
+    let edited = apply(&knight, &stored, &edit).unwrap();
+    let chosen = knight
+        .store
+        .save_change(&stored, edited.project, &edited.pictures)
+        .unwrap();
+    let change = json!({ "areas": [{ "name": "belt", "colours": { "base": "#FFFFFF" } }] });
+    let new = knight.replan(&chosen, change).project;
+    let base = step(&new, "cloak", Step::Base);
+    assert_eq!(
+        base.recipe.as_ref().unwrap().ingredients[0].paint.code,
+        code
+    );
+    assert!(base.is_chosen());
+    assert_eq!(base.advice, Advice::NotReachable);
+    assert_eq!(
+        new.step_on(&cloak(), &Shelf::new(&knight.paints))
+            .unwrap()
+            .result
+            .closer
+            .len(),
+        2
+    );
 }

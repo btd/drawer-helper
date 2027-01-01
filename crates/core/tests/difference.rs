@@ -1,4 +1,7 @@
-use paint_core::colour::{Lab, describe_difference};
+mod common;
+
+use common::hex;
+use paint_core::colour::{Lab, describe_difference, large_difference};
 
 fn words(target: [f64; 3], mix: [f64; 3]) -> String {
     let lab = |[l, a, b]: [f64; 3]| Lab::new(l, a, b);
@@ -51,4 +54,17 @@ fn always_says_something() {
         words([50.0, 0.0, 0.0], [50.5, 0.0, 0.0]),
         "slightly lighter"
     );
+}
+
+#[test]
+fn far_colours_are_compared_by_hue_as_well_as_lightness() {
+    let distance = |wanted: &str, offered: &str| large_difference(hex(wanted), hex(offered));
+    let blue = ["#1B2B52", "#262A47", "#2D2E4C", "#3C3057", "#202430"];
+    let distances = blue.map(|offered| distance("#130747", offered));
+    assert!(distances.is_sorted(), "{distances:?}");
+    for (distance, expected) in distances.iter().zip([12.3, 14.3, 15.6, 16.5, 18.0]) {
+        assert!((distance - expected).abs() < 0.15, "{distance} {expected}");
+    }
+    let dark_green = "#334343";
+    assert!(distance("#003010", dark_green) < distance("#003010", "#202430"));
 }

@@ -4,7 +4,7 @@ States are in the [spec](../spec.md#user-experience-mandatory). Values are named
 
 ## A colour that is not reached
 
-On the page of a step, and on the page of a single colour outside of projects.
+On the page of a step, on the page of a single colour outside of projects, and on the page for an own mix, when the wanted colour is not reached.
 
 | Part | Shown |
 | :---- | :---- |
