@@ -19,7 +19,7 @@ use crate::{
     },
     icons::IconName,
     look::{
-        colours::{self, Picture, colour, colour_button, tick_card},
+        colours::{self, Picture, colour, colour_button, tick_card, with_button},
         elements::{
             bar, button, card_button, choice, choices, field, heading, main_button, named_choices,
             normal, note, panel_heading, picture_panel, quiet_button, scrolled_panel,
@@ -382,8 +382,6 @@ impl Desk {
         let picture = pictures.find(|(own, _)| **own == step);
         let picture = picture.map_or(Picture::Waiting, |(_, p)| Picture::Shown(p.clone()));
         let about = about.map(|key| words.get(key).into());
-        let card = tick_card(key, words.get(title), about, picture, is_on, cx)
-            .on_click(cx.listener(move |desk, _, _, cx| desk.switch_step(step, cx)));
         let brush = (is_on && step.is_highlight()).then(|| {
             card_button(places, IconName::Brush, words.get("only-in-places"), cx).on_click(
                 cx.listener(move |desk, _, window, cx| {
@@ -391,12 +389,10 @@ impl Desk {
                 }),
             )
         });
-        div()
-            .flex()
-            .flex_col()
-            .items_start()
-            .child(card)
-            .children(brush)
+        let title = words.get(title);
+        let card = tick_card(key, title, about, picture, is_on, brush.is_some(), cx)
+            .on_click(cx.listener(move |desk, _, _, cx| desk.switch_step(step, cx)));
+        with_button(card, brush)
     }
 
     /// Without paints there are no recipes.

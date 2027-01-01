@@ -63,7 +63,7 @@ The group "Highlight" becomes **"Shadow and highlight"** and starts with the car
 
 - Shadow and highlights are switched independently. The first highlight brings the shadow with it, unless the user switched it off on this page or the area is saved with a highlight and without a shadow. An area that is saved with one colour gets it.
 - With all off, the area gets one colour.
-- A highlight that is on has below its name a quiet button with a brush and "Only in places". It turns the brush at the picture to this highlight: "Brush on" / "Erase", with "Back to the outline" beside it.
+- A highlight that is on has inside its card, below its name, a quiet button with a brush and "Only in places". It turns the brush at the picture to this highlight: "Brush on" / "Erase", with "Back to the outline" beside it.
 - After strokes, the second line of the card is "In places".
 - Erased everywhere: "Shows nowhere".
 

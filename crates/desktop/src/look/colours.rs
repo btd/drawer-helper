@@ -462,26 +462,34 @@ pub fn card(
     ringed(id.into(), label.into(), is_selected, content, CORNER, cx)
 }
 
-/// A small picture to switch on or off, with its name and what is to be known about it.
+/// A small picture to switch on or off, with its name and what is to be known about it. It can have
+/// room at the bottom for `with_button`.
 pub fn tick_card(
     id: impl Into<SharedString>,
     title: impl Into<SharedString>,
     about: Option<SharedString>,
     picture: Picture,
     is_on: bool,
+    has_button: bool,
     cx: &App,
 ) -> Pressable {
-    titled_card(
-        id.into(),
-        title.into(),
-        about,
-        picture,
-        Some(is_on),
-        is_on,
-        cx,
-    )
-    .role(Role::CheckBox)
-    .aria_toggled(is_on.into())
+    let (label, content) = titled(title.into(), about, picture, Some(is_on));
+    let content = content.when(has_button, |d| d.pb(FACE));
+    ringed(id.into(), label, is_on, content, CORNER, cx)
+        .flex_none()
+        .role(Role::CheckBox)
+        .aria_toggled(is_on.into())
+}
+
+/// A `card_button` inside a card that has room for it. Each is pressed on its own.
+pub fn with_button(card: Pressable, button: Option<Pressable>) -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_start()
+        .child(card)
+        .children(button)
 }
 
 /// The same without a tick, for one of several or to open something.
@@ -493,26 +501,17 @@ pub fn picture_card(
     is_selected: bool,
     cx: &App,
 ) -> Pressable {
-    titled_card(
-        id.into(),
-        title.into(),
-        about,
-        picture,
-        None,
-        is_selected,
-        cx,
-    )
+    let (label, content) = titled(title.into(), about, picture, None);
+    ringed(id.into(), label, is_selected, content, CORNER, cx).flex_none()
 }
 
-fn titled_card(
-    id: SharedString,
+/// What a card with a small picture is called, and what it shows.
+fn titled(
     title: SharedString,
     about: Option<SharedString>,
     picture: Picture,
     tick: Option<bool>,
-    is_selected: bool,
-    cx: &App,
-) -> Pressable {
+) -> (SharedString, Div) {
     let label = match &about {
         Some(about) => format!("{title}. {about}").into(),
         None => title.clone(),
@@ -547,7 +546,7 @@ fn titled_card(
         .w(TICK_CARD)
         .child(picture)
         .child(below);
-    ringed(id, label, is_selected, content, CORNER, cx).flex_none()
+    (label, content)
 }
 
 /// Colours that can be pressed.

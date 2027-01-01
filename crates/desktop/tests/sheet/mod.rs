@@ -23,7 +23,7 @@ use paint_desktop::{
         colours::{
             Picture, card, colour, colour_button, dot, needs_edge, paint, paint_card, paint_to_buy,
             pair, picture_card, preview, preview_row, project_card, row, thumbnail, tick_card,
-            tones, wide_colour,
+            tones, wide_colour, with_button,
         },
         elements::*,
         foundation::*,
@@ -54,7 +54,7 @@ impl Part {
         match self {
             Self::Foundation => 1460.0,
             Self::Elements => 1800.0,
-            Self::Colours => 2980.0,
+            Self::Colours => 3200.0,
         }
     }
 }
@@ -775,19 +775,22 @@ impl Sheet {
         let tick = |state: State, title: &'static str, about: Option<&'static str>, picture, is| {
             let id = format!("tick-{title}-{state:?}-{is}");
             posed(state, || {
-                tick_card(id, title, about.map(Into::into), picture, is, cx)
+                let about = about.map(Into::into);
+                tick_card(id, title, about, picture, is, false, cx)
             })
         };
         let hidden = "Will not show on this colour";
         let below = [State::Rest, State::Hovered, State::Pressed, State::Focused].map(|state| {
             posed(state, || {
-                card_button(
-                    format!("below-{state:?}"),
-                    IconName::Brush,
-                    "Only in places",
-                    cx,
-                )
+                let id = format!("places-{state:?}");
+                card_button(id, IconName::Brush, "Only in places", cx)
             })
+        });
+        let below = below.into_iter().enumerate().map(|(number, button)| {
+            let about = (number % 2 == 0).then(|| "In places".into());
+            let id = format!("with-button-{number}");
+            let card = tick_card(id, "Edges", about, self.picture(0), true, true, cx);
+            with_button(card, Some(button))
         });
         let ticks = across()
             .items_start()
@@ -863,8 +866,8 @@ impl Sheet {
             ))
             .child(group("Highlights to switch on or off", ticks))
             .child(group(
-                "Below a small picture",
-                across().gap(AROUND).children(below),
+                "A button inside such a card",
+                across().items_start().gap(AROUND).children(below),
             ))
             .child(group("How much of an effect", amounts))
             .child(group("Paints on the shelf", shelf).bg(GROUND))
