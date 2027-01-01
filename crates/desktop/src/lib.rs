@@ -66,9 +66,9 @@ use menus::{
     CloseWindow, EditArea, Enlarge, FullScreen, HideApp, HideOthers, Minimise, NewProject,
     OpenProject, Paste, Recent, ShowFolder, ShowProjects, ShowShelf, ShowShopping,
 };
-pub(crate) use outlining::ADD_PICTURE;
 pub use outlining::CANVAS;
 use outlining::Files;
+pub(crate) use outlining::{ADD_PICTURE, FROM_MODEL};
 use state::{FormProblem, Goal, Notice, PaintForm, Place, Side, State, Text, read_code};
 use system::System;
 pub use turning::MODEL;

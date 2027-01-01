@@ -218,13 +218,7 @@ impl Desk {
                 .on_click(cx.listener(move |desk, _, _, cx| desk.show_picture(&id, cx)))
         });
         let previews: Vec<_> = previews.collect();
-        let previews = self.previews(previews, cx).flex_1();
-        let model = is_working.then(|| div().flex_none().child(self.model_button(cx)));
-        row()
-            .flex_none()
-            .gap(AROUND)
-            .child(previews)
-            .children(model)
+        self.previews(previews, is_working, cx).flex_none()
     }
 
     pub(super) fn outline_problem(&self, problem: Option<&OutlineProblem>) -> Option<Div> {

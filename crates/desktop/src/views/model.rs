@@ -5,7 +5,7 @@ use paint_core::{colour::Colour, message::ModelProblem, model::ModelView, stl::M
 
 use super::{buttons, column, group, in_the_middle, one_panel, row, split, warning};
 use crate::{
-    Desk,
+    Desk, FROM_MODEL,
     icons::IconName,
     look::{
         self,
@@ -368,13 +368,8 @@ impl Desk {
 
     /// Leads to the place where pictures of a model are taken.
     pub(super) fn model_button(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        button(
-            "from-model",
-            IconName::Box,
-            self.words.get("from-model"),
-            cx,
-        )
-        .on_click(cx.listener(|desk, _, window, cx| desk.open_model(window, cx)))
+        button(FROM_MODEL, IconName::Box, self.words.get(FROM_MODEL), cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.open_model(window, cx)))
     }
 
     /// What a picture of a model shows.

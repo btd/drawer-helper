@@ -31,6 +31,7 @@ use crate::{
 /// The picture that is outlined in.
 pub const CANVAS: &str = "canvas";
 pub(crate) const ADD_PICTURE: &str = "add-picture";
+pub(crate) const FROM_MODEL: &str = "from-model";
 
 /// What files are chosen for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

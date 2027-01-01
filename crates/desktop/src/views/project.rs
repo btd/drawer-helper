@@ -16,7 +16,7 @@ use paint_core::{
 
 use super::{buttons, column, done, group, in_the_middle, page, row, told, warning};
 use crate::{
-    ADD_PICTURE, Desk, Shown,
+    ADD_PICTURE, Desk, FROM_MODEL, Shown,
     correcting::NOTE_BUTTON,
     drawing::{above, fitted, paint_outline},
     icons::IconName,
@@ -205,7 +205,7 @@ impl Desk {
             .child(picture)
             .children(self.alike())
             .children(self.picture_told())
-            .child(self.previews(previews, cx))
+            .child(self.previews(previews, true, cx))
     }
 
     pub(super) fn preview_of(
@@ -220,18 +220,26 @@ impl Desk {
         preview(id, picture.label.clone(), small, is_current, cx)
     }
 
-    /// These previews and the one that adds a picture.
-    pub(super) fn previews(&self, mut previews: Vec<Pressable>, cx: &mut Context<Self>) -> Div {
-        let picture = Picture::Icon(IconName::Plus);
-        let add = preview(
-            ADD_PICTURE,
-            self.words.get("add-picture"),
-            picture,
-            false,
-            cx,
-        )
-        .on_click(cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)));
-        previews.push(add);
+    /// These previews, then those that add a picture from a file and, if it has a use here, from a
+    /// 3D model.
+    pub(super) fn previews(
+        &self,
+        mut previews: Vec<Pressable>,
+        with_model: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let adding = |id, icon, cx: &mut Context<Self>| {
+            preview(id, self.words.get(id), Picture::Icon(icon), false, cx)
+        };
+        previews.push(adding(ADD_PICTURE, IconName::Plus, cx).on_click(
+            cx.listener(|desk, _, window, cx| desk.choose_files(Files::Open, window, cx)),
+        ));
+        if with_model {
+            previews.push(
+                adding(FROM_MODEL, IconName::Box, cx)
+                    .on_click(cx.listener(|desk, _, window, cx| desk.open_model(window, cx))),
+            );
+        }
         preview_row(&self.previews, self.words.get("picture-choice"), previews)
     }
 

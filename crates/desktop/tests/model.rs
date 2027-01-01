@@ -249,6 +249,25 @@ fn a_picture_is_taken_with_the_keyboard_alone(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_picture_is_taken_from_the_page_of_the_project(cx: &mut TestAppContext) {
+    let knight = knight();
+    let folder = folder_with(&cube_on_plate());
+    let screen = open(cx, &knight, &knight.save());
+    screen.settle(cx);
+    let [add, model] = ["add-picture", "from-model"].map(|id| screen.find(cx, id).bounds());
+    assert_eq!((add.size, add.top()), (model.size, model.top()));
+    assert_eq!(model.size.width, model.size.height);
+
+    screen.reach_and_press(cx, "from-model");
+    screen.choose_files(cx, "choose-folder", &[folder.path().to_owned()]);
+    take(cx, &screen);
+    screen.click(cx, "model-done");
+    screen.settle(cx);
+    assert_eq!(place(&screen, cx), Place::Project);
+    assert_eq!(labels(&saved(&knight)[0]), ["front", "back", "Front 2"]);
+}
+
+#[gpui_kit::test]
 fn a_model_that_lies_is_put_upright(cx: &mut TestAppContext) {
     let knight = knight();
     let lying: Vec<_> = cube_on_plate()

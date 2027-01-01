@@ -273,7 +273,13 @@ fn previews_start_with_the_overview_and_end_with_a_new_one(cx: &mut TestAppConte
     let knight = knight();
     let screen = open(cx, &knight, &knight.save());
     screen.settle(cx);
-    let ids = ["overview", "picture-front", "picture-back", "add-picture"];
+    let ids = [
+        "overview",
+        "picture-front",
+        "picture-back",
+        "add-picture",
+        "from-model",
+    ];
     let places = ids.map(|id| screen.find(cx, id).bounds());
     for pair in places.windows(2) {
         assert!(pair[0].right() <= pair[1].left() + px(16.0), "{places:?}");
