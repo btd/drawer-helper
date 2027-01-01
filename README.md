@@ -234,6 +234,8 @@ the [app on Mac and Windows](specs/009-native-app/quickstart.md),
 `crates/desktop/shaders/make.sh` (needs Docker): it makes the shaders for the Windows build. How to rebuild the lists in `data/catalogue` is at the top of
 `crates/core/examples/import_catalogue.rs`.
 
+[UNSAFE.md](UNSAFE.md) lists the known `unsafe` code, with the reason for each.
+
 ## Licence
 
 Everything in this repository is under the [MIT licence](LICENSE), except these parts, which others made:
