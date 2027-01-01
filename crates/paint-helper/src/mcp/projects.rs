@@ -38,7 +38,7 @@ use super::{
 };
 use crate::text::{
     highlights as highlights_text,
-    projects::{self as text, Found},
+    projects::{self as text, Found, Lying},
     with_placed, with_points,
 };
 
@@ -324,7 +324,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Look at the colours of a project. Without picture, the overview: every picture with areas side by side, painted in the planned colours, and below them the colours of all steps of each area, so that the user sees the whole scheme at once. Show it after a plan is saved or changed. With picture, only that one by its label, as it is or painted. With highlights, one area with layers, with dry brush and with edges: show it when the user is unsure which highlights to choose. With effects, small pictures of each effect or of its amounts: show them when the user is unsure about an effect.",
+        description = "Look at the colours of a project. Without picture, the overview: every picture with areas side by side, painted in the planned colours, and below them the colours of all steps of each area, so that the user sees the whole scheme at once. Show it after a plan is saved or changed. With picture, only that one by its label, as it is or painted. With highlights, one area with a shadow, with layers, with dry brush and with edges: show it when the user is unsure which of them to choose. With effects, small pictures of each effect or of its amounts: show them when the user is unsure about an effect.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn project_picture(
@@ -567,6 +567,7 @@ fn change_plan(
         .map_err(|e| e.to_string())?;
     let paints = shelf.paints().map_err(|e| e.to_string())?;
     let change = Replan {
+        leave_out: Vec::new(),
         areas: input.areas,
         rename_areas: input.rename_areas,
         pictures: input.pictures,
@@ -738,10 +739,10 @@ fn picture(
         layers.retain(|_| !input.clean);
         let on: Vec<_> = layers.iter().map(|l| l.effect).collect();
         text += &text::painted(coats.len(), &on, &unknown);
-        data["painted"] = json!(coats.iter().map(|c| &c.area).collect::<Vec<_>>());
+        let (names, coats): (Vec<_>, Vec<_>) = coats.into_iter().unzip();
+        data["painted"] = json!(names);
         data["effects"] = json!(on);
         data["colour_not_known"] = json!(unknown);
-        let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
         let relief = stored.relief(own);
         let paintwork = Paintwork {
             coats: &coats,
@@ -790,7 +791,7 @@ fn highlights(shelf: &ShelfStore, stored: &Stored, area: &str) -> Result<Answer,
         data: json!({
             "project": project.name,
             "area": area.name(),
-            "in_use": plan.highlights(),
+            "in_use": plan.chosen(),
             "suggested": suggestion.suggested,
             "reason": suggestion.reason,
             "not_visible": not_visible,
@@ -832,7 +833,7 @@ fn effects(
             own.label
         ));
     }
-    let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
+    let coats: Vec<_> = coats.into_iter().map(|(_, coat)| coat).collect();
     let relief = stored.relief(own);
     let paintwork = Paintwork {
         coats: &coats,
@@ -906,12 +907,11 @@ fn overview(shelf: &ShelfStore, stored: &Stored, clean: bool) -> Result<Answer, 
         match stored.open_picture(own) {
             Ok(picture) => {
                 let (coats, _) = project.coats(&view.plan.areas, &own.label);
-                let names: Vec<_> = coats.iter().map(|c| c.area).collect();
+                let (names, coats): (Vec<_>, Vec<_>) = coats.into_iter().unzip();
                 let mut layers = project.layers(&view.plan, &own.label);
                 layers.retain(|_| !clean);
                 let effects: Vec<_> = layers.iter().map(|l| l.effect).collect();
                 shown.push(json!({ "label": own.label, "painted": names, "effects": effects }));
-                let coats: Vec<_> = coats.iter().map(|c| (c.tones, c.outlines)).collect();
                 let relief = stored.relief(own);
                 let paintwork = Paintwork {
                     coats: &coats,
@@ -979,15 +979,15 @@ fn shopping(
     ))
 }
 
-/// Where each effect of a project lies.
+/// Where effects and highlights of a project are.
 fn found(
     project: &Project,
     plan: &PaintPlan,
     size: impl Fn(&ProjectPicture) -> Option<(u32, u32)>,
-) -> Vec<Found> {
-    let own = project.effects.iter().map(|own| {
+) -> Found {
+    let effects = project.effects.iter().map(|own| {
         let places = own.places.iter();
-        Found {
+        Lying {
             effect: own.effect,
             lies: project.lies(plan, own, &size),
             places: places
@@ -995,10 +995,17 @@ fn found(
                 .collect(),
         }
     });
-    own.collect()
+    let highlights = project.areas.iter().map(|area| {
+        let own = project.in_places(area, &size);
+        (area.name().to_owned(), own)
+    });
+    Found {
+        effects: effects.collect(),
+        highlights: highlights.collect(),
+    }
 }
 
-fn effect_data(plan: &EffectPlan, found: &[Found]) -> Value {
+fn effect_data(plan: &EffectPlan, found: &[Lying]) -> Value {
     let steps = plan.steps.iter().zip(0..).map(|(step, at)| {
         let mut data = project_step_data((step, at));
         data["how"] = json!(plan.how(step.step));
@@ -1025,16 +1032,25 @@ fn effect_data(plan: &EffectPlan, found: &[Found]) -> Value {
     data
 }
 
-fn project_data(view: &View, found: &[Found], revision: &str) -> Value {
+fn project_data(view: &View, found: &Found, revision: &str) -> Value {
     let effects = view
         .plan
         .effects
         .iter()
-        .map(|plan| effect_data(plan, found));
+        .map(|plan| effect_data(plan, &found.effects));
     let areas = view.plan.areas.iter().map(|area| {
         let mut data = area_data(area);
         data["note"] = json!(area.note);
-        data["steps"] = area.steps.iter().zip(0..).map(project_step_data).collect();
+        let own = found.highlights.iter().find(|(name, _)| *name == area.name);
+        let steps = area.steps.iter().zip(0..).map(|(step, at)| {
+            let mut data = project_step_data((step, at));
+            let spread = own.and_then(|(_, own)| own.iter().find(|(s, _)| *s == step.step));
+            if let Some((_, spread)) = spread {
+                data["painted"] = json!(spread);
+            }
+            data
+        });
+        data["steps"] = steps.collect();
         data
     });
     let changes = view.shelf_changes.iter();

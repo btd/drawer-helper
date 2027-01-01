@@ -233,12 +233,12 @@ pub fn with_highlights(text: String, areas: &[String]) -> String {
 
 /// An area with each highlight.
 pub fn highlights(area: &AreaPlan, suggestion: &Suggestion, not_visible: &[Step]) -> String {
-    let in_use = match area.highlights().as_slice() {
+    let in_use = match area.chosen().as_slice() {
         [] => "none in use".to_owned(),
         steps => format!("in use: {}", step_names(steps)),
     };
     let mut text = format!(
-        "{} with layers, with dry brush and with edges, {in_use}. {}.",
+        "{} with a shadow, with layers, with dry brush and with edges, {in_use}. {}.",
         area.name,
         why(suggestion)
     );

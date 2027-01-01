@@ -216,6 +216,12 @@ pub struct Suggestion {
 }
 
 impl Suggestion {
+    /// With the shadow, which comes with the first highlight.
+    pub fn steps(&self) -> Vec<Step> {
+        let shadow = (!self.suggested.is_empty()).then_some(Step::Shadow);
+        shadow.into_iter().chain(self.suggested.clone()).collect()
+    }
+
     /// `share` is that of the miniature, if it is known. `said` is what the agent says about the
     /// surface, and wins.
     pub fn of(
@@ -253,20 +259,19 @@ impl Suggestion {
     }
 }
 
-/// The highlights of an area in its colours, to choose from.
+/// The shadow and the highlights of an area in its colours, to choose from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choices {
-    /// With all highlights that would show.
+    /// With the shadow and all highlights that would show.
     pub tones: Tones,
-    /// Highlights that cannot be told apart from what is there before them.
+    /// Steps that cannot be told apart from what is there before them.
     pub not_visible: Vec<Step>,
 }
 
 impl Choices {
     /// `known` has the colours of the area that are measured, given or planned.
     pub fn of(known: Tones) -> Self {
-        let (tones, mut not_visible) = wanted(known, &Step::ALL);
-        not_visible.retain(|step| step.is_highlight());
+        let (tones, not_visible) = wanted(known, &Step::ALL);
         Self { tones, not_visible }
     }
 }

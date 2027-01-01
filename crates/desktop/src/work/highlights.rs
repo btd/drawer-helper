@@ -120,8 +120,8 @@ impl Seen {
     }
 }
 
-/// One for each of `Step::HIGHLIGHTS`.
-pub type Pictures = [RgbImage; Step::HIGHLIGHTS.len()];
+/// One for each of `Step::CHOICES`.
+pub type Pictures = [RgbImage; Step::CHOICES.len()];
 
 /// Only the newest area is looked at. What suits it is told before its pictures are drawn.
 pub(super) fn run(asks: &Receiver<HighlightAsk>, answers: &Answers) {

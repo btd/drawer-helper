@@ -11,11 +11,11 @@ use crate::{
     ground::Ground,
     model::{cores, on_threads},
     painting::{
-        Coats, GRAIN_SIDE, Mixed, best_square, cut_out, grey_copy, mixed, painted, random,
+        Coat, GRAIN_SIDE, Mixed, best_square, cut_out, grey_copy, mixed, painted, random,
         smooth_noise,
     },
     relief::{Place, Relief, rise},
-    strokes::{Cover, Rect, Stroke},
+    strokes::{Cover, Rect, Stroke, bounds},
 };
 
 const ROWS: u32 = 32;
@@ -76,15 +76,7 @@ impl Layer {
     pub fn bounds(&self, size: (u32, u32)) -> Rect {
         match &self.strokes {
             None => Rect::whole(size),
-            Some(strokes) => {
-                let none = Rect {
-                    right: 0,
-                    bottom: 0,
-                    ..Rect::whole(size)
-                };
-                let bounds = strokes.iter().map(|s| s.bounds(size));
-                bounds.fold(none, Rect::with)
-            }
+            Some(strokes) => bounds(strokes, size),
         }
     }
 }
@@ -102,7 +94,7 @@ pub fn weathered(clean: &RgbImage, ground: &Ground, layers: &[Layer]) -> RgbImag
 /// What is painted on a picture.
 #[derive(Clone, Copy, Debug)]
 pub struct Paintwork<'a> {
-    pub coats: &'a Coats<'a>,
+    pub coats: &'a [Coat],
     /// Effects, the later ones on top. They know the areas in the order of `coats`.
     pub layers: &'a [Layer],
     /// Of the picture, if it has a shape.
@@ -141,7 +133,7 @@ impl Paintwork<'_> {
 
     /// What effects are painted on.
     pub fn ground(&self, picture: &RgbImage) -> Ground {
-        let areas: Vec<_> = self.coats.iter().map(|(_, outlines)| *outlines).collect();
+        let areas: Vec<_> = self.coats.iter().map(|c| c.outlines.as_slice()).collect();
         Ground::new(picture, &areas, self.relief, self.above)
     }
 }

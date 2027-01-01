@@ -4,7 +4,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::reference::{Outline, each_pixel};
+use crate::{
+    plan::Step,
+    reference::{Outline, each_pixel},
+};
 
 /// Share of a brush that fades out at its border.
 const SOFT: f64 = 0.2;
@@ -267,6 +270,19 @@ fn from_line(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (to[0] - share * along[0]).hypot(to[1] - share * along[1])
 }
 
+/// The part of a picture that any of them can change.
+pub(crate) fn bounds(strokes: &[Stroke], size: (u32, u32)) -> Rect {
+    let none = Rect {
+        right: 0,
+        bottom: 0,
+        ..Rect::whole(size)
+    };
+    strokes
+        .iter()
+        .map(|s| s.bounds(size))
+        .fold(none, Rect::with)
+}
+
 /// Whether anything can be seen of strokes, and not all was erased again.
 pub fn leaves_any(strokes: &[Stroke]) -> bool {
     if !strokes.iter().any(|s| s.erases) {
@@ -281,6 +297,46 @@ pub fn leaves_any(strokes: &[Stroke]) -> bool {
 /// Whether anything was brushed on. What was erased completely still counts.
 pub fn adds_any(strokes: &[Stroke]) -> bool {
     strokes.iter().any(|s| !s.erases)
+}
+
+/// Where highlights are not painted, in the picture of the area.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeaveOut {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub highlight: Vec<Stroke>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dry_brush: Vec<Stroke>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<Stroke>,
+}
+
+impl LeaveOut {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Empty for a step that is no highlight.
+    pub fn of(&self, step: Step) -> &[Stroke] {
+        match step {
+            Step::Highlight => &self.highlight,
+            Step::DryBrush => &self.dry_brush,
+            Step::Edges => &self.edges,
+            _ => &[],
+        }
+    }
+
+    /// # Panics
+    ///
+    /// If the step is no highlight.
+    pub fn of_mut(&mut self, step: Step) -> &mut Vec<Stroke> {
+        match step {
+            Step::Highlight => &mut self.highlight,
+            Step::DryBrush => &mut self.dry_brush,
+            Step::Edges => &mut self.edges,
+            _ => panic!("{} is no highlight", step.name()),
+        }
+    }
 }
 
 /// How much is brushed on each pixel of a part of a picture.

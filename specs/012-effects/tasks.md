@@ -103,8 +103,8 @@
 
 **Independent test**: erase edges from half of an area, brush them on again, save, reopen.
 
-- [ ] T023 [US4] Write tests in `crates/core/tests/painting.rs` and `crates/core/tests/replan.rs` for, then change `crates/core/src/painting.rs`, `crates/core/src/render.rs` and `crates/core/src/replan.rs`: highlights left out below the strokes of data-model.md `areas[].leave_out` in every picture; recipes, steps and other highlights stay; kept when the highlight is off (needs T005)
-- [ ] T024 [US4] Write tests in `crates/paint-helper/tests/projects.rs` for, then add `leave_out` to `project_replan` in `crates/paint-helper/src/mcp/projects.rs`, with a note when a highlight shows nowhere (contracts/mcp-tools.md, "Areas") (needs T010, T023)
+- [X] T023 [US4] Write tests in `crates/core/tests/painting.rs` and `crates/core/tests/replan.rs` for, then change `crates/core/src/painting.rs`, `crates/core/src/render.rs` and `crates/core/src/replan.rs`: highlights left out below the strokes of data-model.md `areas[].leave_out` in every picture; recipes, steps and other highlights stay; kept when the highlight is off (needs T005)
+- [X] T024 [US4] Write tests in `crates/paint-helper/tests/projects.rs` for, then add `leave_out` to `project_replan` in `crates/paint-helper/src/mcp/projects.rs`, with a note when a highlight shows nowhere (contracts/mcp-tools.md, "Areas") (needs T010, T023)
 - [ ] T025 [US4] Write screen tests in `crates/desktop/tests/highlighting.rs` for, then change `crates/desktop/src/views/outline.rs`, `crates/desktop/src/state/outline.rs` and `crates/desktop/src/work/highlights.rs`: "Only in places", brush on, erase, back to the outline, undo, "In places", "Shows nowhere" (contracts/desktop.md, "Page of an area") (needs T013, T024)
 
 **Checkpoint**: commit after each task.
@@ -117,7 +117,7 @@
 
 **Independent test**: save an area with only a shadow and one with only a highlight, and read both through the agent.
 
-- [ ] T026 [US5] Write tests in `crates/core/tests/painting.rs` and `crates/core/tests/render.rs` for, then add the small picture of the shadow to `crates/core/src/painting.rs`, `crates/core/src/highlights.rs` and the image of the choices in `crates/core/src/render.rs` (needs T023)
+- [X] T026 [US5] Write tests in `crates/core/tests/painting.rs` and `crates/core/tests/render.rs` for, then add the small picture of the shadow to `crates/core/src/painting.rs`, `crates/core/src/highlights.rs` and the image of the choices in `crates/core/src/render.rs` (needs T023)
 - [ ] T027 [US5] Write screen tests in `crates/desktop/tests/highlighting.rs` for, then change `crates/desktop/src/views/outline.rs`, `crates/desktop/src/state/outline.rs` and `crates/desktop/src/work/highlights.rs`: "Shadow and highlight", the card of the shadow, independent switches, the shadow that comes with the first highlight unless it was switched off (needs T025, T026)
 
 **Checkpoint**: commit after each task.

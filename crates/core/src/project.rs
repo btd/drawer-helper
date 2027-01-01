@@ -22,31 +22,23 @@ use crate::{
     message::PictureProblem,
     mixer::PigmentMixer,
     model::{ModelView, Side},
+    painting::Coat,
     photo::Picture,
     plan::{
         AreaPlan, EffectPlan, Labelled, Outlined, PaintPlan, PictureKind, Pictures, PlanArea,
-        PlanPicture, PlanStep, PlanWarning, RecipeFrom, Size, Source, Step, Tones, check_label,
-        same_name, step_names, steps_alike, used_paints,
+        PlanPicture, PlanStep, PlanWarning, RecipeFrom, Size, Source, Step, check_label, same_name,
+        step_names, steps_alike, used_paints,
     },
     projects::OpenedPicture,
-    reference::Outline,
     shelf::{key, no_match},
     solver::{MAX_DROPS, MAX_PAINTS, Verdict},
-    strokes::{Stroke, adds_any},
+    strokes::{LeaveOut, Stroke, adds_any},
 };
 
 const VERSION: u64 = 1;
 pub const LONGEST_NAME: usize = 80;
 /// A recipe whose predicted colour moved at least this far looks different. Provisional.
 pub const MOVED_LIMIT: f64 = 2.0;
-
-/// An area as it is painted in a picture.
-#[derive(Clone, Copy, Debug)]
-pub struct Coat<'a> {
-    pub area: &'a str,
-    pub tones: Tones,
-    pub outlines: &'a [Outline],
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,18 +86,6 @@ pub struct ProjectArea {
     #[serde(default, skip_serializing_if = "LeaveOut::is_empty")]
     pub leave_out: LeaveOut,
     pub steps: Vec<ProjectStep>,
-}
-
-/// Where highlights are not painted, in the picture of the area.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LeaveOut {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub highlight: Vec<Stroke>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dry_brush: Vec<Stroke>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub edges: Vec<Stroke>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -947,22 +927,6 @@ impl ProjectArea {
     }
 }
 
-impl LeaveOut {
-    pub fn is_empty(&self) -> bool {
-        *self == Self::default()
-    }
-
-    /// Empty for a step that is no highlight.
-    pub fn of(&self, step: Step) -> &[Stroke] {
-        match step {
-            Step::Highlight => &self.highlight,
-            Step::DryBrush => &self.dry_brush,
-            Step::Edges => &self.edges,
-            _ => &[],
-        }
-    }
-}
-
 impl ProjectEffect {
     /// The strokes in the picture with this label.
     pub fn strokes(&self, label: &str) -> &[Stroke] {
@@ -1659,7 +1623,7 @@ impl Project {
 
     /// The areas in this picture with their planned colours, the later ones on top, and the names of
     /// those whose colour is not known.
-    pub fn coats(&self, plans: &[AreaPlan], label: &str) -> (Vec<Coat<'_>>, Vec<String>) {
+    pub fn coats(&self, plans: &[AreaPlan], label: &str) -> (Vec<(&str, Coat)>, Vec<String>) {
         let here = self.areas_in(label);
         let mut coats = Vec::new();
         let mut unknown = Vec::new();
@@ -1667,11 +1631,13 @@ impl Project {
             let name = &area.input.name;
             let plan = plans.iter().find(|p| p.name == *name);
             match plan.and_then(AreaPlan::tones) {
-                Some(tones) => coats.push(Coat {
-                    area: name,
-                    tones,
-                    outlines: &area.input.outlines,
-                }),
+                Some(tones) => {
+                    let coat = Coat {
+                        leave_out: area.leave_out.clone(),
+                        ..Coat::new(tones, &area.input.outlines)
+                    };
+                    coats.push((name.as_str(), coat));
+                }
                 None => unknown.push(name.clone()),
             }
         }

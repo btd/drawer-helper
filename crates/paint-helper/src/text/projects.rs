@@ -12,13 +12,20 @@ use paint_core::{
     project::{Marked, Next, Owner, Progress, ShelfChange, StepAt, View},
     projects::{Deleted, Listing, ProjectShopping, ProjectWant},
     replan::{ChangeKind, Replanned, StepChange},
-    shows::Lies,
+    shows::{Lies, Spread},
 };
 
 use super::{DRY_SWATCH, areas, count, plan_notes, plan_step, recipe, take_from_shelf};
 
-/// Where an effect of a project lies.
+/// Where effects and highlights of a project are.
 pub struct Found {
+    pub effects: Vec<Lying>,
+    /// Highlights that are not painted everywhere, by area.
+    pub highlights: Vec<(String, Vec<(Step, Spread)>)>,
+}
+
+/// Where an effect of a project lies.
+pub struct Lying {
     pub effect: Effect,
     pub lies: Lies,
     /// Pictures with their number of strokes.
@@ -263,7 +270,7 @@ pub fn effect_notes(plan: &EffectPlan, lies: &Lies) -> Vec<String> {
     notes
 }
 
-fn effect(plan: &EffectPlan, found: &[Found]) -> String {
+fn effect(plan: &EffectPlan, found: &[Lying]) -> String {
     let how_much = plan.how_much.title().to_lowercase();
     let mut lines = vec![format!("{} (effect, {how_much})", plan.effect.title())];
     if let Some(own) = found.iter().find(|f| f.effect == plan.effect) {
@@ -330,7 +337,7 @@ pub fn effect_amounts(project: &str, label: &str, effect: Effect, used: Option<H
 }
 
 /// `found` is where its effects lie.
-pub fn project(view: &View, found: &[Found], revision: &str) -> String {
+pub fn project(view: &View, found: &Found, revision: &str) -> String {
     let mut parts = vec![heading(view, revision)];
     if view.plan.areas.is_empty() {
         parts.push(what_is_next(view));
@@ -343,17 +350,37 @@ pub fn project(view: &View, found: &[Found], revision: &str) -> String {
         None => what_is_next(view),
     });
     parts.extend(areas(&view.plan));
-    parts.extend(view.plan.effects.iter().map(|plan| effect(plan, found)));
+    parts.extend(
+        view.plan
+            .effects
+            .iter()
+            .map(|plan| effect(plan, &found.effects)),
+    );
     let list = &view.plan.shopping_list;
     parts.push(super::shopping(&list.needed, &list.optional));
     parts.push(take_from_shelf(&view.plan));
     parts.extend(pictures(view));
-    let notes = plan_notes(&view.plan);
+    let mut notes = plan_notes(&view.plan);
+    for (area, steps) in &found.highlights {
+        let steps = steps.iter();
+        notes
+            .extend(steps.map(|(step, spread)| format!("{area}: {}", spread_note(*step, *spread))));
+    }
     if !notes.is_empty() {
         parts.push(format!("Notes:\n- {}", notes.join("\n- ")));
     }
     parts.push(DRY_SWATCH.into());
     parts.join("\n\n")
+}
+
+fn spread_note(step: Step, spread: Spread) -> String {
+    let name = step.name();
+    match spread {
+        Spread::Nowhere => format!(
+            "{name} shows nowhere, because leave_out covers the whole area. Give leave_out null for it, or take the step away"
+        ),
+        _ => format!("{name} is painted only in places"),
+    }
 }
 
 pub fn next(view: &View, revision: &str) -> String {

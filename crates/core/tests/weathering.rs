@@ -6,6 +6,7 @@ use paint_core::{
     colour::{Colour, Lab},
     effects::{Effect, HowMuch},
     ground::Ground,
+    painting::Coat,
     plan::Tones,
     reference::Outline,
     relief::Relief,
@@ -337,7 +338,7 @@ fn a_picture_without_a_shape_gets_all_effects() {
         Rgb([if is_line { 25 } else { light }; 3])
     });
     let whole = everything();
-    let coats = [(Tones::plain(rgb([190, 195, 200])), whole.as_slice())];
+    let coats = [Coat::new(Tones::plain(rgb([190, 195, 200])), &whole)];
     let painted = |layers: &[Layer]| {
         let work = Paintwork {
             coats: &coats,

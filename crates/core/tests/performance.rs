@@ -17,7 +17,7 @@ use paint_core::{
     mix::try_mix,
     mixer::KubelkaMunk,
     model::View,
-    painting::{DETAILS_FROM, details, painted},
+    painting::{Coat, DETAILS_FROM, details, painted},
     plan::{PlanRequest, Step, Tones, plan, plan_in},
     project::{OwnIngredient, Project, Shelf},
     projects::ProjectStore,
@@ -284,7 +284,7 @@ fn paints_highlights_in_time() {
     let tones = Choices::of(Tones::plain(lab([90, 110, 140]))).tones;
 
     let start = Instant::now();
-    painted(picture, &[(tones, &outlines)], Some(&relief));
+    painted(picture, &[Coat::new(tones, &outlines)], Some(&relief));
     let large = start.elapsed();
     let small = image::imageops::thumbnail(picture, DETAILS_FROM, DETAILS_FROM);
     let start = Instant::now();

@@ -1,13 +1,15 @@
 //! Where the effects of a project show: on which areas, and why not on others.
 
+use serde::Serialize;
+
 use crate::{
     colour::{Lab, delta_e},
     effects::{Effect, Made, Unsuited, glaze_over},
     ground::below,
     plan::{AreaPlan, EffectPlan, PaintPlan, Step},
     project::{Project, ProjectArea, ProjectEffect, ProjectPicture},
-    reference::{Outline, STEP_LIMIT},
-    strokes::Stroke,
+    reference::{Outline, STEP_LIMIT, each_pixel},
+    strokes::{Cover, Stroke, bounds},
     weathering::{Layer, Shows},
 };
 
@@ -192,6 +194,24 @@ impl Project {
         lies
     }
 
+    /// The highlights of an area that are not painted everywhere. `size` gives that of a picture.
+    pub fn in_places(
+        &self,
+        area: &ProjectArea,
+        size: impl Fn(&ProjectPicture) -> Option<(u32, u32)>,
+    ) -> Vec<(Step, Spread)> {
+        let picture = area.input.picture.as_deref();
+        let picture = picture.and_then(|label| self.find_picture(label).ok());
+        let size = || picture.and_then(&size).unwrap_or(SQUARE);
+        let steps = area.steps.iter().map(|s| s.step);
+        let steps = steps.filter(|s| !area.leave_out.of(*s).is_empty());
+        let spread = steps.map(|step| {
+            let spread = Spread::of(&area.input.outlines, area.leave_out.of(step), size());
+            (step, spread)
+        });
+        spread.filter(|(_, s)| *s != Spread::Everywhere).collect()
+    }
+
     /// The same for everything that was brushed on. `size` gives that of a picture.
     pub fn lies(
         &self,
@@ -220,6 +240,34 @@ impl Project {
         };
         all.hardly_differs = !all.on.is_empty() && all.on.iter().all(is_alike);
         all
+    }
+}
+
+/// Where a highlight of an area is painted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Spread {
+    Everywhere,
+    InPlaces,
+    Nowhere,
+}
+
+impl Spread {
+    /// `left_out` has the strokes without the highlight, in a picture of this size.
+    pub fn of(outlines: &[Outline], left_out: &[Stroke], size: (u32, u32)) -> Self {
+        let cover = Cover::of(left_out, size, bounds(left_out, size));
+        let (mut with, mut without) = (false, false);
+        each_pixel(outlines, size, |at| {
+            let (x, y) = (at as u32 % size.0, at as u32 / size.0);
+            let is_left_out = cover.at(x, y) >= 0.5;
+            with |= !is_left_out;
+            without |= is_left_out;
+        });
+        match (with, without) {
+            (_, false) => Self::Everywhere,
+            (true, true) => Self::InPlaces,
+            (false, true) => Self::Nowhere,
+        }
     }
 }
 

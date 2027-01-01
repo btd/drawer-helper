@@ -28,7 +28,7 @@ use paint_core::{
     mix::{self, Mix},
     mixer::KubelkaMunk,
     model::Drawn,
-    painting::{Coats, grey_copy},
+    painting::{Coat, grey_copy},
     photo::Picture,
     plan::{DrawnInput, PictureInput, Pictures, Tones},
     point::read_colour,
@@ -315,16 +315,11 @@ pub struct DrawnKey {
     pub picture: String,
     pub is_grey: bool,
     /// The areas that are shown in their planned colours, the later ones on top.
-    pub coats: Vec<(Tones, Vec<Outline>)>,
+    pub coats: Vec<Coat>,
     /// Effects on them, the later ones on top.
     pub layers: Vec<Layer>,
     /// How far from above the picture is seen, in degrees.
     pub above: f64,
-}
-
-/// As the core takes them.
-fn coats(own: &[(Tones, Vec<Outline>)]) -> Vec<(Tones, &[Outline])> {
-    own.iter().map(|(t, o)| (*t, o.as_slice())).collect()
 }
 
 impl DrawnKey {
@@ -349,7 +344,7 @@ struct Canvas {
 
 impl Canvas {
     fn draw(&mut self, key: &DrawnKey) -> RgbImage {
-        let coats: &Coats = &coats(&key.coats);
+        let coats = &key.coats;
         let work = Paintwork {
             coats,
             layers: &[],

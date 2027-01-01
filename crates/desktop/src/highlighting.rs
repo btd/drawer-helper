@@ -30,7 +30,7 @@ pub(crate) struct Highlights {
     /// Whether pictures can be drawn, because there is a colour.
     pub has_colour: bool,
     pub not_visible: Vec<Step>,
-    /// One for each of `Step::HIGHLIGHTS`.
+    /// One for each of `Step::CHOICES`.
     pub pictures: Vec<Arc<RenderImage>>,
     /// Not shown any more, and to be released.
     old: Vec<Arc<RenderImage>>,

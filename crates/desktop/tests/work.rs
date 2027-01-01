@@ -21,6 +21,7 @@ use paint_core::{
     highlights::Reason,
     message::{ModelProblem, Problem},
     model::View,
+    painting::Coat,
     plan::{Step, Tones},
     project::{StepAt, StepRef},
     projects::{DataError, Stored},
@@ -626,7 +627,7 @@ fn effects_of(stored: &Arc<Stored>, number: u64, wanted: SmallPictures) -> Effec
         stored: stored.clone(),
         look: EffectLook {
             picture: stored.project.pictures[0].clone(),
-            coats: vec![(blue, vec![core::outline([0.0, 0.0, 1.0, 1.0])])],
+            coats: vec![Coat::new(blue, &[core::outline([0.0, 0.0, 1.0, 1.0])])],
             wanted,
         },
     }

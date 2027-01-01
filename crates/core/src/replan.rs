@@ -22,9 +22,11 @@ use crate::{
     point::{PointPicture, read_points},
     project::{Declined, Owner, Project, ProjectArea, ProjectStep, Shelf, StepAt, saved_share},
     projects::{OpenedPicture, Stored, lost},
+    strokes::LeaveOut,
 };
 
 mod effects;
+mod leave_out;
 
 pub use effects::{EffectChange, Spots};
 
@@ -35,9 +37,18 @@ type Open<'a> = &'a dyn Fn(&Labelled) -> Result<Picture, PictureProblem>;
 const SAME_COLOUR: f64 = 0.5;
 
 /// All fields of an area.
-const FIELDS: [&str; 10] = [
-    "name", "picture", "outlines", "places", "colours", "paint", "surface", "material", "steps",
+const FIELDS: [&str; 11] = [
+    "name",
+    "picture",
+    "outlines",
+    "places",
+    "colours",
+    "paint",
+    "surface",
+    "material",
+    "steps",
     "share",
+    "leave_out",
 ];
 
 /// The fields of an area to change. `null` removes one, and a missing one stays.
@@ -73,6 +84,10 @@ impl JsonSchema for AreaChange {
                 );
             }
         }
+        let leave_out = leave_out::schema(generator);
+        if let Some(fields) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+            fields.insert("leave_out".into(), leave_out);
+        }
         schema
     }
 }
@@ -93,6 +108,8 @@ pub struct Replan {
     /// New pictures that the changed areas are measured in.
     pub pictures: Vec<PictureInput>,
     pub remove_areas: Vec<String>,
+    /// By area: exactly where its highlights are not painted.
+    pub leave_out: Vec<(String, LeaveOut)>,
     pub effects: Vec<EffectChange>,
     pub remove_effects: Vec<Effect>,
     pub lose_done: bool,
@@ -184,6 +201,7 @@ impl AreaChange {
         for (field, value) in &self.0 {
             match (field.as_str(), value) {
                 ("name", _) if old.is_some() => {}
+                ("leave_out", _) => {}
                 (_, Value::Null) => {
                     merged.remove(field);
                 }
@@ -214,6 +232,7 @@ impl AreaChange {
 impl Replan {
     fn is_empty(&self) -> bool {
         let named = self.areas.is_empty() && self.remove_areas.is_empty();
+        let named = named && self.leave_out.is_empty();
         let named = named && self.effects.is_empty() && self.remove_effects.is_empty();
         let lists = named && self.rename_areas.is_empty() && self.order.is_empty();
         lists && !self.use_shelf
@@ -332,6 +351,7 @@ pub fn replan<M: PigmentMixer>(
         let mut area = match (entry.old, plan.filter(|_| entry.again)) {
             (_, Some(Ok(plan))) => {
                 let mut new = ProjectArea::of(&entry.input, &plan);
+                new.leave_out = entry.leave_out();
                 entry.mark_optional(paints, &mut new);
                 combine(mixer, &shelf, entry.old, new, &mut changes)
             }
@@ -371,6 +391,7 @@ pub fn replan<M: PigmentMixer>(
     let mut new = project.clone();
     new.areas = areas;
     new.add_pictures(&pictures);
+    leave_out::apply(&mut new, change, &renamed)?;
     if !(new.effects.is_empty() && change.effects.is_empty()) {
         let world = effects::World {
             mixer,
@@ -504,8 +525,7 @@ fn entries<'a>(
         let before = place(&entry.input);
         entry.input = area.merge(Some(&entry.input))?;
         let after = place(&entry.input);
-        // What it is made of decides nothing about its colours.
-        entry.again |= area.0.keys().any(|k| k != "name" && k != "material");
+        entry.again |= area.needs_plan();
         entry.moved = before.is_some() && after.is_some() && before != after;
         entry.keeps_share &= !area.0.contains_key("share");
         entry.suggest = area.0.contains_key("steps");
@@ -591,6 +611,13 @@ impl Entry<'_> {
             let step = new.steps.iter_mut().find(|s| s.step == old.step);
             step.into_iter().for_each(|s| s.optional = old.optional);
         }
+    }
+
+    /// The places belong to the picture of the area.
+    fn leave_out(&self) -> LeaveOut {
+        let stays = !self.moved && !self.input.outlines.is_empty();
+        let old = self.old.filter(|_| stays);
+        old.map(|o| o.leave_out.clone()).unwrap_or_default()
     }
 
     fn saved_share(&self) -> Option<SavedShare> {

@@ -132,6 +132,7 @@ pub fn replan_from(change: Value) -> Replan {
         areas: serde_json::from_value(list("areas")).unwrap(),
         rename_areas: serde_json::from_value(list("rename_areas")).unwrap(),
         pictures: serde_json::from_value(list("pictures")).unwrap(),
+        leave_out: serde_json::from_value(list("leave_out")).unwrap(),
         remove_areas: serde_json::from_value(list("remove_areas")).unwrap(),
         order: serde_json::from_value(list("order")).unwrap(),
         effects: serde_json::from_value(list("effects")).unwrap(),

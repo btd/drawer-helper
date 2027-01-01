@@ -229,6 +229,9 @@ impl Step {
     /// The ways to put light on an area. They can be combined.
     pub const HIGHLIGHTS: [Self; 3] = [Self::Highlight, Self::DryBrush, Self::Edges];
 
+    /// What is chosen for an area beside its base.
+    pub const CHOICES: [Self; 4] = [Self::Shadow, Self::Highlight, Self::DryBrush, Self::Edges];
+
     pub fn is_highlight(self) -> bool {
         Self::HIGHLIGHTS.contains(&self)
     }
@@ -409,6 +412,12 @@ impl AreaPlan {
     pub fn highlights(&self) -> Vec<Step> {
         let steps = self.steps.iter().map(|s| s.step);
         steps.filter(|s| s.is_highlight()).collect()
+    }
+
+    /// The steps it has beside its base.
+    pub fn chosen(&self) -> Vec<Step> {
+        let steps = self.steps.iter().map(|s| s.step);
+        steps.filter(|s| Step::CHOICES.contains(s)).collect()
     }
 
     /// The colours it is painted with. `None` if that of the base is not known.

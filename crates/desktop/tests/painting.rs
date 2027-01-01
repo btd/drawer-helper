@@ -12,9 +12,9 @@ use common::{
 use gpui_kit::{TestAppContext, point, px, test::TestWindowExt as _};
 use paint_core::{
     colour::{Lab, delta_e},
-    plan::{Step, Tones},
+    painting::Coat,
+    plan::Step,
     projects::Stored,
-    reference::Outline,
 };
 use paint_desktop::state::{Place, Shade};
 use serde_json::{Value, json};
@@ -31,13 +31,13 @@ fn saved(knight: &Knight) -> Stored {
     list.projects.remove(0)
 }
 
-fn painted(screen: &Screen, cx: &TestAppContext) -> Vec<(Tones, Vec<Outline>)> {
+fn painted(screen: &Screen, cx: &TestAppContext) -> Vec<Coat> {
     cx.read(|cx| screen.desk.read(cx).painted())
 }
 
 /// The base colours on the picture.
 fn colours(screen: &Screen, cx: &TestAppContext) -> Vec<Lab> {
-    painted(screen, cx).iter().map(|(t, _)| t.base).collect()
+    painted(screen, cx).iter().map(|c| c.tones.base).collect()
 }
 
 fn of_paint(knight: &Knight, code: &str) -> Lab {
@@ -106,20 +106,20 @@ fn a_part_takes_its_colour_while_it_is_brushed(cx: &mut TestAppContext) {
     screen.settle(cx);
     let first = painted(&screen, cx);
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].0.base, of_paint(&knight, "72.021"));
+    assert_eq!(first[0].tones.base, of_paint(&knight, "72.021"));
 
     // The part keeps its shape when it gets another colour.
     choose_paint(cx, &screen, MAGENTA);
     let second = painted(&screen, cx);
-    assert_eq!(second[0].0.base, of_paint(&knight, MAGENTA));
-    assert_eq!(second[0].1, first[0].1);
+    assert_eq!(second[0].tones.base, of_paint(&knight, MAGENTA));
+    assert_eq!(second[0].outlines, first[0].outlines);
 
     // Without a name it is called like its paint.
     save(cx, &screen);
     let project = saved(&knight).project;
     let paint = knight.paints.iter().find(|p| p.code == MAGENTA).unwrap();
     assert_eq!(project.areas[1].name(), paint.name);
-    assert_eq!(project.areas[1].input.outlines, first[0].1);
+    assert_eq!(project.areas[1].input.outlines, first[0].outlines);
     assert_eq!(painted(&screen, cx).len(), 1);
 
     screen.click(cx, "original-picture");
@@ -197,11 +197,11 @@ fn a_part_takes_the_colour_of_another_one(cx: &mut TestAppContext) {
     let knight = knight();
     let screen = open(cx, &knight, &two_alike(&knight));
     screen.settle(cx);
-    let cloak = painted(&screen, cx)[0].0;
+    let cloak = painted(&screen, cx)[0].tones;
     edit(cx, &screen, 1);
     screen.reach_and_press(cx, "colour-of-cloak");
     screen.settle(cx);
-    assert_eq!(painted(&screen, cx)[1].0, cloak);
+    assert_eq!(painted(&screen, cx)[1].tones, cloak);
     save(cx, &screen);
     let after = saved(&knight).project;
     let colours = |name| area(&after, name).input.colours.clone();
@@ -274,13 +274,14 @@ fn the_agent_sees_the_same_colours(cx: &mut TestAppContext) {
         let plans = &loaded.view.plan.areas;
         let (coats, unknown) = loaded.stored.project.coats(plans, "front");
         assert!(unknown.is_empty());
-        let names: Vec<_> = coats.iter().map(|c| c.area.to_owned()).collect();
-        let coats = coats.into_iter().map(|c| (c.tones, c.outlines.to_vec()));
-        (names, coats.collect::<Vec<_>>())
+        let coats = coats
+            .into_iter()
+            .map(|(name, coat)| (name.to_owned(), coat));
+        coats.unzip::<_, _, Vec<_>, Vec<_>>()
     });
     assert_eq!(names, ["cloak", "armour", "belt"]);
     assert_eq!(shown, tones);
-    assert!(tones[0].0.shadow.is_some());
+    assert!(tones[0].tones.shadow.is_some());
 }
 
 /// The enlarged picture continues below the bar.

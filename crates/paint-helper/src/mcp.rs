@@ -1161,7 +1161,7 @@ fn check_outlines(area: &str, outlines: &[Outline]) -> Result<(), String> {
     Ok(())
 }
 
-/// The area with each highlight, and which of them would not show.
+/// The area with its shadow and with each highlight, and which of them would not show.
 fn choices_image(
     area: &AreaPlan,
     suggestion: &highlights::Suggestion,
@@ -1181,8 +1181,8 @@ fn choices_image(
         relief,
     );
     let details = details.ok_or_else(|| no_outlines(name))?;
-    let suggested = &suggestion.suggested;
-    let jpeg = render::choices_picture(name, &details, &choices, suggested, &area.highlights())
+    let suggested = suggestion.steps();
+    let jpeg = render::choices_picture(name, &details, &choices, &suggested, &area.chosen())
         .map_err(|e| e.to_string())?;
     Ok(((jpeg, JPEG), choices.not_visible))
 }

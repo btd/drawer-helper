@@ -13,6 +13,7 @@ use paint_core::{
     project::{Project, ProjectArea, Shelf, StepRef},
     projects::Stored,
     replan::{ChangeKind, Replanned},
+    strokes::{LeaveOut, Stroke},
 };
 use serde_json::{Value, json};
 
@@ -797,4 +798,158 @@ fn a_point_in_a_saved_or_new_picture_gives_a_colour() {
     let error = knight.try_replan(&stored, colour(json!({ "at": [0.5, 0.5] })));
     let error = error.unwrap_err();
     assert!(error.starts_with("cloak base: "), "{error}");
+}
+
+// Highlights in places
+
+const PART: [f64; 4] = [0.1, 0.1, 0.3, 0.5];
+
+fn left_out(stored: &Stored, name: &str) -> LeaveOut {
+    area(&stored.project, name).leave_out.clone()
+}
+
+/// A project whose cloak has edges that are left out in a part.
+fn with_edges_left_out(knight: &Knight) -> Stored {
+    let stored = knight.save();
+    let fields = json!({
+        "steps": ["shadow", "base", "edges"],
+        "leave_out": { "edges": { "shapes": [outline(PART)] } },
+    });
+    change(knight, &stored, "cloak", fields)
+}
+
+#[test]
+fn a_highlight_can_be_left_out_in_places_without_changing_its_recipe() {
+    let knight = Knight::new();
+    let stored = change(
+        &knight,
+        &knight.save(),
+        "cloak",
+        json!({ "steps": ["shadow", "base", "edges"] }),
+    );
+    let spots = json!({ "strokes": [{ "points": [[0.1, 0.1], [0.4, 0.4]], "radius": 0.03 }] });
+    let new = knight.replan(
+        &stored,
+        json!({ "areas": [{ "name": "cloak", "leave_out": { "edges": spots } }] }),
+    );
+    others_are_kept(&stored, &new.project, &[]);
+    assert!(new.changes.is_empty(), "{:?}", new.changes);
+    let stored = save(&knight, &stored, new);
+    assert_eq!(left_out(&stored, "cloak").edges.len(), 1);
+
+    // A new place replaces the one before, and other highlights are not touched.
+    let fields = json!({ "leave_out": {
+        "edges": { "shapes": [outline(PART)] },
+        "highlight": { "areas": ["cloak"] },
+    } });
+    let stored = change(&knight, &stored, "cloak", fields);
+    let own = left_out(&stored, "cloak");
+    assert_eq!(own.edges, [Stroke::shape(&outline(PART), false).unwrap()]);
+    assert_eq!(
+        own.highlight,
+        [Stroke::shape(&outline(CLOAK), false).unwrap()]
+    );
+
+    let stored = change(
+        &knight,
+        &stored,
+        "cloak",
+        json!({ "leave_out": { "highlight": null } }),
+    );
+    let own = left_out(&stored, "cloak");
+    assert!(own.highlight.is_empty() && own.edges.len() == 1);
+    let stored = change(&knight, &stored, "cloak", json!({ "leave_out": null }));
+    assert!(left_out(&stored, "cloak").is_empty());
+}
+
+#[test]
+fn places_without_a_highlight_stay_as_long_as_the_picture_of_the_area_does() {
+    let knight = Knight::new();
+    let first = with_edges_left_out(&knight);
+    let own = left_out(&first, "cloak");
+    assert!(!own.is_empty());
+    let with = |fields: &Value| {
+        let mut fields = fields.clone();
+        fields["name"] = json!("cloak");
+        let change = json!({ "areas": [fields] });
+        knight.replan(&first, change).project
+    };
+    for fields in [
+        json!({ "steps": ["shadow", "base"] }),
+        json!({ "colours": { "base": "#304050" } }),
+        json!({ "outlines": [outline(PACK)] }),
+    ] {
+        let new = with(&fields);
+        assert_eq!(area(&new, "cloak").leave_out, own, "{fields}");
+    }
+    let shelf = knight.replan(&first, json!({ "use_shelf": true }));
+    assert_eq!(area(&shelf.project, "cloak").leave_out, own);
+    let renamed = json!({
+        "rename_areas": [{ "name": "cloak", "new_name": "cape" }],
+        "areas": [{ "name": "cloak", "leave_out": { "dry_brush": { "areas": ["cloak"] } } }],
+    });
+    let renamed = knight.replan(&first, renamed).project;
+    let cape = &area(&renamed, "cape").leave_out;
+    assert_eq!((&cape.edges, cape.dry_brush.len()), (&own.edges, 1));
+
+    for fields in [
+        json!({ "picture": "back", "outlines": [outline([0.65, 0.1, 0.95, 0.7])] }),
+        json!({ "outlines": null, "picture": null, "colours": { "base": "#304050" } }),
+    ] {
+        assert!(
+            area(&with(&fields), "cloak").leave_out.is_empty(),
+            "{fields}"
+        );
+    }
+}
+
+#[test]
+fn the_app_says_exactly_where_a_highlight_is_left_out() {
+    let knight = Knight::new();
+    let stored = with_edges_left_out(&knight);
+    let strokes = json!([
+        { "points": [[0.1, 0.1]], "radius": 0.02 },
+        { "points": [[0.1, 0.1]], "radius": 0.01, "erase": true },
+    ]);
+    let new = knight.replan(
+        &stored,
+        json!({ "leave_out": [["cloak", { "dry_brush": strokes }]] }),
+    );
+    let own = &area(&new.project, "cloak").leave_out;
+    assert!(own.edges.is_empty() && own.dry_brush.len() == 2 && own.dry_brush[1].erases);
+}
+
+#[test]
+fn a_wrong_place_without_a_highlight_says_what_is_wrong() {
+    let knight = Knight::new();
+    let stored = change(
+        &knight,
+        &knight.save(),
+        "belt",
+        json!({ "outlines": null, "picture": null, "colours": { "base": "#304050" } }),
+    );
+    let shape = json!({ "shapes": [outline(PART)] });
+    for (name, leave_out, message) in [
+        (
+            "cloak",
+            json!({ "shadow": shape }),
+            "only highlights can be left out",
+        ),
+        ("cloak", json!({ "glow": shape }), "unknown variant"),
+        (
+            "cloak",
+            json!({ "edges": {} }),
+            "cloak: leave_out edges: a place needs areas",
+        ),
+        (
+            "cloak",
+            json!({ "edges": { "shapes": [outline(PART)], "picture": "back" } }),
+            "cloak is outlined in the picture front, not in back",
+        ),
+        ("belt", json!({ "edges": shape }), "belt is not outlined"),
+    ] {
+        let wrong = json!({ "areas": [{ "name": name, "leave_out": leave_out }] });
+        let error = knight.try_replan(&stored, wrong).unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
 }

@@ -501,7 +501,7 @@ fn cards(heading: &str, cards: &[Card<'_>]) -> Result<Vec<u8>, RenderError> {
     to_jpeg(&draw_over(&all, &svg)?)
 }
 
-/// The same part of an area with each highlight, to choose from. `suggested` is what suits it,
+/// The same part of an area with its shadow and with each highlight, to choose from. `suggested` is what suits it,
 /// `in_use` are the steps it has. JPEG.
 pub fn choices_picture(
     area: &str,
@@ -510,7 +510,7 @@ pub fn choices_picture(
     suggested: &[Step],
     in_use: &[Step],
 ) -> Result<Vec<u8>, RenderError> {
-    let all = Step::HIGHLIGHTS.iter().zip(&details.pictures);
+    let all = Step::CHOICES.iter().zip(&details.pictures);
     let all = all.map(|(step, picture)| {
         let mut notes = Vec::new();
         if suggested.contains(step) {

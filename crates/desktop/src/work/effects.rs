@@ -8,17 +8,16 @@ use paint_core::{
     effects::Effect,
     ground::Ground,
     mixer::KubelkaMunk,
-    painting::DETAILS_FROM,
-    plan::{EffectPlan, Tones},
+    painting::{Coat, DETAILS_FROM},
+    plan::EffectPlan,
     project::{ProjectEffect, ProjectPicture, Shelf},
     projects::Stored,
-    reference::Outline,
     replan::{Replan, replan},
     shows::Lies,
     weathering::{Layer, Paintwork, amounts, each_alone},
 };
 
-use super::{Answers, Told, coats};
+use super::{Answers, Told};
 
 /// Which small pictures are wanted.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,7 +32,7 @@ pub enum SmallPictures {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectLook {
     pub picture: ProjectPicture,
-    pub coats: Vec<(Tones, Vec<Outline>)>,
+    pub coats: Vec<Coat>,
     pub wanted: SmallPictures,
 }
 
@@ -48,7 +47,7 @@ pub struct EffectAsk {
 /// The painted picture that was looked at last, because other effects lie on the same.
 struct Seen {
     id: String,
-    coats: Vec<(Tones, Vec<Outline>)>,
+    coats: Vec<Coat>,
     clean: RgbImage,
     ground: Ground,
 }
@@ -60,7 +59,7 @@ impl Seen {
         let picture = picture.reduced(DETAILS_FROM);
         let relief = stored.relief(&look.picture);
         let work = Paintwork {
-            coats: &coats(&look.coats),
+            coats: &look.coats,
             layers: &[],
             relief: relief.as_ref(),
             above: look.picture.above(),

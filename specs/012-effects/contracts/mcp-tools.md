@@ -9,7 +9,9 @@ In `reference_plan`, `project_save` and `project_replan`:
 | Input | Meaning |
 | :---- | :---- |
 | `material` | One of the ten values. What the part is made of, if you see it or the user said it. Never needed. `null` in `project_replan` removes it |
-| `leave_out` | `{ "edges": Spots }`, for `highlight`, `dry_brush`, `edges`. Where that highlight is not painted. Only in `project_replan`. Replaces what was there; `null` paints it everywhere |
+| `leave_out` | `{ "edges": Spots }`, for `highlight`, `dry_brush`, `edges`. Where that highlight is not painted. Only in `project_replan`. Replaces what was there for it; `null` for a highlight, or for all of `leave_out`, paints it everywhere. A shape without `picture` is in the picture of the area |
+
+In the result, a step that is not painted everywhere has `painted`: `in_places` or `nowhere`, and a note says it.
 
 ## Effects in `project_replan`
 

@@ -136,9 +136,10 @@ fn choices_have_the_known_colours_and_work_out_the_others() {
 
     let white = Choices::of(Tones::plain(grey(100.0)));
     assert_eq!(white.not_visible, Step::HIGHLIGHTS);
-    // Black gets no darker, but that is no highlight.
+    // Black gets no darker.
     let black = Choices::of(Tones::plain(grey(0.0)));
-    assert!(black.not_visible.is_empty() && black.tones.shadow.is_none());
+    assert_eq!(black.not_visible, [Step::Shadow]);
+    assert!(black.tones.shadow.is_none());
 }
 
 #[test]

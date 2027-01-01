@@ -347,7 +347,7 @@ impl Desk {
             let is_suggested = suggestion.suggested.contains(&step);
             is_suggested.then_some("highlight-suggested")
         };
-        let mut pictures = Step::HIGHLIGHTS.iter().zip(&self.highlights.pictures);
+        let mut pictures = Step::CHOICES.iter().zip(&self.highlights.pictures);
         let picture = pictures.find(|(own, _)| **own == step);
         let picture = picture.map_or(Picture::Waiting, |(_, p)| Picture::Shown(p.clone()));
         let about = about.map(|key| words.get(key).into());

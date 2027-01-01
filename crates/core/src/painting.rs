@@ -12,23 +12,40 @@ use crate::{
     plan::{Step, Tones},
     reference::{Outline, each_pixel},
     relief::{Place, Relief, rise},
+    strokes::{Cover, LeaveOut, bounds},
 };
 
-/// Areas and their colours. Where they overlap, the later one lies on top.
-pub type Coats<'a> = [(Tones, &'a [Outline])];
+/// An area of a picture and its colours. Where areas overlap, the later one lies on top.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coat {
+    pub tones: Tones,
+    pub outlines: Vec<Outline>,
+    pub leave_out: LeaveOut,
+}
+
+impl Coat {
+    /// With its highlights everywhere.
+    pub fn new(tones: Tones, outlines: &[Outline]) -> Self {
+        Self {
+            tones,
+            outlines: outlines.to_vec(),
+            leave_out: LeaveOut::default(),
+        }
+    }
+}
 
 /// A picture in grey, with the lightness of its colours. Areas have the lightness of their planned
 /// colours. `relief` is that of the picture, if it has a shape.
-pub fn grey_copy(picture: &RgbImage, planned: &Coats<'_>, relief: Option<&Relief>) -> RgbImage {
+pub fn grey_copy(picture: &RgbImage, planned: &[Coat], relief: Option<&Relief>) -> RgbImage {
     let primed = primed(picture);
     let mut copy = primed.clone();
-    for (tones, outlines) in planned {
-        let tones = tones.grey();
+    for coat in planned {
+        let tones = coat.tones.grey();
         if tones.has_highlights() {
-            put_on(&mut copy, &primed, &tones, outlines, relief);
+            put_on(&mut copy, &primed, &tones, coat, relief);
         } else {
             let own = grey_of(linear_rgb(tones.base)[0]);
-            fill(&mut copy, &inside(outlines, &primed), |_| own);
+            fill(&mut copy, &inside(&coat.outlines, &primed), |_| own);
         }
     }
     copy
@@ -36,23 +53,27 @@ pub fn grey_copy(picture: &RgbImage, planned: &Coats<'_>, relief: Option<&Relief
 
 /// A picture in grey, like a primed miniature, whose areas are painted. `relief` is that of the
 /// picture, if it has a shape. Without one, highlights follow light and dark.
-pub fn painted(picture: &RgbImage, coats: &Coats<'_>, relief: Option<&Relief>) -> RgbImage {
+pub fn painted(picture: &RgbImage, coats: &[Coat], relief: Option<&Relief>) -> RgbImage {
     let primed = primed(picture);
     let mut copy = primed.clone();
-    for (tones, outlines) in coats {
-        if tones.has_highlights() {
-            put_on(&mut copy, &primed, tones, outlines, relief);
+    for coat in coats {
+        if coat.tones.has_highlights() {
+            put_on(&mut copy, &primed, &coat.tones, coat, relief);
         } else {
-            let pixels = inside(outlines, &primed);
-            let level =
-                |at: u32| usize::from(primed[(at % primed.width(), at / primed.width())].0[0]);
-            let mut levels = [0_usize; 256];
-            pixels.iter().for_each(|at| levels[level(*at)] += 1);
-            let shades = shades(tones, &levels);
-            fill(&mut copy, &pixels, |at| shades[level(at)]);
+            shade(&mut copy, &primed, &coat.tones, &coat.outlines);
         }
     }
     copy
+}
+
+/// Paints an area without highlights.
+fn shade(picture: &mut RgbImage, primed: &RgbImage, tones: &Tones, outlines: &[Outline]) {
+    let pixels = inside(outlines, primed);
+    let level = |at: u32| usize::from(primed[(at % primed.width(), at / primed.width())].0[0]);
+    let mut levels = [0_usize; 256];
+    pixels.iter().for_each(|at| levels[level(*at)] += 1);
+    let shades = shades(tones, &levels);
+    fill(picture, &pixels, |at| shades[level(at)]);
 }
 
 pub(crate) fn primed(picture: &RgbImage) -> RgbImage {
@@ -91,14 +112,15 @@ fn fill(picture: &mut RgbImage, pixels: &[u32], colour: impl Fn(u32) -> [u8; 3] 
     }
 }
 
-/// Paints an area that has highlights.
+/// Paints an area that has highlights, in these colours instead of its own.
 fn put_on(
     picture: &mut RgbImage,
     primed: &RgbImage,
     tones: &Tones,
-    outlines: &[Outline],
+    coat: &Coat,
     relief: Option<&Relief>,
 ) {
+    let outlines = &coat.outlines;
     let guessed = relief.is_none().then(|| Relief::of_light(primed, outlines));
     let Some(relief) = relief.or(guessed.as_ref().and_then(Option::as_ref)) else {
         return;
@@ -106,22 +128,29 @@ fn put_on(
     let (width, height) = picture.dimensions();
     let relief = relief.seen_in(width, height);
     let brush = Brush::new(tones);
+    let size = (width, height);
+    let cover = |step| {
+        let strokes = coat.leave_out.of(step);
+        Cover::of(strokes, size, bounds(strokes, size))
+    };
+    let left_out = Step::HIGHLIGHTS.map(cover);
     // The grain is as large in a small copy of the picture as in a large one.
     let grain = GRAIN_SIDE / width.max(height) as f32;
     fill(picture, &inside(outlines, primed), |at| {
         let (x, y) = (at % width, at / width);
         let grain = noise([x, y].map(|v| (v as f32 + 0.5) * grain));
-        brush.paint(relief.at(x, y).unwrap_or(NOTHING), grain)
+        let painted = left_out.each_ref().map(|cover| 1.0 - cover.at(x, y));
+        brush.paint(relief.at(x, y).unwrap_or(NOTHING), grain, painted)
     });
 }
 
-/// The same square of an area, painted with each highlight alone.
+/// The same square of an area, painted with the shadow alone and with each highlight alone.
 #[derive(Clone, Debug)]
 pub struct Details {
     /// Left, top and side in the picture.
     pub square: [u32; 3],
-    /// For each of `Step::HIGHLIGHTS`.
-    pub pictures: [RgbImage; Step::HIGHLIGHTS.len()],
+    /// For each of `Step::CHOICES`.
+    pub pictures: [RgbImage; Step::CHOICES.len()],
 }
 
 /// Small pictures are cut out of a picture whose longer side has at most this many pixels.
@@ -146,15 +175,11 @@ pub fn details(
         .is_none()
         .then(|| Relief::of_light(&primed, outlines));
     let relief = relief.or(guessed.as_ref().and_then(Option::as_ref))?;
+    let everywhere = Coat::new(*tones, outlines);
     let paint = |step: Option<Step>| {
         let mut copy = primed.clone();
-        put_on(
-            &mut copy,
-            &primed,
-            &tones.with_only(step),
-            outlines,
-            Some(relief),
-        );
+        let tones = tones.with_only(step);
+        put_on(&mut copy, &primed, &tones, &everywhere, Some(relief));
         copy
     };
     let plain = paint(None);
@@ -162,9 +187,12 @@ pub fn details(
 
     let all: Vec<_> = painted.iter().collect();
     let square = best_square(&plain, &all, &pixels)?;
+    let mut shadow = primed.clone();
+    shade(&mut shadow, &primed, &tones.with_only(None), outlines);
+    let [layers, dry_brush, edges] = &painted;
     Some(Details {
         square,
-        pictures: painted.map(|p| cut_out(&p, square)),
+        pictures: [&shadow, layers, dry_brush, edges].map(|p| cut_out(p, square)),
     })
 }
 
@@ -300,27 +328,29 @@ impl Brush {
         }
     }
 
-    fn paint(&self, place: Place, grain: f32) -> [u8; 3] {
+    /// `painted` has the share of each of `Step::HIGHLIGHTS` that is painted here.
+    fn paint(&self, place: Place, grain: f32, painted: [f32; Step::HIGHLIGHTS.len()]) -> [u8; 3] {
         let light = place.light;
-        let mut colour = match self.layers {
-            Some(layers) if light >= 0.58 => {
+        let [with_layers, with_dry, with_edges] = painted;
+        let share = (0.9 * place.hollow).max(1.0 - rise(0.12, 0.42, light));
+        let mut colour = mixed(self.base, self.shadow, share);
+        if let Some(layers) = self.layers {
+            let layered = if light >= 0.58 {
                 let share = ((light - BASE_LIGHT) / 0.33).clamp(0.0, 1.0);
                 mixed(self.base, layers, bands(share, 3.0))
-            }
-            Some(_) => mixed(self.shadow, self.base, bands(rise(0.15, 0.55, light), 2.0)),
-            None => {
-                let share = (0.9 * place.hollow).max(1.0 - rise(0.12, 0.42, light));
-                mixed(self.base, self.shadow, share)
-            }
-        };
+            } else {
+                mixed(self.shadow, self.base, bands(rise(0.15, 0.55, light), 2.0))
+            };
+            colour = mixed(colour, layered, with_layers);
+        }
         if let Some(dry) = self.dry_brush {
             let paint = rise(0.0, 0.22, place.raised - 0.10 - 0.34 * (grain - 0.25));
             // The brush does not reach into hollows.
             let reached = 1.0 - (2.0 * place.hollow).min(1.0);
-            colour = mixed(colour, dry, 0.92 * paint * reached);
+            colour = mixed(colour, dry, 0.92 * paint * reached * with_dry);
         }
         if let Some(edges) = self.edges {
-            colour = mixed(colour, edges, place.edge);
+            colour = mixed(colour, edges, place.edge * with_edges);
         }
         let shape = 1.0 + SHAPE * (light - BASE_LIGHT).min(0.0);
         colour.map(|v| (v * shape).round().clamp(0.0, 255.0) as u8)

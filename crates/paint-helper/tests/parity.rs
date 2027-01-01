@@ -939,10 +939,10 @@ async fn highlights_are_the_same() {
             square: [0; 3],
             pictures,
         };
-        let (suggested, in_use) = (&suggestion.suggested, plan.highlights());
-        let ours = choices_picture(name, &details, &choices, suggested, &in_use).unwrap();
+        let (suggested, in_use) = (suggestion.steps(), plan.chosen());
+        let ours = choices_picture(name, &details, &choices, &suggested, &in_use).unwrap();
         assert!(ours == theirs.files[0], "{name} looks different");
-        assert_eq!(&plan.highlights(), suggested, "nobody has chosen yet");
+        assert_eq!(in_use, suggested, "nobody has chosen yet");
     }
 
     // Combined in the app, read by the agent.

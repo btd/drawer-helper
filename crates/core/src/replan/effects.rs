@@ -271,10 +271,10 @@ impl<M: PigmentMixer> World<'_, M> {
         if let Some(brushed) = &change.brushed {
             places.clone_from(brushed);
         }
-        let only = self.strokes(project, name, &change.only_on, false)?;
+        let only = strokes(project, self.renamed, name, &change.only_on, false)?;
         places.retain(|own| !only.iter().any(|new| same_name(&new.picture, &own.picture)));
-        let added = self.strokes(project, name, &change.on, false)?;
-        let taken = self.strokes(project, name, &change.not_on, true)?;
+        let added = strokes(project, self.renamed, name, &change.on, false)?;
+        let taken = strokes(project, self.renamed, name, &change.not_on, true)?;
         for new in only.into_iter().chain(added).chain(taken) {
             let known = places
                 .iter_mut()
@@ -315,85 +315,6 @@ impl<M: PigmentMixer> World<'_, M> {
             }
         }
         Ok(())
-    }
-
-    /// Strokes from places, by picture.
-    fn strokes(
-        &self,
-        project: &Project,
-        name: &str,
-        spots: &[Spots],
-        erases: bool,
-    ) -> Result<Vec<Brushed>, String> {
-        let mut all: Vec<Brushed> = Vec::new();
-        for spot in spots {
-            if spot.areas.is_empty() && spot.shapes.is_empty() && spot.strokes.is_empty() {
-                return Err(format!(
-                    "{name}: a place needs areas (names), shapes (outlines) or strokes (points)"
-                ));
-            }
-            let label = spot.picture.as_deref().map(|l| project.find_picture(l));
-            let label = label.transpose()?.map(|p| p.label.as_str());
-            let mut add = |picture: &str, stroke: Result<Stroke, String>| {
-                let stroke = stroke.map_err(|e| format!("{name}: {e}"))?;
-                let index = all.iter().position(|b| b.picture == picture);
-                let index = index.unwrap_or_else(|| {
-                    all.push(Brushed {
-                        picture: picture.to_owned(),
-                        strokes: Vec::new(),
-                    });
-                    all.len() - 1
-                });
-                all[index].strokes.push(stroke);
-                Ok::<(), String>(())
-            };
-            for area in &spot.areas {
-                let new = self.renamed.iter().find(|(old, _)| same_name(old, area));
-                let own = &project.areas[project.area(new.map_or(area, |(_, new)| new))?];
-                let input = &own.input;
-                let Some(at) = input
-                    .picture
-                    .as_deref()
-                    .filter(|_| !input.outlines.is_empty())
-                else {
-                    return Err(format!(
-                        "{name}: {} is not outlined, so give shapes or strokes instead",
-                        own.name()
-                    ));
-                };
-                if let Some(label) = label.filter(|label| !same_name(label, at)) {
-                    return Err(format!(
-                        "{name}: {} is outlined in the picture {at}, not in {label}",
-                        own.name()
-                    ));
-                }
-                for outline in &input.outlines {
-                    add(at, Stroke::shape(outline, erases))?;
-                }
-            }
-            if spot.shapes.is_empty() && spot.strokes.is_empty() {
-                continue;
-            }
-            let label = match (label, project.pictures.as_slice()) {
-                (Some(label), _) => label,
-                (None, [only]) => &only.label,
-                (None, all) => {
-                    let labels: Vec<_> = all.iter().map(|p| p.label.as_str()).collect();
-                    return Err(format!(
-                        "{name}: give the picture of the shapes and strokes. The pictures: {}",
-                        labels.join(", ")
-                    ));
-                }
-            };
-            for outline in &spot.shapes {
-                add(label, Stroke::shape(outline, erases))?;
-            }
-            for line in &spot.strokes {
-                let radius = line.radius.unwrap_or(USUAL_RADIUS);
-                add(label, Stroke::line(&line.points, radius, erases))?;
-            }
-        }
-        Ok(all)
     }
 
     /// A step with the colour or paint that someone chose.
@@ -479,6 +400,85 @@ impl<M: PigmentMixer> World<'_, M> {
         step.source = Source::Usual;
         Ok(Some(step))
     }
+}
+
+/// Strokes from places, by picture. `renamed` has former and new names of areas.
+pub(super) fn strokes(
+    project: &Project,
+    renamed: &[(String, String)],
+    name: &str,
+    spots: &[Spots],
+    erases: bool,
+) -> Result<Vec<Brushed>, String> {
+    let mut all: Vec<Brushed> = Vec::new();
+    for spot in spots {
+        if spot.areas.is_empty() && spot.shapes.is_empty() && spot.strokes.is_empty() {
+            return Err(format!(
+                "{name}: a place needs areas (names), shapes (outlines) or strokes (points)"
+            ));
+        }
+        let label = spot.picture.as_deref().map(|l| project.find_picture(l));
+        let label = label.transpose()?.map(|p| p.label.as_str());
+        let mut add = |picture: &str, stroke: Result<Stroke, String>| {
+            let stroke = stroke.map_err(|e| format!("{name}: {e}"))?;
+            let index = all.iter().position(|b| b.picture == picture);
+            let index = index.unwrap_or_else(|| {
+                all.push(Brushed {
+                    picture: picture.to_owned(),
+                    strokes: Vec::new(),
+                });
+                all.len() - 1
+            });
+            all[index].strokes.push(stroke);
+            Ok::<(), String>(())
+        };
+        for area in &spot.areas {
+            let new = renamed.iter().find(|(old, _)| same_name(old, area));
+            let own = &project.areas[project.area(new.map_or(area, |(_, new)| new))?];
+            let input = &own.input;
+            let Some(at) = input
+                .picture
+                .as_deref()
+                .filter(|_| !input.outlines.is_empty())
+            else {
+                return Err(format!(
+                    "{name}: {} is not outlined, so give shapes or strokes instead",
+                    own.name()
+                ));
+            };
+            if let Some(label) = label.filter(|label| !same_name(label, at)) {
+                return Err(format!(
+                    "{name}: {} is outlined in the picture {at}, not in {label}",
+                    own.name()
+                ));
+            }
+            for outline in &input.outlines {
+                add(at, Stroke::shape(outline, erases))?;
+            }
+        }
+        if spot.shapes.is_empty() && spot.strokes.is_empty() {
+            continue;
+        }
+        let label = match (label, project.pictures.as_slice()) {
+            (Some(label), _) => label,
+            (None, [only]) => &only.label,
+            (None, all) => {
+                let labels: Vec<_> = all.iter().map(|p| p.label.as_str()).collect();
+                return Err(format!(
+                    "{name}: give the picture of the shapes and strokes. The pictures: {}",
+                    labels.join(", ")
+                ));
+            }
+        };
+        for outline in &spot.shapes {
+            add(label, Stroke::shape(outline, erases))?;
+        }
+        for line in &spot.strokes {
+            let radius = line.radius.unwrap_or(USUAL_RADIUS);
+            add(label, Stroke::line(&line.points, radius, erases))?;
+        }
+    }
+    Ok(all)
 }
 
 fn usual_colour(effect: Effect, step: Step) -> Option<Lab> {

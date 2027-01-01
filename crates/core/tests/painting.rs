@@ -6,9 +6,10 @@ use image::RgbImage;
 use paint_core::{
     colour::{Colour, Lab, delta_e},
     highlights::Choices,
-    painting::{details, grey_copy, painted},
+    painting::{Coat, details, grey_copy, painted},
     plan::{Step, Tones},
     relief::Relief,
+    strokes::{LeaveOut, Stroke},
 };
 use shapes::{Seen, everything, seen, slanted};
 
@@ -34,8 +35,8 @@ fn a_grey_copy_shows_the_lightness_of_the_planned_colours() {
     };
     let (left, middle) = (part(0.0, 0.5), part(0.4, 0.7));
     let areas = [
-        (Tones::plain(Lab::new(80.0, 40.0, -20.0)), left.as_slice()),
-        (Tones::plain(Lab::new(20.0, 0.0, 30.0)), middle.as_slice()),
+        Coat::new(Tones::plain(Lab::new(80.0, 40.0, -20.0)), &left),
+        Coat::new(Tones::plain(Lab::new(20.0, 0.0, 30.0)), &middle),
     ];
     let copy = grey_copy(&picture, &areas, None);
     let at = |x: u32| common::lab(copy.get_pixel(x, 50).0);
@@ -60,7 +61,7 @@ fn a_painted_area_has_the_planned_colours_with_its_light_and_shadow() {
         ..Tones::plain(hex("#A02020"))
     };
     let area = everything();
-    let copy = painted(&ramp, &[(tones, &area)], None);
+    let copy = painted(&ramp, &[Coat::new(tones, &area)], None);
     let at = |x: u32| common::lab(copy.get_pixel(x, 5).0);
     let near = |x: u32, wanted: Lab| {
         let off = delta_e(at(x), wanted);
@@ -79,23 +80,31 @@ fn one_colour_keeps_the_shape_and_a_flat_area_stays_flat() {
     let area = everything();
     let blue = Tones::plain(hex("#2040A0"));
     let ramp = RgbImage::from_fn(200, 10, |x, _| image::Rgb([(30 + x) as u8; 3]));
-    let copy = painted(&ramp, &[(blue, &area)], None);
+    let copy = painted(&ramp, &[Coat::new(blue, &area)], None);
     let at = |x: u32| common::lab(copy.get_pixel(x, 5).0);
     assert!(at(0).l + 10.0 < at(100).l && at(100).l + 5.0 < at(199).l);
 
     let flat = RgbImage::from_fn(20, 20, |x, y| image::Rgb([128 + ((x + y) % 2) as u8; 3]));
-    let copy = painted(&flat, &[(blue, &area)], None);
+    let copy = painted(&flat, &[Coat::new(blue, &area)], None);
     for pixel in copy.pixels() {
         assert!(delta_e(common::lab(pixel.0), blue.base) < 1.0, "{pixel:?}");
     }
 
-    let black = painted(&ramp, &[(Tones::plain(hex("#101010")), &area)], None);
+    let black = painted(
+        &ramp,
+        &[Coat::new(Tones::plain(hex("#101010")), &area)],
+        None,
+    );
     assert!(
         common::lab(black.get_pixel(199, 5).0).l < 15.0,
         "black stays black"
     );
 
-    let white = painted(&ramp, &[(Tones::plain(hex("#FFFFFF")), &area)], None);
+    let white = painted(
+        &ramp,
+        &[Coat::new(Tones::plain(hex("#FFFFFF")), &area)],
+        None,
+    );
     let at = |x: u32| common::lab(white.get_pixel(x, 5).0).l;
     assert!(at(100) + 5.0 < at(195), "white shows its shape");
     assert!(at(195) > 98.0);
@@ -110,7 +119,11 @@ fn only_the_areas_are_painted_and_the_later_one_lies_on_top() {
     };
     let (left, middle) = (part(0.0, 0.5), part(0.4, 0.7));
     let (red, green) = (Tones::plain(hex("#A02020")), Tones::plain(hex("#208020")));
-    let copy = painted(&picture, &[(red, &left), (green, &middle)], None);
+    let copy = painted(
+        &picture,
+        &[Coat::new(red, &left), Coat::new(green, &middle)],
+        None,
+    );
     let near = |x: u32, wanted: Lab| {
         assert!(
             delta_e(common::lab(copy.get_pixel(x, 5).0), wanted) < 1.0,
@@ -121,10 +134,10 @@ fn only_the_areas_are_painted_and_the_later_one_lies_on_top() {
     near(45, green.base);
     near(65, green.base);
     assert_eq!(copy.get_pixel(90, 5).0, [128; 3]);
-    assert_eq!(painted(&picture, &[(red, &[])], None), picture);
+    assert_eq!(painted(&picture, &[Coat::new(red, &[])], None), picture);
     // What has no paint yet is grey, like primer.
     let render = RgbImage::from_pixel(100, 10, image::Rgb([180, 40, 30]));
-    let copy = painted(&render, &[(green, &middle)], None);
+    let copy = painted(&render, &[Coat::new(green, &middle)], None);
     assert_eq!(
         copy.get_pixel(90, 5),
         grey_copy(&render, &[], None).get_pixel(90, 5)
@@ -164,7 +177,7 @@ fn painted_shape(shape: &Seen, tones: Tones) -> RgbImage {
     let relief = Relief::of_shape(&shape.shape, shape.zoom);
     let (width, height) = (shape.shape.width as u32, shape.shape.height as u32);
     let ground = RgbImage::from_pixel(width, height, image::Rgb([90; 3]));
-    painted(&ground, &[(tones, &everything())], Some(&relief))
+    painted(&ground, &[Coat::new(tones, &everything())], Some(&relief))
 }
 
 /// The pixels that look different.
@@ -282,10 +295,80 @@ fn a_grey_copy_has_the_highlights_too() {
         edges: light(),
         ..dark()
     };
-    let of = |tones| grey_copy(&ground, &[(tones, &area)], Some(&relief));
+    let of = |tones| grey_copy(&ground, &[Coat::new(tones, &area)], Some(&relief));
     let (without, with) = (of(unlit(Step::Edges)), of(edges));
     assert!(changed(&without, &with).len() > 500);
     assert!(with.pixels().all(|p| p.0[0].abs_diff(p.0[2]) <= 1));
+}
+
+// Highlights in places
+
+/// The left half of a picture, without the soft border of a brush.
+fn left_half() -> Stroke {
+    let corners = [[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0]];
+    Stroke::shape(&corners.map(|c| c.to_vec()).to_vec(), false).unwrap()
+}
+
+fn all_highlights() -> Tones {
+    Tones {
+        highlight: Some(hex("#506070")),
+        dry_brush: Some(hex("#8090A0")),
+        edges: light(),
+        ..dark()
+    }
+}
+
+#[test]
+fn a_highlight_that_is_left_out_in_places_is_missing_only_there() {
+    let cube = slanted(shapes::cube(), 1.0);
+    let relief = Relief::of_shape(&cube.shape, cube.zoom);
+    let ground = RgbImage::from_pixel(700, 700, image::Rgb([90; 3]));
+    let tones = all_highlights();
+    for step in Step::HIGHLIGHTS {
+        let mut left_out = LeaveOut::default();
+        left_out.of_mut(step).push(left_half());
+        let mut without = tones;
+        *match step {
+            Step::Highlight => &mut without.highlight,
+            Step::DryBrush => &mut without.dry_brush,
+            _ => &mut without.edges,
+        } = None;
+        let of = |tones, leave_out: &LeaveOut| {
+            let coat = Coat {
+                leave_out: leave_out.clone(),
+                ..Coat::new(tones, &everything())
+            };
+            let coat = std::slice::from_ref(&coat);
+            let colour = painted(&ground, coat, Some(&relief));
+            [colour, grey_copy(&ground, coat, Some(&relief))]
+        };
+        let everywhere = LeaveOut::default();
+        let (with, without) = (of(tones, &everywhere), of(without, &everywhere));
+        let places = of(tones, &left_out);
+        for ((with, without), places) in with.iter().zip(&without).zip(&places) {
+            assert!(with != without, "{step:?}");
+            for (x, y, pixel) in places.enumerate_pixels() {
+                let like = if x < 350 { without } else { with };
+                assert_eq!(pixel, like.get_pixel(x, y), "{step:?} {x} {y}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_highlight_comes_back_where_it_is_erased_from_what_is_left_out() {
+    let cube = slanted(shapes::cube(), 1.0);
+    let relief = Relief::of_shape(&cube.shape, cube.zoom);
+    let ground = RgbImage::from_pixel(700, 700, image::Rgb([90; 3]));
+    let whole = Coat::new(all_highlights(), &everything());
+    let mut again = whole.clone();
+    let back = Stroke {
+        erases: true,
+        ..left_half()
+    };
+    again.leave_out.edges = vec![left_half(), back];
+    let of = |coat: &Coat| painted(&ground, std::slice::from_ref(coat), Some(&relief));
+    assert_eq!(of(&whole), of(&again));
 }
 
 // Small pictures
@@ -332,7 +415,8 @@ fn small_pictures_show_the_same_square_where_all_highlights_can_be_seen() {
         for picture in &found.pictures {
             assert_eq!(picture.dimensions(), (side, side), "{name}");
         }
-        let [layers, dry, edges] = &found.pictures;
+        let [shadow, layers, dry, edges] = &found.pictures;
+        assert!(differing(shadow, layers) > 0.02, "{name}");
         for (a, b) in [(layers, dry), (dry, edges), (layers, edges)] {
             // Also in black and white.
             for (a, b) in [
@@ -344,6 +428,21 @@ fn small_pictures_show_the_same_square_where_all_highlights_can_be_seen() {
             }
         }
     }
+}
+
+#[test]
+fn the_shadow_is_drawn_alone_as_on_the_large_picture() {
+    let picture = RgbImage::from_fn(600, 600, |x, _| image::Rgb([40 + (x / 4) as u8; 3]));
+    let tones = all_tones();
+    let alone = Tones {
+        shadow: tones.shadow,
+        ..Tones::plain(tones.base)
+    };
+    let found = details(&picture, &everything(), &tones, None).unwrap();
+    let large = painted(&picture, &[Coat::new(alone, &everything())], None);
+    let [x, y, side] = found.square;
+    let part = image::imageops::crop_imm(&large, x, y, side, side).to_image();
+    assert_eq!(found.pictures[0], part);
 }
 
 #[test]

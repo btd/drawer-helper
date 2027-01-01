@@ -8,9 +8,9 @@ use paint_core::{
     edit::{Did, PictureChange, ProjectEdit},
     highlights::wanted,
     message::PictureProblem,
+    painting::Coat,
     plan::{AreaPlan, PictureKind, Tones},
     project::ProjectPicture,
-    reference::Outline,
     weathering::Layer,
 };
 
@@ -246,15 +246,14 @@ impl Desk {
     }
 
     /// The areas in a picture with their colours, also while one of them is being painted.
-    pub(crate) fn coats(&self, picture: &ProjectPicture) -> Vec<(Tones, Vec<Outline>)> {
+    pub(crate) fn coats(&self, picture: &ProjectPicture) -> Vec<Coat> {
         let Some(stored) = self.stored() else {
             return Vec::new();
         };
         let (saved, _) = stored.project.coats(self.plans(), &picture.label);
         let own = self.state.outlining();
         let Some(own) = own.filter(|_| self.state.place == Place::Outline) else {
-            let coats = saved.into_iter().map(|c| (c.tones, c.outlines.to_vec()));
-            return coats.collect();
+            return saved.into_iter().map(|(_, coat)| coat).collect();
         };
         let tones = self.own_tones(own);
         // Other areas with the same colour keep their own highlights.
@@ -269,25 +268,27 @@ impl Desk {
         let alike = alike.map(|a| self.state.alike(a)).unwrap_or_default();
         let mut coats = Vec::new();
         let mut own_outlines = own.outlines_in(&picture.id).cloned();
-        for coat in saved {
-            if Some(coat.area) != area {
-                let is_alike = alike.iter().any(|a| a == coat.area);
+        for (name, mut coat) in saved {
+            if Some(name) != area {
+                let is_alike = alike.iter().any(|a| a == name);
                 let new = alike_tones(&coat.tones).filter(|_| is_alike);
-                coats.push((new.unwrap_or(coat.tones), coat.outlines.to_vec()));
+                coat.tones = new.unwrap_or(coat.tones);
+                coats.push(coat);
             } else if let Some(tones) = tones {
-                let now = own_outlines.take();
-                coats.push((tones, now.unwrap_or_else(|| coat.outlines.to_vec())));
+                coat.tones = tones;
+                coat.outlines = own_outlines.take().unwrap_or(coat.outlines);
+                coats.push(coat);
             } else {
                 own_outlines = None;
             }
         }
         let own = tones.zip(own_outlines.filter(|o| !o.is_empty()));
-        coats.extend(own);
+        coats.extend(own.map(|(tones, outlines)| Coat::new(tones, &outlines)));
         coats
     }
 
     /// The colours on the shown pictures, and where they are. The later ones are on top.
-    pub fn painted(&self) -> Vec<(Tones, Vec<Outline>)> {
+    pub fn painted(&self) -> Vec<Coat> {
         self.drawn_keys()
             .into_iter()
             .flat_map(|k| k.coats)

@@ -8,6 +8,11 @@ use serde_json::{Value, json};
 /// The knight with metal armour, a cloak of cloth and a leather belt.
 async fn painter() -> Session {
     let session = with_paints(&SHELF).await;
+    let picture = knight(&session);
+    painter_of(session, &picture).await
+}
+
+async fn painter_of(session: Session, picture: &str) -> Session {
     let areas = json!([
         area("cloak", CLOAK, json!({ "material": "cloth" })),
         area("armour", ARMOUR, json!({ "material": "metal" })),
@@ -17,7 +22,7 @@ async fn painter() -> Session {
             json!({ "share": 0.03, "material": "leather" })
         ),
     ]);
-    let input = json!({ "name": "Knight", "picture": knight(&session), "areas": areas });
+    let input = json!({ "name": "Knight", "picture": picture, "areas": areas });
     session.call("project_save", input).await;
     session
 }
@@ -365,4 +370,57 @@ async fn notes_say_what_to_expect_of_an_effect() {
     let steps = again.data["effects"][0]["steps"].as_array().unwrap();
     assert_eq!(steps[1]["step"], "metal");
     assert!(!again.text.contains("Without bare metal"));
+}
+
+// Highlights in places
+
+#[tokio::test]
+async fn a_highlight_is_left_out_in_places() {
+    let session = with_paints(&SHELF).await;
+    let folds = image::RgbImage::from_fn(300, 300, |x, y| {
+        let light = ((f64::from(x + y) / 12.0).sin() * 60.0 + 128.0) as u8;
+        image::Rgb([light; 3])
+    });
+    let path = session.dir.path().join("folds.png");
+    folds.save(&path).unwrap();
+    let session = painter_of(session, path.to_str().unwrap()).await;
+    let steps =
+        json!({ "areas": [{ "name": "armour", "steps": ["shadow", "base", "highlight"] }] });
+    session.change("project_replan", steps).await;
+    let before = session.knight().await.data;
+    let painted = json!({ "picture": "reference", "painted": true });
+    let everywhere = session.look(painted.clone()).await;
+
+    let leave_out = |spots: Value| json!({ "areas": [{ "name": "armour", "leave_out": spots }] });
+    let light_of = |answer: &Answer| answer.data["areas"][1]["steps"][2].clone();
+    let part = json!({ "highlight": { "strokes": [{ "points": [[0.6, 0.1], [0.6, 0.6]], "radius": 0.1 }] } });
+    let left = session.change("project_replan", leave_out(part)).await;
+    has(&left.text, &["armour: highlight is painted only in places"]);
+    assert_eq!(left.data["changes"], json!([]));
+    assert_eq!(light_of(&left)["painted"], "in_places");
+    assert_eq!(
+        light_of(&left)["recommended"],
+        before["areas"][1]["steps"][2]["recommended"]
+    );
+    let some = session.look(painted.clone()).await;
+    assert!(some.files != everywhere.files);
+
+    let all = json!({ "highlight": { "areas": ["armour"] } });
+    let nowhere = session.change("project_replan", leave_out(all)).await;
+    has(&nowhere.text, &["armour: highlight shows nowhere", "null"]);
+    assert_eq!(light_of(&nowhere)["painted"], "nowhere");
+    assert_eq!(
+        session.knight().await.data["areas"][1],
+        nowhere.data["areas"][1]
+    );
+
+    let again = session
+        .change("project_replan", leave_out(Value::Null))
+        .await;
+    assert!(light_of(&again).get("painted").is_none());
+    assert_eq!(session.look(painted).await.files, everywhere.files);
+
+    let wrong = leave_out(json!({ "base": { "areas": ["armour"] } }));
+    let error = session.change_fails("project_replan", wrong).await;
+    has(&error, &["leave_out base", "only highlights"]);
 }

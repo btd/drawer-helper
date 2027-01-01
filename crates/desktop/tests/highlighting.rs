@@ -65,7 +65,7 @@ fn cards(screen: &Screen, cx: &mut TestAppContext) -> Vec<Step> {
 
 /// The colours on the picture of the area that was added last.
 fn tones(screen: &Screen, cx: &TestAppContext) -> Tones {
-    cx.read(|cx| screen.desk.read(cx).painted().pop().unwrap().0)
+    cx.read(|cx| screen.desk.read(cx).painted().pop().unwrap().tones)
 }
 
 fn used(tones: Tones) -> [bool; 3] {
