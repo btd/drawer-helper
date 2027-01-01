@@ -114,9 +114,9 @@
 
 ### App
 
-- [ ] T024 [US1] Write tests in `crates/desktop/tests/state.rs` and `crates/desktop/tests/work.rs` for, then add, `crates/desktop/src/state/replace.rs` and its work in the background in `crates/desktop/src/work.rs`: open, tiles, taken, undone over several projects with the mark kept, mark taken back, changed by someone else. The mark is saved first (plan.md, "Risks") (needs T022, T023)
-- [ ] T025 [US1] Write screen tests in `crates/desktop/tests/shopping.rs` for, then add `crates/desktop/src/views/replace.rs` and change `crates/desktop/src/views/shopping.rs` and `crates/desktop/src/state/shopping.rs`: the switch, tiles of one size with large halves, number of steps and projects, the line with "Undo", nothing close, the list of all projects and of one (contracts/desktop.md, "Can't get it") (needs T024)
-- [ ] T026 [US1] Write screen tests in `crates/desktop/tests/project_changes.rs` and `crates/desktop/tests/mix_or_buy.rs` for, then change `crates/desktop/src/views/step.rs`, `crates/desktop/src/views/paint.rs` and `crates/desktop/src/buying.rs`: the same at a paint of a step and on the page of a paint, there not pressable when no step needs it, in place of "Mix or buy?" (needs T019, T025)
+- [X] T024 [US1] Write tests in `crates/desktop/tests/state.rs` and `crates/desktop/tests/work.rs` for, then add, `crates/desktop/src/state/replace.rs` and its work in the background in `crates/desktop/src/work.rs`: open, tiles, taken, undone over several projects with the mark kept, mark taken back, changed by someone else. The mark is saved first (plan.md, "Risks") (needs T022, T023)
+- [X] T025 [US1] Write screen tests in `crates/desktop/tests/shopping.rs` for, then add `crates/desktop/src/views/replace.rs` and change `crates/desktop/src/views/shopping.rs` and `crates/desktop/src/state/shopping.rs`: the switch, tiles of one size with large halves, number of steps and projects, the line with "Undo", nothing close, the list of all projects and of one (contracts/desktop.md, "Can't get it") (needs T024)
+- [X] T026 [US1] Write screen tests in `crates/desktop/tests/project_changes.rs` and `crates/desktop/tests/mix_or_buy.rs` for, then change `crates/desktop/src/views/step.rs`, `crates/desktop/src/views/paint.rs` and `crates/desktop/src/buying.rs`: the same at a paint of a step and on the page of a paint, there not pressable when no step needs it, in place of "Mix or buy?" (needs T019, T025)
 
 **Checkpoint**: the whole request works in both clients. Commit after each task.
 
@@ -128,8 +128,8 @@
 
 **Independent test**: do stories 1 to 5 through the agent only, then open the app.
 
-- [ ] T027 [US6] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: set in one client, read and taken back in the other; a mark of the agent shows in the open app within 2 seconds (needs T026)
-- [ ] T028 [P] [US6] Change the instructions of the server in `crates/paint-helper/src/mcp.rs`, and `plugin/skills/plan-miniature/SKILL.md`, `plugin/skills/paint-project/SKILL.md` and `plugin/skills/add-paints/SKILL.md`, following contracts/mcp-tools.md, "Instructions of the agent" (needs T023)
+- [X] T027 [US6] Cover every line of contracts/mcp-tools.md, "Parity", in `crates/paint-helper/tests/parity.rs`: set in one client, read and taken back in the other; a mark of the agent shows in the open app within 2 seconds (needs T026)
+- [X] T028 [P] [US6] Change the instructions of the server in `crates/paint-helper/src/mcp.rs`, and `plugin/skills/plan-miniature/SKILL.md`, `plugin/skills/paint-project/SKILL.md` and `plugin/skills/add-paints/SKILL.md`, following contracts/mcp-tools.md, "Instructions of the agent" (needs T023)
 
 **Checkpoint**: commit after each task.
 

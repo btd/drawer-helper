@@ -23,7 +23,7 @@ use paint_desktop::{
         colours::{
             Picture, Room, card, colour, colour_button, dot, needs_edge, paint, paint_card,
             paint_to_buy, pair, picture_card, preview, preview_row, project_card, row, thumbnail,
-            tick_card, tones, wide_colour, with_button,
+            tick_card, tile, tones, wide_colour, with_button,
         },
         elements::*,
         foundation::*,
@@ -54,7 +54,7 @@ impl Part {
         match self {
             Self::Foundation => 1460.0,
             Self::Elements => 1800.0,
-            Self::Colours => 3400.0,
+            Self::Colours => 3440.0,
         }
     }
 }
@@ -768,19 +768,16 @@ impl Sheet {
                 let shown = colour(words, Some(lab(hex)), COLOUR_SMALL, on);
                 colour_button(format!("colour-of-{hex}"), hex, hex == "#2c3c60", shown, cx)
             }));
+        let in_recipe = || {
+            let colour = colour(words, Some(lab("#8c1e24")), COLOUR_MEDIUM, Surface::Control);
+            let paint = paint(words, self.paint("72.021"), Some(5)).flex_1();
+            across().gap(INSIDE).child(colour).child(paint)
+        };
         let recipes = across().gap(AROUND).children([true, false].map(|is_used| {
-            let content = across()
-                .gap(INSIDE)
-                .child(colour(
-                    words,
-                    Some(lab("#8c1e24")),
-                    COLOUR_MEDIUM,
-                    Surface::Control,
-                ))
-                .child(paint(words, self.paint("72.021"), Some(5)).flex_1());
             let id = format!("recipe-{is_used}");
-            card(id, "Recipe", is_used, content, cx).w(SIDE_WIDE)
+            card(id, "Recipe", is_used, in_recipe(), cx).w(SIDE_WIDE)
         }));
+        let recipes = recipes.child(tile(in_recipe()).w(SIDE_WIDE));
         let hidden = "Will not show on this colour";
         let tick_room = Room {
             texts: vec![("Edges".into(), Some(hidden.into()))],

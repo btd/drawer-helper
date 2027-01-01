@@ -114,6 +114,13 @@ Show all pictures, then in this order, short:
    in the picture is part of the colours.
 5. The reminder to check a dry swatch.
 
+**Which paints**: paints of different makers or series are never mixed, so do not suggest it, also not as a way out. Do not suggest
+paints of a type that the user does not use; `shelf_kinds` shows and changes which those are. If the user cannot get a paint
+that the plan needs, see "A paint that cannot be got" in the paint-project skill.
+
+**Other recipes**: a step can have up to three more recipes in `alternatives`, each from clearly different paints. Show one if the
+recommended recipe does not look right to the user. Do not list all of them without being asked.
+
 When the user seems happy with the plan, offer once to save it as a project, so that they can go on in another conversation. Save
 only after a yes, with the paint-project skill.
 
@@ -139,6 +146,7 @@ was given before. Say what changed.
 | "Make it dark green", a colour value | `colours`, usually only `base`. Agree on a value or a paint if it is only a word |
 | "Use 72.024 for the cloak" | `paint` |
 | "Use the red at this place of that picture" | `colours` with the picture and the point |
+| "Is there another way to this colour?" | Nothing. Show `alternatives` of that step |
 | "What if I mix 2 drops of this and 1 of that?" | Nothing. Call `mix_try` with the mix and the colour to compare with |
 | "Just plan the belt" | Only that area, with `share` as its rough part of the whole miniature, so that it still counts as small |
 

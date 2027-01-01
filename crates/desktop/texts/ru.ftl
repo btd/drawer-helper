@@ -232,6 +232,24 @@ no-unfinished = Незаконченных проектов нет, поэтом
 copy-list = Скопировать список
 copied = Список скопирован.
 
+# Без краски
+cannot-get = Нет в продаже
+ways-show = Что взять взамен
+way-mix = Смешать
+way-same = Другая из { $series }
+way-pure = { $series }, без смешивания
+way-other = { $series }
+instead = Взамен
+instead-of = Вместо { $paint }: { $paints }.
+ways-steps = Для { $steps ->
+    [one] { $steps } шага
+   *[other] { $steps } шагов
+} в { $projects ->
+    [one] { $projects } проекте
+   *[other] { $projects } проектах
+}
+ways-none = Ничего близкого достать нельзя.
+
 # Один шаг
 other-recipes = Другие рецепты и цвета
 recipes-ready = Рецепты из ваших красок
@@ -392,12 +410,6 @@ colour-none = Цвет неизвестен.
 chart = По таблице
 yours = Ваш цвет
 compared-with-chart = По сравнению с таблицей: { $difference }.
-mix-or-buy = Смешать или купить?
-mix-close = Покупать не нужно: эта смесь подходит.
-mix-near = Эта смесь подойдёт, но купленная краска будет точнее.
-mix-far = Лучше купить. Вот самое близкое, что можно смешать:
-compared-with-paint = По сравнению с этой краской: { $difference }.
-nothing-to-mix = У вас нет красок, из которых её можно смешать.
 not-mixable = Краску такого типа нельзя смешать из других.
 measurements = Ваши измерения
 reading-odd = Сильно отличается от остальных

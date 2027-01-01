@@ -465,6 +465,18 @@ pub fn card(
     ringed(id.into(), label.into(), is_selected, content, CORNER, cx)
 }
 
+/// What a `card` shows, where nothing can be chosen.
+pub fn tile(content: Div) -> Div {
+    div().flex().min_w_0().child(
+        content
+            .flex_1()
+            .min_w_0()
+            .p(INSIDE)
+            .rounded(CORNER)
+            .bg(CONTROL),
+    )
+}
+
 /// What small cards that stand together say. Each of them has room for the longest, so that all are
 /// of one size.
 #[derive(Clone, Debug, Default)]

@@ -191,3 +191,144 @@ fn a_paint_for_an_effect_is_listed_with_it(cx: &mut TestAppContext) {
     screen.settle(cx);
     screen.sees(cx, &["Glorious Gold", "Knight: Mud"]);
 }
+
+const SILVER: &str = "cannot-get-Vallejo-72.052";
+const UNDO: &str = if cfg!(target_os = "macos") {
+    "cmd-z"
+} else {
+    "ctrl-z"
+};
+
+/// Two projects that need a metallic paint like which both makers have another one.
+fn need_silver(knight: &Knight) {
+    for (name, area) in [("Dragon", "axe"), ("Orc", "ring")] {
+        let areas = json!([{ "name": area, "paint": { "code": "72.052" } }]);
+        save_areas(knight, name, areas);
+    }
+}
+
+fn is_marked(knight: &Knight, code: &str) -> bool {
+    let paints = core::store_in(&data(knight)).paints().unwrap();
+    paints.iter().any(|p| p.code == code && p.unavailable)
+}
+
+fn needs_silver(knight: &Knight, name: &str) -> bool {
+    let wants = list(knight, &[name]).needed;
+    wants.iter().any(|w| w.paint.code == "72.052")
+}
+
+#[gpui_kit::test]
+fn a_paint_that_is_sold_out_is_replaced_in_all_projects(cx: &mut TestAppContext) {
+    let knight = knight();
+    need_silver(&knight);
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    screen.click(cx, "shopping-list");
+    screen.settle(cx);
+    screen.sees_not(cx, &["Wanted", "What to take instead"]);
+    screen.click(cx, SILVER);
+    screen.settle(cx);
+    assert!(is_marked(&knight, "72.052"));
+    screen.sees(
+        cx,
+        &[
+            "For 2 steps in 2 projects",
+            "Another Vallejo",
+            "Warpaints Fanatic",
+        ],
+    );
+    screen.sees_not(cx, &["Mix it"]);
+    let [same, other] = ["way-same-series", "way-other-series"].map(|id| screen.find(cx, id));
+    assert_eq!(same.bounds().size, other.bounds().size);
+    assert_eq!(same.bounds().top(), other.bounds().top());
+
+    screen.reach_and_press(cx, "way-same-series");
+    screen.settle(cx);
+    assert!(screen.mentions(cx, "Instead of Silver: "));
+    assert!(!needs_silver(&knight, "Dragon") && !needs_silver(&knight, "Orc"));
+    // The keyboard leads back at once.
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    assert!(needs_silver(&knight, "Dragon") && needs_silver(&knight, "Orc"));
+    assert!(is_marked(&knight, "72.052"));
+    screen.wait_until(cx, "the list as it was", |s, cx| {
+        s.mentions(cx, "For 2 steps in 2 projects")
+    });
+
+    // Opened again later, and the mark taken back.
+    screen.press(cx, "escape");
+    screen.click(cx, "shopping-list");
+    screen.settle(cx);
+    screen.sees_not(cx, &["Another Vallejo"]);
+    screen.click(cx, "ways-Vallejo-72.052");
+    screen.settle(cx);
+    screen.sees(cx, &["Another Vallejo"]);
+    screen.click(cx, SILVER);
+    screen.settle(cx);
+    assert!(!is_marked(&knight, "72.052"));
+    screen.sees_not(cx, &["Another Vallejo", "What to take instead"]);
+}
+
+#[gpui_kit::test]
+fn the_list_of_one_project_replaces_only_there(cx: &mut TestAppContext) {
+    let knight = knight();
+    need_silver(&knight);
+    let orc = knight.store.find("Orc").unwrap();
+    let screen = open(cx, &knight, &orc);
+    screen.settle(cx);
+    screen.click(cx, "shopping-list");
+    screen.settle(cx);
+    screen.click(cx, SILVER);
+    screen.settle(cx);
+    assert!(!screen.mentions(cx, "For 2 steps"));
+    screen.click(cx, "way-other-series");
+    screen.settle(cx);
+    assert!(needs_silver(&knight, "Dragon") && !needs_silver(&knight, "Orc"));
+    screen.press(cx, UNDO);
+    screen.settle(cx);
+    assert!(needs_silver(&knight, "Orc"));
+}
+
+#[gpui_kit::test]
+fn a_project_changed_in_the_meantime_is_named(cx: &mut TestAppContext) {
+    let knight = knight();
+    need_silver(&knight);
+    let screen = start(cx, &data(&knight));
+    screen.settle(cx);
+    screen.click(cx, "shopping-list");
+    screen.settle(cx);
+    screen.click(cx, SILVER);
+    screen.settle(cx);
+    screen.click(cx, "way-same-series");
+    screen.settle(cx);
+    let orc = knight.store.find("Orc").unwrap();
+    change(&knight, &orc, |p| p.note = Some("Mine".into()));
+    screen.click(cx, "take-back");
+    screen.settle(cx);
+    assert!(screen.mentions(cx, "Orc was changed elsewhere"));
+    assert!(needs_silver(&knight, "Dragon") && !needs_silver(&knight, "Orc"));
+}
+
+#[gpui_kit::test]
+fn nothing_comes_close_to_a_sold_out_paint(cx: &mut TestAppContext) {
+    let dir = knight();
+    let paints = core::store_in(&data(&dir)).paints().unwrap();
+    let far = paints.iter().find(|p| {
+        let found =
+            paint_core::replacements::replace(&paint_core::mixer::KubelkaMunk, &paints, p, &[]);
+        !p.owned && p.in_use && !p.mixable && found.ways.is_empty()
+    });
+    let far = far.expect("a paint without another one like it").clone();
+    save_areas(
+        &dir,
+        "Orc",
+        json!([{ "name": "ring", "paint": { "vendor": far.vendor, "code": far.code } }]),
+    );
+    let screen = start(cx, &data(&dir));
+    screen.settle(cx);
+    screen.click(cx, "shopping-list");
+    screen.settle(cx);
+    screen.click(cx, &format!("cannot-get-{}-{}", far.vendor, far.code));
+    screen.settle(cx);
+    screen.sees(cx, &["Nothing you can get comes close."]);
+}

@@ -31,9 +31,11 @@ use gpui_kit::{
 use image::{Rgba, RgbaImage};
 use paint_core::{
     effects::{Effect, HowMuch},
+    mixer::KubelkaMunk,
     plan::Step,
     project::StepAt,
     projects::Stored,
+    replacements::{WayKind, replace},
 };
 use paint_desktop::{
     Desk,
@@ -974,6 +976,52 @@ fn buy(camera: &mut Camera, language: &str, width: f32) {
     camera.settle(&shot);
     camera.update(&shot, |desk, _, cx| desk.copy_list(cx));
     camera.save(&shot, &name("shopping"));
+    sold_out(camera, language, width);
+}
+
+/// A paint that cannot be got, with all three ways without it: in the list, at its step and on its
+/// own page.
+fn sold_out(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let mut knight = common::knight();
+    let store = common::core::store_in(&common::data(&knight));
+    let paints = store.paints().unwrap();
+    let all = paints.iter().filter(|p| !p.owned && p.in_use && p.mixable);
+    let mut found = all.map(|p| replace(&KubelkaMunk, &paints, p, &[]));
+    let paint = found.find(|f| f.ways.len() == 3).unwrap().paint;
+    common::own(&knight, &[&paint.code]);
+    knight.paints = store.paints().unwrap();
+    let ring = serde_json::json!([{ "name": "ring", "paint": { "code": paint.code } }]);
+    let folder = common::save_areas(&knight, "Orc", ring).folder();
+    common::take_off(&knight, &paint.code);
+    let id = PaintId::of(&paint);
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, Desk::open_shopping);
+    camera.settle(&shot);
+    camera.update(&shot, |desk, _, cx| {
+        desk.cannot_get(id.clone(), ListFor::All, true, cx);
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("ways"));
+    camera.update(&shot, |desk, _, cx| desk.take_way(WayKind::Mix, cx));
+    camera.settle(&shot);
+    camera.save(&shot, &name("way-taken"));
+    camera.update(&shot, |desk, _, cx| desk.take_way_back(cx));
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_project(&folder, window, cx)
+    });
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_step(StepAt::area("ring", Step::Base), window, cx);
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("step-sold-out"));
+    camera.update(&shot, Desk::open_shelf);
+    camera.update(&shot, |desk, _, cx| desk.open_paint(id, cx));
+    camera.settle(&shot);
+    camera.save(&shot, &name("paint-sold-out"));
 }
 
 /// Goes through the states of refining. The places to press are in `places.txt` beside the photo:

@@ -132,10 +132,7 @@ fn paints_are_found_added_and_removed(cx: &mut TestAppContext) {
     screen.press(cx, FIND);
     screen.replace(cx, "72.031");
     use_it(&screen, cx, "paint-Vallejo-72.031", "enter");
-    screen.wait_until(cx, "the mix", |s, cx| {
-        s.desk
-            .read_with(cx, |desk, _| desk.state.shelf.mix.is_some())
-    });
+    use_it(&screen, cx, "cannot-get-Vallejo-72.031", "space");
     use_it(&screen, cx, "add", "enter");
     assert!(owned("72.031"));
     use_it(&screen, cx, "remove", "space");

@@ -1,6 +1,6 @@
 ---
 name: paint-project
-description: Save a paint plan as a project and paint from it over several sessions. Use when the user says "save this as Knight", "open the knight", "what's next on the knight?", "the cloak shadow is done", "I used 2 drops of black instead", wants to change a saved plan, wants rust, mud, chipped paint, blood or a glaze on it, take back a change, add photos to it, or asks what to buy for all projects. For the first plan from a picture, use plan-miniature.
+description: Save a paint plan as a project and paint from it over several sessions. Use when the user says "save this as Knight", "open the knight", "what's next on the knight?", "the cloak shadow is done", "I used 2 drops of black instead", wants to change a saved plan, wants rust, mud, chipped paint, blood or a glaze on it, take back a change, add photos to it, or asks what to buy for all projects, or cannot get a paint ("72.052 is sold out"). For the first plan from a picture, use plan-miniature.
 ---
 
 # Paint from a saved project
@@ -173,6 +173,25 @@ first.
 
 "What do I need for my projects?" is `project_shopping`: one list for all unfinished projects, with project, area and
 step for each paint. Name only `needed` as needed. For some projects only, give their names in `projects`.
+
+## A paint that cannot be got
+
+"72.052 is sold out everywhere", "I can't get the silver":
+
+1. Mark it: `shelf_update` with `unavailable: true`. It is then no longer suggested.
+2. Call `paint_replacements` with the paint. It compares up to three ways for all open steps that need it: a mix of owned
+   paints, another paint of the same series, and a pure paint of the other maker. Show the image and name the own mix first.
+   Say how far off a way is with its words, not with numbers.
+3. When the user chose one, call `project_update` with `replace: { "paint": …, "with": "mix" }` for each project, with the revisions
+   of the result. `same_series` and `other_series` are the other two. Say what was taken. `project_undo` takes it back, one project
+   at a time.
+
+If nothing comes close, say so, and name the best own mix with its difference.
+
+Paints of different makers or series are never mixed. A paint of the other maker is only used pure. Do not suggest anything else,
+and do not suggest paints of a type that the user does not use.
+
+If the paint is in the shops again, or the user bought it, set `unavailable: false`. Steps that were replaced stay as they are.
 
 ## Delete
 

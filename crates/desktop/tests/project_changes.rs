@@ -138,3 +138,26 @@ fn a_damaged_shelf_hides_recipes_with_a_reason(cx: &mut TestAppContext) {
     fs::write(&file, good).unwrap();
     soon(&screen, cx, "Shadow");
 }
+
+#[gpui_kit::test]
+fn a_sold_out_paint_is_replaced_at_its_step(cx: &mut TestAppContext) {
+    let knight = knight();
+    let axe = serde_json::json!([{ "name": "axe", "paint": { "code": "72.052" } }]);
+    let stored = save_areas(&knight, "Orc", axe);
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+    screen.click(cx, "step-base");
+    screen.settle(cx);
+    screen.click(cx, "cannot-get-Vallejo-72.052");
+    screen.settle(cx);
+    screen.sees(cx, &["Another Vallejo", "Warpaints Fanatic"]);
+    screen.click(cx, "way-other-series");
+    screen.settle(cx);
+    assert_eq!(place(&screen, cx), Place::Step);
+    assert!(screen.mentions(cx, "Instead of Silver: Mithril."));
+    screen.sees(cx, &["WP3190"]);
+    screen.click(cx, "take-back");
+    screen.settle(cx);
+    screen.sees(cx, &["72.052", "Another Vallejo"]);
+    screen.sees_not(cx, &["Instead of Silver: Mithril."]);
+}

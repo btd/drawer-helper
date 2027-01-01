@@ -34,7 +34,8 @@ use paint_desktop::{
     state::Brushing,
     work::{
         AreaLook, Ask, Change, Changed, DrawnKey, EffectAsk, EffectLook, HighlightAsk, Known,
-        ModelAsk, Outcome, PictureSize, PlanAsk, ProjectChange, SmallPictures, Told, Touched, Work,
+        ListFor, ModelAsk, Outcome, PaintId, PictureSize, PlanAsk, ProjectChange, Replaced,
+        SmallPictures, Told, Touched, Ways, Work,
     },
 };
 use serde_json::json;
@@ -721,4 +722,100 @@ fn an_effect_is_planned_while_it_is_brushed() {
     assert!(own.is_planning());
     own.planned(7, Ok(planned));
     assert!(!own.is_planning() && own.planned.is_some());
+}
+
+/// Two projects that need a metallic paint which the knight does not have.
+fn two_with_gold(knight: &core::knight::Knight) -> [Stored; 2] {
+    ["Dragon", "Orc"].map(|name| {
+        let axe = json!([{ "name": "axe", "paint": { "code": "72.056" } }]);
+        save_areas(knight, name, axe)
+    })
+}
+
+fn gold() -> PaintId {
+    PaintId {
+        vendor: "Vallejo".into(),
+        code: "72.056".into(),
+    }
+}
+
+fn is_marked(knight: &core::knight::Knight) -> bool {
+    let paints = core::store_in(&data(knight)).paints().unwrap();
+    gold().find(&paints).unwrap().unavailable
+}
+
+fn ways(work: &Work) -> Box<Ways> {
+    loop {
+        if let Told::Ways(paint, _, found) = next(work) {
+            assert_eq!(paint, gold());
+            return found.unwrap();
+        }
+    }
+}
+
+fn replaced(work: &Work) -> Box<Replaced> {
+    loop {
+        if let Told::Replaced(7, done) = next(work) {
+            return done.unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_paint_is_replaced_in_several_projects_and_comes_back_in_all() {
+    let knight = knight();
+    let [dragon, _] = two_with_gold(&knight);
+    let (work, _) = begin(&data(&knight));
+    work.ask(Ask::Project(dragon.folder()));
+    work.ask(Ask::CannotGet(gold(), true));
+    work.ask(Ask::Ways(Some((gold(), ListFor::All))));
+    let found = ways(&work);
+    assert!(is_marked(&knight));
+    assert_eq!(found.needing.projects.len(), 2);
+    let way = &found.found.ways[0];
+    let what = Box::new((found.found.paint.clone(), way.taken()));
+    work.ask(Ask::Replace(7, what, found.needing.projects.clone()));
+    let done = replaced(&work);
+    assert_eq!((done.projects.len(), done.left_out.len()), (2, 0));
+    let own = done.open.unwrap();
+    assert!(!own.undone && !own.did.is_empty());
+    assert_eq!(own.loaded.view.name, "Dragon");
+    // What is shown is read again after every change.
+    assert!(ways(&work).needing.steps.is_empty());
+
+    work.ask(Ask::TakeBack(7, done.projects));
+    let back = replaced(&work);
+    assert_eq!((back.projects.len(), back.left_out.len()), (2, 0));
+    assert!(back.open.unwrap().undone);
+    assert_eq!(ways(&work).needing.steps.len(), 2);
+    assert!(is_marked(&knight));
+}
+
+#[test]
+fn a_project_that_someone_else_changed_is_left_out() {
+    let knight = knight();
+    let [dragon, orc] = two_with_gold(&knight);
+    let (work, _) = begin(&data(&knight));
+    work.ask(Ask::Ways(Some((gold(), ListFor::All))));
+    let found = ways(&work);
+    change(&knight, &orc, |p| p.note = Some("Mine".into()));
+    let what = Box::new((found.found.paint.clone(), found.found.ways[0].taken()));
+    work.ask(Ask::Replace(7, what, found.needing.projects.clone()));
+    let done = replaced(&work);
+    assert_eq!(done.projects[0].name, dragon.project.name);
+    assert!(done.open.is_none());
+    let [left] = &done.left_out[..] else {
+        panic!("{done:?}");
+    };
+    assert!(left.to_string().contains("Orc"), "{left}");
+}
+
+#[test]
+fn only_the_project_of_the_list_is_changed() {
+    let knight = knight();
+    let [_, orc] = two_with_gold(&knight);
+    let (work, _) = begin(&data(&knight));
+    work.ask(Ask::Ways(Some((gold(), ListFor::Project(orc.folder())))));
+    let found = ways(&work);
+    assert_eq!(found.needing.projects, [orc.seen()]);
 }

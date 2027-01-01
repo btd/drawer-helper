@@ -6,7 +6,7 @@ use std::{
 };
 
 use paint_core::{
-    advice::{TargetResult, Wanted},
+    advice::Wanted,
     catalogue::{
         Lookup, PaintRef, ProductType, ResolvedPaint, by_last_digits, in_use_only, look_up,
         search_with,
@@ -24,7 +24,7 @@ use paint_core::{
 
 use crate::{
     memory::MemoryProblem,
-    work::{Changed, Loaded, Outcome, PaintId, Planned, Touched, can_be_replaced},
+    work::{Changed, Loaded, Outcome, PaintId, Planned, Touched},
 };
 
 mod colour;
@@ -37,6 +37,7 @@ mod model;
 mod offers;
 mod outline;
 mod refine;
+mod replace;
 mod shopping;
 mod step;
 
@@ -50,6 +51,7 @@ pub use model::*;
 pub use offers::offer_change;
 pub use outline::*;
 pub use refine::*;
+pub use replace::*;
 pub use shopping::*;
 pub use step::*;
 
@@ -174,8 +176,6 @@ pub struct ShelfView {
     pub only_project: bool,
     pub side: Option<Side>,
     pub said: Option<Said>,
-    /// What owned paints can do in place of the opened one.
-    pub mix: Option<(PaintId, Box<TargetResult>)>,
     /// What photos say about the opened one.
     pub readings: Option<(PaintId, Option<Box<PaintReadings>>)>,
     /// The opened paint as it was when the user started to correct it.
@@ -274,6 +274,8 @@ pub struct State {
     is_first_area: bool,
     /// The shopping list, also while the user looks at the shelf in between.
     pub shopping: Option<Shopping>,
+    /// A paint that the user cannot get, at the place where they said so.
+    pub replacing: Option<Replacing>,
     pub keeping: Keeping,
     pub shade: Shade,
     pub shelf: ShelfView,
@@ -522,6 +524,7 @@ impl State {
         if self.place != place {
             self.place = place;
             self.adds_effect = false;
+            self.replacing = None;
             match (place, &mut self.step) {
                 (Place::Mixing | Place::Shelf | Place::Colour | Place::Refine, _) => {}
                 (Place::Step, Some(step)) => step.mixing = None,
@@ -889,6 +892,9 @@ impl State {
                     }
                     open.change(*changed);
                 }
+                if let Some(own) = &mut self.replacing {
+                    own.taken = None;
+                }
                 self.leave_lost_step();
             }
             Err(_) if is_own => {}
@@ -1170,21 +1176,6 @@ impl State {
     }
 
     /// An answer for a paint that is no longer open is dropped.
-    pub fn mixed(&mut self, paint: PaintId, result: Box<TargetResult>) {
-        if self.is_opened(&paint) {
-            self.shelf.mix = Some((paint, result));
-        }
-    }
-
-    /// The answer for the opened paint. `None` in it while it is being worked out.
-    pub fn mix(&self) -> Option<Option<&TargetResult>> {
-        let paint = self.opened_paint().filter(|p| can_be_replaced(p))?;
-        let own = self.shelf.mix.as_ref();
-        let own = own.filter(|(id, _)| paint.is_same(&id.vendor, &id.code));
-        Some(own.map(|(_, result)| &**result))
-    }
-
-    /// An answer for a paint that is no longer open is dropped.
     pub fn read(&mut self, paint: PaintId, readings: Option<Box<PaintReadings>>) {
         if self.is_opened(&paint) {
             self.shelf.readings = Some((paint, readings));
@@ -1314,7 +1305,7 @@ impl State {
         }
     }
 
-    pub fn kinds_set(&mut self, outcome: Outcome<()>) {
+    pub fn shelf_saved(&mut self, outcome: Outcome<()>) {
         match outcome {
             Ok(()) => self.saved(),
             Err(error) => self.not_saved(error),
@@ -1354,6 +1345,7 @@ impl State {
         self.brushings.retain(|key, _| key.0 != folder);
         self.leave_lost_list(folder);
         if was_shown {
+            self.replacing = None;
             self.place = Place::Projects;
             self.keeping = Keeping::default();
         }

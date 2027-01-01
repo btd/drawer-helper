@@ -29,8 +29,9 @@ use paint_core::{
     places::PLACES_BRUSH,
     plan::{DrawnInput, PictureInput, PictureKind, PlanStep, Step},
     project::{Project, StepAt, View},
-    projects::{ProjectWant, Stored},
+    projects::{ProjectWant, Seen, Stored},
     render::{amounts_picture, choices_picture, effects_picture},
+    replacements::{Instead, WayKind},
     replan::{Replan, StepChange},
     shelf::{Details, NewPaint},
     stl::Model,
@@ -46,7 +47,7 @@ use paint_desktop::{
     work::{
         AreaLook, Ask, Change, Draft, DrawnKey, EffectAsk, EffectLook, HighlightAsk, Known,
         ListFor, Loaded, ModelAsk, NewProject, Opened, PaintId, Part, PictureSize, ProjectChange,
-        Sketch, SmallPictures, Told, Touched, Want, Work,
+        Sketch, SmallPictures, Told, Touched, Want, Ways, Work,
     },
 };
 use serde_json::{Value, json};
@@ -142,6 +143,13 @@ impl App {
             assert!(start.elapsed() < Duration::from_secs(20), "no answer");
             thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// Drops news about what happened so far.
+    fn catch_up(&self) {
+        self.ask(Ask::LoadPhoto("none".into()), |told| {
+            matches!(told, Told::PhotoLoaded(_)).then_some(())
+        });
     }
 
     fn paints(&self) -> Arc<Vec<ResolvedPaint>> {
@@ -1799,14 +1807,26 @@ async fn the_shelf_is_the_same() {
             ..Default::default()
         },
     };
+    let warpaint = NewPaint {
+        paint: PaintRef {
+            vendor: Some("The Army Painter".into()),
+            code: Some("WP3003".into()),
+            name: None,
+        },
+        ..Default::default()
+    };
     let theirs = json!([
         vallejo("72.010"),
         {
             "vendor": "Other", "code": "M-1", "name": "Moss Dream",
             "details": { "product_type": "matte", "chart_colour": "#2F6F73" },
         },
+        { "vendor": "The Army Painter", "code": "WP3003" },
     ]);
-    for (new, theirs) in [known, own].into_iter().zip(theirs.as_array().unwrap()) {
+    for (new, theirs) in [known, own, warpaint]
+        .into_iter()
+        .zip(theirs.as_array().unwrap())
+    {
         let outcome = app.ask(Ask::Add(Box::new(new)), |told| match told {
             Told::Added(added) => Some(added.unwrap()),
             _ => None,
@@ -1830,18 +1850,261 @@ async fn the_shelf_is_the_same() {
     }
 }
 
+fn ways(app: &App, code: &str) -> Box<Ways> {
+    let paint = id(code);
+    app.catch_up();
+    app.ask(
+        Ask::Ways(Some((paint.clone(), ListFor::All))),
+        |told| match told {
+            Told::Ways(of, _, ways) if of == paint => Some(ways.unwrap()),
+            _ => None,
+        },
+    )
+}
+
+#[track_caller]
+fn same_ways(own: &Ways, theirs: &Value) {
+    let steps = own.needing.steps.iter().map(|s| {
+        let mut step = json!(s.at);
+        step["project"] = json!(s.project);
+        step["wanted"] = json!(screen_hex(s.wanted));
+        step
+    });
+    assert_eq!(json!(steps.collect::<Vec<_>>()), theirs["steps"]);
+    let projects = own.needing.projects.iter();
+    let projects = projects.map(|p| json!({ "project": p.name, "revision": p.revision }));
+    assert_eq!(json!(projects.collect::<Vec<_>>()), theirs["revisions"]);
+    let ways = theirs["ways"].as_array().unwrap();
+    assert_eq!(own.found.ways.len(), ways.len());
+    for (own, theirs) in own.found.ways.iter().zip(ways) {
+        assert_eq!(json!(own.kind), theirs["way"]);
+        match &own.instead {
+            Instead::Paint(paint) => assert_eq!(json!(paint), theirs["paint"]),
+            Instead::Mix(recipes) => {
+                let theirs = theirs["recipes"].as_array().unwrap();
+                assert_eq!(recipes.len(), theirs.len());
+                for (own, theirs) in recipes.iter().zip(theirs) {
+                    for (field, value) in recipe(own).as_object().unwrap() {
+                        assert_eq!(*value, theirs[field], "{field}");
+                    }
+                }
+            }
+        }
+        let difference = own.furthest.as_ref().and_then(|f| f.difference());
+        assert_eq!(json!(difference), theirs["difference"]);
+    }
+}
+
+/// Two projects that need a paint that is mixed, and one that is not.
+async fn two_projects(session: &Session) {
+    let own = |owned: bool| json!({ "paint": vallejo("72.024"), "owned": owned });
+    session.call("shelf_update", own(true)).await;
+    for name in ["Knight", "Paladin"] {
+        let input = json!({ "name": name, "picture": knight(session), "areas": [
+            area("cloak", CLOAK, json!({ "paint": vallejo("72.024") })),
+            { "name": "axe", "paint": vallejo("72.052") },
+        ] });
+        session.call("project_save", input).await;
+    }
+    // Nobody would need it if there had been only the mix from the start.
+    session.call("shelf_update", own(false)).await;
+}
+
+fn mark(app: &App, code: &str, unavailable: bool) {
+    app.ask(Ask::CannotGet(id(code), unavailable), |told| match told {
+        Told::ShelfSaved(saved) => Some(saved),
+        _ => None,
+    })
+    .unwrap();
+}
+
+fn replaced(app: &App, number: u64, ask: Ask) -> Vec<Seen> {
+    let done = app.ask(ask, |told| match told {
+        Told::Replaced(n, done) if n == number => Some(done.unwrap()),
+        _ => None,
+    });
+    assert!(done.left_out.is_empty(), "{done:?}");
+    done.projects
+}
+
 #[tokio::test]
-async fn mixing_and_buying_are_the_same() {
+async fn doing_without_a_paint_is_the_same() {
     let session = with_paints(&SHELF).await;
+    two_projects(&session).await;
     let app = App::beside(&session);
-    app.paints();
-    for code in ["72.022", "72.031", "72.010", "72.006"] {
-        let own = app.ask(Ask::Paint(Some(id(code))), |told| match told {
-            Told::Mix(paint, result) if paint == id(code) => Some(result),
+    let mut taken = Vec::new();
+    let mut number = 0;
+    for code in ["72.024", "72.052"] {
+        for unavailable in [true, false, true] {
+            mark(&app, code, unavailable);
+            let input = json!({ "paint": vallejo(code), "unavailable": unavailable });
+            session.call("shelf_update", input).await;
+            app.saved_the_same_as(&session);
+        }
+        let input = json!({ "paint": vallejo(code) });
+        let found = session.call("paint_replacements", input).await.data;
+        let own = ways(&app, code);
+        same_ways(&own, &found);
+        assert_eq!(own.needing.projects.len(), 2, "{code}");
+        for way in &own.found.ways {
+            // Each way starts from the projects as they were before it.
+            let now = ways(&app, code);
+            number += 1;
+            let what = Box::new((own.found.paint.clone(), way.taken()));
+            let ask = Ask::Replace(number, what, now.needing.projects.clone());
+            let changed = replaced(&app, number, ask);
+            assert_eq!(changed.len(), 2);
+            for project in ["Knight", "Paladin"] {
+                let input = json!({ "paint": vallejo(code), "projects": [project] });
+                let now = session.call("paint_replacements", input).await.data;
+                let input = json!({
+                    "project": project, "revision": now["revisions"][0]["revision"],
+                    "replace": { "paint": vallejo(code), "with": way.kind },
+                });
+                session.call("project_update", input).await;
+            }
+            app.saved_the_same_as(&session);
+
+            number += 1;
+            let back = replaced(&app, number, Ask::TakeBack(number, changed));
+            assert_eq!(back.len(), 2);
+            for project in ["Knight", "Paladin"] {
+                let opened = json!({ "project": project });
+                let opened = session.call("project_open", opened).await.data;
+                let input = json!({ "project": project, "revision": opened["revision"] });
+                session.call("project_undo", input).await;
+            }
+            app.saved_the_same_as(&session);
+            taken.push(way.kind);
+        }
+    }
+    for kind in [WayKind::Mix, WayKind::SameSeries, WayKind::OtherSeries] {
+        assert!(taken.contains(&kind), "{kind:?} of {taken:?}");
+    }
+}
+
+/// Both sides work on the same files.
+#[tokio::test]
+async fn a_paint_is_marked_on_one_side_and_replaced_on_the_other() {
+    let session = with_paints(&SHELF).await;
+    two_projects(&session).await;
+    let app = App::on(&session);
+    let silver = id("72.052");
+    let is_marked = |paints: &[ResolvedPaint]| silver.find(paints).unwrap().unavailable;
+    assert!(!is_marked(&app.paints()));
+
+    // Nobody asks the app to look.
+    let agent_marks = async |unavailable: bool| {
+        let input = json!({ "paint": vallejo("72.052"), "unavailable": unavailable });
+        session.call("shelf_update", input).await;
+        let start = Instant::now();
+        app.wait(|told| match told {
+            Told::Shelf(paints) => (is_marked(&paints.unwrap()) == unavailable).then_some(()),
             _ => None,
         });
-        let answer = session.find(json!([{ "paint": vallejo(code) }])).await;
-        same_result(&own, &answer.data["results"][0]);
+        assert!(start.elapsed() < Duration::from_secs(2));
+    };
+    agent_marks(true).await;
+    agent_marks(false).await;
+    mark(&app, "72.052", true);
+    let shelf = session.call("shelf_list", json!({})).await;
+    assert_eq!(shelf.data["unavailable"][0]["code"], "72.052");
+
+    // Taken in the app, and taken back by the agent.
+    let before = ways(&app, "72.052");
+    let pure = before.found.way(WayKind::OtherSeries).unwrap();
+    let what = Box::new((before.found.paint.clone(), pure.taken()));
+    let projects = before.needing.projects.clone();
+    let changed = replaced(&app, 1, Ask::Replace(1, what, projects));
+    let Instead::Paint(new) = &pure.instead else {
+        panic!("{pure:?}");
+    };
+    for project in &changed {
+        let opened = json!({ "project": project.name });
+        let opened = session.call("project_open", opened).await.data;
+        assert_eq!(opened["revision"], project.revision);
+        let axe = opened["areas"][1]["steps"][0].to_string();
+        assert!(axe.contains(&*new.code), "{axe}");
+        let input = json!({ "project": project.name, "revision": project.revision });
+        session.call("project_undo", input).await;
+    }
+    let now = ways(&app, "72.052");
+    assert_eq!(now.needing.steps.len(), before.needing.steps.len());
+
+    // Taken by the agent, and taken back in the app.
+    let mut changed = Vec::new();
+    for project in &now.needing.projects {
+        let input = json!({
+            "project": project.name, "revision": project.revision,
+            "replace": { "paint": vallejo("72.052"), "with": "same_series" },
+        });
+        let answer = session.call("project_update", input).await;
+        changed.push(Seen {
+            name: project.name.clone(),
+            revision: answer.data["revision"].as_str().unwrap().into(),
+        });
+    }
+    assert!(ways(&app, "72.052").needing.steps.is_empty());
+    replaced(&app, 2, Ask::TakeBack(2, changed));
+    let input = json!({ "paint": vallejo("72.052") });
+    let found = session.call("paint_replacements", input).await.data;
+    same_ways(&ways(&app, "72.052"), &found);
+    assert_eq!(
+        found["steps"].as_array().unwrap().len(),
+        before.needing.steps.len()
+    );
+}
+
+#[tokio::test]
+async fn kinds_of_paint_are_the_same() {
+    let session = with_paints(&SHELF).await;
+    let app = App::on(&session);
+    let mut state = State::default();
+    let words = |_: ProductType| String::new();
+    for (kind, used) in [
+        (ProductType::Ink, false),
+        (ProductType::Airbrush, true),
+        (ProductType::Ink, true),
+        (ProductType::Airbrush, false),
+    ] {
+        // One is set in the app, the next one by the agent.
+        if used {
+            session.call("shelf_kinds", json!({ "on": [kind] })).await;
+        } else {
+            app.ask(Ask::UseKind(kind, false), |told| match told {
+                Told::ShelfSaved(saved) => Some(saved),
+                _ => None,
+            })
+            .unwrap();
+        }
+        app.catch_up();
+        state.shelf.paints = Some(Ok(app.paints()));
+        let theirs = session.call("shelf_kinds", json!({})).await.data;
+        let theirs = theirs["kinds"].as_array().unwrap();
+        for (kind, used) in state.kinds() {
+            let kind = theirs.iter().find(|k| k["type"] == json!(kind));
+            assert_eq!(kind.unwrap()["used"], used);
+        }
+        assert!(state.kinds().contains(&(kind, used)));
+        for (query, all_kinds) in [("ink", false), ("ink", true), ("air", false), ("air", true)] {
+            state.shelf.query = query.into();
+            state.all_kinds = all_kinds;
+            let found = state.found(words).unwrap();
+            let own = found.groups.iter().flat_map(|g| g.1.clone());
+            let own = own.chain(found.not_owned.iter().copied());
+            let mut own: Vec<_> = own.map(|p| (&*p.vendor, &*p.code)).collect();
+            own.sort_unstable();
+            let input = json!({ "query": query, "limit": 3000, "all_kinds": all_kinds });
+            let theirs = session.call("paint_search", input).await.data;
+            assert_eq!(found.left_out, theirs["left_out"]);
+            let theirs = theirs["paints"].as_array().unwrap().iter();
+            let text = |p: &'_ Value, field| p[field].as_str().unwrap().to_owned();
+            let theirs = theirs.map(|p| (text(p, "vendor"), text(p, "code")));
+            let mut theirs: Vec<_> = theirs.collect();
+            theirs.sort_unstable();
+            let theirs: Vec<_> = theirs.iter().map(|(v, c)| (&**v, &**c)).collect();
+            assert_eq!(own, theirs, "{query}");
+        }
     }
 }
 

@@ -12,12 +12,13 @@ use paint_core::{
     mixer::KubelkaMunk,
     plan::Step,
     project::Shelf,
-    projects::{DataError, Stored},
+    projects::{DataError, Needing, NeedingStep, Stored},
+    replacements::{Instead, WayKind, replace},
 };
 use paint_desktop::{
     memory::MemoryProblem,
     state::{Notice, Place, Ready, State},
-    work::{Changed, Loaded},
+    work::{Changed, ListFor, Loaded, PaintId, Replaced, Ways},
 };
 
 fn load(stored: &Stored) -> Loaded {
@@ -235,4 +236,105 @@ fn an_effect_is_a_draft_until_it_is_done() {
     assert_eq!((own.strokes().len(), own.how_much), (1, HowMuch::Lot));
     own.undo();
     assert!(own.is_empty());
+}
+
+fn gold() -> PaintId {
+    PaintId {
+        vendor: "Vallejo".into(),
+        code: "72.056".into(),
+    }
+}
+
+fn ways(stored: &Stored) -> Box<Ways> {
+    let paints = core::paints_with(&core::SHELF);
+    let paint = gold().find(&paints).unwrap();
+    let steps = stored.project.needing(paint).into_iter();
+    let steps = steps.map(|(at, wanted)| NeedingStep {
+        project: stored.project.name.clone(),
+        at,
+        wanted,
+    });
+    Box::new(Ways {
+        found: replace(&KubelkaMunk, &paints, paint, &[]),
+        needing: Needing {
+            steps: steps.collect(),
+            projects: vec![stored.seen()],
+            not_read: Vec::new(),
+        },
+    })
+}
+
+#[test]
+fn a_way_is_taken_and_taken_back() {
+    let knight = knight();
+    let axe = serde_json::json!([{ "name": "axe", "paint": { "code": "72.056" } }]);
+    let stored = save_areas(&knight, "Orc", axe);
+    let mut state = opened(&stored);
+    let of = ListFor::Project(stored.folder());
+    state.replace(gold(), of.clone());
+    assert!(state.replacing.as_ref().unwrap().is_waiting());
+    assert!(state.take_way(WayKind::SameSeries).is_none());
+    state.ways_found(&gold(), &ListFor::All, Ok(ways(&stored)));
+    assert!(state.replacing.as_ref().unwrap().ways.is_none());
+    state.ways_found(&gold(), &of, Ok(ways(&stored)));
+    assert!(state.take_way(WayKind::Mix).is_none());
+
+    let (number, way, projects) = state.take_way(WayKind::SameSeries).unwrap();
+    assert_eq!(projects, [stored.seen()]);
+    // Nothing else is taken in the meantime.
+    assert!(state.take_way(WayKind::SameSeries).is_none());
+    let after = change(&knight, &stored, |p| p.note = Some("Other".into()));
+    let replaced = |stored: &Stored, undone| {
+        let mut open = done(stored, Did::OrderChanged);
+        open.undone = undone;
+        Box::new(Replaced {
+            projects: vec![stored.seen()],
+            left_out: Vec::new(),
+            open: Some(open),
+        })
+    };
+    state.replaced(number, Ok(replaced(&after, false)));
+    let own = state.replacing.as_ref().unwrap();
+    let Instead::Paint(new) = &way.instead else {
+        panic!("{way:?}");
+    };
+    let taken = own.taken.as_ref().unwrap();
+    assert_eq!(taken.instead, std::slice::from_ref(&new.name));
+    assert!(!own.is_open && !own.is_waiting());
+    // It is no news of someone else.
+    state.loaded(&stored.folder(), Ok(Some(load(&after))));
+    assert_eq!(state.notices, []);
+    assert!(state.open.as_ref().unwrap().to_undo().is_some());
+
+    let (number, projects) = state.take_way_back().unwrap();
+    assert_eq!(projects, [after.seen()]);
+    state.replaced(number, Ok(replaced(&stored, true)));
+    let own = state.replacing.as_ref().unwrap();
+    assert!(own.is_open && own.taken.is_none());
+    state.go(Place::Shopping);
+    assert!(state.replacing.is_none());
+}
+
+#[test]
+fn a_way_that_no_project_took_leaves_the_ways_open() {
+    let knight = knight();
+    let axe = serde_json::json!([{ "name": "axe", "paint": { "code": "72.056" } }]);
+    let stored = save_areas(&knight, "Orc", axe);
+    let mut state = opened(&stored);
+    state.replace(gold(), ListFor::All);
+    state.ways_found(&gold(), &ListFor::All, Ok(ways(&stored)));
+    let (number, ..) = state.take_way(WayKind::SameSeries).unwrap();
+    let error = Arc::new(DataError::Changed { file: "a".into() });
+    let none = Replaced {
+        left_out: vec![error.clone()],
+        ..Default::default()
+    };
+    state.replaced(number, Ok(Box::new(none)));
+    let own = state.replacing.as_ref().unwrap();
+    assert!(own.is_open && own.taken.is_none() && own.left_out.len() == 1);
+    let (number, ..) = state.take_way(WayKind::SameSeries).unwrap();
+    assert!(state.replacing.as_ref().unwrap().left_out.is_empty());
+    state.replaced(number, Err(error));
+    assert!(matches!(state.notices[..], [Notice::ProjectNotSaved(_)]));
+    assert!(!state.replacing.as_ref().unwrap().is_waiting());
 }

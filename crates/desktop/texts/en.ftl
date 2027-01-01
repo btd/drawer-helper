@@ -228,6 +228,24 @@ no-unfinished = There is no unfinished project, so there is nothing to buy.
 copy-list = Copy list
 copied = The list is copied.
 
+# Without a paint
+cannot-get = Can't get it
+ways-show = What to take instead
+way-mix = Mix it
+way-same = Another { $series }
+way-pure = { $series }, pure
+way-other = { $series }
+instead = Instead
+instead-of = Instead of { $paint }: { $paints }.
+ways-steps = For { $steps ->
+    [one] { $steps } step
+   *[other] { $steps } steps
+} in { $projects ->
+    [one] { $projects } project
+   *[other] { $projects } projects
+}
+ways-none = Nothing you can get comes close.
+
 # One step
 other-recipes = Other recipes and colours
 recipes-ready = Recipes from your paints
@@ -384,12 +402,6 @@ colour-none = The colour is not known.
 chart = Chart
 yours = Yours
 compared-with-chart = Compared with the chart: { $difference }.
-mix-or-buy = Mix it or buy it?
-mix-close = Buying is not needed. This mix comes close.
-mix-near = This mix is usable. Buying it gives a closer colour.
-mix-far = Buying makes more sense. This is as close as your paints get:
-compared-with-paint = Compared with this paint: { $difference }.
-nothing-to-mix = You have no paints to mix it from.
 not-mixable = Paints of this kind cannot be mixed from others.
 measurements = Your measurements
 reading-odd = Far from the others

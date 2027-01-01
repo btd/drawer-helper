@@ -19,6 +19,7 @@ use crate::{
         foundation::*,
     },
     state::{Choosing, SAME_COLOUR, StepProblem, StepView, ready_recipes, waits_for_paint},
+    work::ListFor,
 };
 
 impl Desk {
@@ -65,7 +66,7 @@ impl Desk {
                 one_panel("step", &self.step_page, content).into_any_element()
             }
             None => {
-                let content = self.step_recipes(own, step, cx);
+                let content = self.step_recipes(own, step, window, cx);
                 one_panel("step", &self.step_page, content).into_any_element()
             }
         }
@@ -116,10 +117,19 @@ impl Desk {
             .when(!is_point, |d| d.child(self.paint_chooser(window, cx)))
     }
 
-    fn step_recipes(&self, own: &StepView, step: &PlanStep, cx: &mut Context<Self>) -> Div {
+    fn step_recipes(
+        &self,
+        own: &StepView,
+        step: &PlanStep,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let words = &self.words;
         let open = self.state.open.as_ref();
-        let last = open.and_then(|open| self.last_change(open, cx));
+        let last = self.taken(cx);
+        let last = last.or_else(|| open.and_then(|open| self.last_change(open, cx)));
+        let of = open.map_or(ListFor::All, |o| ListFor::Project(o.folder.clone()));
+        let is_wide = window.viewport_size().width >= MIDDLE;
         let page = column().gap(AROUND).children(last);
         if own.saving.is_some() {
             return page.child(normal(words.get("working-out")));
@@ -134,7 +144,8 @@ impl Desk {
             let as_it_is = note(words.get("use-as-it-is"));
             let about = group().flex_1().child(line).child(as_it_is);
             let both = div().flex().gap(AROUND).child(sample).child(about);
-            return page.child(both).child(another);
+            let without = (!paint.owned).then(|| self.cannot_get_it(paint, &of, is_wide, cx));
+            return page.child(both).children(without).child(another);
         }
         let used = step.result.recommended.as_ref();
         let not_reached = used.and_then(|recipe| self.not_reached(step, recipe));
@@ -151,9 +162,26 @@ impl Desk {
             (used.is_none() && !waits_for_paint(step)).then(|| normal(words.get("no-recipe")));
         let mix = button(MIX_OWN, IconName::Droplets, words.get("mix-own"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.start_mixing(window, cx)));
+        let missing: Vec<_> = if waits_for_paint(step) {
+            let suggested = step.result.suggested.iter();
+            let suggested = suggested.map(|s| self.cannot_get_it(&s.paint, &of, is_wide, cx));
+            suggested.collect()
+        } else {
+            let used = used.iter().flat_map(|r| &r.ingredients).map(|i| &i.paint);
+            let missing = used.filter(|p| !p.owned).map(|p| {
+                let sample = colour(words, p.lab(), COLOUR_MEDIUM, Surface::Panel);
+                let line = colours::paint(words, p, None).flex_1();
+                let both = div().flex().gap(AROUND).child(sample).child(line);
+                group()
+                    .child(both)
+                    .child(self.cannot_get_it(p, &of, is_wide, cx))
+            });
+            missing.collect()
+        };
         page.children(reason.map(normal))
             .children(none)
             .children(self.helpful(step))
+            .children(missing)
             .children(ready)
             .child(another)
             .child(row().child(mix))

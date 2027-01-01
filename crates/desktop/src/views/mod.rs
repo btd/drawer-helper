@@ -31,6 +31,7 @@ mod paint;
 mod project;
 mod projects;
 mod refine;
+mod replace;
 mod settings;
 mod shelf;
 mod shopping;

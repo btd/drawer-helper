@@ -28,4 +28,11 @@ Save nothing before the user confirms the list.
 **A paint that is not in the catalogue** needs `details` with name and product type. A matte or satin paint
 also needs a colour. Ask the user for it, and do not take it from the photo: light and camera change it.
 
+**Types the user does not use**: `paint_search` leaves them out and says how many. If a pot is not found, search again with
+`all_kinds: true`. Such a paint can go on the shelf, but recipes leave it out; say so. `shelf_kinds` changes what is used, if the
+user wants that.
+
+**Different makers**: paints of different makers or series are never mixed, so do not suggest it. Each series gets recipes of its
+own.
+
 **The same pot twice**: photos can overlap. List each paint once.

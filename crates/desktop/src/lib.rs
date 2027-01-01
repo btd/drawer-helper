@@ -45,6 +45,7 @@ pub mod memory;
 pub mod menus;
 mod outlining;
 mod refining;
+mod replacing;
 pub mod state;
 pub mod system;
 mod turning;
@@ -74,7 +75,8 @@ pub use turning::MODEL;
 use turning::Turning;
 use words::{Language, Words, choose};
 use work::{
-    Ask, DrawnKey, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake, Work,
+    Ask, DrawnKey, ListFor, PaintId, PictureKey, PictureSize, ProjectChange, Sketch, Told, Wake,
+    Work,
 };
 
 /// Not translated, because it is a name.
@@ -103,6 +105,9 @@ pub struct Desk {
     pub state: State,
     pub words: Words,
     work: Work,
+    /// The paint to do without that was asked for last, and whether the answer is still to come.
+    ways_asked: Option<(PaintId, ListFor)>,
+    awaits_ways: bool,
     pictures: HashMap<PictureKey, Shown>,
     /// The picture that was shown last in black and white, and the one that was asked for last.
     drawn: Vec<(DrawnKey, Shown)>,
@@ -415,6 +420,8 @@ impl Desk {
             model_files: None,
             frame: memory.window,
             remember_frame: None,
+            ways_asked: None,
+            awaits_ways: false,
             chrome: Chrome::own(),
             is_moving: false,
             recent: None,
@@ -553,7 +560,12 @@ impl Desk {
                         self.focus_search(window, cx);
                     }
                 }
-                Told::KindsSet(outcome) => self.state.kinds_set(outcome),
+                Told::ShelfSaved(outcome) => self.state.shelf_saved(outcome),
+                Told::Ways(paint, of, ways) => {
+                    self.awaits_ways = false;
+                    self.state.ways_found(&paint, &of, ways);
+                }
+                Told::Replaced(number, outcome) => self.way_taken(number, outcome, window, cx),
                 Told::PaintCorrected(outcome) => self.paint_corrected(outcome, window, cx),
                 Told::ColourOpened(opened) => self.colour_opened(opened, window, cx),
                 Told::Recipes(number, result) => {
@@ -561,7 +573,6 @@ impl Desk {
                         any.answered(number, result);
                     }
                 }
-                Told::Mix(paint, result) => self.state.mixed(paint, result),
                 Told::Readings(paint, readings) => self.state.read(paint, readings),
                 Told::PhotoOpened(opened) => self.photo_opened(*opened, window, cx),
                 Told::Corrected(picture) => self.corrected(&picture, window, cx),
@@ -625,18 +636,17 @@ impl Desk {
                 .state
                 .outlining()
                 .is_some_and(state::Outlining::is_waiting),
-            Place::Shelf => {
-                self.state.shelf.paints.is_none()
-                    || self.state.shelf.is_saving
-                    || matches!(self.state.mix(), Some(None))
-            }
+            Place::Shelf => self.state.shelf.paints.is_none(),
             Place::Refine => self.state.refine.as_ref().is_some_and(|r| r.is_waiting()),
             Place::Colour => {
                 let any = self.state.any.as_ref();
                 self.opening.is_some() || any.is_some_and(state::AnyColour::is_waiting)
             }
         };
+        let replacing = self.state.replacing.as_ref();
         is_loading
+            || replacing.is_some_and(state::Replacing::is_waiting)
+            || self.state.shelf.is_saving
             || self.state.is_saving()
             || self.is_taking_view()
             || !self.previewing.is_empty()
@@ -668,6 +678,7 @@ impl Desk {
             self.close_model(window, cx);
         }
         self.follow_drafts(window, cx);
+        self.follow_ways();
         self.ask_pictures();
         self.release_highlights(window, cx);
         self.release_effects(window, cx);
@@ -845,6 +856,10 @@ impl Desk {
 
     /// Takes back the app's last change of the open project.
     pub fn undo_change(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let own = self.state.replacing.as_ref();
+        if own.is_some_and(|r| r.taken.is_some()) {
+            return self.take_way_back(cx);
+        }
         let is_there = matches!(
             self.state.place,
             Place::Project | Place::Outline | Place::Settings | Place::Step
@@ -982,6 +997,7 @@ impl Desk {
         };
         self.work.ask(Ask::Paint(paint));
         self.state.shelf.side = side;
+        self.follow_ways();
         self.side.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
@@ -1178,7 +1194,7 @@ impl Render for Desk {
             Place::Outline => self.outline_page(window, cx),
             Place::Effect => self.effect_page(window, cx),
             Place::Step => self.step_page(window, cx),
-            Place::Shopping => self.shopping_page(cx).into_any_element(),
+            Place::Shopping => self.shopping_page(window, cx).into_any_element(),
             Place::Mixing => self.mixing_page(window, cx).into_any_element(),
         };
         let cover = self.drop_cover(cx);

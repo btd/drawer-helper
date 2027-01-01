@@ -1,63 +1,55 @@
+//! What to do without a paint, on its page.
+
 mod common;
 
-use common::{core::store_in, *};
+use common::{
+    core::{knight::Knight, store_in},
+    *,
+};
 use gpui_kit::TestAppContext;
 use paint_core::{
-    advice::{Target, TargetResult, Wanted, answer},
     catalogue::ResolvedPaint,
     mixer::KubelkaMunk,
-    solver::Verdict,
+    replacements::{Instead, WayKind, replace},
 };
-
-/// A paint that is not owned with this verdict, and what the agent would say about it.
-fn with_verdict(paints: &[ResolvedPaint], verdict: Verdict) -> (ResolvedPaint, TargetResult) {
-    let others = paints
-        .iter()
-        .filter(|p| !p.owned && p.mixable && p.lab().is_some());
-    let targets = others.map(|p| Target::new(p.name.clone(), Wanted::Paint(p.clone())));
-    let report = answer(&KubelkaMunk, paints, targets.take(200).collect());
-    let mut results = report.results.into_iter();
-    let found = results.find(|r| r.verdict == Some(verdict)).unwrap();
-    let Wanted::Paint(paint) = found.target.wanted.clone() else {
-        unreachable!()
-    };
-    (paint, found)
-}
+use serde_json::json;
 
 fn open_paint(cx: &mut TestAppContext, screen: &Screen, paint: &ResolvedPaint) {
     screen.input(cx, &format!("{} {}", paint.vendor, paint.code));
     screen.click(cx, &format!("paint-{}-{}", paint.vendor, paint.code));
+    screen.settle(cx);
+}
+
+fn paint(knight: &Knight, code: &str) -> ResolvedPaint {
+    let paints = store_in(&data(knight)).paints().unwrap();
+    paints.into_iter().find(|p| p.code == code).unwrap()
 }
 
 #[gpui_kit::test]
 fn answers_as_the_agent_does(cx: &mut TestAppContext) {
     let knight = knight();
     let paints = store_in(&data(&knight)).paints().unwrap();
+    let all = paints.iter().filter(|p| !p.owned && p.mixable && p.in_use);
+    let mut found = all.map(|p| replace(&KubelkaMunk, &paints, p, &[]));
+    let all_ways = found.find(|f| f.ways.len() == 3).unwrap();
+    let no_mix = found.find(|f| !f.ways.is_empty() && f.way(WayKind::Mix).is_none());
     let screen = shelf(cx, &data(&knight));
-    for (verdict, text) in [
-        (
-            Verdict::Close,
-            "Buying is not needed. This mix comes close.",
-        ),
-        (
-            Verdict::Near,
-            "This mix is usable. Buying it gives a closer colour.",
-        ),
-        (
-            Verdict::OutOfReach,
-            "Buying makes more sense. This is as close as your paints get:",
-        ),
-    ] {
-        let (paint, result) = with_verdict(&paints, verdict);
-        open_paint(cx, &screen, &paint);
-        screen.wait_for(cx, text);
-        assert!(screen.mentions(cx, "Compared with this paint: "));
+    for found in [all_ways, no_mix.unwrap()] {
+        open_paint(cx, &screen, &found.paint);
+        let has_mix = found.way(WayKind::Mix).is_some();
+        assert_eq!(screen.shows(cx, "Mix it"), has_mix);
+        screen.sees(cx, &["Can't get it", "Wanted"]);
         let labels = screen.labels(cx);
-        let mix = labels.iter().position(|l| l == text).unwrap();
-        for part in result.recommended.unwrap().ingredients {
-            let own = labels[mix..].contains(&part.paint.code);
-            assert!(own, "{} not in {:#?}", part.paint.code, &labels[mix..]);
+        for way in &found.ways {
+            let code = match &way.instead {
+                Instead::Mix(recipes) => &recipes[0].ingredients[0].paint.code,
+                Instead::Paint(paint) => &paint.code,
+            };
+            assert!(labels.contains(code), "{code} not in {labels:#?}");
         }
+        // No step needs it, so nothing can be taken.
+        let ids = screen.elements(cx);
+        assert!(!ids.iter().any(|e| format!("{e:?}").contains("way-mix")));
         screen.press(cx, "escape");
         screen.press(cx, FIND);
         screen.press(cx, "escape");
@@ -65,45 +57,54 @@ fn answers_as_the_agent_does(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_metallic_has_no_mix(cx: &mut TestAppContext) {
+fn a_paint_that_a_step_needs_is_replaced_from_its_page(cx: &mut TestAppContext) {
     let knight = knight();
+    let axe = json!([{ "name": "axe", "paint": { "code": "72.056" } }]);
+    save_areas(&knight, "Orc", axe);
     let screen = shelf(cx, &data(&knight));
-    let paints = store_in(&data(&knight)).paints().unwrap();
-    let metallic = paints.iter().find(|p| !p.mixable && !p.owned).unwrap();
-    open_paint(cx, &screen, metallic);
-    screen.sees(cx, &["Paints of this kind cannot be mixed from others."]);
-    screen.sees_not(cx, &["Mix it or buy it?"]);
+    open_paint(cx, &screen, &paint(&knight, "72.056"));
+    screen.click(cx, "cannot-get-Vallejo-72.056");
+    screen.settle(cx);
+    assert!(paint(&knight, "72.056").unavailable);
+    screen.click(cx, "way-same-series");
+    screen.settle(cx);
+    assert!(screen.mentions(cx, "Instead of Glorious Gold: "));
+    screen.click(cx, "take-back");
+    screen.settle(cx);
+    screen.sees(cx, &["Another Vallejo"]);
+    screen.click(cx, "cannot-get-Vallejo-72.056");
+    screen.settle(cx);
+    assert!(!paint(&knight, "72.056").unavailable);
+    screen.sees(cx, &["Another Vallejo"]);
 }
 
 #[gpui_kit::test]
-fn an_empty_shelf_and_an_owned_paint_have_no_mix(cx: &mut TestAppContext) {
+fn an_owned_paint_has_no_ways_without_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let screen = shelf(cx, dir.path());
-    screen.input(cx, "vallejo 72.021");
-    screen.click(cx, "paint-Vallejo-72.021");
-    screen.wait_for(cx, "You have no paints to mix it from.");
+    screen.input(cx, "vallejo 72.012");
+    screen.click(cx, "paint-Vallejo-72.012");
+    screen.wait_for(cx, "Another Game Color");
     screen.click(cx, "add");
     screen.wait_until(cx, "adding", |s, cx| s.mentions(cx, "is on your shelf."));
-    screen.sees_not(cx, &["Mix it or buy it?"]);
+    screen.sees_not(cx, &["Can't get it", "Another Game Color"]);
 }
 
 #[gpui_kit::test]
-fn the_answer_follows_the_shelf(cx: &mut TestAppContext) {
+fn the_ways_follow_the_shelf(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let screen = shelf(cx, dir.path());
-    screen.input(cx, "vallejo 72.021");
-    screen.click(cx, "paint-Vallejo-72.021");
-    screen.wait_for(cx, "You have no paints to mix it from.");
-    let paint = paint_core::catalogue::PaintRef {
-        code: Some("72.022".into()),
+    screen.input(cx, "vallejo 72.012");
+    screen.click(cx, "paint-Vallejo-72.012");
+    screen.wait_for(cx, "Another Game Color");
+    screen.sees_not(cx, &["Mix it"]);
+    let new = ["72.011"].map(|code| paint_core::shelf::NewPaint {
+        paint: paint_core::catalogue::PaintRef {
+            code: Some(code.into()),
+            ..Default::default()
+        },
         ..Default::default()
-    };
-    let new = paint_core::shelf::NewPaint {
-        paint,
-        ..Default::default()
-    };
-    store_in(dir.path()).add(vec![new]).unwrap();
-    screen.wait_until(cx, "a mix", |s, cx| {
-        s.mentions(cx, "Compared with this paint: ")
     });
+    store_in(dir.path()).add(new.to_vec()).unwrap();
+    screen.wait_for(cx, "Mix it");
 }

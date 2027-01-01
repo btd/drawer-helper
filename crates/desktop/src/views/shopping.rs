@@ -1,6 +1,6 @@
 //! The shopping list.
 
-use gpui_kit::{Context, Div, div, prelude::*};
+use gpui_kit::{Context, Div, Window, div, prelude::*};
 use paint_core::projects::{ProjectShopping, ProjectWant};
 
 use super::{column, one_panel, row, told, warning};
@@ -17,12 +17,15 @@ use crate::{
 };
 
 impl Desk {
-    pub(crate) fn shopping_page(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn shopping_page(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let Some(shopping) = &self.state.shopping else {
             return div();
         };
         let words = &self.words;
-        let page = column().gap(AROUND).children(self.whose_list(shopping, cx));
+        let page = column()
+            .gap(AROUND)
+            .children(self.taken(cx))
+            .children(self.whose_list(shopping, cx));
         let page = match &shopping.list {
             None => page.child(note(words.get("loading"))),
             Some(Err(error)) => page.child(told(words.data_error(error))),
@@ -40,7 +43,7 @@ impl Desk {
                     };
                     page.child(normal(words.get(key)))
                 } else {
-                    page.child(self.wants(list))
+                    page.child(self.wants(list, &shopping.of, window, cx))
                         .child(self.copy_row(shopping, cx))
                 }
             }
@@ -64,14 +67,25 @@ impl Desk {
         Some(named_choices(words.get("projects"), both))
     }
 
-    fn wants(&self, list: &ProjectShopping) -> Div {
+    fn wants(
+        &self,
+        list: &ProjectShopping,
+        of: &ListFor,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let is_wide = window.viewport_size().width >= MIDDLE;
         let groups = [
             ("needed-to-buy", &list.needed),
             ("optional-to-buy", &list.optional),
         ];
         let groups = groups.into_iter().filter(|(_, wants)| !wants.is_empty());
         let groups = groups.map(|(key, wants)| {
-            let wants = wants.iter().map(|want| self.want(want));
+            let wants = wants.iter().map(|want| {
+                let without = self.cannot_get_it(&want.paint, of, is_wide, cx);
+                column().gap(GROUP).child(self.want(want)).child(without)
+            });
+            let wants: Vec<_> = wants.collect();
             column()
                 .gap(AROUND)
                 .child(heading(self.words.get(key)))

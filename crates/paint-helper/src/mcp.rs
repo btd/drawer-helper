@@ -692,7 +692,9 @@ impl ServerHandler for PaintServer {
                  miniature from reference pictures, shows 3D models of miniatures from STL files, saves plans as projects with their progress, and measures \
                  paint colours in photos of swatches. The shelf is the only reliable list of what the user owns, \
                  and the projects are the only reliable record of a saved plan, so do not rely on memory for \
-                 them. Show the user the returned images.",
+                 them. Show the user the returned images. Paints of different makers or series are never mixed, so \
+                 do not suggest it, and do not suggest paints of a type that the user does not use. If the user cannot \
+                 get a paint, mark it with shelf_update and call paint_replacements.",
             )
     }
 }

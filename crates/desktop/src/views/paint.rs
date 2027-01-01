@@ -2,11 +2,9 @@
 
 use gpui_kit::{App, Context, Div, Entity, Window, component::input::InputState, div, prelude::*};
 use paint_core::{
-    advice::TargetResult,
     catalogue::{ColourUsed, ProductType, ResolvedPaint},
     colour::{Colour, difference},
     message::Missing,
-    solver::Verdict,
 };
 
 use super::{buttons, column, group, named, row, shelf::capitalised, warning};
@@ -22,7 +20,7 @@ use crate::{
         foundation::*,
     },
     state::{FormProblem, read_code},
-    work::PaintId,
+    work::{ListFor, PaintId},
 };
 
 impl Desk {
@@ -53,6 +51,7 @@ impl Desk {
             .on_click(cx.listener(|desk, _, window, cx| desk.correct_paint(window, cx)));
         column()
             .gap(AROUND)
+            .children(self.taken(cx))
             .child(
                 div()
                     .flex()
@@ -62,8 +61,8 @@ impl Desk {
                     .child(self.close_side(cx)),
             )
             .child(self.colour_of(paint))
-            .children(self.instead(paint))
             .child(change.child(refine).child(correct))
+            .children(self.instead(paint, cx))
             .children(self.measurements(cx))
     }
 
@@ -148,42 +147,11 @@ impl Desk {
         group().child(shown).children(compared).child(note(from))
     }
 
-    /// Whether owned paints can replace one that is not owned.
-    fn instead(&self, paint: &ResolvedPaint) -> Option<Div> {
-        let words = &self.words;
-        let part = group().child(line());
-        if !paint.owned && !paint.mixable {
-            return Some(part.child(normal(words.get("not-mixable"))));
-        }
-        let title = heading(words.get("mix-or-buy"));
-        let content = match self.state.mix()? {
-            Some(result) => self.mix(result),
-            None => column().child(note(words.get("loading"))),
-        };
-        Some(part.child(title).child(content))
-    }
-
-    fn mix(&self, result: &TargetResult) -> Div {
-        let words = &self.words;
-        let Some(recipe) = &result.recommended else {
-            return column().child(normal(words.get("nothing-to-mix")));
-        };
-        let advice = match result.verdict {
-            Some(Verdict::Close) => "mix-close",
-            Some(Verdict::Near) => "mix-near",
-            Some(Verdict::OutOfReach) | None => "mix-far",
-        };
-        let compared = result.target.lab().map(|wanted| {
-            let own = words.difference(&difference(wanted, recipe.predicted));
-            let args = [("difference", own.into())];
-            normal(words.with("compared-with-paint", args))
-        });
-        column()
-            .gap(AROUND)
-            .child(normal(words.get(advice)))
-            .child(self.mix_colours(Some(recipe.predicted), result.target.lab()))
-            .children(compared)
-            .child(self.mixed(recipe))
+    /// What to do without a paint that is not owned.
+    fn instead(&self, paint: &ResolvedPaint, cx: &mut Context<Self>) -> Option<Div> {
+        let without =
+            (!paint.owned).then(|| self.cannot_get_it(paint, &ListFor::All, false, cx))?;
+        Some(column().gap(AROUND).child(line()).child(without))
     }
 
     pub(crate) fn new_paint(

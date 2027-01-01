@@ -33,9 +33,10 @@ use paint_core::{
     plan::{DrawnInput, PictureInput, Pictures, Tones},
     point::read_colour,
     project::{OwnIngredient, Project, ProjectPicture, Shelf, View},
-    projects::{DataError, Deleted, Listing, ProjectShopping, ProjectStore, Stored},
+    projects::{DataError, Deleted, Listing, ProjectShopping, ProjectStore, Seen, Stored},
     reference::Outline,
     relief::Relief,
+    replacements::With,
     replan::StepChange,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     stl::Model,
@@ -52,6 +53,7 @@ mod effects;
 mod highlights;
 mod model;
 mod offers;
+mod replace;
 mod sketch;
 
 pub use change::{Change, Changed, ProjectChange, Touched};
@@ -59,6 +61,7 @@ pub use correct::{Correction, by_hand};
 pub use effects::{EffectAsk, EffectLook, PlanAsk, Planned, SmallPictures};
 pub use highlights::{AreaLook, HighlightAsk, Known, Pictures as HighlightPictures};
 pub use model::ModelAsk;
+pub use replace::{Replaced, Ways};
 pub use sketch::{SheetKey, Sketch};
 
 /// How often the data folder is checked for changes by others.
@@ -93,9 +96,18 @@ pub enum Ask {
     Own(PaintId, bool),
     /// Whether the user uses paints of this type.
     UseKind(ProductType, bool),
+    /// Whether the user cannot get this paint.
+    CannotGet(PaintId, bool),
+    /// What to do without this paint in these projects. Also answers again after every change,
+    /// until none is asked for.
+    Ways(Option<(PaintId, ListFor)>),
+    /// Does without the paint in these projects, if they still are in this state.
+    Replace(u64, Box<(ResolvedPaint, With)>, Vec<Seen>),
+    /// Takes back the last change of each of these projects.
+    TakeBack(u64, Vec<Seen>),
     Correct(Box<Correction>),
-    /// What photos say about this paint, and what owned paints can do in its place. Also answers
-    /// again after every change, until another one is asked for.
+    /// What photos say about this paint. Also answers again after every change, until another one
+    /// is asked for.
     Paint(Option<PaintId>),
     /// A picture in which any colour is pointed at.
     OpenColour(PathBuf),
@@ -284,12 +296,15 @@ pub enum Told {
     Shelf(Outcome<Arc<Vec<ResolvedPaint>>>),
     Added(Outcome<Box<AddOutcome>>),
     Owned(Outcome<Box<Updated>>),
-    KindsSet(Outcome<()>),
+    /// Something that has no other answer was saved on the shelf.
+    ShelfSaved(Outcome<()>),
+    Ways(PaintId, ListFor, Outcome<Box<Ways>>),
+    /// Something was taken instead of a paint, or taken back.
+    Replaced(u64, Outcome<Box<Replaced>>),
     /// `None` if someone else changed the same in the meantime. Nothing is saved then.
     PaintCorrected(Outcome<Option<Box<Updated>>>),
     ColourOpened(Result<ColourPicture, PictureProblem>),
     Recipes(u64, Outcome<Box<TargetResult>>),
-    Mix(PaintId, Box<TargetResult>),
     /// `None` if the paint was never measured.
     Readings(PaintId, Option<Box<PaintReadings>>),
     PhotoOpened(Box<Result<Opened, PictureProblem>>),
@@ -626,11 +641,6 @@ fn open_pictures(waiting: &Waiting, answers: &Answers) {
     }
 }
 
-/// Whether it makes sense to look for a mix.
-pub fn can_be_replaced(paint: &ResolvedPaint) -> bool {
-    !paint.owned && paint.mixable && paint.colour().is_some()
-}
-
 struct Core {
     data_dir: PathBuf,
     shelf: ShelfStore,
@@ -642,6 +652,7 @@ struct Core {
     shelf_shown: bool,
     project: Option<String>,
     paint: Option<PaintId>,
+    without: Option<(PaintId, ListFor)>,
     wanted: Option<(u64, Want)>,
     draft: Option<Draft>,
     shopping: Option<ListFor>,
@@ -660,6 +671,7 @@ impl Core {
             shelf_shown: false,
             project: None,
             paint: None,
+            without: None,
             wanted: None,
             draft: None,
             shopping: None,
@@ -761,7 +773,30 @@ impl Core {
                 let set = self.shelf.set_kinds(off, on);
                 self.again();
                 let set = set.map(drop).map_err(Arc::new);
-                self.answers.send(Told::KindsSet(set));
+                self.answers.send(Told::ShelfSaved(set));
+            }
+            Ask::CannotGet(paint, unavailable) => {
+                let change = PaintChange {
+                    unavailable: Some(unavailable),
+                    ..Default::default()
+                };
+                let marked = self.shelf.update(&paint.to_ref(), change);
+                self.again();
+                let marked = marked.map(drop).map_err(Arc::new);
+                self.answers.send(Told::ShelfSaved(marked));
+            }
+            Ask::Ways(without) => {
+                self.without = without;
+                self.find_ways();
+            }
+            Ask::Replace(number, what, projects) => {
+                let (paint, with) = *what;
+                let replaced = self.replace(&paint, &with, &projects);
+                self.replaced(number, replaced);
+            }
+            Ask::TakeBack(number, projects) => {
+                let back = self.take_back(&projects);
+                self.replaced(number, back);
             }
             Ask::Paint(paint) => {
                 self.paint = paint;
@@ -862,6 +897,7 @@ impl Core {
             self.read_shelf();
             self.about_paint();
         }
+        self.find_ways();
         self.find_recipes();
         if let Some(draft) = &self.draft {
             let draft = Draft {
@@ -946,21 +982,12 @@ impl Core {
     /// Says nothing if the shelf cannot be read, because that is told in its place.
     fn about_paint(&self) {
         let Some(id) = &self.paint else { return };
-        let Ok(paints) = self.shelf.paints() else {
-            return;
-        };
         if let Ok(readings) = self.shelf.readings() {
             let mut readings = readings.into_iter();
             let own = readings.find(|r| r.paint.is_same(&id.vendor, &id.code));
             self.answers
                 .send(Told::Readings(id.clone(), own.map(Box::new)));
         }
-        let paint = id.find(&paints).filter(|p| can_be_replaced(p));
-        let Some(paint) = paint.cloned() else { return };
-        let target = Target::new(paint.name.clone(), Wanted::Paint(paint));
-        let mut report = answer(&KubelkaMunk, &paints, vec![target]);
-        let result = report.results.pop().expect("one for each target");
-        self.answers.send(Told::Mix(id.clone(), Box::new(result)));
     }
 
     fn find_recipes(&self) {
@@ -1030,14 +1057,20 @@ impl Core {
         }
     }
 
-    /// `None` if the project is gone, because that is told in its place.
+    /// No names for all projects. `None` if the project is gone, because that is told in its place.
+    fn names(&self, of: &ListFor) -> Result<Option<Vec<String>>, DataError> {
+        Ok(match of {
+            ListFor::All => Some(Vec::new()),
+            ListFor::Project(folder) => {
+                let stored = self.projects.open(folder)?;
+                stored.map(|stored| vec![stored.project.name])
+            }
+        })
+    }
+
     fn shopping_list(&self, of: &ListFor) -> Result<Option<ProjectShopping>, DataError> {
-        let names = match of {
-            ListFor::All => Vec::new(),
-            ListFor::Project(folder) => match self.projects.open(folder)? {
-                Some(stored) => vec![stored.project.name],
-                None => return Ok(None),
-            },
+        let Some(names) = self.names(of)? else {
+            return Ok(None);
         };
         let paints = self.shelf.paints()?;
         self.projects.shopping(&names, &paints).map(Some)

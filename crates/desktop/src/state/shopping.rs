@@ -92,6 +92,7 @@ impl State {
             shopping.of = of;
             shopping.list = None;
             shopping.is_copied = false;
+            self.replacing = None;
         }
     }
 

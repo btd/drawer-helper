@@ -9,13 +9,13 @@ A switch with text, at every paint that is not owned: in the shopping list, at t
 | When | Shown |
 | :---- | :---- |
 | Pressed | The paint is marked, and the tiles open below it. If steps need it in several projects: "For 3 steps in 2 projects" |
-| Tiles | "Mix it", "Another Game Color" (the name of the series), "Warpaints Fanatic, pure". Equal size, side by side, below each other when narrow. Large halves "Wanted" and "Instead", below them paints as everywhere, and the difference in words. A paint to buy has "Not on your shelf" |
+| Tiles | "Mix it", "Another Game Color" (the name of the series), "Warpaints Fanatic, pure". Equal size, side by side, below each other when narrow. Large halves "Wanted" and "Instead", below them paints as everywhere, and the difference in words. The colours are on top. A paint to buy has "Not owned" |
 | Several steps | The tile shows the one with the largest difference and its name |
 | A tile is pressed | Steps and list change. Line "Instead of Moon Yellow: Warped Yellow." with "Undo". The paint stays marked after "Undo" |
 | No tile | "Nothing you can get comes close." |
-| Opened again later | A marked paint shows its tiles on a press on its line, not by itself |
+| Opened again later | A marked paint has the button "What to take instead", which opens its tiles |
 | Switched off | The mark is gone, the tiles close. What was taken stays |
-| Page of a paint that no step needs | The tiles are not pressable. They stand in the place of "Mix or buy?" |
+| Page of a paint that no step needs | The tiles are not pressable. They stand in the place of "Mix or buy?" and are always shown |
 
 In the list of all projects, a tile changes all of them, and "Undo" takes all back. In the list of one project, only that one.
 
@@ -43,6 +43,7 @@ As today, up to four cards. The closest is first, as today, and the one in use i
 | English | Russian |
 | :---- | :---- |
 | Can't get it | Нет в продаже |
+| What to take instead | Что взять взамен |
 | Mix it | Смешать |
 | Another { series } | Другая из { series } |
 | { series }, pure | { series }, без смешивания |
