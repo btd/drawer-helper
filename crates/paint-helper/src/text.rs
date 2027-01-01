@@ -393,14 +393,12 @@ fn target(result: &TargetResult) -> String {
         ));
     }
     if let Some(r) = &result.recommended {
-        lines.push(format!("{}: {}", result.recommended_label(), recipe(r)));
+        lines.push(offered(result, result.recommended_label(), r));
     }
     if let Some(difference) = &result.difference {
         lines.push(format!("The mix is {difference} than the target."));
     }
-    for (n, r) in result.alternatives.iter().enumerate() {
-        lines.push(format!("Alternative {}: {}", n + 1, recipe(r)));
-    }
+    lines.extend(alternatives(result));
     if result.verdict.is_some()
         && result.suggested.is_some()
         && result.confidence == Some(Confidence::Estimated)
@@ -410,6 +408,17 @@ fn target(result: &TargetResult) -> String {
         );
     }
     lines.join("\n")
+}
+
+fn offered(result: &TargetResult, label: &str, offered: &Recipe) -> String {
+    let series = result.series_to_name(offered);
+    let series = series.map_or_else(String::new, |s| format!(", {s}"));
+    format!("{label}{series}: {}", recipe(offered))
+}
+
+fn alternatives(result: &TargetResult) -> impl Iterator<Item = String> {
+    let all = result.alternatives.iter().enumerate();
+    all.map(|(n, r)| offered(result, &format!("Alternative {}", n + 1), r))
 }
 
 fn recipe(recipe: &Recipe) -> String {
@@ -689,7 +698,7 @@ fn plan_step(step: &PlanStep) -> String {
         ));
     }
     if let Some(r) = &result.recommended {
-        lines.push(format!("{}: {}", projects::recipe_label(step), recipe(r)));
+        lines.push(offered(result, projects::recipe_label(step), r));
         if let Some(error) = step.original_delta_e.filter(|_| step.less_vivid) {
             lines.push(format!("Delta E to {original} is {error:.1}"));
         }
@@ -712,9 +721,7 @@ fn plan_step(step: &PlanStep) -> String {
         (_, Some(paint)) => lines.push(format!("Optional to buy, closer to {original}: {paint}")),
         _ => {}
     }
-    for (n, r) in result.alternatives.iter().enumerate() {
-        lines.push(format!("Alternative {}: {}", n + 1, recipe(r)));
-    }
+    lines.extend(alternatives(result));
     lines.join("\n  ")
 }
 

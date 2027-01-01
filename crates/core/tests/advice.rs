@@ -211,7 +211,7 @@ fn every_answer_follows_the_rules() {
             .iter()
             .chain(&result.alternatives)
             .collect();
-        assert!(!recipes.is_empty() && recipes.len() <= 3);
+        assert!(!recipes.is_empty() && recipes.len() <= 4);
         for recipe in &recipes {
             assert!(
                 recipe

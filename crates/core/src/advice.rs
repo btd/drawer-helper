@@ -142,6 +142,14 @@ impl TargetResult {
             _ => "Recommended",
         }
     }
+
+    /// The series of a recipe, if the recipes of this answer are from more than one.
+    pub fn series_to_name(&self, recipe: &Recipe) -> Option<Series> {
+        let series = |r: &Recipe| r.ingredients.first()?.paint.series();
+        let own = series(recipe);
+        let mut all = self.recommended.iter().chain(&self.alternatives);
+        all.any(|r| series(r) != own).then_some(own).flatten()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -181,13 +189,13 @@ pub fn answer<M: PigmentMixer>(
         .filter(|t| t.unmixable().is_none())
         .filter_map(Target::lab)
         .collect();
-    let mut closest = solver::closest_recipes(mixer, &stock.mixables(), &to_mix).into_iter();
+    let mut choices = solver::choices(mixer, &stock.mixables(), &to_mix).into_iter();
 
     let mut results: Vec<TargetResult> = targets
         .into_iter()
         .map(|target| match (target.unmixable().cloned(), target.lab()) {
             (None, Some(lab)) => {
-                let choice = closest.next().and_then(solver::choose);
+                let choice = choices.next().flatten();
                 mixed_result(target, lab, choice, &stock)
             }
             (paint, _) => unmixable_result(target, paint),

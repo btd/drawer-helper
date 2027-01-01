@@ -1568,7 +1568,14 @@ fn solve<M: PigmentMixer>(mixer: &M, stock: &Stock<'_>, drafts: &[&Draft]) -> Ve
     let to_share: Vec<(Lab, &Choice)> = open.iter().filter_map(|g| g.mixed()).collect();
     let mut candidates = solver::candidates(mixer, &colours, &to_share).into_iter();
     for area in &mut goals {
-        share_paints(area, &mut candidates);
+        let mut mixed: Vec<&mut Goal> = area.iter_mut().filter(|g| g.choice.is_some()).collect();
+        let near: Vec<_> = candidates.by_ref().take(mixed.len()).collect();
+        share_paints(&mut mixed, &near);
+        for (goal, near) in mixed.into_iter().zip(&near) {
+            if let Some(choice) = &mut goal.choice {
+                choice.offer_different(near);
+            }
+        }
     }
     goals
         .into_iter()
@@ -1673,12 +1680,12 @@ fn aim_less_vivid<M: PigmentMixer>(
     }
 }
 
-/// Recommends recipes that use fewer different paints in one area. Takes the candidates of its
-/// steps that can be mixed.
-fn share_paints(area: &mut [Goal], candidates: &mut impl Iterator<Item = Vec<solver::Recipe>>) {
+/// Recommends recipes that use fewer different paints in one area. Takes its steps that can be
+/// mixed, and the candidates of each.
+fn share_paints(steps: &mut [&mut Goal], candidates: &[Vec<solver::Recipe>]) {
     let mut open: Vec<(&mut Goal, Vec<solver::Recipe>)> = Vec::new();
-    for goal in area.iter_mut().filter(|g| g.choice.is_some()) {
-        let mut own = candidates.next().unwrap_or_default();
+    for (goal, own) in steps.iter_mut().zip(candidates) {
+        let mut own = own.clone();
         // A poor match gets no worse.
         if goal.verdict() == Verdict::OutOfReach || own.is_empty() {
             own = goal.choice.iter().map(|c| c.recommended.clone()).collect();
@@ -1696,7 +1703,7 @@ fn share_paints(area: &mut [Goal], candidates: &mut impl Iterator<Item = Vec<sol
     let picked = fewest_paints(&sets, anchor);
     for ((goal, own), index) in open.into_iter().zip(picked) {
         if let Some(choice) = &mut goal.choice {
-            choice.recommend(own[index].clone());
+            choice.recommended = own[index].clone();
         }
     }
 }

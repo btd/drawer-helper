@@ -192,63 +192,99 @@ fn gcd(a: u8, b: u8) -> u8 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
+/// More recipes for one colour are not looked through.
+pub const MAX_RECIPES: usize = 4;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choice {
     pub recommended: Recipe,
+    /// Made of clearly different paints, closest first.
     pub alternatives: Vec<Recipe>,
+    /// Delta E of the closest recipe that is worth its paints, and of the closest one with at most
+    /// two paints.
+    pub closest: f64,
+    pub simpler: f64,
 }
 
 impl Choice {
-    /// Recommends another recipe. All others stay visible as alternatives, those with the fewest
-    /// paints first.
-    pub(crate) fn recommend(&mut self, recipe: Recipe) {
-        let previous = std::mem::replace(&mut self.recommended, recipe);
-        self.alternatives.push(previous);
-        self.alternatives
-            .retain(|r| r.ingredients != self.recommended.ingredients);
-        self.alternatives.sort_by_key(|r| r.ingredients.len());
+    /// Offers further recipes from `near`, which has the closest first.
+    pub(crate) fn offer_different(&mut self, near: &[Recipe]) {
+        let mut taken = vec![self.recommended.clone()];
+        for recipe in near {
+            if taken.len() == MAX_RECIPES {
+                break;
+            }
+            if taken.iter().all(|t| is_different(t, recipe)) {
+                taken.push(recipe.clone());
+            }
+        }
+        self.alternatives = taken.split_off(1);
     }
+}
+
+/// Whether two recipes are different ways to a colour: each has another main paint, and they share
+/// at most half of the paints of the smaller one.
+pub fn is_different(a: &Recipe, b: &Recipe) -> bool {
+    let shared = a.paints().filter(|p| b.paints().any(|q| q == *p)).count();
+    main_paint(a) != main_paint(b) && shared * 2 <= a.ingredients.len().min(b.ingredients.len())
+}
+
+/// The paint with the most drops, and of several the first one.
+fn main_paint(recipe: &Recipe) -> Option<usize> {
+    let most = recipe.ingredients.iter().map(|(_, drops)| *drops).max()?;
+    let mut paints = recipe.ingredients.iter();
+    paints
+        .find(|(_, drops)| *drops == most)
+        .map(|(paint, _)| *paint)
 }
 
 /// Picks the recipe to recommend. Extra paints must earn their place.
 pub fn choose(closest: Closest) -> Option<Choice> {
     let [one, two, three] = closest;
     let mut offered: Vec<Recipe> = [one, two].into_iter().flatten().collect();
-    let simpler = offered.iter().map(|r| r.delta_e).min_by(f64::total_cmp);
-    if let (Some(three), Some(simpler)) = (three, simpler)
-        && simpler - three.delta_e >= THIRD_PAINT_MARGIN
-    {
-        offered.push(three);
-    }
+    let least = |offered: &[Recipe]| offered.iter().map(|r| r.delta_e).min_by(f64::total_cmp);
+    let simpler = least(&offered)?;
+    offered.extend(three.filter(|r| simpler - r.delta_e >= THIRD_PAINT_MARGIN));
 
-    let best = offered.iter().map(|r| r.delta_e).min_by(f64::total_cmp)?;
+    let best = least(&offered)?;
     let index = (0..offered.len()).find(|i| {
         let own = offered[*i].delta_e;
         let beaten = |r: &Recipe| own - r.delta_e >= THIRD_PAINT_MARGIN;
         Verdict::of(own) == Verdict::of(best) && !offered[i + 1..].iter().any(beaten)
     })?;
-
-    let recommended = offered[index].clone();
-    let mut alternatives: Vec<Recipe> = Vec::new();
-    let mut closest_so_far = f64::INFINITY;
-    for (i, recipe) in offered.into_iter().enumerate() {
-        let closer = recipe.delta_e < closest_so_far - EQUAL;
-        closest_so_far = closest_so_far.min(recipe.delta_e);
-        if closer && i != index {
-            alternatives.push(recipe);
-        }
-    }
     Some(Choice {
-        recommended,
-        alternatives,
+        recommended: offered.swap_remove(index),
+        alternatives: Vec::new(),
+        closest: best,
+        simpler,
     })
 }
 
-/// How much further away than the closest recipe a recipe may be when it saves paints.
+/// The recommended recipe for each target, and different ways to it.
+pub fn choices<M: PigmentMixer>(
+    mixer: &M,
+    paints: &[Mixable],
+    targets: &[Lab],
+) -> Vec<Option<Choice>> {
+    let found = closest_recipes(mixer, paints, targets).into_iter();
+    let mut choices: Vec<_> = found.map(choose).collect();
+    let chosen = targets.iter().zip(&choices);
+    let chosen: Vec<_> = chosen
+        .filter_map(|(t, c)| Some((*t, c.as_ref()?)))
+        .collect();
+    let near = candidates(mixer, paints, &chosen);
+    for (choice, near) in choices.iter_mut().flatten().zip(near) {
+        choice.offer_different(&near);
+    }
+    choices
+}
+
+/// How much further away than the closest recipe a recipe may be when it saves paints or is a
+/// different way to the colour.
 pub const SHARING_MARGIN: f64 = 1.5;
 
-/// The recipes that can replace the recommended one so that several targets share paints: the best
-/// one for each set of paints, with the verdict of the closest offered recipe. Closest first.
+/// The recipes that can replace the recommended one: the best one for each set of paints, with the
+/// verdict of the closest recipe. Closest first.
 pub fn candidates<M: PigmentMixer>(
     mixer: &M,
     paints: &[Mixable],
@@ -263,21 +299,12 @@ pub fn candidates<M: PigmentMixer>(
     }
     let mut wishes: Vec<Wish> = targets
         .iter()
-        .map(|(target, choice)| {
-            let closest = |most: usize| {
-                let offered = choice.alternatives.iter().chain([&choice.recommended]);
-                offered
-                    .filter(|r| r.ingredients.len() <= most)
-                    .map(|r| r.delta_e)
-                    .fold(f64::INFINITY, f64::min)
-            };
-            Wish {
-                target: *target,
-                verdict: Verdict::of(closest(MAX_PAINTS)),
-                limit: closest(MAX_PAINTS) + SHARING_MARGIN,
-                simpler: closest(2),
-                found: Vec::new(),
-            }
+        .map(|(target, choice)| Wish {
+            target: *target,
+            verdict: Verdict::of(choice.closest),
+            limit: choice.closest + SHARING_MARGIN,
+            simpler: choice.simpler,
+            found: Vec::new(),
         })
         .collect();
     each_recipe(mixer, paints, |predicted, ingredients| {

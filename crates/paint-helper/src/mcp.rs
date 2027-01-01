@@ -149,7 +149,7 @@ pub struct ShelfAddInput {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct AddInput {
-    /// For example "Vallejo".
+    /// For example "Vallejo" or "The Army Painter".
     #[serde(default)]
     vendor: Option<String>,
     /// Article code, for example "72.021". Prefer it to the name, which several paints can share.

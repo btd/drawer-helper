@@ -125,6 +125,22 @@ fn recommended_recipes_stay() {
     }
 }
 
+/// The matte Game Color paints that the painter does not own, and all colours of Warpaints Fanatic.
+#[test]
+fn many_colours_have_several_recipes() {
+    let paints = painter();
+    let mut targets = missing_colours(&paints);
+    let fanatic = paints.iter().filter(|p| {
+        p.range.as_deref() == Some("Warpaints Fanatic") && p.mixable && p.lab().is_some()
+    });
+    targets.extend(fanatic.map(|p| Target::new(p.code.clone(), Wanted::Colour(p.lab().unwrap()))));
+    let results = answers(&paints, targets).results;
+    let several = results.iter().filter(|r| !r.alternatives.is_empty());
+    let share = several.count() as f64 / results.len() as f64;
+    println!("{share:.3} of {}", results.len());
+    assert!(share >= 0.4, "{share:.2} of {}", results.len());
+}
+
 /// All matte paints of these ranges up to a number for each, as if they were owned.
 fn owning(ranges: &[&str], of_each: usize) -> Vec<ResolvedPaint> {
     let mut paints = Shelf::default().resolve(built_in());

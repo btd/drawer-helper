@@ -49,8 +49,10 @@ fn wanted_item(name: &str, colour: Lab) -> Item {
     }
 }
 
-fn recipe_item(title: String, recipe: &Recipe) -> Item {
-    let mut lines = ingredient_lines(&recipe.ingredients);
+fn recipe_item(title: String, recipe: &Recipe, result: &TargetResult) -> Item {
+    let series = result.series_to_name(recipe);
+    let mut lines = series.map_or_else(Vec::new, |s| wrap(&s.to_string()));
+    lines.extend(ingredient_lines(&recipe.ingredients));
     lines.push(format!("delta E {:.1}", recipe.delta_e));
     Item {
         title,
@@ -80,11 +82,19 @@ fn items(result: &TargetResult, with_alternatives: bool) -> Vec<Item> {
     };
     let mut items = vec![wanted_item(&result.target.name, colour)];
     if let Some(recipe) = &result.recommended {
-        items.push(recipe_item(result.recommended_label().into(), recipe));
+        items.push(recipe_item(
+            result.recommended_label().into(),
+            recipe,
+            result,
+        ));
     }
     if with_alternatives {
         for (n, recipe) in result.alternatives.iter().enumerate() {
-            items.push(recipe_item(format!("Alternative {}", n + 1), recipe));
+            items.push(recipe_item(
+                format!("Alternative {}", n + 1),
+                recipe,
+                result,
+            ));
         }
     }
     if let Some(suggested) = &result.suggested

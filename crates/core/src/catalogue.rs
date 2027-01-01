@@ -210,7 +210,7 @@ pub(crate) fn simple_code(code: &str) -> String {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PaintRef {
-    /// For example "Vallejo". May be left out if the rest matches one paint only.
+    /// For example "Vallejo" or "The Army Painter". May be left out if the rest matches one paint only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor: Option<String>,
     /// Article code, for example "72.021".

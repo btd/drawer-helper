@@ -1437,7 +1437,8 @@ fn only_folder(session: &Session) -> String {
 /// Changes of one step, and the colours of a mix before it is used.
 #[tokio::test]
 async fn recipes_and_mixes_are_the_same() {
-    let session = with_paints(&SHELF).await;
+    let session =
+        with_paints(&[&SHELF[..], &["72.019", "72.118", "72.050", "72.022"]].concat()).await;
     let front = knight(&session);
     let new = json!({
         "name": "Knight", "pictures": [{ "file": front, "label": "knight" }],

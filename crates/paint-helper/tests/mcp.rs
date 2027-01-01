@@ -1996,3 +1996,84 @@ async fn a_paint_that_cannot_be_got_is_not_suggested() {
     session.call("shelf_update", mark(false)).await;
     assert_eq!(suggested(&session.find(red).await), Some(first.clone()));
 }
+
+#[tokio::test]
+async fn several_recipes_for_a_colour_are_told_and_shown() {
+    let session = with_paints(&["72.106", "70.909"]).await;
+    let wanted = json!([{ "name": "coat", "colour": "#C22222" }]);
+    let answer = session.find(wanted).await;
+    let result = &answer.data["results"][0];
+    assert_eq!(result["alternatives"].as_array().unwrap().len(), 1);
+    let series = |recipe: &Value| {
+        let ingredients = recipe["ingredients"].as_array().unwrap();
+        ingredients[0]["paint"]["range"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let recommended = series(&result["recommended"]);
+    let other = series(&result["alternatives"][0]);
+    assert_ne!(recommended, other);
+    for part in [
+        format!("Recommended, Vallejo {recommended}: "),
+        format!("Alternative 1, Vallejo {other}: "),
+    ] {
+        assert!(
+            answer.text.contains(&part),
+            "{part} missing in {}",
+            answer.text
+        );
+    }
+}
+
+/// From the pot to a recipe and off the shelf again.
+#[tokio::test]
+async fn a_warpaints_paint_is_used_like_any_other() {
+    let session = connect().await;
+    let pots = json!({ "paints": [{ "code": "WP3001P" }, { "name": "Uniform Grey" }, { "code": "WP3200" }] });
+    let added = session.call("shelf_add", pots).await;
+    for part in [
+        "The Army Painter WP3001 Matt Black",
+        "Uniform Grey",
+        "Strong Tone",
+    ] {
+        assert!(
+            added.text.contains(part),
+            "{part} missing in {}",
+            added.text
+        );
+    }
+    let fanatic = |code: &str| json!({ "vendor": "The Army Painter", "code": code });
+    let of = |data: &Value, code: &str| {
+        let paints = data["paints"].as_array().unwrap().iter();
+        paints.clone().find(|p| p["code"] == code).cloned()
+    };
+    let shelf = session.call("shelf_list", json!({})).await;
+    let grey = of(&shelf.data, "WP3003").unwrap();
+    assert_eq!(grey["range"], "Warpaints Fanatic");
+    assert_eq!(grey["product_type"], "matte");
+
+    let change = json!({ "paint": fanatic("WP3003"), "details": { "name": "Uniform Gray" } });
+    let update = session.call("shelf_update", change).await;
+    assert_eq!(update.data["after"]["name"], "Uniform Gray");
+
+    let photo = usual_card(&session, "card.png");
+    let wanted = json!([{ "paint": fanatic("WP3003"), "area": cell(2, 2) }]);
+    let saved = session
+        .call("swatch_save", swatches(&photo, grey_card(), wanted))
+        .await;
+    assert_eq!(saved.data["saved"][0]["after"]["colour_used"], "photo");
+
+    let recipe = session
+        .find(json!([{ "name": "cloak", "colour": "#1E5AA0" }]))
+        .await;
+    let ingredients = &recipe.data["results"][0]["recommended"]["ingredients"];
+    assert_eq!(ingredients.as_array().unwrap().len(), 1, "{}", recipe.text);
+    assert_eq!(ingredients[0]["paint"]["code"], "WP3003");
+
+    let gone = json!({ "paint": fanatic("WP3003"), "owned": false });
+    session.call("shelf_update", gone).await;
+    let shelf = session.call("shelf_list", json!({})).await;
+    assert!(of(&shelf.data, "WP3003").is_none());
+    assert!(of(&shelf.data, "WP3200").is_some());
+}

@@ -846,3 +846,16 @@ fn a_saved_photo_is_replaced_only_with_its_current_revision() {
     assert!(save("72.021", Some(&second)).is_err());
     save("72.021", None).unwrap();
 }
+
+#[test]
+fn a_paint_of_another_maker_is_measured_the_same_way() {
+    let s = shot();
+    let mut wanted = tile(cell(2, 2), "WP3003");
+    wanted.paint.as_mut().unwrap().vendor = Some("The Army Painter".into());
+    let request = request(&s.photo, grey_at(), vec![wanted]);
+    let result = s.store.save_photo(&request, None).unwrap();
+    assert_eq!(result.saved[0].after.name, "Uniform Grey");
+    let after = paint(&s.store, "WP3003");
+    assert!(close(after.lab().unwrap(), lab([30, 90, 160])));
+    assert_eq!(after.colour_used, Some(ColourUsed::Photo));
+}

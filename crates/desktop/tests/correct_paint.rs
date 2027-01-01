@@ -189,3 +189,29 @@ fn a_change_by_someone_else_is_not_overwritten_unseen(cx: &mut TestAppContext) {
     assert_eq!(paint(&knight).range.as_deref(), Some("New"));
     assert!(screen.mentions(cx, "was changed elsewhere in the meantime"));
 }
+
+#[gpui_kit::test]
+fn a_warpaints_paint_is_corrected_and_keeps_its_series(cx: &mut TestAppContext) {
+    let knight = knight();
+    own(&knight, &["WP3003"]);
+    let screen = shelf(cx, &data(&knight));
+    screen.reach_and_press(cx, "paint-The Army Painter-WP3003");
+    screen.settle(cx);
+    screen.click(cx, "correct");
+    screen.desk_input(cx, "name", "Uniform Gray");
+    screen.desk_input(cx, "colour", "70757d");
+    screen.reach_and_press(cx, "save-paint");
+    screen.settle(cx);
+    screen.sees(
+        cx,
+        &[
+            "The Army Painter WP3003 Uniform Gray is corrected.",
+            "The Army Painter Warpaints Fanatic, matte",
+            "This colour was given by hand.",
+        ],
+    );
+    let paints = core::store_in(&data(&knight)).paints().unwrap();
+    let paint = paints.into_iter().find(|p| p.code == "WP3003").unwrap();
+    assert_eq!(paint.measured_colour, Some(hex("#70757d")));
+    assert_eq!(paint.range.as_deref(), Some("Warpaints Fanatic"));
+}

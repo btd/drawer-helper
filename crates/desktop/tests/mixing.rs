@@ -111,13 +111,12 @@ fn is_large(cx: &mut TestAppContext, screen: &Screen, id: &str, side: f32) {
 
 #[gpui_kit::test]
 fn a_ready_recipe_is_chosen_and_the_former_stays(cx: &mut TestAppContext) {
-    let knight = knight();
-    let screen = open_armour(cx, &knight);
-    screen.sees(
-        cx,
-        &["armour", "Base", "Recipes from your paints", "In use"],
-    );
-    let before = base_of(&knight, "armour");
+    let mut knight = knight();
+    own(&knight, &core::PAINTER);
+    knight.paints = core::painter();
+    let screen = open_base(cx, &knight);
+    screen.sees(cx, &["cloak", "Base", "Recipes from your paints", "In use"]);
+    let before = base(&knight);
     let (used, others) = cx.read(|cx| {
         let state = &screen.desk.read(cx).state;
         let recipes = ready_recipes(state.plan_step().unwrap());
@@ -125,34 +124,37 @@ fn a_ready_recipe_is_chosen_and_the_former_stays(cx: &mut TestAppContext) {
         (used, recipes.len())
     });
     assert!(others > 1, "the test needs another recipe");
+    let mut first = None;
     for index in 0..others {
         let id = format!("recipe-{index}");
         screen.reach(cx, &id);
         assert_eq!(screen.is_current(cx, &id), index == used);
         is_large(cx, &screen, &id, 120.0);
+        let size = screen.find(cx, &id).bounds().size;
+        assert_eq!(*first.get_or_insert(size), size, "cards of one size");
     }
     // The one in use changes nothing.
     screen.reach_and_press(cx, &format!("recipe-{used}"));
     screen.settle(cx);
-    assert_eq!(base_of(&knight, "armour"), before);
+    assert_eq!(base(&knight), before);
 
     let other = (used + 1) % others;
     screen.reach_and_press(cx, &format!("recipe-{other}"));
     screen.settle(cx);
     assert_eq!(place(&screen, cx), Place::Step);
-    screen.sees(cx, &["armour – Base has another recipe.", "Undo"]);
+    screen.sees(cx, &["cloak – Base has another recipe.", "Undo"]);
     assert!(screen.is_current(cx, &format!("recipe-{other}")));
     assert!(
         !screen.is_current(cx, &format!("recipe-{used}")),
         "it stays in its place"
     );
-    let after = base_of(&knight, "armour");
+    let after = base(&knight);
     assert_ne!(recipe(&after), recipe(&before));
     assert!(keeps(&after, &before));
 
     screen.click(cx, "undo");
     screen.settle(cx);
-    assert_eq!(recipe(&base_of(&knight, "armour")), recipe(&before));
+    assert_eq!(recipe(&base(&knight)), recipe(&before));
     assert!(screen.is_current(cx, &format!("recipe-{used}")));
     screen.click(cx, "back");
     assert_eq!(place(&screen, cx), Place::Project);

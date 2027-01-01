@@ -146,11 +146,7 @@ impl Desk {
             self.recipe_card(index, recipe, wanted, (key, is_used), cx)
                 .on_click(cx.listener(move |desk, _, _, cx| desk.use_recipe(index, cx)))
         });
-        let cards: Vec<_> = cards.collect();
-        let ready = (!cards.is_empty()).then(|| {
-            let title = normal(words.get("recipes-ready"));
-            column().gap(AROUND).child(title).children(cards)
-        });
+        let ready = self.ready(cards.collect());
         let none =
             (used.is_none() && !waits_for_paint(step)).then(|| normal(words.get("no-recipe")));
         let mix = button(MIX_OWN, IconName::Droplets, words.get("mix-own"), cx)
@@ -161,6 +157,19 @@ impl Desk {
             .children(ready)
             .child(another)
             .child(row().child(mix))
+    }
+
+    /// Recipes below each other, all as high as the highest. `None` without one.
+    pub(super) fn ready(&self, cards: Vec<impl IntoElement>) -> Option<Div> {
+        let rows = u16::try_from(cards.len()).ok().filter(|rows| *rows > 0)?;
+        let cards = div()
+            .grid()
+            .grid_cols(1)
+            .grid_rows(rows)
+            .gap(AROUND)
+            .children(cards);
+        let title = normal(self.words.get("recipes-ready"));
+        Some(column().gap(AROUND).child(title).child(cards))
     }
 
     /// A recipe with its colour beside the wanted one, which can be pressed. The key is of the name of the button.

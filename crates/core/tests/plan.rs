@@ -4,7 +4,7 @@ use std::{collections::HashSet, path::PathBuf};
 
 use common::{Fill, SHELF, even, one_series, outline, paints_with, picture, tones};
 use paint_core::{
-    advice::{Advice, ListedPaint},
+    advice::{Advice, ListedPaint, Recipe},
     catalogue::{ProductType, ResolvedPaint},
     colour::{Colour, Lab, delta_e},
     mixer::KubelkaMunk,
@@ -522,16 +522,24 @@ fn steps_share_paints_when_the_colour_stays_almost_as_close() {
             .collect();
         for (result, choice) in mixed.iter().zip(&choices) {
             let recommended = result.recommended.as_ref().unwrap();
-            let closest = choice
-                .alternatives
-                .iter()
-                .chain([&choice.recommended])
-                .min_by(|a, b| a.delta_e.total_cmp(&b.delta_e))
-                .unwrap();
-            assert_eq!(result.verdict, Some(Verdict::of(closest.delta_e)));
-            assert!(recommended.delta_e <= closest.delta_e + 1.5 + 1e-9);
+            assert_eq!(result.verdict, Some(Verdict::of(choice.closest)));
+            let main = |r: &Recipe| {
+                let most = r.ingredients.iter().map(|i| i.drops).max();
+                let mut all = r.ingredients.iter();
+                all.find(|i| Some(i.drops) == most)
+                    .unwrap()
+                    .paint
+                    .code
+                    .clone()
+            };
             let shown = result.alternatives.iter().chain([recommended]);
-            assert!(shown.map(|r| r.delta_e).any(|d| d == closest.delta_e));
+            assert!(
+                shown
+                    .clone()
+                    .all(|r| r.delta_e <= choice.closest + 1.5 + 1e-9)
+            );
+            let mains: HashSet<_> = shown.map(main).collect();
+            assert_eq!(mains.len(), 1 + result.alternatives.len());
         }
         if choices.iter().any(|c| c.recommended.delta_e > 5.0) {
             continue;

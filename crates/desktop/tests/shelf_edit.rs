@@ -236,3 +236,27 @@ fn a_failed_save_is_told_and_changes_nothing(cx: &mut TestAppContext) {
     screen.wait_until(cx, "saving", |s, cx| s.mentions(cx, "is on your shelf."));
     screen.sees_not(cx, &["could not be saved"]);
 }
+
+#[gpui_kit::test]
+fn a_warpaints_paint_is_added_and_removed(cx: &mut TestAppContext) {
+    let knight = knight();
+    let data = data(&knight);
+    let screen = shelf(cx, &data);
+    // As on the pot in the shop.
+    screen.input(cx, "WP3003P");
+    screen.sees(
+        cx,
+        &["Uniform Grey", "The Army Painter Warpaints Fanatic, matte"],
+    );
+    screen.press(cx, "enter");
+    let added = "The Army Painter WP3003 Uniform Grey is on your shelf.";
+    screen.wait_until(cx, "saying so", |s, cx| s.mentions(cx, added));
+    assert!(paint(&data, "WP3003").owned);
+
+    screen.reach_and_press(cx, "paint-The Army Painter-WP3003");
+    screen.settle(cx);
+    screen.sees(cx, &["The Army Painter Warpaints Fanatic, matte"]);
+    screen.reach_and_press(cx, "remove");
+    screen.settle(cx);
+    assert!(!paint(&data, "WP3003").owned);
+}

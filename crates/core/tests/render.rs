@@ -672,3 +672,25 @@ fn effects_are_seen_in_colour_and_in_grey_and_the_clean_picture_is_without() {
             .all(|p| p[0].abs_diff(p[1]) < 3 && p[1].abs_diff(p[2]) < 3)
     );
 }
+
+#[test]
+fn recipes_of_two_series_name_them() {
+    let red = paints_with(&[])
+        .iter()
+        .find(|p| p.code == "72.011")
+        .unwrap()
+        .lab()
+        .unwrap();
+    let of = |codes: &[&str]| {
+        let result = ask(&paints_with(codes), &[("coat", red)]).remove(0);
+        assert!(!result.alternatives.is_empty());
+        labels(&comparison_svg(&result).unwrap())
+    };
+    let both = of(&["72.106", "70.909"]);
+    assert!(
+        both.contains("Vallejo Game Color") && both.contains("Vallejo Model Color"),
+        "{both}"
+    );
+    let one = of(&["72.011", "72.012"]);
+    assert!(!one.contains("Game Color"), "{one}");
+}

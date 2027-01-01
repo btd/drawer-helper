@@ -1458,3 +1458,37 @@ async fn a_plan_with_points_is_saved_as_it_was_planned() {
     let opened = session.open("Knight").await;
     assert_eq!(recipes(&opened.data), recipes(&planned.data));
 }
+
+#[tokio::test]
+async fn a_wash_and_a_metallic_of_warpaints_are_used_as_they_are() {
+    let session = connect().await;
+    let pots =
+        json!({ "paints": [{ "code": "WP3200P" }, { "code": "WP3181" }, { "code": "WP3001" }] });
+    session.call("shelf_add", pots).await;
+    let whole = |name: &str, place, code: &str| {
+        area(
+            name,
+            place,
+            json!({ "paint": { "code": code }, "steps": ["base"] }),
+        )
+    };
+    let knight = json!({ "name": "Knight", "picture": knight(&session), "areas": [
+        whole("cloak", CLOAK, "WP3200"), whole("armour", ARMOUR, "WP3181"),
+    ] });
+    session.call("project_save", knight).await;
+    has(
+        &session.open("Knight").await.text,
+        &[
+            "WP3200 Strong Tone, use it as it is",
+            "WP3181 Rough Iron, use it as it is",
+        ],
+    );
+
+    session.lose("WP3181").await;
+    let opened = session.open("Knight").await;
+    let missing = opened.data["shelf_changes"].as_array().unwrap();
+    assert_eq!(missing.len(), 1, "{}", opened.text);
+    assert_eq!(missing[0]["area"], "armour");
+    let list = session.call("project_shopping", json!({})).await;
+    assert_eq!(list.data["needed"][0]["paint"]["code"], "WP3181");
+}

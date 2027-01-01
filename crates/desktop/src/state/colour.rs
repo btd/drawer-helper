@@ -138,8 +138,9 @@ mod tests {
         let mut any = AnyColour::default();
         any.mix(None);
         assert!(any.mixing.is_none());
-        any.ask(1, Want::Colour(navy()));
-        any.answered(1, Ok(result(navy())));
+        let grey = Lab::new(30.0, 0.0, -15.0);
+        any.ask(1, Want::Colour(grey));
+        any.answered(1, Ok(result(grey)));
         let last = recipes_of(any.result().unwrap()).len() - 1;
         assert!(last > 0);
         let expected = parts_of(recipes_of(any.result().unwrap())[last].0);

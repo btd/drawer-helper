@@ -175,12 +175,8 @@ impl Desk {
                 desk.mix_any(Some(index), window, cx);
             }))
         });
-        let cards: Vec<_> = cards.collect();
-        let none = cards.is_empty().then(|| normal(words.get("no-recipe")));
-        let ready = (!cards.is_empty()).then(|| {
-            let title = normal(words.get("recipes-ready"));
-            column().gap(AROUND).child(title).children(cards)
-        });
+        let ready = self.ready(cards.collect());
+        let none = ready.is_none().then(|| normal(words.get("no-recipe")));
         let mix = button(MIX_OWN, IconName::Droplets, words.get("mix-any"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.mix_any(None, window, cx)));
         Some(
