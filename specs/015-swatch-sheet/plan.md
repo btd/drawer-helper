@@ -60,7 +60,7 @@ crates/core/
 └── tests/sheet.rs, tests/common/photo_of.rs   # new: generated photos
 crates/paint-helper/src/mcp.rs, text.rs
 crates/desktop/
-├── src/views/sheet.rs, src/state/sheet.rs     # new: page for the sheet
+├── src/views/swatch_sheet.rs, src/state/swatch_sheet.rs   # new: page for the sheet
 ├── src/views/refine.rs, shelf.rs, src/state/refine.rs, src/refining.rs, work.rs
 ├── texts/en.ftl, ru.ftl
 └── tests/
