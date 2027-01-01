@@ -49,9 +49,9 @@ A code with "P" at its end is found too.
 | Field | Meaning |
 | :---- | :---- |
 | `steps` | Open steps that need the paint, with project. Empty: the colour of the paint itself |
-| `ways` | In this order, each only if it is within 5 for every step: `mix`, `same_series`, `other_series` |
+| `ways` | In this order, each only if for every step it is within 5, or not further from the wanted colour than what is planned with the paint: `mix`, `same_series`, `other_series` |
 
-**Way**: for `mix` a recipe for each step, otherwise one paint for all steps, the one with the smallest largest difference. Each has the step where it differs most, and the difference in words.
+**Way**: for `mix` a recipe for each step, otherwise one paint to buy. Steps that the paint does not come near, often the shadow, use the own mix if that is near; otherwise the paint is not offered. The paint that leaves the fewest steps to be mixed is taken, then the one with the smallest largest difference. Each way has the step where it differs most, and the difference in words; for a paint only the steps that use it count.
 
 For a metallic, wash, ink, varnish, primer or effect: no `mix`; the others are the closest paint of the same type from the same maker, and from the other maker. Without a colour there is nothing to compare, so only a paint of the same type and name is offered.
 

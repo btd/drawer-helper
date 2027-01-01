@@ -969,7 +969,13 @@ fn a_paint_that_was_taken_stays_while_its_colour_does() {
         paints.iter().find(|p| p.code == code).unwrap().clone()
     };
     let gone = find(&knight.paints, &gone);
-    let new = With::Paint(Box::new(find(&knight.paints, "72.050")));
+    let aim = base.aim.as_ref().unwrap().lab();
+    let far = |p: &ResolvedPaint| p.lab().map_or(f64::INFINITY, |lab| delta_e(aim, lab));
+    let all = knight.paints.iter();
+    let all = all.filter(|p| p.can_be_bought() && p.mixable);
+    let near = all.min_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
+    let code = near.code.clone();
+    let new = With::Paint(Box::new(near.clone()));
     let seen = [stored.seen()];
     let changed = replace_in(
         &knight.store,
@@ -986,7 +992,7 @@ fn a_paint_that_was_taken_stays_while_its_colour_does() {
     let new = knight.replan(&stored, surface.clone());
     let base = step(&new.project, "armour", Step::Base);
     assert!(base.suggested_by_user);
-    assert_eq!(base.suggested.as_ref().unwrap().code, "72.050");
+    assert_eq!(base.suggested.as_ref().unwrap().code, code);
     assert!(new.changes.iter().all(|c| !c.choice_dropped));
 
     let other = json!({ "areas": [{ "name": "armour", "colours": { "base": "#7a3020" } }] });
@@ -996,7 +1002,7 @@ fn a_paint_that_was_taken_stays_while_its_colour_does() {
     let dropped: Vec<_> = dropped.map(|c| c.at.to_string()).collect();
     assert!(dropped.contains(&"armour base".into()), "{dropped:?}");
 
-    let taken = knight.paints.iter_mut().find(|p| p.code == "72.050");
+    let taken = knight.paints.iter_mut().find(|p| p.code == code);
     taken.unwrap().unavailable = true;
     let new = knight.replan(&stored, surface);
     assert!(!step(&new.project, "armour", Step::Base).suggested_by_user);

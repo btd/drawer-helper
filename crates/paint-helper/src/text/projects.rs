@@ -713,7 +713,15 @@ pub fn replacements(found: &Replacement, needing: &Needing, compared: &[NeedingS
             |d| format!("The result is {d}{step}"),
         );
         let end = if what.starts_with('\n') { "\n  " } else { ". " };
-        format!("{what}{end}{difference}, delta E {:.1}", furthest.delta_e)
+        let mixed = way.mixed.iter().map(|(index, mix)| {
+            let step = name(&compared[*index]);
+            format!("\n  - {step} is mixed from owned paints: {}", recipe(mix))
+        });
+        let mixed: String = mixed.collect();
+        format!(
+            "{what}{end}{difference}, delta E {:.1}{mixed}",
+            furthest.delta_e
+        )
     };
     if found.ways.is_empty() {
         lines.push("Nothing comes near it.".into());

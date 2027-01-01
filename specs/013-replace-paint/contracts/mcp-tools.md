@@ -14,7 +14,7 @@
 | Result | Content |
 | :---- | :---- |
 | `steps` | Project, area or effect, step, wanted colour |
-| `ways` | `way` (`mix`, `same_series`, `other_series`), recipe for each step or the paint with its code, `difference` in words, delta E, the step where it differs most |
+| `ways` | `way` (`mix`, `same_series`, `other_series`), recipe for each step or the paint with its code and the recipes of the steps that it does not fit, `difference` in words, delta E, the step where it differs most |
 | `revisions` | For each project, for `project_update` |
 | Image | One row for each way: wanted colour beside the offered one, paints and difference |
 

@@ -158,7 +158,13 @@ impl Desk {
             ];
             pair(words, halves, COLOUR_LARGE, Surface::Control)
         });
-        let label = [Some(title.clone()), Some(names), differs.clone()];
+        let mixed = (!way.mixed.is_empty()).then(|| words.get("way-rest-mixed"));
+        let label = [
+            Some(title.clone()),
+            Some(names),
+            differs.clone(),
+            mixed.clone(),
+        ];
         let label = label.into_iter().flatten().collect::<Vec<_>>().join(". ");
         let content = column()
             .gap(INSIDE)
@@ -166,7 +172,8 @@ impl Desk {
             .children(halves)
             .child(column().child(heading(title)).children(step))
             .children(differs.map(normal))
-            .child(used);
+            .child(used)
+            .children(mixed.map(small));
         if ways.needing.projects.is_empty() {
             return tile(content).into_any_element();
         }

@@ -270,6 +270,30 @@ fn a_paint_that_is_sold_out_is_replaced_in_all_projects(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn a_pure_paint_leaves_the_shadow_to_a_mix(cx: &mut TestAppContext) {
+    let mut knight = knight();
+    own(&knight, &["72.005", "72.035", "72.039"]);
+    knight.paints = core::store_in(&data(&knight)).paints().unwrap();
+    let mane = json!([{ "name": "mane", "surface": "textured", "paint": { "code": "72.005" } }]);
+    let lion = save_areas(&knight, "Lion", mane);
+    take_off(&knight, "72.005");
+    let screen = open(cx, &knight, &lion);
+    screen.settle(cx);
+    screen.click(cx, "shopping-list");
+    screen.settle(cx);
+    screen.click(cx, "cannot-get-Vallejo-72.005");
+    screen.settle(cx);
+    screen.sees(cx, &["The other steps are mixed from your paints."]);
+    screen.click(cx, "way-other-series");
+    screen.settle(cx);
+    assert!(screen.mentions(cx, "Instead of Moon Yellow: "));
+    let needed = list(&knight, &["Lion"]).needed;
+    assert!(needed.iter().all(|w| w.paint.code != "72.005"));
+    let pure = needed.iter().find(|w| w.paint.code.starts_with("WP"));
+    assert_eq!(pure.unwrap().needed_for.len(), 1);
+}
+
+#[gpui_kit::test]
 fn the_list_of_one_project_replaces_only_there(cx: &mut TestAppContext) {
     let knight = knight();
     need_silver(&knight);

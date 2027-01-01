@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     catalogue::ResolvedPaint,
-    colour::Lab,
     file::DataFile,
     highlights::{Found, Suggestion, share_in},
     message::{PictureProblem, Problem},
@@ -20,6 +19,7 @@ use crate::{
     plan::{Labelled, OfModel, Pictures, same_name},
     project::{Project, ProjectArea, ProjectPicture, Shelf, StepAt, check_name, group, today},
     relief::Relief,
+    replacements::Needed,
 };
 
 pub use crate::file::DataError;
@@ -88,7 +88,7 @@ pub struct ProjectShopping {
 pub struct NeedingStep {
     pub project: String,
     pub at: StepAt,
-    pub wanted: Lab,
+    pub wanted: Needed,
 }
 
 /// A project in the state that someone saw.

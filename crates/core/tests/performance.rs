@@ -28,7 +28,7 @@ use paint_core::{
         area_picture, check_picture, colour_sheet_svg, comparison_svg, overview_svg, plan_svg,
         to_png,
     },
-    replacements::replace,
+    replacements::{Needed, replace},
     stl::Model,
     strokes::Stroke,
     weathering::{Layer, Paintwork, Shows, amounts, each_alone, weathered},
@@ -432,9 +432,10 @@ fn recipes_with_two_makers_and_twenty_replaced_steps_in_time() {
     println!("Recipes with two makers: {time:?}");
     assert!(time <= Duration::from_millis(500));
 
+    let steps: Vec<_> = wanted.into_iter().map(Needed::from).collect();
     let missing = paints.iter().find(|p| !p.owned && p.in_use && p.mixable);
     let start = Instant::now();
-    let found = replace(&KubelkaMunk, &paints, missing.unwrap(), &wanted);
+    let found = replace(&KubelkaMunk, &paints, missing.unwrap(), &steps);
     let time = start.elapsed();
     println!("A paint replaced in 20 steps: {time:?}");
     assert!(!found.ways.is_empty() || found.far_mix.is_some());

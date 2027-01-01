@@ -9,7 +9,7 @@ A switch with text, at every paint that is not owned: in the shopping list, at t
 | When | Shown |
 | :---- | :---- |
 | Pressed | The paint is marked, and the tiles open below it. If steps need it in several projects: "For 3 steps in 2 projects" |
-| Tiles | "Mix it", "Another Game Color" (the name of the series), "Warpaints Fanatic, pure". Equal size, side by side, below each other when narrow. Large halves "Wanted" and "Instead", below them paints as everywhere, and the difference in words. The colours are on top. A paint to buy has "Not owned" |
+| Tiles | "Mix it", "Another Game Color" (the name of the series), "Warpaints Fanatic, pure". Equal size, side by side, below each other when narrow. Large halves "Wanted" and "Instead", below them paints as everywhere, and the difference in words. The colours are on top. A paint to buy has "Not owned". If it does not fit all steps: "The other steps are mixed from your paints." |
 | Several steps | The tile shows the one with the largest difference and its name |
 | A tile is pressed | Steps and list change. Line "Instead of Moon Yellow: Warped Yellow." with "Undo". The paint stays marked after "Undo" |
 | No tile | "Nothing you can get comes close." |
@@ -47,6 +47,7 @@ As today, up to four cards. The closest is first, as today, and the one in use i
 | Mix it | Смешать |
 | Another { series } | Другая из { series } |
 | { series }, pure | { series }, без смешивания |
+| The other steps are mixed from your paints. | Остальные шаги смешиваются из ваших красок. |
 | Instead | Взамен |
 | Instead of { paint }: { paints } | Вместо { paint }: { paints } |
 | For { steps } steps in { projects } projects | Для { steps } шагов в { projects } проектах (with plural forms) |

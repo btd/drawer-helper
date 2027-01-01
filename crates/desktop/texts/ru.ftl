@@ -239,6 +239,7 @@ way-mix = Смешать
 way-same = Другая из { $series }
 way-pure = { $series }, без смешивания
 way-other = { $series }
+way-rest-mixed = Остальные шаги смешиваются из ваших красок.
 instead = Взамен
 instead-of = Вместо { $paint }: { $paints }.
 ways-steps = Для { $steps ->

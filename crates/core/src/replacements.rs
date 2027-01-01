@@ -50,6 +50,30 @@ pub enum Instead {
     Paint(Box<ResolvedPaint>),
 }
 
+/// A colour that a paint is needed for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Needed {
+    pub colour: Lab,
+    /// How far what is planned with the paint is from it.
+    pub off_by: f64,
+}
+
+impl Needed {
+    /// Nobody can ask for more than the paint itself does.
+    pub(crate) fn allows(&self, offered: Lab) -> bool {
+        delta_e(self.colour, offered) <= self.off_by.max(NEAR_LIMIT)
+    }
+}
+
+impl From<Lab> for Needed {
+    fn from(colour: Lab) -> Self {
+        Self {
+            colour,
+            off_by: 0.0,
+        }
+    }
+}
+
 /// The colour that a way is furthest from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Furthest {
@@ -67,14 +91,16 @@ impl Furthest {
             .then(|| describe_difference(self.wanted, self.offered))
     }
 
-    fn of(wanted: &[Lab], offered: impl Iterator<Item = Lab>) -> Option<Self> {
-        let all = wanted.iter().zip(offered).enumerate();
-        let all = all.map(|(index, (wanted, offered))| Self {
+    fn new(index: usize, wanted: Lab, offered: Lab) -> Self {
+        Self {
             index,
-            wanted: *wanted,
+            wanted,
             offered,
-            delta_e: delta_e(*wanted, offered),
-        });
+            delta_e: delta_e(wanted, offered),
+        }
+    }
+
+    fn of(all: impl Iterator<Item = Self>) -> Option<Self> {
         all.reduce(|most, next| {
             if next.delta_e > most.delta_e {
                 next
@@ -89,7 +115,10 @@ impl Furthest {
 pub struct Way {
     pub kind: WayKind,
     pub instead: Instead,
-    /// Missing for a paint without a colour.
+    /// The wanted colours that the paint does not come near, with the mixes of owned paints for
+    /// them.
+    pub mixed: Vec<(usize, Recipe)>,
+    /// Missing for a paint without a colour. Only of those that are not in `mixed`.
     pub furthest: Option<Furthest>,
 }
 
@@ -111,14 +140,11 @@ impl Way {
         }
     }
 
-    fn is_near(&self) -> bool {
-        self.furthest
-            .as_ref()
-            .is_none_or(|f| f.delta_e <= NEAR_LIMIT)
-    }
-
     /// What is used for a colour. A paint is one drop of it.
     pub fn recipe(&self, index: usize, wanted: Lab) -> Option<Recipe> {
+        if let Some((_, recipe)) = self.mixed.iter().find(|(of, _)| *of == index) {
+            return Some(recipe.clone());
+        }
         match &self.instead {
             Instead::Mix(recipes) => recipes.get(index).cloned(),
             Instead::Paint(paint) => {
@@ -154,9 +180,9 @@ pub fn replace<M: PigmentMixer>(
     mixer: &M,
     paints: &[ResolvedPaint],
     paint: &ResolvedPaint,
-    wanted: &[Lab],
+    wanted: &[Needed],
 ) -> Replacement {
-    let own = paint.lab();
+    let own = paint.lab().map(Needed::from);
     let wanted = match wanted {
         // One that is used as it is stands for its own colour only.
         [] => own.as_slice(),
@@ -164,16 +190,22 @@ pub fn replace<M: PigmentMixer>(
         given => given,
     };
     let others = others(paints, paint);
-    let mut mix = paint.mixable.then(|| mix(mixer, &others, wanted)).flatten();
-    let far_mix = mix.take_if(|w| !w.is_near());
+    let (mut mixed, mut far_mix) = (None, None);
     let [same, other] = if paint.mixable {
-        pure(&others, paint, wanted)
+        let colours: Vec<_> = wanted.iter().map(|w| w.colour).collect();
+        let recipes = best_mixes(mixer, &others, &colours);
+        let pure = pure(&others, paint, wanted, &recipes);
+        let mut all = wanted.iter().zip(&recipes);
+        let is_near = all.all(|(wanted, recipe)| wanted.allows(recipe.predicted));
+        let way = mix(wanted, recipes);
+        *(if is_near { &mut mixed } else { &mut far_mix }) = way;
+        pure
     } else {
         as_it_is(&others, paint)
     };
     Replacement {
         paint: paint.clone(),
-        ways: [mix, same, other].into_iter().flatten().collect(),
+        ways: [mixed, same, other].into_iter().flatten().collect(),
         far_mix,
     }
 }
@@ -196,23 +228,39 @@ pub(crate) fn best_mixes<M: PigmentMixer>(
     recipes.collect()
 }
 
-fn mix<M: PigmentMixer>(mixer: &M, paints: &[ResolvedPaint], wanted: &[Lab]) -> Option<Way> {
-    let recipes = best_mixes(mixer, paints, wanted);
+fn mix(wanted: &[Needed], recipes: Vec<Recipe>) -> Option<Way> {
+    let all = wanted.iter().zip(&recipes).enumerate();
+    let all = all.map(|(index, (w, recipe))| Furthest::new(index, w.colour, recipe.predicted));
     Some(Way {
         kind: WayKind::Mix,
-        furthest: Some(Furthest::of(wanted, recipes.iter().map(|r| r.predicted))?),
+        furthest: Some(Furthest::of(all)?),
         instead: Instead::Mix(recipes),
+        mixed: Vec::new(),
     })
 }
 
-/// A paint to buy from the series of the paint, and one from the other maker.
-fn pure(paints: &[ResolvedPaint], paint: &ResolvedPaint, wanted: &[Lab]) -> [Option<Way>; 2] {
+/// A paint to buy from the series of the paint, and one from the other maker. What it does not come
+/// near, often the shadow, is mixed if a mix does.
+fn pure(
+    paints: &[ResolvedPaint],
+    paint: &ResolvedPaint,
+    wanted: &[Needed],
+    mixes: &[Recipe],
+) -> [Option<Way>; 2] {
     let of = |kind: WayKind, series: Option<Series>| {
         let here = |p: &&ResolvedPaint| p.mixable && p.can_be_bought() && p.series() == series;
         let all = paints.iter().filter(here).filter_map(|p| {
             let colour = p.lab()?;
-            let furthest = Furthest::of(wanted, std::iter::repeat(colour))?;
-            Some((p, furthest))
+            let (near, far): (Vec<_>, Vec<_>) =
+                (wanted.iter().enumerate()).partition(|(_, w)| w.allows(colour));
+            let mixed = far.into_iter().map(|(index, w)| {
+                let mix = mixes.get(index).filter(|mix| w.allows(mix.predicted))?;
+                Some((index, mix.clone()))
+            });
+            let mixed = mixed.collect::<Option<Vec<_>>>()?;
+            let near = near.into_iter();
+            let near = near.map(|(index, w)| Furthest::new(index, w.colour, colour));
+            Some((p, mixed, Furthest::of(near)?))
         });
         series.as_ref()?;
         closest(kind, all)
@@ -236,30 +284,38 @@ fn as_it_is(paints: &[ResolvedPaint], paint: &ResolvedPaint) -> [Option<Way>; 2]
             p.product_type == paint.product_type && same_vendor(&p.vendor, vendor) && can_be_used(p)
         };
         let mut here = paints.iter().filter(here);
-        let Some(wanted) = paint.lab() else {
+        let Some(wanted) = paint.lab().map(Needed::from) else {
             let same = here.find(|p| p.name.eq_ignore_ascii_case(&paint.name))?;
             return Some(Way {
                 kind,
                 instead: Instead::Paint(Box::new(same.clone())),
+                mixed: Vec::new(),
                 furthest: None,
             });
         };
-        let all = here.filter_map(|p| Some((p, Furthest::of(&[wanted], [p.lab()?].into_iter())?)));
+        let all = here.filter_map(|p| {
+            let colour = p.lab().filter(|lab| wanted.allows(*lab))?;
+            Some((p, Vec::new(), Furthest::new(0, wanted.colour, colour)))
+        });
         closest(kind, all)
     })
 }
 
+/// The paint that leaves the least to be mixed, then the closest.
 fn closest<'a>(
     kind: WayKind,
-    all: impl Iterator<Item = (&'a ResolvedPaint, Furthest)>,
+    all: impl Iterator<Item = (&'a ResolvedPaint, Vec<(usize, Recipe)>, Furthest)>,
 ) -> Option<Way> {
-    let (paint, furthest) = all.min_by(|(_, a), (_, b)| a.delta_e.total_cmp(&b.delta_e))?;
-    let way = Way {
+    let (paint, mixed, furthest) = all.min_by(|(_, mixed_a, a), (_, mixed_b, b)| {
+        let fewer = mixed_a.len().cmp(&mixed_b.len());
+        fewer.then(a.delta_e.total_cmp(&b.delta_e))
+    })?;
+    Some(Way {
         kind,
         instead: Instead::Paint(Box::new(paint.clone())),
+        mixed,
         furthest: Some(furthest),
-    };
-    way.is_near().then_some(way)
+    })
 }
 
 /// Where a pure paint comes from: Warpaints Fanatic, and for its own paints Game Color.

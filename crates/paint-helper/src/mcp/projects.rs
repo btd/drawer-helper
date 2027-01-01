@@ -1037,7 +1037,7 @@ fn way_for(
     if needing.is_empty() {
         return Err(format!("no open step needs {}", paint.label()));
     }
-    let wanted: Vec<_> = needing.into_iter().map(|(_, lab)| lab).collect();
+    let wanted: Vec<_> = needing.into_iter().map(|(_, wanted)| wanted).collect();
     let found = replace(&KubelkaMunk, paints, paint, &wanted);
     let way = found.way(kind).map(Way::taken);
     way.ok_or_else(|| text::no_such_way(&found, kind))
@@ -1077,7 +1077,14 @@ fn replacements(
     let way_data = |way: &Way| {
         let mut data = json!({ "way": way.kind });
         match &way.instead {
-            Instead::Paint(paint) => data["paint"] = json!(paint),
+            Instead::Paint(paint) => {
+                data["paint"] = json!(paint);
+                if !way.mixed.is_empty() {
+                    let all = way.mixed.iter();
+                    let all = all.map(|(index, r)| place(&compared[*index], recipe_data(r)));
+                    data["recipes"] = all.collect();
+                }
+            }
             Instead::Mix(recipes) if compared.is_empty() => {
                 data["recipes"] = recipes.iter().map(recipe_data).collect();
             }
@@ -1095,7 +1102,7 @@ fn replacements(
         data
     };
     let steps = needing.steps.iter();
-    let steps = steps.map(|s| place(s, json!({ "wanted": screen_hex(s.wanted) })));
+    let steps = steps.map(|s| place(s, json!({ "wanted": screen_hex(s.wanted.colour) })));
     let revisions = needing.projects.iter();
     let revisions = revisions.map(|p| json!({ "project": p.name, "revision": p.revision }));
     let not_read = needing.not_read.iter();

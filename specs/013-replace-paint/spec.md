@@ -197,7 +197,7 @@ Nothing is missing on either side.
 
 **Without a paint**
 
-- **FR-007**: For a paint the user cannot get, both clients MUST offer, in this order and only if close enough: the best mixes of owned paints (FR-014), the closest other paint of the series, the closest Warpaints Fanatic paint, pure. If the paint is from Warpaints, the last one is from Game Color.
+- **FR-007**: For a paint the user cannot get, both clients MUST offer, in this order and only if close enough: the best mixes of owned paints (FR-014), the closest other paint of the series, the closest Warpaints Fanatic paint, pure. If the paint is from Warpaints, the last one is from Game Color. Where such a paint does not fit every step, the other steps MUST use the own mix, and both clients MUST say so.
 - **FR-008**: The difference MUST be told in words, such as "a little darker". The app MUST NOT show a number. What is close enough MUST be one named value, set in the plan.
 - **FR-009**: The mark MUST hold for the whole shelf, be saved, and be removable.
 - **FR-010**: Taking a replacement MUST change only steps that are not done, and MUST be undoable.

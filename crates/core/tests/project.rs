@@ -1035,10 +1035,10 @@ fn a_part_of_a_mix_is_replaced_and_done_steps_stay() {
     // The mix of the flag is only until the red is bought.
     assert!(steps.iter().all(|(at, _)| at.to_string() != "flag base"));
     let shadow = step(&project, "cloak", Step::Shadow).aim.as_ref().unwrap();
-    assert_eq!(
-        project.needing(&paints[0]),
-        [(at("cloak", Step::Shadow), shadow.lab())]
-    );
+    let needing = project.needing(&paints[0]);
+    assert_eq!(needing.len(), 1);
+    assert_eq!(needing[0].0, at("cloak", Step::Shadow));
+    assert_eq!(needing[0].1.colour, shadow.lab());
     let changed = without(&mut project, &paints, "dark", &With::Mix).unwrap();
     assert_eq!(changed, ["cloak shadow"]);
     let shadow = step(&project, "cloak", Step::Shadow);

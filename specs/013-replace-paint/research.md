@@ -38,6 +38,8 @@ Numbers are from 2027-01-01: the real mixing model, the owner's shelf (38 matte 
 
 The hard ones are Black (own mix 11.4, Fanatic 0), Moon Yellow (10.6, 4.8) and Dead White (7.5, 0). So Warpaints helps exactly where mixing cannot.
 
+A step can be further than 5 from its colour already with the paint. [data] In the owner's project Night Blue is 7.1 away from a very dark blue, and the best mix without it 5.8. A replacement that is no further away than the plan is therefore close enough too.
+
 **Rejected**: 8 or 10. It adds choices that look clearly different, and no paint needs them.
 
 ## 4. When the user meets "Can't get it"

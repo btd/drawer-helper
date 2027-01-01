@@ -8,14 +8,15 @@ use common::{
     painter, paints_with,
 };
 use paint_core::{
+    advice::Recipe,
     catalogue::{ProductType, ResolvedPaint},
     colour::{Colour, Lab, delta_e},
     edit::ProjectEdit,
     mixer::KubelkaMunk,
     plan::Step,
-    project::Shelf,
+    project::{Project, Shelf},
     projects::{Needing, Stored},
-    replacements::{Instead, Replacement, Way, WayKind, With, replace, replace_in},
+    replacements::{Instead, Needed, Replacement, Way, WayKind, With, replace, replace_in},
     solver::NEAR_LIMIT,
 };
 use serde_json::json;
@@ -25,7 +26,8 @@ fn find<'a>(paints: &'a [ResolvedPaint], code: &str) -> &'a ResolvedPaint {
 }
 
 fn without(paints: &[ResolvedPaint], code: &str, wanted: &[Lab]) -> Replacement {
-    replace(&KubelkaMunk, paints, find(paints, code), wanted)
+    let wanted: Vec<_> = wanted.iter().copied().map(Needed::from).collect();
+    replace(&KubelkaMunk, paints, find(paints, code), &wanted)
 }
 
 fn kinds(found: &Replacement) -> Vec<WayKind> {
@@ -37,6 +39,10 @@ fn paint(way: Option<&Way>) -> &ResolvedPaint {
         Instead::Paint(paint) => paint,
         Instead::Mix(_) => panic!("a mix"),
     }
+}
+
+fn codes(recipe: &Recipe) -> Vec<&String> {
+    recipe.ingredients.iter().map(|i| &i.paint.code).collect()
 }
 
 fn hex(text: &str) -> Lab {
@@ -101,7 +107,14 @@ fn one_way_is_for_all_colours_and_names_the_furthest() {
     assert_eq!(errors[furthest.index], furthest.delta_e);
     assert_eq!(furthest.wanted, wanted[furthest.index]);
     // No single paint is near three such different colours.
-    assert_eq!(found.ways.len(), 1);
+    for way in &found.ways[1..] {
+        assert!(!way.mixed.is_empty());
+        let furthest = way.furthest.as_ref().unwrap().index;
+        for (index, recipe) in &way.mixed {
+            assert_ne!(*index, furthest);
+            assert_eq!(codes(recipe), codes(&recipes[*index]));
+        }
+    }
 }
 
 #[test]
@@ -183,7 +196,7 @@ fn what_is_used_as_it_is_is_replaced_by_its_own_type() {
         let mut ways = 0;
         for own in all.take(40) {
             // The colour of a step does not count.
-            let found = replace(&KubelkaMunk, &paints, own, &[hex("#FF0000")]);
+            let found = replace(&KubelkaMunk, &paints, own, &[hex("#FF0000").into()]);
             assert!(found.way(WayKind::Mix).is_none() && found.far_mix.is_none());
             for way in &found.ways {
                 ways += 1;
@@ -211,7 +224,87 @@ fn a_colour_far_from_everything_has_no_way() {
     assert!(found.far_mix.is_some());
 }
 
+/// A step whose colour is darker than any paint.
+#[test]
+fn what_is_as_close_as_the_paint_itself_is_close_enough() {
+    let paints = painter();
+    let wanted = Lab::new(4.0, 5.0, -16.0);
+    let night = find(&paints, "72.019");
+    let off_by = delta_e(wanted, night.lab().unwrap());
+    assert!(off_by > NEAR_LIMIT);
+    let found = without(&paints, "72.019", &[wanted]);
+    let far = found.far_mix.as_ref().unwrap().furthest.as_ref().unwrap();
+    assert!(found.ways.is_empty() && far.delta_e < off_by, "{far:?}");
+
+    let with = |off_by| {
+        let wanted = Needed {
+            colour: wanted,
+            off_by,
+        };
+        replace(&KubelkaMunk, &paints, night, &[wanted])
+    };
+    let found = with(off_by);
+    assert!(found.way(WayKind::Mix).is_some() && found.far_mix.is_none());
+    assert!(with(far.delta_e - 0.1).way(WayKind::Mix).is_none());
+}
+
 // In saved projects
+
+/// The shadow is darker than any yellow, but can be mixed without it. The base cannot.
+#[test]
+fn a_pure_paint_covers_what_it_fits_and_the_rest_is_mixed() {
+    let mut knight = Knight::new();
+    knight.paints = painter();
+    let areas = json!([{ "name": "mane", "surface": "textured", "paint": { "code": "72.005" } }]);
+    let mane = knight.save_as("Lion", &knight.request(knight.front_and_back(), areas));
+    let mane = mane.unwrap();
+    let moon = knight.paints.iter_mut().find(|p| p.code == "72.005");
+    let moon = moon.unwrap();
+    (moon.owned, moon.unavailable) = (false, true);
+    let moon = moon.clone();
+
+    let all = needing(&knight, &[], &moon);
+    let steps: Vec<_> = all.steps.iter().map(|s| s.at.step).collect();
+    assert_eq!(steps, [Step::Shadow, Step::Base]);
+    let wanted: Vec<_> = all.steps.iter().map(|s| s.wanted).collect();
+    let found = replace(&KubelkaMunk, &knight.paints, &moon, &wanted);
+    assert!(found.way(WayKind::Mix).is_none() && found.far_mix.is_some());
+    let pure = found.way(WayKind::OtherSeries).unwrap();
+    let [(0, mix)] = &pure.mixed[..] else {
+        panic!("{:?}", pure.mixed);
+    };
+    assert!(mix.ingredients.iter().all(|i| i.paint.owned));
+    let offered = pure.recipe(0, wanted[0].colour).unwrap();
+    assert_eq!(codes(&offered), codes(mix));
+    assert_eq!(pure.furthest.as_ref().unwrap().index, 1);
+
+    let taken = (&moon, &pure.taken());
+    let changed = replace_in(
+        &knight.store,
+        &KubelkaMunk,
+        &knight.paints,
+        taken,
+        &all.projects,
+    );
+    assert_eq!(changed.steps.len(), 2);
+    let after = knight.store.find("Lion").unwrap().project;
+    let shadow = step(&after, "mane", Step::Shadow);
+    assert!(shadow.suggested.is_none());
+    let used = shadow.recipe.as_ref().unwrap().ingredients.iter();
+    let used: Vec<_> = used.map(|i| &i.paint.code).collect();
+    assert_eq!(used, codes(mix));
+    assert!(needing(&knight, &[], &moon).steps.is_empty());
+    let base = step(&after, "mane", Step::Base);
+    let suggested = base.suggested.as_ref().unwrap();
+    assert_eq!(suggested.code, paint(Some(pure)).code);
+    let others = |project: &Project| {
+        let all = project.areas[0].steps.iter();
+        let others = all.filter(|s| !steps.contains(&s.step));
+        others.cloned().collect::<Vec<_>>()
+    };
+    assert!(!others(&after).is_empty());
+    assert_eq!(others(&after), others(&mane.project));
+}
 
 fn needing(knight: &Knight, names: &[&str], paint: &ResolvedPaint) -> Needing {
     let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();

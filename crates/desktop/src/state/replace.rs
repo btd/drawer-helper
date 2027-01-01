@@ -67,15 +67,16 @@ impl Replacing {
 
 /// The names of all paints of a way, each once.
 fn names_of(way: &Way) -> Vec<String> {
-    let paints = match &way.instead {
-        Instead::Paint(paint) => vec![&**paint],
-        Instead::Mix(recipes) => {
-            let parts = recipes.iter().flat_map(|r| &r.ingredients);
-            parts.map(|i| &i.paint).collect()
-        }
+    let (paint, recipes) = match &way.instead {
+        Instead::Paint(paint) => (Some(&**paint), &[][..]),
+        Instead::Mix(recipes) => (None, recipes.as_slice()),
     };
+    let recipes = recipes
+        .iter()
+        .chain(way.mixed.iter().map(|(_, recipe)| recipe));
+    let parts = recipes.flat_map(|r| &r.ingredients).map(|i| &i.paint);
     let mut names = Vec::new();
-    for paint in paints {
+    for paint in paint.into_iter().chain(parts) {
         if !names.contains(&paint.name) {
             names.push(paint.name.clone());
         }

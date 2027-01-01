@@ -1867,7 +1867,7 @@ fn same_ways(own: &Ways, theirs: &Value) {
     let steps = own.needing.steps.iter().map(|s| {
         let mut step = json!(s.at);
         step["project"] = json!(s.project);
-        step["wanted"] = json!(screen_hex(s.wanted));
+        step["wanted"] = json!(screen_hex(s.wanted.colour));
         step
     });
     assert_eq!(json!(steps.collect::<Vec<_>>()), theirs["steps"]);
@@ -1880,14 +1880,17 @@ fn same_ways(own: &Ways, theirs: &Value) {
         assert_eq!(json!(own.kind), theirs["way"]);
         match &own.instead {
             Instead::Paint(paint) => assert_eq!(json!(paint), theirs["paint"]),
-            Instead::Mix(recipes) => {
-                let theirs = theirs["recipes"].as_array().unwrap();
-                assert_eq!(recipes.len(), theirs.len());
-                for (own, theirs) in recipes.iter().zip(theirs) {
-                    for (field, value) in recipe(own).as_object().unwrap() {
-                        assert_eq!(*value, theirs[field], "{field}");
-                    }
-                }
+            Instead::Mix(_) => assert_eq!(theirs["paint"], json!(null)),
+        }
+        let recipes: Vec<_> = match &own.instead {
+            Instead::Paint(_) => own.mixed.iter().map(|(_, recipe)| recipe).collect(),
+            Instead::Mix(recipes) => recipes.iter().collect(),
+        };
+        let theirs_mixed = theirs["recipes"].as_array();
+        assert_eq!(recipes.len(), theirs_mixed.map_or(0, Vec::len));
+        for (own, theirs) in recipes.into_iter().zip(theirs_mixed.into_iter().flatten()) {
+            for (field, value) in recipe(own).as_object().unwrap() {
+                assert_eq!(*value, theirs[field], "{field}");
             }
         }
         let difference = own.furthest.as_ref().and_then(|f| f.difference());
@@ -1981,6 +1984,39 @@ async fn doing_without_a_paint_is_the_same() {
     for kind in [WayKind::Mix, WayKind::SameSeries, WayKind::OtherSeries] {
         assert!(taken.contains(&kind), "{kind:?} of {taken:?}");
     }
+}
+
+/// The shadow is mixed from owned paints, and the base waits for the pure paint.
+#[tokio::test]
+async fn a_pure_paint_with_a_mix_for_the_shadow_is_the_same() {
+    let session = with_paints(&[&SHELF[..], &["72.035", "72.039"]].concat()).await;
+    let moon = vallejo("72.005");
+    let input = json!({ "name": "Lion", "picture": knight(&session), "areas": [
+        { "name": "mane", "surface": "textured", "paint": moon },
+    ] });
+    session.call("project_save", input).await;
+    let input = json!({ "paint": moon, "owned": false });
+    session.call("shelf_update", input).await;
+    let app = App::beside(&session);
+
+    let found = session.call("paint_replacements", json!({ "paint": moon }));
+    let found = found.await;
+    let mixed = "\n  - Lion mane shadow is mixed from owned paints: ";
+    assert!(found.text.contains(mixed), "{}", found.text);
+    let found = found.data;
+    let own = ways(&app, "72.005");
+    same_ways(&own, &found);
+    let pure = own.found.way(WayKind::OtherSeries).unwrap();
+    assert_eq!(pure.mixed.len(), 1);
+
+    let what = Box::new((own.found.paint.clone(), pure.taken()));
+    replaced(&app, 1, Ask::Replace(1, what, own.needing.projects.clone()));
+    let input = json!({
+        "project": "Lion", "revision": found["revisions"][0]["revision"],
+        "replace": { "paint": moon, "with": "other_series" },
+    });
+    session.call("project_update", input).await;
+    app.saved_the_same_as(&session);
 }
 
 /// Both sides work on the same files.

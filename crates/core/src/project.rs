@@ -30,7 +30,7 @@ use crate::{
         step_names, steps_alike, used_paints,
     },
     projects::OpenedPicture,
-    replacements::{With, best_mixes, others},
+    replacements::{Needed, With, best_mixes, others},
     shelf::{key, no_match},
     solver::{MAX_DROPS, MAX_PAINTS, Verdict},
     strokes::{LeaveOut, Stroke, adds_any},
@@ -1626,10 +1626,18 @@ impl Project {
     }
 
     /// The open steps that need a paint, with the colour that each is to have.
-    pub fn needing(&self, paint: &ResolvedPaint) -> Vec<(StepAt, Lab)> {
+    pub fn needing(&self, paint: &ResolvedPaint) -> Vec<(StepAt, Needed)> {
         let steps = self.all_steps().filter(|(_, step)| step.needs(paint));
         let own = paint.lab().unwrap_or_default();
-        let wanted = |s: &ProjectStep| s.aim.as_ref().map_or(own, Colour::lab);
+        let wanted = |s: &ProjectStep| {
+            let colour = s.aim.as_ref().map_or(own, Colour::lab);
+            let waits = s.is_waiting() || s.recipe.is_none();
+            let recipe = s.recipe.as_ref().filter(|_| !waits);
+            Needed {
+                colour,
+                off_by: recipe.map_or_else(|| delta_e(colour, own), |r| r.delta_e),
+            }
+        };
         steps.map(|(at, step)| (at, wanted(step))).collect()
     }
 
@@ -1645,11 +1653,14 @@ impl Project {
         if needing.is_empty() {
             return Err(format!("no open step needs {}", paint.label()));
         }
-        let wanted: Vec<Lab> = needing.iter().map(|(_, lab)| *lab).collect();
+        let wanted: Vec<Lab> = needing.iter().map(|(_, w)| w.colour).collect();
         let mixes = best_mixes(mixer, &others(shelf.paints, paint), &wanted);
-        for (index, (at, _)) in needing.iter().enumerate() {
+        for (index, (at, wanted)) in needing.iter().enumerate() {
             let (_, step) = self.step(at)?;
             let mix = mixes.get(index);
+            let allows = |colour: Option<Lab>| colour.is_some_and(|c| wanted.allows(c));
+            let only_mixed =
+                |new: &ResolvedPaint| !allows(new.lab()) && allows(mix.map(|mix| mix.predicted));
             match (with, mix) {
                 (With::Paint(new), _) if step.paint.is_some() => {
                     step.use_as_it_is(new);
@@ -1657,13 +1668,13 @@ impl Project {
                         step.source = Source::Given;
                     }
                 }
-                (With::Paint(new), mix) => step.wait_for(new, mix),
-                (With::Mix, Some(mix)) if step.paint.is_none() => {
+                (With::Paint(new), mix) if !only_mixed(new) => step.wait_for(new, mix),
+                (_, Some(mix)) if step.paint.is_none() => {
                     step.choose(mix, RecipeFrom::Alternative, shelf);
                     let gone = |s: &mut SavedPaint| paint.is_same(&s.vendor, &s.code);
                     step.suggested.take_if(gone);
                 }
-                (With::Mix, _) => {
+                _ => {
                     return Err(format!(
                         "{} cannot be mixed from owned paints for {at}",
                         paint.label()

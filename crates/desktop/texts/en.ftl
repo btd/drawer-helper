@@ -235,6 +235,7 @@ way-mix = Mix it
 way-same = Another { $series }
 way-pure = { $series }, pure
 way-other = { $series }
+way-rest-mixed = The other steps are mixed from your paints.
 instead = Instead
 instead-of = Instead of { $paint }: { $paints }.
 ways-steps = For { $steps ->
