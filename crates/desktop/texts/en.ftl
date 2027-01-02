@@ -640,6 +640,9 @@ load-saved = Load what is saved now
 swatch-sheet = Swatch sheet
 sheet-worth = Worth a swatch
 sheet-others = Other paints
+# At a paint that is on the sheet only because a mix on it needs its colour.
+for-the-mix = For the mix
+measured-already = Measured already
 sheet-primer = Primer for the light
 sheet-which-primer = Choose the primer for the light.
 sheet-choose = Choose the paints for the sheet.
@@ -648,6 +651,7 @@ sheet-saved = Saved as { $file }
 sheet-page = Page { $page } of { $pages }
 sheet-pages = Pages
 sheet-note = Paint each box so that no paper shows through. Let it dry. Take a photo of the whole page in even light.
+sheet-note-with-mixes = Paint each box so that no paper shows through. Mix the drops of a box well, and do not thin them. Let it dry. Take a photo of the whole page in even light.
 sheet-no-primer = You need a grey primer on your shelf. It shows the light in the photo.
 add-a-paint = Add a paint
 

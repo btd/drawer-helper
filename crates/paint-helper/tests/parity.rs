@@ -2655,12 +2655,7 @@ async fn a_russian_app_changes_nothing_for_the_agent() {
 const NOTE: &str = "Закрасьте каждую клетку.";
 
 /// Draws and saves the page in the app, which has to be the one that the agent made.
-fn same_sheet(app: &App, session: &Session, paints: Vec<PaintId>, primer: PaintId, tool: &Answer) {
-    let wish = Wish {
-        primer,
-        paints,
-        note: NOTE.into(),
-    };
+fn same_sheet(app: &App, session: &Session, wish: Wish, tool: &Answer) {
     let pages = app.ask(Ask::DrawSheet(1, wish.clone()), |told| match told {
         Told::SheetDrawn(1, pages) => Some(pages.unwrap()),
         _ => None,
@@ -2690,17 +2685,54 @@ async fn a_sheet_to_print_is_the_same() {
     });
     assert!(!can.worth.is_empty());
     let worth = session.call("swatch_sheet", json!({ "note": NOTE })).await;
-    let primer = can.proposed.unwrap();
-    same_sheet(&app, &session, can.worth, primer, &worth);
+    let proposed = can.mixes[can.proposed_mix.unwrap()].parts.clone();
+    let wish = Wish {
+        primer: can.proposed.unwrap(),
+        paints: can.worth,
+        mixes: vec![proposed],
+        note: NOTE.into(),
+    };
+    same_sheet(&app, &session, wish, &worth);
+
+    // The mixes of the projects are the same, and so is the proposed one.
+    let list = session.call("swatch_list", json!({})).await;
+    let theirs = list.data["project_mixes"].as_array().unwrap();
+    assert_eq!(theirs.len(), can.mixes.len());
+    let parts = |mix: &Value| -> Vec<(String, u64)> {
+        let parts = mix.as_array().unwrap().iter();
+        let part = |p: &Value| {
+            let code = p["paint"]["code"].as_str().unwrap();
+            (code.to_owned(), p["drops"].as_u64().unwrap())
+        };
+        parts.map(part).collect()
+    };
+    for (at, (own, theirs)) in can.mixes.iter().zip(theirs).enumerate() {
+        let own_parts = own.parts.iter();
+        let own_parts = own_parts.map(|p| (p.paint.code.clone(), u64::from(p.drops)));
+        assert_eq!(own_parts.collect::<Vec<_>>(), parts(&theirs["mix"]));
+        assert_eq!(theirs["measured"], own.is_measured);
+        assert_eq!(theirs["proposed"], can.proposed_mix == Some(at));
+        assert_eq!(theirs["colour"], screen_hex(own.colour));
+    }
+    let own_mix: Vec<_> = (can.mixes[0].parts.iter())
+        .map(|p| json!({ "paint": vallejo(&p.paint.code), "drops": p.drops }))
+        .collect();
 
     let chosen = json!({
         "paints": [vallejo("72.021"), vallejo("72.005")],
+        "mixes": [own_mix],
         "primer": vallejo("74.601"),
         "note": NOTE,
     });
     let chosen = session.call("swatch_sheet", chosen).await;
-    let paints = vec![id("72.021"), id("72.005")];
-    same_sheet(&app, &session, paints, id("74.601"), &chosen);
+    let mix = can.mixes[0].parts.clone();
+    let wish = Wish {
+        primer: id("74.601"),
+        paints: vec![id("72.021"), id("72.005")],
+        mixes: vec![mix],
+        note: NOTE.into(),
+    };
+    same_sheet(&app, &session, wish, &chosen);
 }
 
 #[tokio::test]

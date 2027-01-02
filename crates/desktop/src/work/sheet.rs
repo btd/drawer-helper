@@ -11,7 +11,7 @@ use paint_core::{
 };
 
 use super::{Core, PaintId, Told};
-use crate::state::{ForSheet, WantedMix, Wish, parts_of_mix};
+use crate::state::{ForSheet, WantedMix, Wish, ingredients, parts_of_mix};
 
 impl Core {
     pub(super) fn for_sheet(&self, paints: &[ResolvedPaint]) -> ForSheet {
@@ -26,6 +26,7 @@ impl Core {
         };
         ForSheet {
             mixes: mixes.iter().map(wanted).collect(),
+            proposed_mix: ProjectMix::proposed(&mixes),
             worth: worth.iter().map(|w| PaintId::of(&w.paint)).collect(),
             primers: primers.iter().map(PaintId::of).collect(),
             proposed: proposed.as_ref().map(PaintId::of),
@@ -33,19 +34,9 @@ impl Core {
     }
 
     fn sheet(&self, wish: Wish) -> Result<SwatchSheet, DataError> {
-        // Without paints, the core would take those that are worth a swatch.
-        if wish.paints.is_empty() {
-            let paints = self.shelf.paints()?;
-            let primer = paint_core::advice::find_paint(&paints, &wish.primer.to_ref());
-            let primer = primer.map_err(|e| DataError::Request(Problem::Call(e)))?;
-            return Ok(SwatchSheet {
-                primer: primer.clone(),
-                paints: Vec::new(),
-                note: wish.note,
-            });
-        }
         let request = SheetRequest {
-            paints: wish.paints.iter().map(PaintId::to_ref).collect(),
+            paints: Some(wish.paints.iter().map(PaintId::to_ref).collect()),
+            mixes: wish.mixes.iter().map(|parts| ingredients(parts)).collect(),
             primer: Some(wish.primer.to_ref()),
             note: Some(wish.note),
         };

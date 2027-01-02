@@ -92,10 +92,15 @@ impl Desk {
             Said::Added(name) => of_paint("said-added", name),
             Said::AlreadyOwned(name) => of_paint("said-owned", name),
             Said::Removed(_, name) => of_paint("said-removed", name),
-            Said::Measured { paints, mixed, .. } => {
-                let saved = match (paints, mixed) {
-                    (0, Some(_)) => words.get("said-mix-saved"),
-                    _ => words.count("said-measured", *paints),
+            Said::Measured {
+                paints,
+                mixes,
+                mixed,
+                ..
+            } => {
+                let saved = match (paints, mixes) {
+                    (0, 1) => words.get("said-mix-saved"),
+                    _ => words.count("said-measured", paints + mixes),
                 };
                 let mixed = mixed.as_ref().map(|mixed| match mixed {
                     Mixed::Recipes(paints) => {
@@ -112,7 +117,7 @@ impl Desk {
             Said::CorrectionUndone(name) => of_paint("said-correction-undone", name),
             Said::CorrectionStays(name) => of_paint("said-correction-stays", name),
             Said::ReadingsRemoved(removed) => {
-                let count = removed.readings.len().into();
+                let count = (removed.readings.len() + removed.mixes.len()).into();
                 let args = [("photo", removed.file.as_str().into()), ("count", count)];
                 words.with("said-readings-removed", args)
             }

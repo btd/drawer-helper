@@ -758,18 +758,22 @@ pub fn mix_card(
     }
 }
 
-/// A paint to switch on or off, in a panel.
+/// A paint to switch on or off, in a panel. `about` is a further line, which can be empty.
 pub fn paint_tick_card(
     words: &Words,
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     shown: &ResolvedPaint,
     is_on: bool,
+    about: Option<String>,
     cx: &App,
 ) -> Pressable {
     let top = wide_colour(words, Sample::of(shown), COLOUR_MEDIUM, Surface::Control);
     let top = top.relative().child(tick_mark(is_on));
-    let content = framed(top, paint(words, shown, None)).bg(CONTROL);
+    let about = about.map(|text| small(text).min_h(px(Style::Small.size()[1])));
+    let below = div().flex().flex_col().min_w_0();
+    let below = below.child(paint(words, shown, None)).children(about);
+    let content = framed(top, below).bg(CONTROL);
     ringed(id.into(), label.into(), is_on, content, CORNER_LARGE, cx)
         .role(Role::CheckBox)
         .aria_toggled(is_on.into())

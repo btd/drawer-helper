@@ -242,6 +242,13 @@ impl std::fmt::Display for Series {
 }
 
 impl ResolvedPaint {
+    /// Whether its colour was measured, by hand or in a photo.
+    pub fn is_measured(&self) -> bool {
+        let measured = [ColourUsed::Measured, ColourUsed::Photo];
+        self.colour_used
+            .is_some_and(|used| measured.contains(&used))
+    }
+
     /// The measured colour if there is one, otherwise that of the catalogue.
     pub fn colour(&self) -> Option<&Colour> {
         let measured = self.measured_colour.as_ref();

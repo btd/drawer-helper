@@ -8,6 +8,7 @@ pub use painter::{FAR, MEASURED, PAINTER};
 use std::path::{Path, PathBuf};
 
 use paint_core::{
+    advice::Ingredient,
     catalogue::{ColourUsed, PaintRef, ResolvedPaint, built_in},
     colour::{Colour, Lab},
     measure::{MeasureRequest, ReferenceInput, TileInput},
@@ -284,6 +285,15 @@ pub fn store_in(dir: &Path) -> ShelfStore {
 pub fn paint(store: &ShelfStore, code: &str) -> ResolvedPaint {
     let paints = store.paints().unwrap();
     paints.into_iter().find(|p| p.code == code).unwrap()
+}
+
+pub fn ingredients(store: &ShelfStore, parts: &[(&str, u8)]) -> Vec<Ingredient> {
+    let paints = store.paints().unwrap();
+    let part = |(code, drops): &(&str, u8)| Ingredient {
+        paint: paints.iter().find(|p| p.code == *code).unwrap().clone(),
+        drops: *drops,
+    };
+    parts.iter().map(part).collect()
 }
 
 /// The colour of a pixel, from a random number source of its own.

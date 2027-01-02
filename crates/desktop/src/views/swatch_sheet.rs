@@ -9,7 +9,7 @@ use crate::{
     icons::IconName,
     look::{
         self,
-        colours::{Picture, paint_tick_card, preview, preview_row},
+        colours::{MixCard, Picture, mix_card, paint_tick_card, preview, preview_row},
         elements::{
             button, choice, heading, main_button, named_choices, normal, note, picture_panel,
             quiet_button, scrolled_panel, small, work_picture,
@@ -59,9 +59,18 @@ impl Desk {
         let words = &self.words;
         let [worth, others] = self.state.for_sheet();
         let on_sheet = self.state.on_sheet();
+        let for_mixes = self.state.on_sheet_for_mixes();
+        let has_mixes = !self.state.mixes_on_sheet().is_empty();
         let mut part = |key: &str, paints: &[&ResolvedPaint]| {
             (!paints.is_empty()).then(|| {
-                let all = paints.iter().map(|p| self.sheet_paint(p, &on_sheet, cx));
+                let ids: Vec<_> = paints.iter().map(|p| PaintId::of(p)).collect();
+                let has_reasons = ids.iter().any(|id| for_mixes.contains(id));
+                let all = paints.iter().zip(&ids).map(|(paint, id)| {
+                    let reason = for_mixes.contains(id).then(|| words.get("for-the-mix"));
+                    // The others keep the space, so that all are of one size.
+                    let reason = reason.or(has_reasons.then(String::new));
+                    self.sheet_paint(paint, on_sheet.contains(id), reason, cx)
+                });
                 let all: Vec<_> = all.collect();
                 column()
                     .gap(INSIDE)
@@ -73,8 +82,37 @@ impl Desk {
         column()
             .gap(APART)
             .child(self.sheet_primers(cx))
-            .child(self.sheet_result(!on_sheet.is_empty(), cx))
+            .child(self.sheet_result(has_mixes || !on_sheet.is_empty(), cx))
             .children(parts.into_iter().flatten())
+            .children(self.sheet_mixes(cx))
+    }
+
+    fn sheet_mixes(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let words = &self.words;
+        let mixes = &self.state.shelf.for_sheet.mixes;
+        let on_sheet = self.state.mixes_on_sheet();
+        let has_measured = mixes.iter().any(|m| m.is_measured);
+        let lines = mixes.iter().map(|m| m.parts.len()).max()? + usize::from(has_measured);
+        let all = mixes.iter().enumerate().map(|(at, mix)| {
+            let parts = mix.parts.clone();
+            let shown = MixCard {
+                colour: mix.colour,
+                parts: parts.iter().map(|p| self.part_in_drops(p)).collect(),
+                about: mix.is_measured.then(|| words.get("measured-already")),
+                lines,
+            };
+            let is_on = on_sheet.contains(&parts);
+            let card = mix_card(words, format!("box-mix-{at}"), shown, Some(is_on), cx);
+            let card = card.on_click(cx.listener(move |desk, _, window, cx| {
+                desk.toggle_mix_on_sheet(&parts, window, cx);
+            }));
+            div().flex().child(card.flex_1())
+        });
+        let all: Vec<_> = all.collect();
+        let part = column()
+            .gap(INSIDE)
+            .child(heading(words.get("project-mixes")));
+        Some(part.child(cards(all)))
     }
 
     fn sheet_primers(&self, cx: &mut Context<Self>) -> Div {
@@ -149,7 +187,8 @@ impl Desk {
     fn sheet_paint(
         &self,
         paint: &ResolvedPaint,
-        on_sheet: &[PaintId],
+        is_on: bool,
+        reason: Option<String>,
         cx: &mut Context<Self>,
     ) -> Div {
         let id = PaintId::of(paint);
@@ -159,7 +198,8 @@ impl Desk {
             format!("box-{}-{}", paint.vendor, paint.code),
             format!("{} {}. {origin}", paint.name, paint.code),
             paint,
-            on_sheet.contains(&id),
+            is_on,
+            reason,
             cx,
         )
         .on_click(cx.listener(move |desk, _, window, cx| desk.toggle_on_sheet(&id, window, cx)));

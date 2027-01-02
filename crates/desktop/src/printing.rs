@@ -7,7 +7,7 @@ use image::RgbImage;
 
 use crate::{
     Desk, look, on_screen,
-    state::{Place, Wish},
+    state::{Part, Place, Wish},
     work::{Ask, Outcome, PaintId},
 };
 
@@ -29,10 +29,17 @@ impl Desk {
             self.state.sheet.forget();
             return;
         };
+        let mixes = self.state.mixes_on_sheet();
+        let note = if mixes.is_empty() {
+            "sheet-note"
+        } else {
+            "sheet-note-with-mixes"
+        };
         let wish = Wish {
             primer,
             paints: self.state.on_sheet(),
-            note: self.words.get("sheet-note"),
+            mixes,
+            note: self.words.get(note),
         };
         if let Some(number) = self.state.sheet.ask(&wish) {
             self.work.ask(Ask::DrawSheet(number, wish));
@@ -69,6 +76,16 @@ impl Desk {
         cx: &mut Context<Self>,
     ) {
         self.state.toggle_on_sheet(paint);
+        self.shown_changed(window, cx);
+    }
+
+    pub(crate) fn toggle_mix_on_sheet(
+        &mut self,
+        mix: &[Part],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.toggle_mix_on_sheet(mix);
         self.shown_changed(window, cx);
     }
 

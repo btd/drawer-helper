@@ -284,10 +284,31 @@ pub fn photo_of_sheet(paints: &[(&str, Option<[u8; 3]>)], shot: &Shot) -> RgbIma
     photo_with_primer(Some(GREY_PRIMER), paints, shot)
 }
 
+/// Paints with their drops, and the colour in the box.
+pub type MixOnSheet<'a> = (&'a [(&'a str, u8)], Option<[u8; 3]>);
+
+/// Like `photo_of_sheet`, with mixes after the paints.
+pub fn photo_with_mixes(
+    paints: &[(&str, Option<[u8; 3]>)],
+    mixes: &[MixOnSheet],
+    shot: &Shot,
+) -> RgbImage {
+    photo_of_all(Some(GREY_PRIMER), paints, mixes, shot)
+}
+
 /// Without a colour the corners are not primed.
 pub fn photo_with_primer(
     primer: Option<[u8; 3]>,
     paints: &[(&str, Option<[u8; 3]>)],
+    shot: &Shot,
+) -> RgbImage {
+    photo_of_all(primer, paints, &[], shot)
+}
+
+fn photo_of_all(
+    primer: Option<[u8; 3]>,
+    paints: &[(&str, Option<[u8; 3]>)],
+    mixes: &[MixOnSheet],
     shot: &Shot,
 ) -> RgbImage {
     let dir = tempfile::tempdir().unwrap();
@@ -298,14 +319,21 @@ pub fn photo_with_primer(
             .iter()
             .map(|(code, _)| super::paint(&store, code))
             .collect(),
+        mixes: mixes
+            .iter()
+            .map(|(parts, _)| super::ingredients(&store, parts))
+            .collect(),
+        added: Vec::new(),
         note: NOTE.into(),
     };
     let mut colours = [None; 36];
     for cell in PRIMED {
         colours[cell] = primer;
     }
-    for (number, (_, colour)) in paints.iter().enumerate() {
-        colours[cell_of(number)] = *colour;
+    let of_paints = paints.iter().map(|(_, colour)| *colour);
+    let of_mixes = mixes.iter().map(|(_, colour)| *colour);
+    for (number, colour) in of_paints.chain(of_mixes).enumerate() {
+        colours[cell_of(number)] = colour;
     }
     let page = sheet.page(0).unwrap();
     take(&[(

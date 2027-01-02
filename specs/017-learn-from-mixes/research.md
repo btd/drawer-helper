@@ -87,7 +87,7 @@ With a limit of 5 a third of the right mixes with catalogue colours would be ref
 
 **Decision**: a page with mixes has a code of version 2, which begins with the mixes as numbers in the list of paints. A page without mixes keeps version 1.
 
-**Size**: the worst page, 32 mixes of three paints, has 633 letters, which is a code of 81 modules on 36 mm. Ten paints and ten mixes need about 200.
+**Size**: 32 mixes of three paints have 633 letters, which is a code of 81 modules on 36 mm. In 24 generated photos of 12 megapixels, a code with 142 letters was always read, one with 228 letters 23 times, and one with 313 letters 16 times. A page with mixes therefore has at most 230 letters. Ten paints and ten mixes need about 200.
 
 **Text below a box**: one line for each paint, such as "2 Magic Blue 72.021", made smaller to fit. Of the mixable paints, half need at most 20 letters and 95 % at most 27. A longer name gets a second line. The maker is left out, as all paints of a mix are of one series.
 

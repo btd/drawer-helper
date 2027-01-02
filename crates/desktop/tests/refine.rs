@@ -897,3 +897,52 @@ fn without_a_project_a_mix_is_put_together_at_once(cx: &mut TestAppContext) {
     screen.settle(cx);
     screen.sees(cx, &["72.021", "Save 1 colour"]);
 }
+
+// Mixes on a printed sheet
+
+const LIGHT_BLUE: [u8; 3] = [90, 120, 180];
+
+fn save_sheet_with_mixes(dir: &Path, shot: &Shot) -> std::path::PathBuf {
+    let photo = photo_of::photo_with_mixes(
+        &[("72.021", Some(BLUE))],
+        &[
+            (&[("72.021", 2), ("72.001", 1)], Some(LIGHT_BLUE)),
+            (&[("72.021", 1), ("72.051", 2)], None),
+            (&[("72.001", 5), ("72.021", 1)], None),
+        ],
+        shot,
+    );
+    photo_of::save(&photo, dir, "sheet.jpg")
+}
+
+#[gpui_kit::test]
+fn mixes_of_a_sheet_are_measured_without_a_press(cx: &mut TestAppContext) {
+    let knight = sheet_painter();
+    let data = data(&knight);
+    let shot = Shot::plain(1);
+    let photo = save_sheet_with_mixes(&data, &shot);
+    let screen = begin(cx, &data);
+    screen.choose_photo(cx, &photo);
+    screen.sees(cx, &["This is your swatch sheet.", "Save 2 colours"]);
+    screen.sees(cx, &["Expected", "Yours"]);
+    assert!(screen.mentions(cx, "Not painted: 1 drop Magic Blue"));
+    // An empty one, left out after a press.
+    screen.click_photo(cx, box_in(&shot, 2));
+    screen.settle(cx);
+    screen.sees(cx, &["Save 3 colours"]);
+    screen.click_photo(cx, box_in(&shot, 1));
+    screen.reach_and_press(cx, "remove-place");
+    screen.settle(cx);
+    assert!(screen.mentions(cx, "Not painted: 2 drops Magic Blue"));
+    screen.click_photo(cx, box_in(&shot, 1));
+    screen.settle(cx);
+    screen.click(cx, "save-photo");
+    screen.wait_for(
+        cx,
+        "3 colours are saved. Later recipes with Magic Blue and Dead White use it.",
+    );
+    let drops: Vec<Vec<u8>> = (saved_mixes(&data).iter())
+        .map(|mix| mix.iter().map(|(_, drops)| *drops).collect())
+        .collect();
+    assert_eq!(drops, [[2, 1], [1, 2]]);
+}

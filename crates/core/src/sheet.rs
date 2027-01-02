@@ -9,13 +9,16 @@ use std::{
 use image::{DynamicImage, GrayImage};
 
 use crate::{
+    advice::{Ingredient, in_drops},
     catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
     file::DataError,
+    measure::{as_written, read_mix},
     message::ReferenceProblem,
-    projects::ProjectStore,
+    project::OwnIngredient,
+    projects::{ProjectMix, ProjectStore},
     render::RenderError,
     shelf::{ShelfError, ShelfStore, no_match},
-    swatches::{PaintId, Reference, Swatches, Truth},
+    swatches::{PaintId, Part, Reference, Swatches, Truth, mix_key},
 };
 
 pub mod code;
@@ -33,19 +36,61 @@ const DARKEST_PRIMER: f64 = 25.0;
 const FOLDER: &str = "swatch-sheets";
 pub const NOTE: &str = "Paint each box so that no paper shows through. Let it dry. Take a photo of the whole page in even light.";
 
+/// Instead of `NOTE`, if there are mixes.
+pub const NOTE_WITH_MIXES: &str = "Paint each box so that no paper shows through. Mix the drops of a box well, and do not thin them. Let it dry. Take a photo of the whole page in even light.";
+
+/// What is in a box.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Content {
+    Paint(PaintId),
+    Mix(Vec<Part>),
+}
+
 /// What is printed.
 #[derive(Clone, Debug)]
 pub struct SwatchSheet {
     pub primer: ResolvedPaint,
     pub paints: Vec<ResolvedPaint>,
+    /// Their boxes come after those of the paints.
+    pub mixes: Vec<Vec<Ingredient>>,
+    /// Those of the paints that have a box because of a mix.
+    pub added: Vec<PaintId>,
     /// The text at the top.
     pub note: String,
+}
+
+impl SwatchSheet {
+    /// Paints of the mixes that have no box although nobody measured them.
+    pub fn not_measured(&self) -> Vec<&ResolvedPaint> {
+        let on_it = |paint: &ResolvedPaint| {
+            let mut all = self.paints.iter().chain([&self.primer]);
+            all.any(|p| p.is_same(&paint.vendor, &paint.code))
+        };
+        let mut missing: Vec<&ResolvedPaint> = Vec::new();
+        for paint in self.mixes.iter().flatten().map(|i| &i.paint) {
+            let is_new = !missing
+                .iter()
+                .any(|p| p.is_same(&paint.vendor, &paint.code));
+            if is_new && !paint.is_measured() && !on_it(paint) {
+                missing.push(paint);
+            }
+        }
+        missing
+    }
+
+    fn add_paints_of_mixes(&mut self) {
+        let missing: Vec<_> = self.not_measured().into_iter().cloned().collect();
+        self.added.extend(missing.iter().map(PaintId::of));
+        self.paints.extend(missing);
+    }
 }
 
 /// What a caller wants to print. What is left out has a default.
 #[derive(Clone, Debug, Default)]
 pub struct SheetRequest {
-    pub paints: Vec<PaintRef>,
+    /// With a list, also an empty one, the sheet has exactly what is asked for.
+    pub paints: Option<Vec<PaintRef>>,
+    pub mixes: Vec<Vec<OwnIngredient>>,
     pub primer: Option<PaintRef>,
     pub note: Option<String>,
 }
@@ -107,8 +152,8 @@ impl ShelfStore {
         Ok((fitting, proposed.cloned()))
     }
 
-    /// Checks what is wanted and adds what is left out. Without paints, those that are worth a
-    /// swatch for the projects.
+    /// Checks what is wanted and adds what is left out. Without paints and mixes, those that are
+    /// worth a swatch for the projects. Without paints, also those of the mixes that nobody measured.
     pub fn sheet(
         &self,
         request: &SheetRequest,
@@ -145,7 +190,7 @@ impl ShelfStore {
         };
 
         let mut chosen: Vec<ResolvedPaint> = Vec::new();
-        for wanted in &request.paints {
+        for wanted in request.paints.iter().flatten() {
             let paint = owned(wanted)?;
             let is_same = |p: &ResolvedPaint| p.is_same(&paint.vendor, &paint.code);
             if is_same(primer) {
@@ -159,29 +204,60 @@ impl ShelfStore {
             }
             chosen.push(paint.clone());
         }
-        if request.paints.is_empty() {
+        let mut mixes: Vec<Vec<Ingredient>> = Vec::new();
+        let key = |mix: &[Ingredient]| mix_key(&mix.iter().map(Part::of).collect::<Vec<_>>());
+        for wanted in &request.mixes {
+            let mix = read_mix(wanted, &paints)
+                .map_err(|(problem, _)| refused(format!("{}: {problem}", as_written(wanted))))?;
+            if let Some(other) = mix.iter().find(|i| !i.paint.owned) {
+                return Err(refused(format!(
+                    "{} is not owned. Only mixes of owned paints can be on a sheet",
+                    other.paint.label()
+                )));
+            }
+            if mixes.iter().any(|own| key(own) == key(&mix)) {
+                return Err(refused(format!("{} is given twice", in_drops(&mix))));
+            }
+            mixes.push(mix);
+        }
+        if request.paints.is_none() && mixes.is_empty() {
             let worth = projects.worth_a_swatch(&paints)?;
             chosen = worth.into_iter().map(|w| w.paint).collect();
             chosen.retain(|p| !p.is_same(&primer.vendor, &primer.code));
-            if chosen.is_empty() {
+            let own = projects.mixes(&paints)?;
+            let proposed = ProjectMix::proposed(&own).map(|at| own[at].ingredients.clone());
+            mixes.extend(proposed);
+            if chosen.is_empty() && mixes.is_empty() {
                 return Err(refused(
-                    "no paint is worth a swatch for the projects now. Name the paints for the sheet"
+                    "no paint or mix is worth a swatch for the projects now. Name the paints for the sheet"
                         .into(),
                 ));
             }
         }
 
-        let note = request.note.as_deref().unwrap_or(NOTE).trim().to_owned();
+        let default_note = if mixes.is_empty() {
+            NOTE
+        } else {
+            NOTE_WITH_MIXES
+        };
+        let note = request.note.as_deref().unwrap_or(default_note);
+        let note = note.trim().to_owned();
         if page::note_lines(&note).is_none() {
             return Err(refused(
                 "the note is too long for the page. Use at most 300 letters".into(),
             ));
         }
-        Ok(SwatchSheet {
+        let mut sheet = SwatchSheet {
             primer: primer.clone(),
             paints: chosen,
+            mixes,
+            added: Vec::new(),
             note,
-        })
+        };
+        if request.paints.is_none() {
+            sheet.add_paints_of_mixes();
+        }
+        Ok(sheet)
     }
 
     /// Writes a new file in the data folder.

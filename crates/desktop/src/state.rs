@@ -133,6 +133,7 @@ pub enum Said {
     /// Can be undone.
     Measured {
         paints: usize,
+        mixes: usize,
         mixed: Option<Mixed>,
         saving: Box<Saving>,
     },
@@ -1275,6 +1276,7 @@ impl State {
     pub fn photo_saved(&mut self, outcome: Outcome<Box<SavedPhoto>>) -> bool {
         self.photo_done(outcome.map(|photo| Said::Measured {
             paints: photo.saved.len(),
+            mixes: photo.mixes.len(),
             mixed: mixed(&photo),
             saving: Box::new(photo.saving()),
         }))

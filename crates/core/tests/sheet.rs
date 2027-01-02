@@ -9,20 +9,22 @@ use common::{
 use std::sync::Arc;
 
 use paint_core::{
+    advice::Ingredient,
     catalogue::{PaintRef, ResolvedPaint, built_in},
     colour::{Colour, delta_e},
-    measure::{MeasureRequest, Measurement, Outcome, Tile},
+    measure::{BoxRef, MeasureRequest, Measurement, Outcome, Tile},
     message::{MeasureWarning, SheetProblem, TileProblem},
     photo::Picture,
+    project::OwnIngredient,
     projects::ProjectStore,
     sheet::{
-        MOST, SheetRequest, SwatchSheet,
-        code::{self, CodeProblem},
+        Content, MOST, SheetRequest, SwatchSheet,
+        code::{self, CodeProblem, Printed},
         find,
         found::{BoxState, FoundBox, FoundSheet},
     },
     shelf::{NewPaint, PaintChange, ShelfStore},
-    swatches::PaintId,
+    swatches::{PaintId, Part},
 };
 use qrcodegen::{QrCode, QrCodeEcc};
 
@@ -49,6 +51,42 @@ fn is_same(read: &[PaintId], written: &[PaintId]) {
     }
 }
 
+/// A page with these, the primer first.
+fn printed(paints: &[PaintId]) -> Printed {
+    Printed {
+        primer: paints[0].clone(),
+        paints: paints[1..].to_vec(),
+        mixes: Vec::new(),
+    }
+}
+
+fn part(paint: &PaintId, drops: u8) -> Part {
+    Part {
+        vendor: paint.vendor.clone(),
+        code: paint.code.clone(),
+        drops,
+    }
+}
+
+fn is_same_page(read: &Printed, written: &Printed) {
+    let all = |page: &Printed| {
+        let of_mixes = page.mixes.iter().flatten().map(|p| id(&p.vendor, &p.code));
+        let paints = [&page.primer].into_iter().chain(&page.paints).cloned();
+        paints.chain(of_mixes).collect::<Vec<_>>()
+    };
+    is_same(&all(read), &all(written));
+    let drops = |page: &Printed| -> Vec<Vec<u8>> {
+        let mixes = page.mixes.iter();
+        mixes.map(|m| m.iter().map(|p| p.drops).collect()).collect()
+    };
+    assert_eq!(drops(read), drops(written));
+    assert_eq!(read.paints.len(), written.paints.len());
+}
+
+fn comes_back(page: &Printed) {
+    is_same_page(&code::read(&code::write(page)).unwrap(), page);
+}
+
 #[test]
 fn every_paint_can_be_written_and_read() {
     let mut paints: Vec<_> = built_in().iter().map(|p| id(&p.vendor, &p.code)).collect();
@@ -58,7 +96,7 @@ fn every_paint_can_be_written_and_read() {
             paints.swap(at, (random.unit() * at as f64) as usize);
         }
         for page in paints.chunks(MOST + 1) {
-            is_same(&code::read(&code::write(page)).unwrap(), page);
+            comes_back(&printed(page));
         }
     }
 }
@@ -66,10 +104,11 @@ fn every_paint_can_be_written_and_read() {
 #[test]
 fn the_text_is_short() {
     let paints = [id("Vallejo", GREY)].into_iter().chain(game_color(0, 32));
-    let text = code::write(&paints.collect::<Vec<_>>());
+    let text = code::write(&printed(&paints.collect::<Vec<_>>()));
     assert!(text.starts_with("PH1:VALLEJO:74.601+"));
     assert!(text.len() <= 149, "{} {text}", text.len());
-    let text = code::write(&[id("A", "72.019"), id("A", "72.051"), id("B", "WP1")]);
+    let paints = [id("A", "72.019"), id("A", "72.051"), id("B", "WP1")];
+    let text = code::write(&printed(&paints));
     assert_eq!(text, "PH1:A:72.019+51:B:WP1");
 }
 
@@ -84,7 +123,50 @@ fn odd_makers_and_codes_survive() {
         id("Моя: краска +1", "è"),
         id("Other", "è"),
     ];
-    is_same(&code::read(&code::write(&paints)).unwrap(), &paints);
+    comes_back(&printed(&paints));
+    let parts = [(0, 1), (3, 2), (6, 3)].map(|(at, drops)| part(&paints[at], drops));
+    comes_back(&Printed {
+        mixes: vec![parts.to_vec()],
+        ..printed(&paints[..2])
+    });
+}
+
+#[test]
+fn mixes_can_be_written_and_read() {
+    let all = game_color(0, 60);
+    let mut random = Random::new(2);
+    let mut up_to = |most: usize| (random.unit() * most as f64) as usize;
+    for _ in 0..300 {
+        let paints = up_to(MOST);
+        let mixes = (0..1 + up_to(MOST - paints)).map(|_| {
+            let first = up_to(all.len());
+            let parts = (0..2 + up_to(2)).map(|n| {
+                let paint = &all[(first + n * 7) % all.len()];
+                part(paint, 1 + up_to(2) as u8)
+            });
+            parts.collect()
+        });
+        let mixes = mixes.collect();
+        comes_back(&Printed {
+            mixes,
+            ..printed(&game_color(up_to(20), paints + 1))
+        });
+    }
+}
+
+#[test]
+fn the_text_of_mixes_is_short() {
+    let [primer, night, white, blue] =
+        [GREY, "72.019", "72.001", "72.021"].map(|code| id("Vallejo", code));
+    let page = Printed {
+        mixes: vec![
+            vec![part(&blue, 2), part(&white, 1)],
+            vec![part(&night, 1), part(&blue, 1)],
+        ],
+        ..printed(&[primer, night, white])
+    };
+    let text = code::write(&page);
+    assert_eq!(text, "PH2:2/2-3.1-2/1-1.1-3:VALLEJO:74.601+2.019+01+21");
 }
 
 #[test]
@@ -92,7 +174,7 @@ fn other_codes_are_told_apart() {
     for other in ["https://example.com", "", "PHONE:1", "PH:1", "WIFI:S:x"] {
         assert_eq!(code::read(other), Err(CodeProblem::Other), "{other}");
     }
-    assert_eq!(code::read("PH2:what:ever"), Err(CodeProblem::Newer));
+    assert_eq!(code::read("PH3:what:ever"), Err(CodeProblem::Newer));
     for damaged in [
         "PH1:",
         "PH1:VALLEJO",
@@ -100,6 +182,17 @@ fn other_codes_are_told_apart() {
         "PH1:A:1+",
         "PH1:A:%4",
         "PH1:A:%é",
+        "PH2:what:ever",
+        "PH2:0:A:1+2+3",
+        "PH2:3/1-1.1-2:A:1+2+3",
+        "PH2:0/1-1.1-3:A:1+2+3",
+        "PH2:0/1-1.1-1:A:1+2+3",
+        "PH2:0/0-1.1-2:A:1+2+3",
+        "PH2:0/4-1.3-2:A:1+2+3",
+        "PH2:0/1-1:A:1+2+3",
+        "PH2:0/1-1.1-2.1-3.1-4:A:1+2+3+4+5",
+        "PH2:0/1-1.1-2",
+        "PH2:0/:A:1+2+3",
     ] {
         assert_eq!(code::read(damaged), Err(CodeProblem::Damaged), "{damaged}");
     }
@@ -134,13 +227,97 @@ fn desk(codes: &[&str]) -> Desk {
 impl Desk {
     fn sheet(&self, paints: &[&str], primer: Option<&str>) -> Result<SwatchSheet, String> {
         let request = SheetRequest {
-            paints: paints.iter().map(|c| vallejo(c)).collect(),
+            paints: (!paints.is_empty()).then(|| paints.iter().map(|c| vallejo(c)).collect()),
             primer: primer.map(vallejo),
-            note: None,
+            ..Default::default()
         };
         let sheet = self.store.sheet(&request, &self.projects);
         sheet.map_err(|e| e.to_string())
     }
+}
+
+impl Desk {
+    fn with_mixes(&self, paints: &[&str], mixes: &[&[(&str, f64)]]) -> Result<SwatchSheet, String> {
+        let request = SheetRequest {
+            paints: (!paints.is_empty()).then(|| paints.iter().map(|c| vallejo(c)).collect()),
+            mixes: mixes.iter().map(|m| own_mix(m)).collect(),
+            ..Default::default()
+        };
+        let sheet = self.store.sheet(&request, &self.projects);
+        sheet.map_err(|e| e.to_string())
+    }
+}
+
+fn own_mix(mix: &[(&str, f64)]) -> Vec<OwnIngredient> {
+    let part = |(code, drops): &(&str, f64)| OwnIngredient {
+        paint: vallejo(code),
+        drops: *drops,
+    };
+    mix.iter().map(part).collect()
+}
+
+#[test]
+fn a_sheet_with_only_mixes_gets_their_paints() {
+    let desk = desk(&["72.021", "72.001", "72.019", "72.051", GREY]);
+    let mixes: [&[(&str, f64)]; 2] = [
+        &[("72.021", 2.0), ("72.001", 1.0)],
+        &[("72.019", 1.0), ("72.001", 1.0)],
+    ];
+    let sheet = desk.with_mixes(&[], &mixes).unwrap();
+    assert_eq!(codes(&sheet.paints), ["72.021", "72.001", "72.019"]);
+    let added: Vec<_> = sheet.added.iter().map(|p| p.code.as_str()).collect();
+    assert_eq!(added, codes(&sheet.paints));
+    assert_eq!(sheet.mixes.len(), 2);
+    assert!(sheet.not_measured().is_empty());
+    assert!(sheet.note.contains("do not thin"), "{}", sheet.note);
+
+    // With paints, only what was asked for.
+    let sheet = desk.with_mixes(&["72.051", "72.001"], &mixes).unwrap();
+    assert_eq!(codes(&sheet.paints), ["72.051", "72.001"]);
+    assert!(sheet.added.is_empty());
+    let missing: Vec<_> = sheet
+        .not_measured()
+        .iter()
+        .map(|p| p.code.as_str())
+        .collect();
+    assert_eq!(missing, ["72.021", "72.019"]);
+
+    // An empty list of paints adds nothing.
+    let alone = SheetRequest {
+        paints: Some(Vec::new()),
+        mixes: vec![own_mix(mixes[0])],
+        ..Default::default()
+    };
+    let sheet = desk.store.sheet(&alone, &desk.projects).unwrap();
+    assert!(sheet.paints.is_empty() && sheet.added.is_empty());
+
+    // A measured paint needs no box.
+    let change = PaintChange {
+        measured_colour: Some(Some(Colour::Hex("#203080".into()))),
+        ..Default::default()
+    };
+    desk.store.update(&vallejo("72.021"), change).unwrap();
+    let sheet = desk.with_mixes(&[], &mixes[..1]).unwrap();
+    assert_eq!(codes(&sheet.paints), ["72.001"]);
+}
+
+#[test]
+fn wrong_mixes_are_named() {
+    let desk = desk(&["72.021", "72.001", "73.201", GREY]);
+    let problem = |mixes: &[&[(&str, f64)]]| desk.with_mixes(&[], mixes).unwrap_err();
+    let not_owned = problem(&[&[("72.021", 1.0), ("72.019", 1.0)]]);
+    assert!(not_owned.contains("Night Blue is not owned"), "{not_owned}");
+    let twice = problem(&[
+        &[("72.021", 1.0), ("72.001", 1.0)],
+        &[("72.001", 2.0), ("72.021", 2.0)],
+    ]);
+    assert!(twice.contains("is given twice"), "{twice}");
+    let wash = problem(&[&[("72.021", 1.0), ("73.201", 1.0)]]);
+    assert!(wash.contains("cannot be mixed"), "{wash}");
+    let drops = problem(&[&[("72.021", 5.0), ("72.001", 2.0)]]);
+    assert!(drops.contains("at most 6"), "{drops}");
+    let one = problem(&[&[("72.021", 1.0)]]);
+    assert!(one.contains("at least 2 paints"), "{one}");
 }
 
 fn codes(paints: &[ResolvedPaint]) -> Vec<&str> {
@@ -166,7 +343,7 @@ fn wrong_paints_are_named() {
     assert!(problem(&[GREY]).contains("is the primer"));
     assert!(problem(&[]).contains("Name the paints"));
     let request = SheetRequest {
-        paints: vec![vallejo("72.051")],
+        paints: Some(vec![vallejo("72.051")]),
         note: Some("long ".repeat(200)),
         ..Default::default()
     };
@@ -226,7 +403,7 @@ fn sheet_of(paints: usize) -> SwatchSheet {
     own.sheet(&codes[..paints], None).unwrap()
 }
 
-fn read_page(page: &image::GrayImage) -> Vec<PaintId> {
+fn read_page(page: &image::GrayImage) -> Printed {
     let (width, height) = page.dimensions();
     let mut picture =
         rqrr::PreparedImage::prepare_from_greyscale(width as usize, height as usize, |x, y| {
@@ -244,8 +421,8 @@ fn each_page_says_what_is_on_it() {
     let paints: Vec<_> = sheet.paints.iter().map(PaintId::of).collect();
     for (number, own) in paints.chunks(MOST).enumerate() {
         let read = read_page(&sheet.page(number).unwrap());
-        assert!(read[0].code == GREY);
-        is_same(&read[1..], own);
+        assert!(read.primer.code == GREY);
+        is_same(&read.paints, own);
     }
 }
 
@@ -276,7 +453,85 @@ fn a_sheet_without_paints_can_be_looked_at() {
         ..sheet_of(1)
     };
     assert_eq!(sheet.pages(), 1);
-    assert_eq!(read_page(&sheet.page(0).unwrap()).len(), 1);
+    assert!(read_page(&sheet.page(0).unwrap()).paints.is_empty());
+}
+
+/// Mixes of three different paints.
+fn mixes_of_three(store: &ShelfStore, count: usize) -> Vec<Vec<Ingredient>> {
+    let all = game_color(0, 96);
+    let paints = store.paints().unwrap();
+    let mixable = |p: &PaintId| (paints.iter()).any(|own| own.code == p.code && own.mixable);
+    let all: Vec<_> = all.into_iter().filter(mixable).collect();
+    let mix = |n: usize| {
+        let code = |k: usize| all[(n * 3 + k) % all.len()].code.clone();
+        let codes = [code(0), code(1), code(2)];
+        ingredients(store, &[(&codes[0], 2), (&codes[1], 1), (&codes[2], 3)])
+    };
+    (0..count).map(mix).collect()
+}
+
+#[test]
+fn mixes_come_after_the_paints_on_the_pages() {
+    let own = sheet_of(30);
+    let desk = desk(&[]);
+    let sheet = SwatchSheet {
+        mixes: mixes_of_three(&desk.store, 5),
+        ..own
+    };
+    assert_eq!(sheet.pages(), 2);
+    let pages = [0, 1].map(|page| read_page(&sheet.page(page).unwrap()));
+    let boxes = pages.each_ref().map(|p| (p.paints.len(), p.mixes.len()));
+    assert_eq!(boxes, [(30, 2), (0, 3)]);
+    let written: Vec<Vec<Part>> = (sheet.mixes.iter())
+        .map(|m| m.iter().map(Part::of).collect())
+        .collect();
+    let read: Vec<_> = pages.into_iter().flat_map(|p| p.mixes).collect();
+    let drops = |all: &[Vec<Part>]| -> Vec<Vec<(String, u8)>> {
+        let mix = |m: &Vec<Part>| m.iter().map(|p| (p.code.clone(), p.drops)).collect();
+        all.iter().map(mix).collect()
+    };
+    assert_eq!(drops(&read), drops(&written));
+}
+
+#[test]
+fn the_longest_names_of_mixes_stay_in_their_place() {
+    let desk = desk(&[]);
+    let mut paints = desk.store.paints().unwrap();
+    paints.retain(|p| p.mixable);
+    paints.sort_by_key(|p| std::cmp::Reverse(p.name.chars().count()));
+    let long: Vec<_> = paints.iter().take(3).collect();
+    let mix = long.iter().map(|p| Ingredient {
+        paint: (*p).clone(),
+        drops: 2,
+    });
+    let mix: Vec<_> = mix.collect();
+    let sheet = SwatchSheet {
+        paints: Vec::new(),
+        mixes: vec![mix; MOST],
+        ..sheet_of(1)
+    };
+    let page = sheet.page(0).unwrap();
+    let dots = |mm: f64| (mm / 25.4 * 300.0) as u32;
+    let is_white = |x: f64, y: f64, wide: f64, high: f64| {
+        let mut rows = dots(y)..dots(y + high);
+        rows.all(|py| (dots(x)..dots(x + wide)).all(|px| page.get_pixel(px, py).0[0] == 255))
+    };
+    for row in 0..6 {
+        let top = 54.0 + f64::from(row) * 39.0;
+        for column in 0..6 {
+            let left = 13.8 + f64::from(column) * 31.68;
+            assert!(
+                is_white(left + 0.5, top + 0.5, 23.0, 23.0),
+                "{column} {row}"
+            );
+            // Between the texts of two boxes.
+            assert!(
+                column == 0 || is_white(left - 3.94, top + 24.5, 0.2, 14.0),
+                "{column} {row}"
+            );
+        }
+        assert!(is_white(12.0, top + 38.3, 184.0, 0.4), "{row}");
+    }
 }
 
 // The file
@@ -390,7 +645,11 @@ fn recognised(seed: u64) -> Result<(), String> {
     let scene = Scene::new(seed, paints);
     let shot = Shot::new(seed);
     let found = find::find(&scene.photo(&shot)).map_err(|e| format!("{seed}: {e:?} {shot:?}"))?;
-    let read: Vec<_> = found.boxes.iter().map(|(paint, _)| paint.clone()).collect();
+    let paint = |(content, _): &(Content, _)| match content {
+        Content::Paint(paint) => paint.clone(),
+        Content::Mix(mix) => panic!("{mix:?}"),
+    };
+    let read: Vec<_> = found.boxes.iter().map(paint).collect();
     let printed: Vec<_> = scene.sheet.paints.iter().map(PaintId::of).collect();
     is_same(&read, &printed);
     assert_eq!(found.primer.code, GREY);
@@ -516,7 +775,7 @@ fn a_missing_corner_is_named() {
 #[test]
 fn a_sheet_of_a_newer_version_is_told() {
     let mut scene = Scene::new(1, 3);
-    let code = QrCode::encode_text("PH2:VALLEJO:74.601+72.021", QrCodeEcc::Medium).unwrap();
+    let code = QrCode::encode_text("PH3:VALLEJO:74.601+72.021", QrCodeEcc::Medium).unwrap();
     let dots = f64::from(scene.page.width()) / 210.0;
     for y in 0..(36.0 * dots) as u32 {
         for x in 0..(36.0 * dots) as u32 {
@@ -590,22 +849,21 @@ fn colours_are_off(seed: u64) -> Vec<f64> {
     let sheet = measurement.sheet.as_ref().unwrap();
     for (number, own) in sheet.boxes.iter().enumerate() {
         let is_painted = scene.colours[cell_of(number)].is_some();
-        let is_light = own
-            .known
-            .as_ref()
-            .unwrap()
-            .lab()
-            .is_none_or(|c| c.l >= 85.0);
+        let is_light = own.known[0].lab().is_none_or(|c| c.l >= 85.0);
         let expected = match (is_painted, is_light) {
             (true, _) => BoxState::Painted,
             (false, true) => BoxState::Unsure,
             (false, false) => BoxState::Empty,
         };
-        assert_eq!(own.state, expected, "{seed} {number} {:?}", own.paint);
+        assert_eq!(own.state, expected, "{seed} {number} {:?}", own.name());
     }
     let of = |tile: &Tile| {
         let paint = PaintId::of(tile.paint.as_ref().unwrap());
-        let number = sheet.boxes.iter().position(|b| b.paint == paint).unwrap();
+        let number = sheet
+            .boxes
+            .iter()
+            .position(|b| b.paint() == Some(&paint))
+            .unwrap();
         delta_e(
             tile.colour.unwrap(),
             lab(scene.colours[cell_of(number)].unwrap()),
@@ -672,7 +930,10 @@ fn mixed() -> Scene {
 }
 
 fn names(boxes: &FoundSheet, state: BoxState) -> Vec<&str> {
-    boxes.with(state).map(|b| b.paint.code.as_str()).collect()
+    boxes
+        .with(state)
+        .map(|b| b.paint().unwrap().code.as_str())
+        .collect()
 }
 
 fn measured(measurement: &Measurement) -> Vec<&str> {
@@ -697,8 +958,8 @@ fn the_user_says_what_cannot_be_seen() {
     assert_eq!(measured(&first), ["72.021", "72.051"]);
     assert_eq!(first.references.len(), 4);
 
-    own.request.leave_out = vec![vallejo("72.051"), vallejo("73.201")];
-    own.request.painted = vec![vallejo("72.001"), vallejo("72.019")];
+    own.request.leave_out = vec![vallejo("72.051").into(), vallejo("73.201").into()];
+    own.request.painted = vec![vallejo("72.001").into(), vallejo("72.019").into()];
     let second = own.measure().unwrap();
     assert_eq!(measured(&second), ["72.021", "72.019", "72.001"]);
     let sheet = second.sheet.unwrap();
@@ -706,7 +967,7 @@ fn the_user_says_what_cannot_be_seen() {
     assert_eq!(names(&sheet, BoxState::Unsure), [UNKNOWN]);
 
     // An unknown paint is shown and not saved.
-    own.request.painted.push(vallejo(UNKNOWN));
+    own.request.painted.push(vallejo(UNKNOWN).into());
     let third = own.measure().unwrap();
     let unsure: Vec<_> = third.with(Outcome::Unsure).collect();
     assert_eq!(unsure.len(), 1);
@@ -714,7 +975,7 @@ fn the_user_says_what_cannot_be_seen() {
     let saved = own.store.save_photo(&own.request, None).unwrap();
     assert_eq!((saved.saved.len(), saved.not_saved.len()), (3, 1));
 
-    own.request.leave_out = vec![vallejo("72.090")];
+    own.request.leave_out = vec![vallejo("72.090").into()];
     let problem = own.measure().unwrap_err();
     assert!(problem.contains("72.090 is not on the sheet"), "{problem}");
     own.request.tiles = vec![tile([0.1, 0.1, 0.2, 0.2], "72.021")];
@@ -812,4 +1073,113 @@ fn a_sheet_without_paint_has_nothing_to_save() {
             .to_string()
             .contains("No box of the sheet is painted")
     );
+}
+
+// Mixes
+
+const MIXED_BLUE: [u8; 3] = [70, 100, 160];
+
+#[test]
+fn mixes_of_a_sheet_are_measured_with_its_paints() {
+    let photo = photo_of::photo_with_mixes(
+        &[("72.021", Some(BLUE)), ("72.001", None)],
+        &[
+            (&[("72.021", 2), ("72.001", 1)], Some(MIXED_BLUE)),
+            (&[("72.019", 1), ("72.021", 1)], None),
+            (&[("72.001", 5), ("72.005", 1)], None),
+        ],
+        &Shot::plain(1),
+    );
+    let mut own = opened(&photo);
+    let sheet = own.sheet();
+    let names = |sheet: &FoundSheet, state| -> Vec<String> {
+        sheet.with(state).map(FoundBox::name).collect()
+    };
+    let blue_and_white = "2 drops Magic Blue + 1 drop Dead White";
+    let dark = "1 drop Night Blue + 1 drop Magic Blue";
+    assert_eq!(names(&sheet, BoxState::Painted)[1], blue_and_white);
+    assert_eq!(names(&sheet, BoxState::Empty), [dark]);
+    // So much white looks like paper.
+    assert_eq!(names(&sheet, BoxState::Unsure).len(), 2);
+
+    let first = own.measure().unwrap();
+    assert_eq!(first.tiles.len(), 2);
+    let mix = &first.tiles[1];
+    assert_eq!(mix.name(), blue_and_white);
+    assert!(delta_e(mix.colour.unwrap(), lab(MIXED_BLUE)) < 2.0);
+    assert!(mix.mix.as_ref().unwrap().expected.is_some());
+
+    // The order of the paints does not matter.
+    own.request.painted = vec![BoxRef::Mix(own_mix(&[("72.021", 1.0), ("72.019", 1.0)]))];
+    own.request.leave_out = vec![BoxRef::Mix(own_mix(&[("72.001", 1.0), ("72.021", 2.0)]))];
+    let second = own.measure().unwrap();
+    let measured: Vec<_> = second.tiles.iter().map(Tile::name).collect();
+    assert_eq!(measured[1..], [dark]);
+    own.request.leave_out = vec![BoxRef::Mix(own_mix(&[("72.001", 2.0), ("72.021", 1.0)]))];
+    let problem = own.measure().unwrap_err();
+    assert!(problem.contains("is not on the sheet"), "{problem}");
+
+    own.request.leave_out.clear();
+    own.request.painted.clear();
+    let saved = own.store.save_photo(&own.request, None).unwrap();
+    assert_eq!((saved.saved.len(), saved.mixes.len()), (1, 1));
+}
+
+#[test]
+fn a_mix_with_an_unknown_paint_is_shown_and_not_saved() {
+    let mut scene = mixed();
+    let mut mix = ingredients(&desk(&[]).store, &[("72.021", 1), ("72.001", 1)]);
+    mix[1].paint.code = UNKNOWN.into();
+    scene.sheet.paints.truncate(1);
+    scene.sheet.mixes = vec![mix.clone(), mix];
+    scene.sheet.mixes[1][0].drops = 2;
+    scene.page = scene.sheet.page(0).unwrap();
+    scene.colours[cell_of(1)] = Some(BLUE);
+    let own = opened(&scene.photo(&Shot::plain(1)));
+    let sheet = own.sheet();
+    assert_eq!(sheet.with(BoxState::Painted).count(), 2);
+    let unsure: Vec<_> = sheet.with(BoxState::Unsure).map(FoundBox::name).collect();
+    assert!(unsure[0].contains("99.999 (not known)"), "{unsure:?}");
+    let measurement = own.measure().unwrap();
+    let unsure: Vec<_> = measurement.with(Outcome::Unsure).collect();
+    assert_eq!(unsure.len(), 1);
+    assert!(unsure[0].name().contains(UNKNOWN), "{}", unsure[0].name());
+    let saved = own.store.save_photo(&own.request, None).unwrap();
+    assert_eq!((saved.mixes.len(), saved.not_saved.len()), (0, 1));
+}
+
+#[test]
+fn a_full_page_of_mixes_is_read() {
+    let store = desk(&[]).store;
+    let sheet = SwatchSheet {
+        paints: Vec::new(),
+        mixes: mixes_of_three(&store, MOST),
+        ..sheet_of(1)
+    };
+    let page = sheet.page(0).unwrap();
+    let boxes = read_page(&page).mixes.len();
+    assert!((8..MOST).contains(&boxes), "{boxes}");
+    let missed = side_by_side(0..12, |seed| {
+        let mut random = Random::new(seed + 7);
+        let mut colours =
+            [(); 36].map(|()| Some([0; 3].map(|_: i32| (25.0 + 200.0 * random.unit()) as u8)));
+        for cell in PRIMED {
+            colours[cell] = Some(GREY_PRIMER);
+        }
+        let shot = Shot::new(seed);
+        let painted = Painted {
+            page: &page,
+            colours,
+        };
+        let found = find::find(&through_jpeg(&take(&[(&shot, &painted)])));
+        match found {
+            Ok(found) => {
+                assert_eq!(found.boxes.len(), boxes);
+                None
+            }
+            Err(problem) => Some((seed, problem)),
+        }
+    });
+    let missed: Vec<_> = missed.into_iter().flatten().collect();
+    assert!(missed.len() <= 1, "{missed:?}");
 }

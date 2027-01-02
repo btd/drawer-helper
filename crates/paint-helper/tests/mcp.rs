@@ -1252,7 +1252,7 @@ async fn an_empty_list_explains_how_to_start() {
     let list = session.call("swatch_list", json!({})).await;
     assert_eq!(
         list.data,
-        json!({ "paints": [], "photos": [], "last_references": [], "worth_a_swatch": [] })
+        json!({ "paints": [], "photos": [], "last_references": [], "worth_a_swatch": [], "project_mixes": [] })
     );
     assert!(list.text.contains("photo") && list.text.contains("grey"));
 }
@@ -1364,7 +1364,9 @@ async fn makes_a_sheet_to_print() {
     );
     assert!(fs::read(&file).unwrap().starts_with(b"%PDF"));
     assert!(answer.text.contains(file.to_str().unwrap()));
-    assert!(answer.text.contains("2 paints on 1 page") && answer.text.contains("74.601"));
+    assert!(
+        answer.text.contains("1 page. 2 paints: Vallejo 72.051") && answer.text.contains("74.601")
+    );
     assert_eq!(answer.data["pages"], 1);
     assert_eq!(answer.data["primer"]["code"], "74.601");
     let codes = answer.data["paints"].as_array().unwrap();
@@ -1377,6 +1379,79 @@ async fn makes_a_sheet_to_print() {
     let other = session.call("swatch_sheet", noted).await;
     assert_ne!(other.data["file"], answer.data["file"]);
     assert_ne!(other.files, answer.files);
+}
+
+#[tokio::test]
+async fn a_sheet_has_boxes_for_mixes() {
+    let session = with_paints(&["72.021", "72.001", "72.051", "74.601"]).await;
+    let only_mixes = json!({ "mixes": [blue_and_white(2, 1)] });
+    let answer = session.call("swatch_sheet", only_mixes).await;
+    assert_eq!(codes(&answer.data["paints"]), ["72.021", "72.001"]);
+    assert_eq!(codes(&answer.data["added"]), ["72.021", "72.001"]);
+    assert_eq!(answer.data["not_measured"], json!([]));
+    assert_eq!(answer.data["mixes"][0][0]["drops"], 2);
+    for part in [
+        "1 mix: 2 drops Magic Blue + 1 drop Dead White",
+        "Added because",
+    ] {
+        assert!(answer.text.contains(part), "{}", answer.text);
+    }
+
+    let with_paints = json!({
+        "paints": [vallejo("72.051"), vallejo("72.001")],
+        "mixes": [blue_and_white(2, 1)],
+    });
+    let answer = session.call("swatch_sheet", with_paints).await;
+    assert_eq!(codes(&answer.data["paints"]), ["72.051", "72.001"]);
+    assert_eq!(answer.data["added"], json!([]));
+    assert_eq!(codes(&answer.data["not_measured"]), ["72.021"]);
+
+    let twice = json!({ "mixes": [blue_and_white(2, 1), blue_and_white(4, 2)] });
+    let message = session.fails("swatch_sheet", twice).await;
+    assert!(message.contains("given twice"), "{message}");
+    let many = json!({ "mixes": [blue_and_white(6, 1)] });
+    let message = session.fails("swatch_sheet", many).await;
+    assert!(message.contains("at most 6"), "{message}");
+}
+
+#[tokio::test]
+async fn measures_the_mixes_of_a_printed_sheet() {
+    let session = with_paints(&["72.021", "72.001", "72.019", "74.601"]).await;
+    let photo = photo_of::photo_with_mixes(
+        &[("72.021", Some(BLUE))],
+        &[
+            (&[("72.021", 2), ("72.001", 1)], Some(MIXED)),
+            (&[("72.021", 1), ("72.019", 1)], None),
+        ],
+        &Shot::plain(1),
+    );
+    let file = photo_of::save(&photo, session.dir.path(), "sheet.jpg");
+    let photo = file.to_str().unwrap();
+    let first = session
+        .call("swatch_measure", json!({ "photo": photo }))
+        .await;
+    assert_eq!(first.data["tiles"].as_array().unwrap().len(), 2);
+    let empty = first.data["sheet"]["empty"][0].clone();
+    assert_eq!(empty["mix"][1]["paint"]["code"], "72.019");
+    let named = "Not painted: 1 drop Magic Blue + 1 drop Night Blue";
+    assert!(first.text.contains(named), "{}", first.text);
+    assert_eq!(first.data["input"]["tiles"][1]["mix"][0]["drops"], 2);
+
+    let blue = json!({ "mix": blue_and_white(2, 1) });
+    let answers = json!({ "photo": photo, "painted": [empty], "leave_out": [blue] });
+    let second = session.call("swatch_measure", answers).await;
+    let tiles = second.data["tiles"].as_array().unwrap();
+    assert_eq!(tiles.len(), 2);
+    assert_eq!(tiles[1]["mix"][1]["paint"]["code"], "72.019");
+    let both = json!({ "code": "72.021", "mix": blue_and_white(2, 1) });
+    let wrong = json!({ "photo": photo, "leave_out": [both] });
+    let message = session.fails("swatch_measure", wrong).await;
+    assert!(message.contains("either a paint or a mix"), "{message}");
+
+    let mut input = first.data["input"].clone();
+    input["photo"] = json!(photo);
+    let saved = session.call("swatch_save", input).await;
+    assert_eq!(saved.data["mixes"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]

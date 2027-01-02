@@ -9,7 +9,9 @@ use common::{
     *,
 };
 use gpui_kit::{TestAppContext, px, test::TestWindowExt};
-use paint_core::{sheet::SheetRequest, shelf::PaintChange, swatches::PaintId};
+use paint_core::{
+    projects::ProjectMix, sheet::SheetRequest, shelf::PaintChange, swatches::PaintId,
+};
 use paint_desktop::state::Place;
 
 const SAVED: &str = "Saved as swatch-sheet-";
@@ -292,4 +294,84 @@ fn the_groups_stand_close_together(cx: &mut TestAppContext) {
         .top();
     let between = top - bottom;
     assert!(between > px(24.0) && between < px(64.0), "{between:?}");
+}
+
+// Mixes
+
+fn mixes_on_sheet(screen: &Screen, cx: &TestAppContext) -> usize {
+    let own = |desk: &paint_desktop::Desk, _: &gpui_kit::App| desk.state.mixes_on_sheet().len();
+    screen.desk.read_with(cx, own)
+}
+
+/// The number of the mix that the core proposes, with the codes of its paints.
+fn proposed(knight: &Knight) -> (usize, Vec<String>) {
+    let paints = store_in(&data(knight)).paints().unwrap();
+    let mixes = knight.store.mixes(&paints).unwrap();
+    let at = ProjectMix::proposed(&mixes).unwrap();
+    let paints = mixes[at].ingredients.iter();
+    (at, paints.map(|i| i.paint.code.clone()).collect())
+}
+
+#[gpui_kit::test]
+fn one_mix_is_chosen_and_others_can_be(cx: &mut TestAppContext) {
+    let knight = with_primer();
+    let screen = open_sheet(cx, &knight);
+    let (at, _) = proposed(&knight);
+    screen.sees(cx, &["Mixes of your projects"]);
+    assert_eq!(mixes_on_sheet(&screen, cx), 1);
+    assert!(screen.is_current(cx, &format!("box-mix-{at}")));
+    let other = if at == 0 { 1 } else { 0 };
+    let other = format!("box-mix-{other}");
+    screen.reach_and_press(cx, &other);
+    screen.settle(cx);
+    assert!(screen.is_current(cx, &other));
+    assert_eq!(mixes_on_sheet(&screen, cx), 2);
+    screen.reach_and_press(cx, &other);
+    screen.settle(cx);
+    assert_eq!(mixes_on_sheet(&screen, cx), 1);
+    // Without mixes the page says nothing about drops, and there is still one.
+    screen.reach_and_press(cx, &format!("box-mix-{at}"));
+    screen.settle(cx);
+    assert_eq!((mixes_on_sheet(&screen, cx), pages(&screen, cx)), (0, 1));
+}
+
+#[gpui_kit::test]
+fn a_mix_brings_its_paints_which_can_be_taken_out(cx: &mut TestAppContext) {
+    let knight = with_primer();
+    let screen = open_sheet(cx, &knight);
+    let (at, paints) = proposed(&knight);
+    let (mix, code) = (format!("box-mix-{at}"), paints[0].clone());
+    let card = format!("box-Vallejo-{code}");
+    screen.sees_not(cx, &["For the mix"]);
+    screen.click(cx, &card);
+    screen.settle(cx);
+    assert!(!on_sheet(&screen, cx).contains(&code));
+    // It comes back only with the mix.
+    screen.reach_and_press(cx, &mix);
+    screen.settle(cx);
+    assert!(!on_sheet(&screen, cx).contains(&code));
+    screen.reach_and_press(cx, &mix);
+    screen.settle(cx);
+    assert_eq!(on_sheet(&screen, cx).last(), Some(&code));
+    screen.sees(cx, &["For the mix"]);
+    screen.reach_and_press(cx, &card);
+    screen.settle(cx);
+    assert!(!on_sheet(&screen, cx).contains(&code));
+    assert!(screen.is_current(cx, &mix));
+}
+
+#[gpui_kit::test]
+fn a_measured_mix_says_so_and_another_is_proposed(cx: &mut TestAppContext) {
+    let knight = with_primer();
+    let (at, _) = proposed(&knight);
+    let paints = store_in(&data(&knight)).paints().unwrap();
+    let mix = &knight.store.mixes(&paints).unwrap()[at];
+    let parts: Vec<_> = (mix.ingredients.iter())
+        .map(|i| (i.paint.code.as_str(), i.drops))
+        .collect();
+    core::write_mixes(&data(&knight), &[(parts, mix.predicted)]);
+    let screen = open_sheet(cx, &knight);
+    screen.sees(cx, &["Measured already"]);
+    assert!(!screen.is_current(cx, &format!("box-mix-{at}")));
+    assert!(mixes_on_sheet(&screen, cx) <= 1);
 }

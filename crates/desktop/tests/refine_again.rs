@@ -326,7 +326,7 @@ fn a_saved_mix_stays_when_the_photo_is_saved_again(cx: &mut TestAppContext) {
     screen.click(cx, "save-photo");
     screen.wait_for(
         cx,
-        "2 colours are saved. Later recipes with Magic Blue and Bloody Red use it.",
+        "3 colours are saved. Later recipes with Magic Blue and Bloody Red use it.",
     );
     let after = saved(&data).photos.remove(0);
     assert_eq!(after.mixes, before.photos[0].mixes);

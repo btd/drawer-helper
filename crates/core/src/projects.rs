@@ -120,6 +120,11 @@ impl ProjectMix {
         })
     }
 
+    /// The names of the projects, each once.
+    pub fn projects(&self) -> Vec<&str> {
+        names_of_projects(&self.needed_for)
+    }
+
     /// The place of the one that is worth measuring first: the nearest that is not measured.
     pub fn proposed(mixes: &[Self]) -> Option<usize> {
         let open = mixes.iter().enumerate().filter(|(_, m)| !m.measured);
@@ -128,12 +133,16 @@ impl ProjectMix {
     }
 }
 
+fn names_of_projects(steps: &[(String, StepAt)]) -> Vec<&str> {
+    let mut names: Vec<_> = steps.iter().map(|(p, _)| p.as_str()).collect();
+    names.dedup();
+    names
+}
+
 impl ProjectWant {
     /// The names of the projects, each once.
     pub fn projects(&self) -> Vec<&str> {
-        let mut names: Vec<_> = self.needed_for.iter().map(|(p, _)| p.as_str()).collect();
-        names.dedup();
-        names
+        names_of_projects(&self.needed_for)
     }
 }
 

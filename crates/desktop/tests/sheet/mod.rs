@@ -748,7 +748,8 @@ impl Sheet {
             .children([false, true].map(|is| {
                 let shown = self.paint("72.021");
                 let id = format!("tick-paint-{is}");
-                paint_tick_card(words, id, shown.name.clone(), shown, is, cx).w(CARD)
+                let about = is.then(|| "For the mix".into());
+                paint_tick_card(words, id, shown.name.clone(), shown, is, about, cx).w(CARD)
             }))
             .children([None, Some(false), Some(true)].map(|is| {
                 let shown = MixCard {

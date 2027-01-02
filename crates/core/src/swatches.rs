@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{
+    advice::Ingredient,
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e},
     learning::{MeasuredMix, learn},
@@ -102,6 +103,16 @@ pub struct Part {
     pub vendor: String,
     pub code: String,
     pub drops: u8,
+}
+
+impl Part {
+    pub fn of(ingredient: &Ingredient) -> Self {
+        Self {
+            vendor: ingredient.paint.vendor.clone(),
+            code: ingredient.paint.code.clone(),
+            drops: ingredient.drops,
+        }
+    }
 }
 
 /// A painted mix in a photo.

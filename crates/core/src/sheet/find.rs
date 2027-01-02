@@ -6,7 +6,8 @@ use std::f64::consts::PI;
 use image::{GrayImage, Luma, RgbImage, imageops};
 
 use super::{
-    code::{self, CodeProblem},
+    Content,
+    code::{self, CodeProblem, Printed},
     page::{self, BOX, CODE, DISC, DISCS, PAGE},
 };
 use crate::{message::SheetProblem, photo::Area, swatches::PaintId};
@@ -43,8 +44,8 @@ const BESIDE: f64 = 15.84;
 pub struct Page {
     pub primer: PaintId,
     pub primer_places: [Place; 4],
-    /// The paints in the order of their boxes.
-    pub boxes: Vec<(PaintId, Place)>,
+    /// In the order of the page.
+    pub boxes: Vec<(Content, Place)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -59,8 +60,7 @@ type Point = [f64; 2];
 struct Code {
     /// From the top left one clockwise.
     corners: [Point; 4],
-    /// The primer first.
-    paints: Vec<PaintId>,
+    printed: Printed,
 }
 
 pub fn find(photo: &RgbImage) -> Result<Page, SheetProblem> {
@@ -71,7 +71,7 @@ pub fn find(photo: &RgbImage) -> Result<Page, SheetProblem> {
     } else {
         grey
     };
-    let Some(Code { corners, paints }) = find_code(&grey)? else {
+    let Some(Code { corners, printed }) = find_code(&grey)? else {
         return Err(if has_discs_of_a_page(&grey) {
             SheetProblem::Unreadable
         } else {
@@ -85,12 +85,12 @@ pub fn find(photo: &RgbImage) -> Result<Page, SheetProblem> {
         beside: [-BESIDE, BESIDE]
             .map(|off| square(&view, [middle[0] + off, middle[1]], PAPER, size)),
     };
-    let mut paints = paints.into_iter();
-    let primer = paints.next().ok_or(SheetProblem::Unreadable)?;
+    let paints = printed.paints.into_iter().map(Content::Paint);
+    let contents = paints.chain(printed.mixes.into_iter().map(Content::Mix));
     Ok(Page {
-        primer,
+        primer: printed.primer,
         primer_places: page::primer_boxes().map(place),
-        boxes: paints.zip(page::paint_boxes().map(place)).collect(),
+        boxes: contents.zip(page::content_boxes().map(place)).collect(),
     })
 }
 
@@ -123,11 +123,11 @@ fn find_code(grey: &GrayImage) -> Result<Option<Code>, SheetProblem> {
                 continue;
             };
             match code::read(&text) {
-                Ok(paints) => {
+                Ok(printed) => {
                     let corners = grid
                         .bounds
                         .map(|b| [f64::from(b.x) / by, f64::from(b.y) / by]);
-                    found.push(Code { corners, paints });
+                    found.push(Code { corners, printed });
                 }
                 Err(CodeProblem::Other) => {}
                 Err(CodeProblem::Newer) => problem = Some(SheetProblem::NewerSheet),

@@ -8,6 +8,7 @@ use common::{
     core::{
         Card, cell,
         knight::{Knight, step},
+        photo_of::{self, Shot},
         store_in,
     },
     *,
@@ -647,6 +648,40 @@ fn an_own_mix_is_measured_and_still_there_afterwards(cx: &mut TestAppContext) {
     assert_eq!(mix(&screen, cx), parts);
     start_with(cx, &screen, FIRST);
     screen.sees_not(cx, &["Measure this mix"]);
+}
+
+#[gpui_kit::test]
+fn only_the_box_of_this_mix_is_taken_from_a_sheet(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_armour(cx, &knight);
+    let dir = data(&knight);
+    let parts = recipe(&base_of(&knight, "armour"));
+    let drops: Vec<_> = parts.iter().map(|(c, d)| (c.as_str(), *d)).collect();
+    let others = [[1, 1], [1, 5], [5, 1]].map(|[a, b]| [(drops[0].0, a), (drops[1].0, b)]);
+    let others: Vec<_> = others.iter().filter(|o| o[..] != drops).collect();
+    let sheet = photo_of::photo_with_mixes(
+        &[(drops[0].0, Some([150, 40, 40]))],
+        &[
+            (others[0], Some([120, 60, 60])),
+            (&drops, Some([90, 90, 110])),
+            (others[1], None),
+        ],
+        &Shot::plain(1),
+    );
+    screen.reach_and_press(cx, "measure-mix");
+    screen.choose_photo(cx, &photo_of::save(&sheet, &dir, "sheet.jpg"));
+    screen.sees(cx, &["This is your swatch sheet.", "Save 1 colour"]);
+    assert!(!screen.mentions(cx, "Not painted"));
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "Undo");
+    let photos = store_in(&dir).swatches().unwrap().photos;
+    assert!(photos.iter().all(|p| p.readings.is_empty()));
+    let mixes: Vec<Vec<_>> = photos
+        .iter()
+        .flat_map(|p| &p.mixes)
+        .map(|m| m.paints.iter().map(|p| (p.code.clone(), p.drops)).collect())
+        .collect();
+    assert_eq!(mixes, [parts]);
 }
 
 #[gpui_kit::test]

@@ -75,7 +75,7 @@ What both clients show of a saved mix.
 | Field | Rule |
 | :---- | :---- |
 | `paints` | As today, can be empty if there are mixes |
-| `mixes` | Each once, paints owned and mixable with each other. After the paints, 32 boxes on a page together |
+| `mixes` | Each once, paints owned and mixable with each other. After the paints, 32 boxes on a page together. A page with mixes ends earlier if its code would have more than 230 letters, because photos do not show a longer one clearly enough: 10 mixes of three different paints, more if the mixes share paints |
 
 **ProjectMix**, what is offered: each recipe of two or more paints that an open step uses and whose paints are all owned. With its steps, whether it is measured, and how far its colour is from the step that it fits best. In the order of the projects. The **proposed** one is the nearest that is not measured; if equal, the first.
 
@@ -84,7 +84,7 @@ What both clients show of a saved mix.
 Only for pages with mixes.
 
 ```text
-PH2:2/2-3.1-2/1-1.1-3:VALLEJO:74.601:72.019+001+021
+PH2:2/2-3.1-2/1-1.1-3:VALLEJO:74.601+2.019+01+21
 ```
 
 | Part | Rule |

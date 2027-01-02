@@ -10,8 +10,11 @@ use paint_core::{
     message::{MeasureWarning, PictureProblem, Problem, SheetProblem},
     photo::{Area, Picture},
     projects::DataError,
-    sheet::found::{BoxState, FoundSheet},
-    swatches::{MixedReading, Photo, Reference},
+    sheet::{
+        Content,
+        found::{BoxState, FoundSheet},
+    },
+    swatches::{Photo, Reference},
 };
 
 use super::{Mixing, Part, Place, ingredients};
@@ -128,7 +131,7 @@ pub enum Swatch {
 }
 
 impl Swatch {
-    fn of(mix: &MixedReading) -> Self {
+    fn of(mix: &[paint_core::swatches::Part]) -> Self {
         let part = |part: &paint_core::swatches::Part| Part {
             paint: PaintId {
                 vendor: part.vendor.clone(),
@@ -136,7 +139,7 @@ impl Swatch {
             },
             drops: part.drops,
         };
-        Self::Mix(mix.paints.iter().map(part).collect())
+        Self::Mix(mix.iter().map(part).collect())
     }
 
     pub fn paint(&self) -> Option<&PaintId> {
@@ -197,7 +200,7 @@ impl Places {
         });
         let mixes = photo.mixes.iter().map(|m| SwatchPlace {
             area: m.area,
-            swatch: Swatch::of(m),
+            swatch: Swatch::of(&m.paints),
         });
         Self {
             neutral: neutral.collect(),
@@ -808,10 +811,13 @@ fn boxes_of(sheet: &FoundSheet, only: Option<&Swatch>) -> Vec<SheetBox> {
     let boxes = sheet.boxes.iter().map(|own| SheetBox {
         place: SwatchPlace {
             area: own.area,
-            swatch: Swatch::Paint(PaintId {
-                vendor: own.paint.vendor.clone(),
-                code: own.paint.code.clone(),
-            }),
+            swatch: match &own.content {
+                Content::Paint(paint) => Swatch::Paint(PaintId {
+                    vendor: paint.vendor.clone(),
+                    code: paint.code.clone(),
+                }),
+                Content::Mix(parts) => Swatch::of(parts),
+            },
         },
         state: own.state,
     });

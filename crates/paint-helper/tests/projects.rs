@@ -1674,6 +1674,7 @@ async fn the_few_paints_worth_a_swatch_are_named() {
     let none = session.call("swatch_list", json!({})).await;
     assert_eq!(none.data["worth_a_swatch"], json!([]));
     assert!(!none.text.contains("Worth a swatch"));
+    assert_eq!(none.data["project_mixes"], json!([]));
 
     let plan = json!({ "name": "Knight", "picture": knight(&session), "areas": areas() });
     session.call("project_save", plan).await;
@@ -1693,4 +1694,18 @@ async fn the_few_paints_worth_a_swatch_are_named() {
     let one = json!({ "paint": { "code": "72.021" } });
     let one = session.call("swatch_list", one).await;
     assert!(one.data.get("worth_a_swatch").is_none());
+
+    let mixes = list.data["project_mixes"].as_array().unwrap();
+    let proposed: Vec<_> = mixes.iter().filter(|m| m["proposed"] == true).collect();
+    assert_eq!(proposed.len(), 1);
+    assert_eq!(proposed[0]["measured"], false);
+    assert_eq!(proposed[0]["projects"], json!(["Knight"]));
+    has(
+        &list.text,
+        &["Mixes of the projects:", "worth measuring first"],
+    );
+    session.own(&["74.601"]).await;
+    let sheet = session.call("swatch_sheet", json!({})).await;
+    assert_eq!(sheet.data["mixes"], json!([proposed[0]["mix"]]));
+    assert_eq!(sheet.data["paints"].as_array().unwrap().len(), worth.len());
 }

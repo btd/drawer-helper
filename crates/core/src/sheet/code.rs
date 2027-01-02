@@ -1,9 +1,21 @@
-//! The text in the code of a page: the primer, and the paints in the order of their boxes.
+//! The text in the code of a page: the primer, and the paints and mixes in the order of their boxes.
 
-use crate::swatches::PaintId;
+use std::fmt::Write as _;
+
+use crate::{
+    solver::{MAX_DROPS, MAX_PAINTS},
+    swatches::{PaintId, Part},
+};
 
 const KIND: &str = "PH";
-const VERSION: u32 = 1;
+/// Of a page without mixes.
+const PLAIN: u32 = 1;
+const WITH_MIXES: u32 = 2;
+/// Between the number of paints with a box and the mixes.
+const MIX: char = '/';
+const AND: char = '.';
+/// Between drops and the number of the paint.
+const OF: char = '-';
 /// Between makers and their codes.
 const PART: char = ':';
 const NEXT: char = '+';
@@ -19,8 +31,46 @@ pub enum CodeProblem {
     Damaged,
 }
 
-pub fn write(paints: &[PaintId]) -> String {
-    let mut text = format!("{KIND}{VERSION}");
+/// What a page says about itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Printed {
+    pub primer: PaintId,
+    /// Those with a box.
+    pub paints: Vec<PaintId>,
+    /// Their boxes come after those of the paints.
+    pub mixes: Vec<Vec<Part>>,
+}
+
+pub fn write(page: &Printed) -> String {
+    let mut paints = vec![page.primer.clone()];
+    paints.extend(page.paints.iter().cloned());
+    if page.mixes.is_empty() {
+        return format!("{KIND}{PLAIN}{}", write_paints(&paints));
+    }
+    let mut mixes = String::new();
+    for parts in &page.mixes {
+        for (index, part) in parts.iter().enumerate() {
+            let is_it = |p: &PaintId| p.vendor == part.vendor && p.code == part.code;
+            let number = paints.iter().position(is_it).unwrap_or_else(|| {
+                paints.push(PaintId {
+                    vendor: part.vendor.clone(),
+                    code: part.code.clone(),
+                });
+                paints.len() - 1
+            });
+            let before = if index == 0 { MIX } else { AND };
+            write!(mixes, "{before}{}{OF}{number}", part.drops).expect("writing to a string");
+        }
+    }
+    let boxes = page.paints.len();
+    format!(
+        "{KIND}{WITH_MIXES}{PART}{boxes}{mixes}{}",
+        write_paints(&paints)
+    )
+}
+
+fn write_paints(paints: &[PaintId]) -> String {
+    let mut text = String::new();
     let mut before: Option<(&str, Vec<char>)> = None;
     for paint in paints {
         // Capital letters need less room in the code.
@@ -70,15 +120,65 @@ fn unescape(text: &str) -> Option<String> {
     Some(plain)
 }
 
-/// The paints as they are written in the code, in capital letters.
-pub fn read(text: &str) -> Result<Vec<PaintId>, CodeProblem> {
+/// The page with makers and codes as they are written in the code, in capital letters.
+pub fn read(text: &str) -> Result<Printed, CodeProblem> {
     let rest = text.strip_prefix(KIND).ok_or(CodeProblem::Other)?;
     let (version, rest) = rest.split_once(PART).ok_or(CodeProblem::Other)?;
     let version: u32 = version.parse().map_err(|_| CodeProblem::Other)?;
-    if version > VERSION {
-        return Err(CodeProblem::Newer);
+    let page = match version {
+        0 | PLAIN => read_plain(rest),
+        WITH_MIXES => read_with_mixes(rest),
+        _ => return Err(CodeProblem::Newer),
+    };
+    page.ok_or(CodeProblem::Damaged)
+}
+
+fn read_plain(text: &str) -> Option<Printed> {
+    let mut paints = read_paints(text)?.into_iter();
+    Some(Printed {
+        primer: paints.next()?,
+        paints: paints.collect(),
+        mixes: Vec::new(),
+    })
+}
+
+fn read_with_mixes(text: &str) -> Option<Printed> {
+    let (numbers, paints) = text.split_once(PART)?;
+    let paints = read_paints(paints)?;
+    let mut numbers = numbers.split(MIX);
+    let boxes: usize = numbers.next()?.parse().ok()?;
+    let mixes = numbers.map(|mix| read_mix(mix, &paints));
+    let mixes: Vec<_> = mixes.collect::<Option<_>>()?;
+    let (primer, others) = paints.split_first()?;
+    (!mixes.is_empty()).then_some(())?;
+    Some(Printed {
+        primer: primer.clone(),
+        paints: others.get(..boxes)?.to_vec(),
+        mixes,
+    })
+}
+
+fn read_mix(text: &str, paints: &[PaintId]) -> Option<Vec<Part>> {
+    let mut used = Vec::new();
+    let mut parts = Vec::new();
+    let mut drops_in_all = 0_u32;
+    for part in text.split(AND) {
+        let (drops, number) = part.split_once(OF)?;
+        let (drops, number): (u8, usize) = (drops.parse().ok()?, number.parse().ok()?);
+        if drops == 0 || used.contains(&number) {
+            return None;
+        }
+        drops_in_all += u32::from(drops);
+        used.push(number);
+        let paint = paints.get(number)?;
+        parts.push(Part {
+            vendor: paint.vendor.clone(),
+            code: paint.code.clone(),
+            drops,
+        });
     }
-    read_paints(rest).ok_or(CodeProblem::Damaged)
+    let is_right = (2..=MAX_PAINTS).contains(&parts.len()) && drops_in_all <= MAX_DROPS.into();
+    is_right.then_some(parts)
 }
 
 fn read_paints(text: &str) -> Option<Vec<PaintId>> {

@@ -15,7 +15,7 @@ use paint_core::{
     compromise::to_buy,
     effects::Effect,
     highlights::{self, Choices},
-    measure::{MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
+    measure::{BoxRef, MeasureRequest, Outcome, ReferenceInput, Tile, TileInput},
     mix::{Compared, try_mix},
     mixer::KubelkaMunk,
     painting::{DETAILS_FROM, details},
@@ -24,11 +24,14 @@ use paint_core::{
     plan::{AreaPlan, OfModel, PaintPlan, PlanRequest, PlanStep, Step, plan},
     point::{Point, PointPicture, add_point, read_at, read_colour as colour_at},
     project::{OwnIngredient, Owner, Shelf, StepAt},
-    projects::ProjectStore,
+    projects::{ProjectMix, ProjectStore},
     reference::Outline,
     relief::Relief,
     render,
-    sheet::{self, SheetRequest, found::BoxState},
+    sheet::{
+        self, Content, SheetRequest,
+        found::{BoxState, FoundBox},
+    },
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
     swatches::{PaintId, PaintReadings, Part, Photo, Reference, Removed},
 };
@@ -231,13 +234,13 @@ pub struct SwatchInput {
     /// The painted areas to measure. Leave them out for a printed sheet: its boxes are found.
     #[serde(default)]
     tiles: Vec<SwatchTile>,
-    /// Only for a printed sheet: paints whose boxes are skipped.
+    /// Only for a printed sheet: paints or mixes whose boxes are skipped.
     #[serde(default)]
-    leave_out: Vec<PaintRef>,
-    /// Only for a printed sheet: paints whose boxes are painted, although they look empty. Ask the
-    /// user.
+    leave_out: Vec<SheetBox>,
+    /// Only for a printed sheet: paints or mixes whose boxes are painted, although they look empty.
+    /// Ask the user.
     #[serde(default)]
-    painted: Vec<PaintRef>,
+    painted: Vec<SheetBox>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -253,10 +256,10 @@ pub struct SwatchSaveInput {
     tiles: Vec<SwatchTile>,
     /// As in swatch_measure.
     #[serde(default)]
-    leave_out: Vec<PaintRef>,
+    leave_out: Vec<SheetBox>,
     /// As in swatch_measure.
     #[serde(default)]
-    painted: Vec<PaintRef>,
+    painted: Vec<SheetBox>,
     /// Needed if the photo was saved before: its revision from swatch_measure, swatch_list or
     /// swatch_save.
     #[serde(default)]
@@ -312,6 +315,42 @@ struct SwatchTile {
     area: Vec<f64>,
 }
 
+/// A box of a printed sheet: a paint as elsewhere, or only mix.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SheetBox {
+    #[serde(default)]
+    vendor: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    /// The paints and drops of a mix, as swatch_measure returned them.
+    #[serde(default)]
+    mix: Vec<OwnIngredient>,
+}
+
+impl SheetBox {
+    fn read(self) -> Result<BoxRef, String> {
+        let paint = PaintRef {
+            vendor: self.vendor,
+            code: self.code,
+            name: self.name,
+        };
+        if self.mix.is_empty() {
+            return Ok(BoxRef::Paint(paint));
+        }
+        if paint != PaintRef::default() {
+            return Err("a box has either a paint or a mix. Give one of them".into());
+        }
+        Ok(BoxRef::Mix(self.mix))
+    }
+}
+
+fn read_boxes(boxes: Vec<SheetBox>) -> Result<Vec<BoxRef>, String> {
+    boxes.into_iter().map(SheetBox::read).collect()
+}
+
 impl SwatchInput {
     fn read(self) -> Result<MeasureRequest, String> {
         let references = self.references.into_iter().enumerate().map(|(n, r)| {
@@ -336,8 +375,8 @@ impl SwatchInput {
             photo: self.photo,
             references: references.collect::<Result<_, String>>()?,
             tiles: tiles.collect::<Result<_, String>>()?,
-            leave_out: self.leave_out,
-            painted: self.painted,
+            leave_out: read_boxes(self.leave_out)?,
+            painted: read_boxes(self.painted)?,
         })
     }
 }
@@ -352,9 +391,15 @@ fn read_area(area: &[f64]) -> Result<Area, String> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SheetInput {
-    /// Owned paints, each gets a box. Without them, those that are worth a swatch for the projects.
+    /// Owned paints, each gets a box. Without paints and mixes, those that are worth a swatch for the
+    /// projects, and the mix of the projects that is worth measuring first.
     #[serde(default)]
-    paints: Vec<PaintRef>,
+    paints: Option<Vec<PaintRef>>,
+    /// Mixes of owned paints, each gets a box: 2 or 3 paints with whole drops, at most 6 together.
+    /// If paints is left out, those of their paints that nobody measured get a box too. With an empty
+    /// list of paints, only the mixes do.
+    #[serde(default)]
+    mixes: Vec<Vec<OwnIngredient>>,
     /// An owned neutral grey paint for the places that show the light. Without it, the one that the
     /// user used before.
     #[serde(default)]
@@ -614,7 +659,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Make an A4 sheet to print, with a box for each paint to swatch, its name and code, and places for a grey primer. Without paints, it has those that are worth a swatch for the projects. Show the image and say where the file is.",
+        description = "Make an A4 sheet to print, with a box for each paint to swatch, its name and code, a box for each mix with its drops, and places for a grey primer. Without paints and mixes, it has those that are worth a swatch for the projects. Show the image and say where the file is.",
         annotations(
             destructive_hint = false,
             idempotent_hint = false,
@@ -631,7 +676,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Measure paint tiles, or mixes, in a photo of painted swatches. For a printed sheet of swatch_sheet, give only the photo: its boxes and paints are found. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, the same part in corrected colours, and the measured colours next to those of the chart, or for a mix to the expected one. Show the images and ask the user before saving.",
+        description = "Measure paint tiles, or mixes, in a photo of painted swatches. For a printed sheet of swatch_sheet, give only the photo: its boxes, paints and mixes are found. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, the same part in corrected colours, and the measured colours next to those of the chart, or for a mix to the expected one. Show the images and ask the user before saving.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn swatch_measure(
@@ -857,7 +902,10 @@ fn swatch_sheet(
     input: SheetInput,
 ) -> Result<Answer, String> {
     let request = SheetRequest {
-        paints: input.paints,
+        paints: input
+            .paints
+            .filter(|paints| !(paints.is_empty() && input.mixes.is_empty())),
+        mixes: input.mixes,
         primer: input.primer,
         note: input.note,
     };
@@ -874,6 +922,9 @@ fn swatch_sheet(
             "file": file,
             "pages": made.pages(),
             "paints": made.paints,
+            "mixes": made.mixes.iter().map(|m| ingredients(m)).collect::<Vec<_>>(),
+            "added": made.added,
+            "not_measured": made.not_measured(),
             "primer": made.primer,
         }),
         images: images.collect::<Result<_, String>>()?,
@@ -909,15 +960,23 @@ fn swatch_measure(store: &ShelfStore, input: SwatchInput) -> Result<Answer, Stri
         "warnings": measurement.warnings.iter().map(ToString::to_string).collect::<Vec<_>>(),
     });
     if let Some(sheet) = &measurement.sheet {
-        let paints = |state| sheet.with(state).map(|b| &b.paint).collect::<Vec<_>>();
+        let content = |own: &FoundBox| match &own.content {
+            Content::Paint(paint) => json!(paint),
+            Content::Mix(parts) => json!({ "mix": parts_data(parts) }),
+        };
+        let boxes = |state| sheet.with(state).map(content).collect::<Vec<_>>();
         data["sheet"] = json!({
             "primer": sheet.primer,
-            "empty": paints(BoxState::Empty),
-            "is_painted": paints(BoxState::Unsure),
+            "empty": boxes(BoxState::Empty),
+            "is_painted": boxes(BoxState::Unsure),
         });
         let used = measurement.references.iter().map(|r| &r.reference);
         let tiles = measurement.with(Outcome::Measured);
         let tiles = tiles.filter_map(|t| {
+            if let Some(mix) = &t.mix {
+                let parts: Vec<_> = mix.ingredients.iter().map(Part::of).collect();
+                return Some(json!({ "mix": parts_data(&parts), "area": t.area }));
+            }
             let paint = PaintId::of(t.paint.as_ref()?);
             Some(json!({ "paint": paint, "area": t.area }))
         });
@@ -1041,6 +1100,22 @@ fn swatch_list(
             json!({ "paint": w.paint, "steps": w.needed_for.len(), "projects": projects })
         });
         data["worth_a_swatch"] = worth.collect();
+        let mixes = projects.mixes(&paints).map_err(|e| e.to_string())?;
+        let proposed = ProjectMix::proposed(&mixes);
+        if !mixes.is_empty() {
+            text += &format!("\n\n{}", text::project_mixes(&mixes, proposed));
+        }
+        let mixes = mixes.iter().enumerate().map(|(at, mix)| {
+            json!({
+                "mix": ingredients(&mix.ingredients),
+                "colour": screen_hex(mix.predicted),
+                "steps": mix.needed_for.len(),
+                "projects": mix.projects(),
+                "measured": mix.measured,
+                "proposed": proposed == Some(at),
+            })
+        });
+        data["project_mixes"] = mixes.collect();
     }
     Ok(Answer::new(text, data))
 }
@@ -1072,15 +1147,18 @@ fn photo_input(photo: &Photo) -> Value {
         };
         json!({ "paint": paint, "area": r.area })
     });
-    let mixes = photo.mixes.iter().map(|m| {
-        let part = |p: &Part| {
-            let paint = json!({ "vendor": p.vendor, "code": p.code });
-            json!({ "paint": paint, "drops": p.drops })
-        };
-        let parts: Vec<_> = m.paints.iter().map(part).collect();
-        json!({ "mix": parts, "area": m.area })
-    });
+    let mixes = photo.mixes.iter();
+    let mixes = mixes.map(|m| json!({ "mix": parts_data(&m.paints), "area": m.area }));
     swatch_input(photo.references.iter(), tiles.chain(mixes))
+}
+
+/// A mix in the form the tools take.
+fn parts_data(parts: &[Part]) -> Value {
+    let part = |p: &Part| {
+        let paint = json!({ "vendor": p.vendor, "code": p.code });
+        json!({ "paint": paint, "drops": p.drops })
+    };
+    parts.iter().map(part).collect()
 }
 
 /// References and tiles in the form `swatch_save` takes.

@@ -8,7 +8,7 @@ use std::{collections::HashSet, path::Path};
 use paint_core::{
     advice::{
         Advice, Confidence, Ingredient, ListedPaint, Recipe, Report, TargetResult, Wanted,
-        drops_of, is_measured,
+        drops_of, in_drops, is_measured,
     },
     catalogue::{ColourUsed, PaintRef, ProductType, ResolvedPaint},
     colour::{delta_e, difference, screen_hex},
@@ -19,11 +19,14 @@ use paint_core::{
     places::Placed,
     plan::{AreaPlan, PaintPlan, PlanStep, PlanWarning, Size, Source, Step, Surface, step_names},
     point::PointPicture,
-    projects::ProjectWant,
-    sheet::{SwatchSheet, found::BoxState},
+    projects::{ProjectMix, ProjectWant},
+    sheet::{
+        SwatchSheet,
+        found::{BoxState, FoundBox},
+    },
     shelf::{AddOutcome, Change, Updated},
     solver::NEAR_LIMIT,
-    swatches::{PaintReadings, Photo, Restored, SavedPhoto},
+    swatches::{PaintId, PaintReadings, Photo, Restored, SavedPhoto},
 };
 
 const DRY_SWATCH: &str = "Check a dry swatch under your working light before painting the model.";
@@ -796,15 +799,50 @@ fn plan_step(step: &PlanStep) -> String {
 // Swatches
 
 pub fn sheet(sheet: &SwatchSheet, file: &Path) -> String {
-    let names: Vec<_> = sheet.paints.iter().map(ResolvedPaint::label).collect();
+    let names = |paints: &[&ResolvedPaint]| {
+        let names: Vec<_> = paints.iter().map(|p| p.label()).collect();
+        names.join(", ")
+    };
+    let mut on_it = Vec::new();
+    if !sheet.paints.is_empty() {
+        let paints: Vec<_> = sheet.paints.iter().collect();
+        on_it.push(format!(
+            "{}: {}",
+            count(paints.len(), "paint"),
+            names(&paints)
+        ));
+    }
+    if !sheet.mixes.is_empty() {
+        let mixes: Vec<_> = sheet.mixes.iter().map(|m| in_drops(m)).collect();
+        let many = if mixes.len() == 1 { "mix" } else { "mixes" };
+        on_it.push(format!("{} {many}: {}", mixes.len(), mixes.join("; ")));
+    }
+    let mut more = String::new();
+    if !sheet.added.is_empty() {
+        let is_added = |p: &&ResolvedPaint| sheet.added.contains(&PaintId::of(p));
+        let added: Vec<_> = sheet.paints.iter().filter(is_added).collect();
+        more += &format!(
+            " Added because nobody measured them and a mix needs them: {}.",
+            names(&added)
+        );
+    }
+    let missing = sheet.not_measured();
+    if !missing.is_empty() {
+        more += &format!(
+            " Paints of the mixes that nobody measured and that have no box: {}. With them, a mix says more.",
+            names(&missing)
+        );
+    }
+    if !sheet.mixes.is_empty() {
+        more += " Each mix needs exactly the drops below its box, well mixed and not thinned.";
+    }
     format!(
-        "Saved as {}. {} on {}: {}.\n\nThe user prints it on A4, and paints each box so that no paper shows through. \
+        "Saved as {}, {}. {}.{more}\n\nThe user prints it on A4, and paints each box so that no paper shows through. \
          The four boxes in the corners are for the primer {}, which shows the light: at least one is needed. \
          When all is dry, one photo of each whole page in even light is enough for swatch_measure.",
         file.display(),
-        count(sheet.paints.len(), "paint"),
         count(sheet.pages(), "page"),
-        names.join(", "),
+        on_it.join(". "),
         sheet.primer.label(),
     )
 }
@@ -900,10 +938,7 @@ pub fn measured(measurement: &Measurement) -> String {
     ));
     if let Some(sheet) = &measurement.sheet {
         let names = |state| {
-            let boxes = sheet.with(state).map(|b| match &b.known {
-                Some(paint) => paint.label(),
-                None => format!("{} {} (not known)", b.paint.vendor, b.paint.code),
-            });
+            let boxes = sheet.with(state).map(FoundBox::name);
             boxes.collect::<Vec<_>>().join(", ")
         };
         let (unsure, empty) = (names(BoxState::Unsure), names(BoxState::Empty));
@@ -1120,6 +1155,24 @@ pub fn worth_a_swatch(worth: &[ProjectWant]) -> String {
     });
     let paints: Vec<_> = paints.collect();
     format!("Worth a swatch for the projects: {}.", paints.join(", "))
+}
+
+pub fn project_mixes(mixes: &[ProjectMix], proposed: Option<usize>) -> String {
+    let lines = mixes.iter().enumerate().map(|(at, mix)| {
+        let steps = count(mix.needed_for.len(), "step");
+        let note = match (mix.measured, proposed == Some(at)) {
+            (true, _) => ", measured",
+            (_, true) => ", worth measuring first",
+            _ => "",
+        };
+        format!(
+            "- {} ({steps} in {}{note})",
+            in_drops(&mix.ingredients),
+            mix.projects().join(", ")
+        )
+    });
+    let lines: Vec<_> = lines.collect();
+    format!("Mixes of the projects:\n{}", lines.join("\n"))
 }
 
 pub fn readings(
