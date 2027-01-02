@@ -24,7 +24,9 @@ Matt and satin paints, washes, primers and varnishes look as they do today.
 | Game Color Metallic | 9 | All nearly white (lightness 81 to 94 of 100) |
 | Liquid Gold, no longer sold | 8 | All nearly white (lightness 85 to 97) |
 | Squidmar Color Metallic | 7 | None |
-| Other metallics of Vallejo and Army Painter | 138 | Believable. Seven are lighter than 80, and their names fit: Light Steel, Sterling Silver, Mithril, Radiant Yellow, Greenish Gold, Bright Gold, and a clear metal varnish |
+| Metallics of the other ranges with "Metal" in their name | 138 | Believable. Seven are lighter than 80, and their names fit: Light Steel, Sterling Silver, Mithril, Radiant Yellow, Greenish Gold, Bright Gold, and a clear metal varnish |
+| Metallics in Model Air | 12 | Believable |
+| Metallics in Premium Airbrush and Arte Deco, no longer sold | 18 | Most are nearly white in Premium Airbrush. They stay as they are: nobody can buy them, and the owner uses no airbrush |
 | Effects of Vallejo and Army Painter | 25 | 21 have a colour, 4 have none |
 
 Seven of the nine Game Color metallics were also sold as Game Air with the same name. The maker's colours for those are believable:
@@ -103,7 +105,7 @@ The user asks the agent for their metallics, or gets a picture with a metallic i
 **Acceptance Scenarios**:
 
 1. **Given** a metallic, **When** the agent names its colour, **Then** it is the same one as in the app, and the agent knows if it is measured, estimated or from the maker.
-2. **Given** a picture from the agent that shows paints as squares, **When** a metallic or effect is in it, **Then** it has the same look as in the app.
+2. **Given** a picture from the agent that shows paints as balls, **When** a metallic or effect is in it, **Then** it has the same look as in the app.
 
 ---
 
@@ -136,7 +138,7 @@ The user asks the agent for their metallics, or gets a picture with a metallic i
 
 At least half of each square shows the colour of the paint unchanged. Nothing moves.
 
-**Where a colour comes from** is one word beside the colour in the details of a paint: "Measured", "Estimated" or "Maker's colour". With an estimated colour, the maker's colour is shown smaller beside it. In lists there is no such word, so that they stay short.
+**Where a colour comes from** is one word beside the colour in the details of a paint: "Measured", "Estimated" or "Maker's colour". With an estimated colour, the maker's colour is shown smaller beside it. Cards already have the mark "Catalogue colour" for a colour that is not measured. With an estimate it says "Estimated colour" in the same place.
 
 | State | What is shown |
 |---|---|
@@ -149,7 +151,7 @@ At least half of each square shows the colour of the paint unchanged. Nothing mo
 
 | Outcome | In the app | Through the agent |
 |---|---|---|
-| See a metallic or effect as it looks | In every square | In the pictures of the agent |
+| See a metallic or effect as it looks | In every square | In the pictures of the agent, which show colours as balls |
 | Know if a colour is estimated | Details of the paint | The agent says it when it names the colour |
 | See the maker's colour | Details of the paint | Ask for the paint |
 | Replace an estimate by the real colour | Measure a swatch | Send a photo of a swatch |
@@ -164,10 +166,10 @@ Nothing is missing on either side.
 
 - **FR-001**: The nine Game Color metallics MUST get an estimated colour that stands for the paint between its reflections.
 - **FR-002**: Where the maker sold a paint with the same name in another range with a believable colour, the estimate MUST be that colour. This covers seven of the nine.
-- **FR-003**: For Hammered Copper and Tinny Tin, and for the eight Liquid Gold paints, the estimate MUST come from comparable metallics of the same maker. Each one MUST be recorded with what it is based on.
+- **FR-003**: For Hammered Copper and Tinny Tin, and for the eight Liquid Gold paints, the estimate MUST come from a comparable metallic of the same maker, or for Tinny Tin, which has none, from the colour that the owner confirmed in the sketch. Each one MUST be recorded with what it is based on.
 - **FR-004**: The colour of the maker's chart MUST be kept beside the estimate.
 - **FR-005**: A measured colour MUST win over an estimate, and an estimate over the maker's chart, everywhere a paint's colour is used or shown.
-- **FR-006**: The colours of all other metallics MUST stay as they are.
+- **FR-006**: The colours of all other metallics MUST stay as they are. A primer and a varnish that the catalogue lists as metallics MUST get their real type.
 - **FR-007**: Paints without a colour MUST stay without one.
 - **FR-008**: The choice of bare metal and the order of replacements MUST work with the new colours. Copper, tin, gold, bronze and brass MUST NOT count as bare metal.
 
@@ -176,7 +178,7 @@ Nothing is missing on either side.
 - **FR-009**: Every paint MUST have one look: metal, wet, glow, rough or flat. It follows from what the catalogue says about the paint, and the app and the agent MUST use the same.
 - **FR-010**: At least half of the area of a square MUST show the colour of the paint unchanged, in the same place for all paints with the same look.
 - **FR-011**: The look MUST be recognisable in the smallest and the largest square of the app, and for very dark and very light colours.
-- **FR-012**: The look MUST be used wherever the app or a picture from the agent shows a paint as a square. Mixes, wanted colours and painted areas MUST stay flat.
+- **FR-012**: The look MUST be used wherever the app shows a paint as a square, or a picture from the agent shows one as a ball. Mixes, wanted colours and painted areas MUST stay flat.
 - **FR-013**: Only the picture of a paint changes. A look MUST NOT change any calculation.
 
 **Honesty**
@@ -193,7 +195,7 @@ Nothing is missing on either side.
 
 ### Measurable Outcomes
 
-- **SC-001**: None of the 17 corrected metallics is lighter than 80 of 100, except Silver and White Gold of Liquid Gold.
+- **SC-001**: None of the 17 corrected metallics is lighter than 80 of 100.
 - **SC-002**: The owner says for each of their four metallics that the square is closer to the pot than before.
 - **SC-003**: The owner names every metallic in a mixed list of 20 paints without reading the type.
 - **SC-004**: With the owner's shelf, chipped paint proposes Silver 72.052.
