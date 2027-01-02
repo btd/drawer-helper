@@ -1,6 +1,7 @@
 //! The places of the app, and the parts around them. Texts come from [`Words`](crate::words::Words).
 
 use gpui_kit::{Context, Div, ScrollHandle, Window, WindowControlArea, div, prelude::*};
+use paint_core::{catalogue::ResolvedPaint, plan::PlanStep};
 
 use crate::{
     Desk, Shown,
@@ -13,6 +14,7 @@ use crate::{
             quiet_button, scrolled_panel, small,
         },
         foundation::*,
+        paints::Sample,
     },
     state::{Notice, Place},
     words::{LANGUAGES, Told},
@@ -55,6 +57,14 @@ fn warning(about: impl Into<Told>, actions: Vec<Pressable>) -> Div {
 /// What was done, with a way back.
 fn done(text: String, actions: Vec<Pressable>) -> Div {
     message(IconName::Info, text, None, actions).flex_none()
+}
+
+/// The colour of a step that is painted with one paint as it is.
+fn planned(step: &PlanStep, paint: &ResolvedPaint) -> Sample {
+    Sample {
+        colour: step.planned_colour,
+        look: paint.look,
+    }
 }
 
 fn column() -> Div {

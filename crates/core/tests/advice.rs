@@ -24,6 +24,9 @@ fn paint(code: &str, l: f64, owned: bool) -> ResolvedPaint {
         owned,
         mixable: true,
         chart_colour: Some(grey(l)),
+        estimated_colour: None,
+        estimated_from: None,
+        look: Default::default(),
         measured_colour: None,
         colour_used: None,
         photos: 0,
@@ -155,7 +158,7 @@ fn an_unmixable_target_paint_is_used_or_bought() {
     let advice = |silver: &ResolvedPaint| {
         let result = ask(
             &[silver.clone(), paint("own", 70.0, true)],
-            Wanted::Paint(silver.clone()),
+            Wanted::Paint(Box::new(silver.clone())),
         );
         assert!(result.verdict.is_none() && result.recommended.is_none());
         (result.advice, result.suggested.is_some())
@@ -186,7 +189,7 @@ fn asking_for_an_owned_colour_recommends_one_paint() {
     // 72.001 and 70.951 are both pure white.
     let paints = paints_with(&[&SHELF[..], &["70.951"]].concat());
     for own in paints.iter().filter(|p| p.owned && p.mixable) {
-        let target = Target::new("x", Wanted::Paint(own.clone()));
+        let target = Target::new("x", Wanted::Paint(Box::new(own.clone())));
         let report = answer(&paint_core::mixer::KubelkaMunk, &paints, vec![target]);
         let recipe = report.results[0].recommended.as_ref().unwrap();
         assert_eq!(recipe.ingredients.len(), 1);

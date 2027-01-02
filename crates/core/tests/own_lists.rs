@@ -3,7 +3,8 @@
 use std::fs;
 
 use paint_core::{
-    catalogue::{PaintRef, ProductType, ResolvedPaint, built_in},
+    catalogue::{ColourUsed, PaintRef, ProductType, ResolvedPaint, built_in},
+    look::Look,
     shelf::{AddOutcome, NewPaint, ShelfStore},
     watch::Watch,
 };
@@ -80,6 +81,11 @@ fn a_wrong_list_is_named_and_nothing_is_lost() {
             json!([paint("Maker", " ", "First")]),
             "paint 1: vendor and code",
         ),
+        (
+            json!([{ "vendor": "Maker", "code": "1", "name": "First", "range": "Layer",
+                     "product_type": "metallic", "estimated_from": "my pot" }]),
+            "Maker 1: estimated_from needs estimated_colour",
+        ),
     ] {
         let (dir, store) = folder();
         put(&dir, "maker.json", &wrong);
@@ -100,4 +106,27 @@ fn a_changed_list_is_noticed() {
     assert!(!watch.look().any());
     put(&dir, "maker.json", &json!([paint("Maker", "1", "First")]));
     assert!(watch.look().shelf);
+}
+
+#[test]
+fn an_own_list_can_give_an_estimate_and_a_look() {
+    let (dir, store) = folder();
+    let mut gold = paint("Maker", "1", "Gold");
+    gold["product_type"] = json!("metallic");
+    gold["estimated_colour"] = json!("#C4905E");
+    gold["estimated_from"] = json!("my pot");
+    let mut slime = paint("Maker", "2", "Slime");
+    slime["look"] = json!("wet");
+    put(
+        &dir,
+        "maker.json",
+        &json!([gold, slime, paint("Maker", "3", "Red")]),
+    );
+    let paints = store.paints().unwrap();
+    let gold = find(&paints, "1");
+    assert_eq!(gold.colour_used, Some(ColourUsed::Estimated));
+    assert_eq!(gold.estimated_from.as_deref(), Some("my pot"));
+    assert_eq!(gold.look, Look::Metal);
+    assert_eq!(find(&paints, "2").look, Look::Wet);
+    assert_eq!(find(&paints, "3").look, Look::Flat);
 }

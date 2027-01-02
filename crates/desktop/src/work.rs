@@ -1039,7 +1039,7 @@ impl Core {
             Want::Colour(colour) => Wanted::Colour(*colour),
             Want::Paint(id) => {
                 let paint = find_paint(&paints, &id.to_ref()).map_err(refused)?;
-                Wanted::Paint(paint.clone())
+                Wanted::Paint(Box::new(paint.clone()))
             }
             Want::Point(picture, at) => Wanted::Colour(read_colour(picture, *at).map_err(refused)?),
         };

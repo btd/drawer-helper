@@ -307,3 +307,25 @@ fn files_and_copied_pictures_are_taken_at_once(cx: &mut TestAppContext) {
     assert!(message < Duration::from_millis(100) && answer < Duration::from_millis(100));
     assert!(accepted < Duration::from_secs(1));
 }
+
+/// Each of them has its own picture, so most frames have to draw some.
+#[cfg_attr(debug_assertions, ignore = "measures a release build")]
+#[gpui_kit::test]
+fn scrolling_through_metallics_and_effects_is_smooth(cx: &mut TestAppContext) {
+    let knight = knight();
+    let all = store_in(&data(&knight)).paints().unwrap();
+    let has_look = all.iter().filter(|p| !p.look.is_flat());
+    let chosen: Vec<_> = has_look.take(200).map(|p| p.code.as_str()).collect();
+    assert_eq!(chosen.len(), 200);
+    own(&knight, &chosen);
+    let screen = shelf(cx, &data(&knight));
+    screen.settle(cx);
+    let mut slowest = Duration::ZERO;
+    for _ in chosen {
+        let begin = Instant::now();
+        screen.press(cx, "tab");
+        slowest = slowest.max(begin.elapsed());
+    }
+    println!("slowest step in a list of 200 {slowest:?}");
+    assert!(slowest < Duration::from_millis(100));
+}

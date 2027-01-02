@@ -79,7 +79,7 @@ pub struct Tile {
     pub paint: Option<ResolvedPaint>,
     pub label: Option<String>,
     pub colour: Option<Lab>,
-    pub chart_delta_e: Option<f64>,
+    pub catalogue_delta_e: Option<f64>,
     pub matches: Vec<ResolvedPaint>,
     pub message: Option<TileProblem>,
     pub warnings: Vec<TileWarning>,
@@ -316,11 +316,13 @@ pub(crate) fn measure_picture(
     })
 }
 
-/// Chart and measured colour of each paint. Several tiles of a paint are averaged.
+/// Chart and measured colour of each paint. An estimate says nothing about the light. Several
+/// tiles of a paint are averaged.
 fn shifts(tiles: &[Tile]) -> Vec<(Lab, Lab)> {
     let mut paints: BTreeMap<_, (Lab, Vec<Lab>)> = BTreeMap::new();
     for tile in tiles {
         if let (Some(paint), Some(colour)) = (&tile.paint, tile.colour)
+            && paint.estimated_colour.is_none()
             && let Some(chart) = &paint.chart_colour
         {
             let own = paints.entry((&paint.vendor, &paint.code));
@@ -417,7 +419,7 @@ fn settle(number: usize, input: &TileInput, paints: &[ResolvedPaint]) -> Tile {
         paint: None,
         label: input.label.clone(),
         colour: None,
-        chart_delta_e: None,
+        catalogue_delta_e: None,
         matches: Vec::new(),
         message: None,
         warnings: Vec::new(),
@@ -471,10 +473,7 @@ fn read_tile(mut tile: Tile, picture: &Picture, light: &Light) -> Tile {
         tile.warnings.push(TileWarning::Uneven);
     }
     if let Some(paint) = &tile.paint {
-        tile.chart_delta_e = paint
-            .chart_colour
-            .as_ref()
-            .map(|c| delta_e(c.lab(), colour));
+        tile.catalogue_delta_e = paint.catalogue_colour().map(|c| delta_e(c.lab(), colour));
         if has_special_finish(paint.product_type) {
             tile.warnings.push(TileWarning::SpecialFinish);
         }

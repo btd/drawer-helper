@@ -10,7 +10,7 @@ use crate::{
     advice::{Recipe, Stock},
     catalogue::{PaintRef, ProductType, ResolvedPaint},
     colour::{Lab, delta_e},
-    effects::{BARE_METAL, COLOURED_METAL, Effect, HowMuch, NEAR_USUAL, glaze_over},
+    effects::{BARE_METAL, Effect, HowMuch, NEAR_USUAL, glaze_over, is_bare_metal},
     mixer::PigmentMixer,
     plan::{PaintPlan, Pictures, PlanArea, Source, Step, same_name, step_names},
     point::{PointPicture, read_points},
@@ -487,8 +487,7 @@ pub(super) fn bare_metal(paints: &[ResolvedPaint]) -> Option<&ResolvedPaint> {
         .filter(|p| p.owned && p.in_use && p.product_type == ProductType::Metallic);
     let plain = metallics.filter_map(|p| {
         let lab = p.lab()?;
-        let chroma = lab.a.hypot(lab.b);
-        (chroma < COLOURED_METAL).then(|| (p, delta_e(BARE_METAL.lab(), lab)))
+        is_bare_metal(lab).then(|| (p, delta_e(BARE_METAL.lab(), lab)))
     });
     let nearest = plain.min_by(|a, b| a.1.total_cmp(&b.1));
     nearest.map(|(paint, _)| paint)

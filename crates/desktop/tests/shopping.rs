@@ -192,7 +192,7 @@ fn a_paint_for_an_effect_is_listed_with_it(cx: &mut TestAppContext) {
     screen.sees(cx, &["Glorious Gold", "Knight: Mud"]);
 }
 
-const SILVER: &str = "cannot-get-Vallejo-72.052";
+const GOLD: &str = "cannot-get-Vallejo-72.056";
 const UNDO: &str = if cfg!(target_os = "macos") {
     "cmd-z"
 } else {
@@ -200,9 +200,9 @@ const UNDO: &str = if cfg!(target_os = "macos") {
 };
 
 /// Two projects that need a metallic paint like which both makers have another one.
-fn need_silver(knight: &Knight) {
+fn need_gold(knight: &Knight) {
     for (name, area) in [("Dragon", "axe"), ("Orc", "ring")] {
-        let areas = json!([{ "name": area, "paint": { "code": "72.052" } }]);
+        let areas = json!([{ "name": area, "paint": { "code": "72.056" } }]);
         save_areas(knight, name, areas);
     }
 }
@@ -212,23 +212,23 @@ fn is_marked(knight: &Knight, code: &str) -> bool {
     paints.iter().any(|p| p.code == code && p.unavailable)
 }
 
-fn needs_silver(knight: &Knight, name: &str) -> bool {
+fn needs_gold(knight: &Knight, name: &str) -> bool {
     let wants = list(knight, &[name]).needed;
-    wants.iter().any(|w| w.paint.code == "72.052")
+    wants.iter().any(|w| w.paint.code == "72.056")
 }
 
 #[gpui_kit::test]
 fn a_paint_that_is_sold_out_is_replaced_in_all_projects(cx: &mut TestAppContext) {
     let knight = knight();
-    need_silver(&knight);
+    need_gold(&knight);
     let screen = start(cx, &data(&knight));
     screen.settle(cx);
     screen.click(cx, "shopping-list");
     screen.settle(cx);
     screen.sees_not(cx, &["Wanted", "What to take instead"]);
-    screen.click(cx, SILVER);
+    screen.click(cx, GOLD);
     screen.settle(cx);
-    assert!(is_marked(&knight, "72.052"));
+    assert!(is_marked(&knight, "72.056"));
     screen.sees(
         cx,
         &[
@@ -244,13 +244,13 @@ fn a_paint_that_is_sold_out_is_replaced_in_all_projects(cx: &mut TestAppContext)
 
     screen.reach_and_press(cx, "way-same-series");
     screen.settle(cx);
-    assert!(screen.mentions(cx, "Instead of Silver: "));
-    assert!(!needs_silver(&knight, "Dragon") && !needs_silver(&knight, "Orc"));
+    assert!(screen.mentions(cx, "Instead of Glorious Gold: "));
+    assert!(!needs_gold(&knight, "Dragon") && !needs_gold(&knight, "Orc"));
     // The keyboard leads back at once.
     screen.press(cx, "enter");
     screen.settle(cx);
-    assert!(needs_silver(&knight, "Dragon") && needs_silver(&knight, "Orc"));
-    assert!(is_marked(&knight, "72.052"));
+    assert!(needs_gold(&knight, "Dragon") && needs_gold(&knight, "Orc"));
+    assert!(is_marked(&knight, "72.056"));
     screen.wait_until(cx, "the list as it was", |s, cx| {
         s.mentions(cx, "For 2 steps in 2 projects")
     });
@@ -260,12 +260,12 @@ fn a_paint_that_is_sold_out_is_replaced_in_all_projects(cx: &mut TestAppContext)
     screen.click(cx, "shopping-list");
     screen.settle(cx);
     screen.sees_not(cx, &["Another Vallejo"]);
-    screen.click(cx, "ways-Vallejo-72.052");
+    screen.click(cx, "ways-Vallejo-72.056");
     screen.settle(cx);
     screen.sees(cx, &["Another Vallejo"]);
-    screen.click(cx, SILVER);
+    screen.click(cx, GOLD);
     screen.settle(cx);
-    assert!(!is_marked(&knight, "72.052"));
+    assert!(!is_marked(&knight, "72.056"));
     screen.sees_not(cx, &["Another Vallejo", "What to take instead"]);
 }
 
@@ -310,32 +310,32 @@ fn a_pure_paint_leaves_the_shadow_to_a_mix(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_list_of_one_project_replaces_only_there(cx: &mut TestAppContext) {
     let knight = knight();
-    need_silver(&knight);
+    need_gold(&knight);
     let orc = knight.store.find("Orc").unwrap();
     let screen = open(cx, &knight, &orc);
     screen.settle(cx);
     screen.click(cx, "shopping-list");
     screen.settle(cx);
-    screen.click(cx, SILVER);
+    screen.click(cx, GOLD);
     screen.settle(cx);
     assert!(!screen.mentions(cx, "For 2 steps"));
     screen.click(cx, "way-other-series");
     screen.settle(cx);
-    assert!(needs_silver(&knight, "Dragon") && !needs_silver(&knight, "Orc"));
+    assert!(needs_gold(&knight, "Dragon") && !needs_gold(&knight, "Orc"));
     screen.press(cx, UNDO);
     screen.settle(cx);
-    assert!(needs_silver(&knight, "Orc"));
+    assert!(needs_gold(&knight, "Orc"));
 }
 
 #[gpui_kit::test]
 fn a_project_changed_in_the_meantime_is_named(cx: &mut TestAppContext) {
     let knight = knight();
-    need_silver(&knight);
+    need_gold(&knight);
     let screen = start(cx, &data(&knight));
     screen.settle(cx);
     screen.click(cx, "shopping-list");
     screen.settle(cx);
-    screen.click(cx, SILVER);
+    screen.click(cx, GOLD);
     screen.settle(cx);
     screen.click(cx, "way-same-series");
     screen.settle(cx);
@@ -344,7 +344,7 @@ fn a_project_changed_in_the_meantime_is_named(cx: &mut TestAppContext) {
     screen.click(cx, "take-back");
     screen.settle(cx);
     assert!(screen.mentions(cx, "Orc was changed elsewhere"));
-    assert!(needs_silver(&knight, "Dragon") && !needs_silver(&knight, "Orc"));
+    assert!(needs_gold(&knight, "Dragon") && !needs_gold(&knight, "Orc"));
 }
 
 #[gpui_kit::test]

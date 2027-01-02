@@ -7,9 +7,11 @@ use resvg::{tiny_skia, usvg};
 
 use crate::{
     advice::{Advice, Ingredient, Recipe, TargetResult, Wanted},
+    catalogue::ResolvedPaint,
     colour::{Colour, Lab, fits_screen, screen_hex},
     effects::{Effect, HowMuch},
     highlights::Choices,
+    look::{Look, field},
     measure::{Measurement, Outcome, Tile},
     mix::{Compared, Mix},
     model::{Side, View},
@@ -36,6 +38,7 @@ struct Item {
     title: String,
     lines: Vec<String>,
     colour: Lab,
+    look: Look,
 }
 
 fn wanted_item(name: &str, colour: Lab) -> Item {
@@ -47,6 +50,7 @@ fn wanted_item(name: &str, colour: Lab) -> Item {
         title: "Target".into(),
         lines,
         colour,
+        look: Look::Flat,
     }
 }
 
@@ -59,6 +63,7 @@ fn recipe_item(title: String, recipe: &Recipe, result: &TargetResult) -> Item {
         title,
         lines,
         colour: recipe.predicted,
+        look: recipe.look(),
     }
 }
 
@@ -104,6 +109,7 @@ fn items(result: &TargetResult, with_alternatives: bool) -> Vec<Item> {
             title: "To buy".into(),
             lines,
             colour,
+            look: suggested.paint.look,
         });
     }
     items
@@ -120,9 +126,14 @@ pub fn comparison_svg(result: &TargetResult) -> Option<String> {
     let mut svg = Svg::default();
     for (column, item) in items.iter().enumerate() {
         let x = MARGIN + column * CELL;
-        svg.sphere(x, MARGIN, item.colour);
+        svg.sphere(x, MARGIN, item.colour, item.look);
         svg.text(x, MARGIN + SPHERE, item);
-        svg.sphere(x, MARGIN + SPHERE + text_height, grey(item.colour));
+        svg.sphere(
+            x,
+            MARGIN + SPHERE + text_height,
+            grey(item.colour),
+            item.look,
+        );
     }
     let height = 2 * MARGIN + 2 * SPHERE + text_height;
     Some(svg.finish(2 * MARGIN + items.len() * CELL, height))
@@ -142,9 +153,9 @@ pub fn overview_svg(results: &[TargetResult]) -> Option<String> {
     for items in &rows {
         for (column, item) in items.iter().enumerate() {
             let x = MARGIN + column * CELL;
-            svg.sphere(x, y, item.colour);
+            svg.sphere(x, y, item.colour, item.look);
             svg.text(x, y + SPHERE, item);
-            svg.sphere(x + columns * CELL, y, grey(item.colour));
+            svg.sphere(x + columns * CELL, y, grey(item.colour), item.look);
         }
         y += SPHERE + text_height(items) + MARGIN;
     }
@@ -176,6 +187,7 @@ pub fn mix_svg(mix: &Mix, wanted: Option<&str>) -> String {
         title: "Your mix".into(),
         lines,
         colour: mix.predicted,
+        look: Look::Flat,
     });
     let more = mix.one_more.iter().map(|more| {
         let mut lines = wrap(&format!("{} {}", more.paint.code, more.paint.name));
@@ -184,6 +196,7 @@ pub fn mix_svg(mix: &Mix, wanted: Option<&str>) -> String {
             title: "1 more drop".into(),
             lines,
             colour: more.predicted,
+            look: Look::Flat,
         }
     });
     let rows = [first, more.collect()];
@@ -192,7 +205,7 @@ pub fn mix_svg(mix: &Mix, wanted: Option<&str>) -> String {
     for items in rows.iter().filter(|r| !r.is_empty()) {
         for (column, item) in items.iter().enumerate() {
             let x = MARGIN + column * CELL;
-            svg.sphere(x, y, item.colour);
+            svg.sphere(x, y, item.colour, item.look);
             svg.text(x, y + SPHERE, item);
         }
         y += SPHERE + text_height(items) + MARGIN;
@@ -219,6 +232,7 @@ pub fn replacement_svg(found: &Replacement, names: &[String]) -> Option<String> 
             title: way.title(&found.paint),
             lines,
             colour: furthest.offered,
+            look: way.look(),
         };
         let name = names.get(furthest.index).unwrap_or(&own);
         Some([wanted_item(name, furthest.wanted), offered])
@@ -232,7 +246,7 @@ pub fn replacement_svg(found: &Replacement, names: &[String]) -> Option<String> 
     for items in &rows {
         for (column, item) in items.iter().enumerate() {
             let x = MARGIN + column * CELL;
-            svg.sphere(x, y, item.colour);
+            svg.sphere(x, y, item.colour, item.look);
             svg.text(x, y + SPHERE, item);
         }
         y += SPHERE + text_height(items) + MARGIN;
@@ -293,11 +307,11 @@ struct Svg {
 }
 
 impl Svg {
-    fn sphere(&mut self, x: usize, y: usize, colour: Lab) {
-        self.ball(x + CELL / 2, y + RADIUS, RADIUS, colour);
+    fn sphere(&mut self, x: usize, y: usize, colour: Lab, look: Look) {
+        self.ball(x + CELL / 2, y + RADIUS, RADIUS, colour, look);
     }
 
-    fn ball(&mut self, cx: usize, cy: usize, radius: usize, colour: Lab) {
+    fn ball(&mut self, cx: usize, cy: usize, radius: usize, colour: Lab, look: Look) {
         let fill = screen_hex(colour);
         for fill in [fill.as_str(), "url(#shade)", "url(#light)"] {
             writeln!(
@@ -305,7 +319,25 @@ impl Svg {
                 r#"<circle cx="{cx}" cy="{cy}" r="{radius}" fill="{fill}"/>"#
             )
             .expect("writing to a string");
+            if fill.starts_with('#') && !look.is_flat() {
+                self.surface([cx, cy, radius], colour, look);
+            }
         }
+    }
+
+    /// The look of a paint on a ball, below its light and shade.
+    fn surface(&mut self, [cx, cy, radius]: [usize; 3], colour: Lab, look: Look) {
+        let id = format!("look-{cx}-{cy}");
+        let side = 2 * radius;
+        let drawn = field(look, colour, [side as f64; 2], &id);
+        let (x, y) = (cx - radius, cy - radius);
+        writeln!(
+            self.body,
+            r##"<clipPath id="ball-{cx}-{cy}"><circle cx="{radius}" cy="{radius}" r="{radius}"/></clipPath>
+<g class="{class}" transform="translate({x} {y})" clip-path="url(#ball-{cx}-{cy})">{drawn}</g>"##,
+            class = look.name(),
+        )
+        .expect("writing to a string");
     }
 
     fn caption(&mut self, middle: usize, y: usize, text: &str) {
@@ -887,15 +919,21 @@ pub fn colour_sheet_svg(measurement: &Measurement) -> Option<String> {
             let chart = tile
                 .paint
                 .as_ref()
-                .and_then(|p| p.chart_colour.as_ref())
+                .and_then(|p| p.catalogue_colour())
                 .map(Colour::lab);
+            let look = tile.paint.as_ref().map_or(Look::Flat, |p| p.look);
+            let is_estimated = |p: &ResolvedPaint| p.estimated_colour.is_some();
+            let known = match tile.paint.as_ref().is_some_and(is_estimated) {
+                true => "estimated",
+                false => "chart",
+            };
             let mut ball = |at: usize, colour: Lab, caption: &str| {
-                svg.ball(x + at, y + BALL, BALL, colour);
+                svg.ball(x + at, y + BALL, BALL, colour, look);
                 svg.caption(x + at, y + CAPTION, caption);
             };
             if let Some(chart) = chart {
                 ball(CELL / 2 - BALL - 5, item.colour, "measured");
-                ball(CELL / 2 + BALL + 5, chart, "chart");
+                ball(CELL / 2 + BALL + 5, chart, known);
             } else {
                 ball(CELL / 2, item.colour, "measured");
             }
@@ -921,7 +959,7 @@ fn sheet_item(tile: &Tile) -> Option<Item> {
             format!("{}? unsure", tile.number)
         }
     };
-    match (tile.chart_delta_e, &tile.paint) {
+    match (tile.catalogue_delta_e, &tile.paint) {
         (Some(delta_e), _) => lines.push(format!("delta E {delta_e:.1}")),
         (None, Some(_)) => lines.push("no chart colour".into()),
         (None, None) => {}
@@ -930,6 +968,7 @@ fn sheet_item(tile: &Tile) -> Option<Item> {
         title,
         lines,
         colour,
+        look: Look::Flat,
     })
 }
 
@@ -1214,15 +1253,25 @@ pub fn plan_svg(plan: &PaintPlan) -> String {
         let mut lines = 0;
         for (column, step) in area.steps.iter().enumerate() {
             let x = column * CELL;
+            let look = match &step.result.target.wanted {
+                Wanted::Paint(paint) => paint.look,
+                Wanted::Colour(_) => Look::Flat,
+            };
             for (left, shade) in halves {
                 let (cx, cy) = (left + x + CELL / 2, y + radius.max(SMALL_BALL));
                 match step.planned_colour {
-                    Some(colour) => svg.ball(cx, cy, radius, shade(colour)),
+                    Some(colour) => svg.ball(cx, cy, radius, shade(colour), look),
                     None => svg.unknown_ball(cx, cy, radius),
                 }
                 if let Some(original) = step.original_colour {
                     let beside = cx + (radius * 3 / 4 + SMALL_BALL + 6).min(CELL / 2 - SMALL_BALL);
-                    svg.ball(beside, y + SMALL_BALL, SMALL_BALL, shade(original));
+                    svg.ball(
+                        beside,
+                        y + SMALL_BALL,
+                        SMALL_BALL,
+                        shade(original),
+                        Look::Flat,
+                    );
                 }
                 if step.done {
                     svg.tick(left + x + CELL / 2 - radius, y + 14);

@@ -2,6 +2,8 @@ use std::fs;
 
 use paint_core::{
     catalogue::{ColourUsed, ProductType, ResolvedPaint, built_in},
+    colour::screen_hex,
+    look::Look,
     shelf::ShelfStore,
 };
 use serde_json::{Value, json};
@@ -141,4 +143,47 @@ fn reads_kinds_and_marks() {
     for part in ["kinds_off", "contrast"] {
         assert!(error.contains(part), "{error}");
     }
+}
+
+/// From the best known colour to the one that is only printed.
+#[test]
+fn a_measured_colour_comes_before_an_estimate_and_that_before_the_chart() {
+    let (_dir, store) = store(
+        &json!({ "version": 1, "paints": [
+            { "vendor": "Vallejo", "code": "72.052", "owned": true },
+            { "vendor": "Vallejo", "code": "72.056", "owned": true, "measured_colour": "#B08040" },
+            { "vendor": "Vallejo", "code": "72.059", "owned": true,
+              "details": { "chart_colour": "#905030" } },
+            { "vendor": "Vallejo", "code": "72.060", "owned": true,
+              "details": { "product_type": "matte" } }
+        ] })
+        .to_string(),
+    );
+    let paints = store.paints().unwrap();
+    let paint = |code| paints.iter().find(|p| p.code == code).unwrap();
+    let shown = |code| screen_hex(paint(code).lab().unwrap());
+
+    assert_eq!(paint("72.052").colour_used, Some(ColourUsed::Estimated));
+    assert_eq!(shown("72.052"), "#A7ACB0");
+    let gold = paint("72.056");
+    assert_eq!(gold.colour_used, Some(ColourUsed::Measured));
+    assert_eq!(shown("72.056"), "#B08040");
+    assert_eq!(gold.catalogue_colour(), gold.estimated_colour.as_ref());
+
+    // A chart colour from the user is about this pot.
+    let copper = paint("72.059");
+    assert_eq!(copper.colour_used, Some(ColourUsed::Chart));
+    assert!(copper.estimated_colour.is_none() && copper.estimated_from.is_none());
+    assert_eq!(shown("72.059"), "#905030");
+
+    assert_eq!(paint("72.052").look, Look::Metal);
+    assert_eq!(paint("72.060").look, Look::Flat);
+    assert_eq!(paint("72.021").colour_used, Some(ColourUsed::Chart));
+    let told = serde_json::to_value(paint("72.021")).unwrap();
+    assert!(told.get("look").is_none() && told.get("estimated_colour").is_none());
+    let told = serde_json::to_value(paint("72.052")).unwrap();
+    assert_eq!(
+        (&told["look"], &told["colour_used"]),
+        (&json!("metal"), &json!("estimated"))
+    );
 }

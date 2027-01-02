@@ -2,9 +2,11 @@ use std::collections::HashSet;
 
 use paint_core::{
     catalogue::{
-        CataloguePaint, Lookup, PaintRef, ProductType, ResolvedPaint, built_in, by_last_digits,
-        in_use_only, look_up, search,
+        CataloguePaint, ColourUsed, Lookup, PaintRef, ProductType, ResolvedPaint, built_in,
+        by_last_digits, in_use_only, look_up, search,
     },
+    colour::screen_hex,
+    look::Look,
     shelf::Shelf,
 };
 
@@ -279,4 +281,84 @@ fn a_name_of_both_makers_asks_which_one() {
     };
     let makers: Vec<_> = found.iter().map(|p| p.vendor.as_str()).collect();
     assert!(makers.contains(&"The Army Painter") && makers.contains(&"Vallejo"));
+}
+
+// Metallics and effects
+
+/// Of Game Color, and those of Liquid Gold.
+const ESTIMATED: [&str; 17] = [
+    "70.790", "70.791", "70.792", "70.793", "70.794", "70.795", "70.796", "70.797", "72.052",
+    "72.053", "72.054", "72.055", "72.056", "72.057", "72.058", "72.059", "72.060",
+];
+
+#[test]
+fn metallics_with_a_washed_out_chart_have_an_estimate() {
+    let paints = paints();
+    let estimated = paints.iter().filter(|p| p.estimated_colour.is_some());
+    let mut codes: Vec<_> = estimated.clone().map(|p| p.code.as_str()).collect();
+    codes.sort();
+    assert_eq!(codes, ESTIMATED);
+    for paint in estimated {
+        assert_eq!(paint.colour_used, Some(ColourUsed::Estimated));
+        assert_eq!(paint.colour(), paint.estimated_colour.as_ref());
+        assert!(paint.lab().unwrap().l < 80.0, "{}", paint.code);
+        let chart = paint.chart_colour.as_ref().expect("the chart stays");
+        assert_ne!(Some(chart), paint.estimated_colour.as_ref());
+        // Tinny Tin has no paint like it.
+        assert_eq!(paint.estimated_from.is_none(), paint.code == "72.060");
+    }
+    let gold = paints.iter().find(|p| p.code == "72.056").unwrap();
+    assert_eq!(screen_hex(gold.lab().unwrap()), "#C4905E");
+    let from = gold.estimated_from.as_deref();
+    assert_eq!(from, Some("Vallejo 72.756 Glorious Gold"));
+}
+
+#[test]
+fn metallics_look_like_metal_whatever_their_type() {
+    let paints = paints();
+    let metal = |p: &&ResolvedPaint| p.look == Look::Metal;
+    let metallics = paints
+        .iter()
+        .filter(|p| p.product_type == ProductType::Metallic);
+    assert!(metallics.clone().all(|p| p.look == Look::Metal));
+    let others = paints.iter().filter(metal).count() - metallics.count();
+    assert_eq!(others, 76);
+    for name in ["Gold Yellow", "IJA Chrome Yellow", "Cold Grey"] {
+        let mut named = paints.iter().filter(|p| p.name == name);
+        assert!(named.clone().count() > 0, "{name}");
+        assert!(named.all(|p| p.look == Look::Flat), "{name}");
+    }
+    let typed = |code| paints.iter().find(|p| p.code == code).unwrap().product_type;
+    assert_eq!(typed("77.657"), ProductType::Varnish);
+    assert_eq!(typed("77.660"), ProductType::Primer);
+}
+
+#[test]
+fn each_effect_looks_like_what_it_is() {
+    let paints = paints();
+    let effects = paints
+        .iter()
+        .filter(|p| p.product_type == ProductType::Effect);
+    let codes = |look| {
+        let own = effects.clone().filter(move |p| p.look == look);
+        own.map(|p| p.code.as_str()).collect::<Vec<_>>()
+    };
+    let counts = Look::ALL.map(|look| (look, codes(look).len()));
+    for (look, count) in counts {
+        let expected = match look {
+            Look::Metal => 0,
+            Look::Wet => 10,
+            Look::Glow => 5,
+            Look::Rough => 9,
+            Look::Flat => 1,
+        };
+        assert_eq!(count, expected, "{look:?}");
+    }
+    assert!(codes(Look::Wet).contains(&"72.601"));
+    assert!(codes(Look::Rough).contains(&"72.609"));
+    assert_eq!(codes(Look::Flat), ["WP3164"]);
+    let others = paints.iter().filter(|p| {
+        p.product_type != ProductType::Effect && ![Look::Flat, Look::Metal].contains(&p.look)
+    });
+    assert_eq!(others.count(), 0);
 }

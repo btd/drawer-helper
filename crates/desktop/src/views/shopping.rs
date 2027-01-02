@@ -11,6 +11,7 @@ use crate::{
         colours::{self, colour},
         elements::{choice, heading, main_button, named_choices, normal, note},
         foundation::*,
+        paints::Sample,
     },
     state::{Shopping, needed_for},
     work::ListFor,
@@ -115,7 +116,7 @@ impl Desk {
             .gap(INSIDE)
             .child(colour(
                 words,
-                want.paint.lab(),
+                Sample::of(&want.paint),
                 COLOUR_MEDIUM,
                 Surface::Panel,
             ))

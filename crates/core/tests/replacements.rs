@@ -16,7 +16,9 @@ use paint_core::{
     plan::Step,
     project::{Project, Shelf},
     projects::{Needing, Stored},
-    replacements::{Instead, Needed, Replacement, Way, WayKind, With, replace, replace_in},
+    replacements::{
+        Instead, METALLIC_LIMIT, Needed, Replacement, Way, WayKind, With, replace, replace_in,
+    },
     solver::NEAR_LIMIT,
 };
 use serde_json::json;
@@ -402,4 +404,26 @@ fn a_paint_of_an_effect_is_replaced_and_stays_when_planned_again() {
         .store
         .save_change(&stored, new.project, &new.pictures);
     assert_eq!(paint(&saved.unwrap()).code, code);
+}
+
+/// They are not mixed, so the limit is wider than for a mix.
+#[test]
+fn metallics_are_replaced_by_ones_that_look_like_them() {
+    let paints = painter();
+    let found = without(&paints, "72.056", &[]);
+    let names = [WayKind::SameSeries, WayKind::OtherSeries].map(|kind| paint(found.way(kind)));
+    assert_eq!(names[0].code, "77.123");
+    assert_eq!(
+        names.map(|p| p.name.as_str()),
+        ["Imperial Gold", "True Copper"]
+    );
+    for way in &found.ways {
+        let differs = way.furthest.as_ref().unwrap().delta_e;
+        assert!(differs > NEAR_LIMIT && differs <= METALLIC_LIMIT);
+    }
+    // No silver of The Army Painter comes near.
+    assert_eq!(
+        kinds(&without(&paints, "72.052", &[])),
+        [WayKind::SameSeries]
+    );
 }

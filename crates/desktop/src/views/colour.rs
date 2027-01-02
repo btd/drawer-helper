@@ -17,6 +17,7 @@ use crate::{
         colours::{self, colour},
         elements::{button, field, heading, line, normal, note, scrolled_panel},
         foundation::*,
+        paints::Sample,
     },
     outlining::Files,
     state::{AnyColour, ColourProblem, is_unmixable, read_code, recipes_of},
@@ -189,7 +190,7 @@ impl Desk {
             .flatten();
         let suggested = result.suggested.iter().filter(|_| result.closer.is_empty());
         let suggested = suggested.map(|s| {
-            let sample = colour(words, s.paint.lab(), COLOUR_LARGE, Surface::Panel);
+            let sample = colour(words, Sample::of(&s.paint), COLOUR_LARGE, Surface::Panel);
             let line = colours::paint(words, &s.paint, None).flex_1();
             let both = div().flex().gap(AROUND).child(sample).child(line);
             group().child(normal(words.get("to-buy"))).child(both)

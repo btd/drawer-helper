@@ -15,6 +15,7 @@ use crate::{
         colours::{self, card, pair, tile},
         elements::{button, heading, normal, note, quiet_button, small, toggle},
         foundation::*,
+        paints::Sample,
     },
     replacing::{TAKE_BACK, switch_id, way_id},
     state::Replacing,
@@ -152,9 +153,13 @@ impl Desk {
             capitalised(&text)
         });
         let halves = furthest.map(|f| {
+            let offered = Sample {
+                colour: Some(f.offered),
+                look: way.look(),
+            };
             let halves = [
-                (words.get("wanted"), f.wanted),
-                (words.get("instead"), f.offered),
+                (words.get("wanted"), Sample::from(f.wanted)),
+                (words.get("instead"), offered),
             ];
             pair(words, halves, COLOUR_LARGE, Surface::Control)
         });

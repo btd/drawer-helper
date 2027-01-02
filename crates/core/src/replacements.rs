@@ -4,16 +4,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     advice::{Ingredient, Recipe, Stock},
-    catalogue::{ResolvedPaint, Series, same_vendor},
+    catalogue::{ProductType, ResolvedPaint, Series, same_vendor},
     colour::{Lab, delta_e, describe_difference},
     compromise::settle,
     edit::ProjectEdit,
+    look::Look,
     message::Problem,
     mixer::PigmentMixer,
     project::{Shelf, StepAt},
     projects::{DataError, ProjectStore, Seen},
     solver::{self, NEAR_LIMIT},
 };
+
+/// How far a metallic may be from the one that it replaces. Light changes how it looks more than
+/// this, and the colours of most are only known roughly.
+pub const METALLIC_LIMIT: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -124,6 +129,14 @@ pub struct Way {
 }
 
 impl Way {
+    /// That of the colour which it is furthest from.
+    pub fn look(&self) -> Look {
+        match &self.instead {
+            Instead::Mix(_) => Look::Flat,
+            Instead::Paint(paint) => paint.look,
+        }
+    }
+
     pub fn taken(&self) -> With {
         match &self.instead {
             Instead::Mix(_) => With::Mix,
@@ -283,6 +296,10 @@ fn pure(
 /// A paint of the same type, which may be owned, from each maker.
 fn as_it_is(paints: &[ResolvedPaint], paint: &ResolvedPaint) -> [Option<Way>; 2] {
     let other = other_series(&paint.vendor).vendor;
+    let limit = match paint.product_type {
+        ProductType::Metallic => METALLIC_LIMIT,
+        _ => NEAR_LIMIT,
+    };
     [
         (WayKind::SameSeries, &paint.vendor),
         (WayKind::OtherSeries, &other),
@@ -293,7 +310,7 @@ fn as_it_is(paints: &[ResolvedPaint], paint: &ResolvedPaint) -> [Option<Way>; 2]
             p.product_type == paint.product_type && same_vendor(&p.vendor, vendor) && can_be_used(p)
         };
         let mut here = paints.iter().filter(here);
-        let Some(wanted) = paint.lab().map(Needed::from) else {
+        let Some(wanted) = paint.lab() else {
             let same = here.find(|p| p.name.eq_ignore_ascii_case(&paint.name))?;
             return Some(Way {
                 kind,
@@ -303,8 +320,8 @@ fn as_it_is(paints: &[ResolvedPaint], paint: &ResolvedPaint) -> [Option<Way>; 2]
             });
         };
         let all = here.filter_map(|p| {
-            let colour = p.lab().filter(|lab| wanted.allows(*lab))?;
-            Some((p, Vec::new(), Furthest::new(0, wanted.colour, colour)))
+            let found = Furthest::new(0, wanted, p.lab()?);
+            (found.delta_e <= limit).then(|| (p, Vec::new(), found))
         });
         closest(kind, all)
     })

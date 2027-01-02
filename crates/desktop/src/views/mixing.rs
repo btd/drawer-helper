@@ -20,6 +20,7 @@ use crate::{
             sign_button, small,
         },
         foundation::*,
+        paints::Sample,
     },
     state::{Kin, Limit, MixProblem, Mixing, Part, Unfit},
     words::Told,
@@ -269,7 +270,7 @@ impl Desk {
         };
         let sample = colour(
             words,
-            paint.and_then(|p| p.lab()),
+            paint.map_or(None.into(), Sample::of),
             COLOUR_MEDIUM,
             Surface::Panel,
         );

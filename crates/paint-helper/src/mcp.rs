@@ -755,7 +755,10 @@ impl ServerHandler for PaintServer {
                  say so first and let the user choose by eye from the image; a paint in closer is no match. Do not ask for \
                  swatches. If the user asks which paints are worth one, name only those in worth_a_swatch of swatch_list. \
                  Make a sheet with swatch_sheet only when the user asks for one. If a photo shows such a printed sheet, call \
-                 swatch_measure with only the photo, ask about each paint in is_painted, and save after the user confirmed.",
+                 swatch_measure with only the photo, ask about each paint in is_painted, and save after the user confirmed. \
+                 If a colour is estimated, say so when you name it, and offer a swatch only if the user asks how good the \
+                 estimate is. Metal, wet, glowing and rough looks in images only show the kind of paint, so do not read a \
+                 colour from them.",
             )
     }
 }
@@ -922,8 +925,8 @@ fn tile_data(tile: &Tile) -> Value {
     if let Some(colour) = tile.colour {
         data["colour"] = json!(screen_hex(colour));
     }
-    if let Some(delta_e) = tile.chart_delta_e {
-        data["chart_delta_e"] = json!(round(delta_e));
+    if let Some(delta_e) = tile.catalogue_delta_e {
+        data["catalogue_delta_e"] = json!(round(delta_e));
     }
     if tile.outcome == Outcome::Unsure {
         data["matches"] = json!(tile.matches);
@@ -1148,7 +1151,7 @@ fn read_target(
         }
         (None, Some(wanted), None) => {
             let paint = advice::find_paint(paints, &wanted)?;
-            Ok((Wanted::Paint(paint.clone()), paint.label()))
+            Ok((Wanted::Paint(Box::new(paint.clone())), paint.label()))
         }
         _ => Err(
             "give exactly one of colour, paint or point, for example {\"colour\": \"#2F6F73\"}"

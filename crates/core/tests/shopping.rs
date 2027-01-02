@@ -15,6 +15,9 @@ fn paint(code: &str, lab: [f64; 3], owned: bool) -> ResolvedPaint {
         owned,
         mixable: true,
         chart_colour: Some(Colour::Lab(lab)),
+        estimated_colour: None,
+        estimated_from: None,
+        look: Default::default(),
         measured_colour: None,
         colour_used: None,
         photos: 0,
@@ -128,7 +131,7 @@ fn unmixable_targets_are_needed_unless_owned_or_discontinued() {
     ];
     let targets = paints
         .iter()
-        .map(|p| Target::new(p.code.clone(), Wanted::Paint(p.clone())));
+        .map(|p| Target::new(p.code.clone(), Wanted::Paint(Box::new(p.clone()))));
     let report = answer(&KubelkaMunk, &paints, targets.collect());
     assert_eq!(
         listed(&report.shopping_list.needed),

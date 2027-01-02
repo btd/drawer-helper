@@ -528,6 +528,9 @@ impl SavedPaint {
             owned: false,
             mixable: false,
             chart_colour: None,
+            estimated_colour: None,
+            estimated_from: None,
+            look: Default::default(),
             measured_colour: None,
             colour_used: None,
             photos: 0,
@@ -920,7 +923,6 @@ impl ProjectStep {
         if let Some(paint) = &step.paint {
             let mut paint = shelf.find(paint);
             paint.mixable = false;
-            let measured = paint.measured_colour.as_ref().map(Colour::lab);
             return PlanStep {
                 step: step.step,
                 source: step.source,
@@ -928,8 +930,11 @@ impl ProjectStep {
                 original_colour: original,
                 less_vivid: false,
                 original_delta_e: None,
-                planned_colour: measured.or(original),
-                result: unmixable_result(target(Wanted::Paint(paint.clone())), Some(paint)),
+                planned_colour: paint.painted().or(original),
+                result: unmixable_result(
+                    target(Wanted::Paint(Box::new(paint.clone()))),
+                    Some(paint),
+                ),
                 done: step.done,
                 recipe_from: RecipeFrom::Tool,
             };
@@ -1018,7 +1023,7 @@ impl ProjectStep {
             let paint = shelf.find(saved);
             return match (self.advice == Advice::UseOwned, paint.owned) {
                 (true, false) => vec![ShelfChange::PaintMissing(vec![paint])],
-                (false, true) => vec![ShelfChange::PaintBought(paint)],
+                (false, true) => vec![ShelfChange::PaintBought(Box::new(paint))],
                 _ => Vec::new(),
             };
         }
@@ -1026,7 +1031,7 @@ impl ProjectStep {
         if let Some(paint) = self.suggested.as_ref().map(|s| shelf.find(s))
             && paint.owned
         {
-            changes.push(ShelfChange::PaintBought(paint));
+            changes.push(ShelfChange::PaintBought(Box::new(paint)));
             if self.bought(shelf).is_some() {
                 return changes;
             }
@@ -1119,7 +1124,7 @@ impl ProjectStep {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShelfChange {
     PaintMissing(Vec<ResolvedPaint>),
-    PaintBought(ResolvedPaint),
+    PaintBought(Box<ResolvedPaint>),
     /// How far the predicted colour moved.
     ColourMoved(f64),
 }

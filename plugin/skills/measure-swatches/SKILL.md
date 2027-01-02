@@ -44,8 +44,9 @@ The tool measures the colours. Never estimate a colour yourself. Save nothing be
 4. Call `swatch_measure`, and check the outlines in the first picture. If one is off its tile, correct its area and
    measure again. If it warns that most colours moved the same way, the reference probably has another colour than
    assumed: ask the user to compare a dry swatch with the corrected photo before you save.
-5. **Show the three pictures**: the outlines, the same part in corrected colours, and the measured beside the chart
-   colours. Add a short list: ready to save, unsure with possible paints, not measured with reasons, and the
+5. **Show the three pictures**: the outlines, the same part in corrected colours, and the measured beside the catalogue
+   colours (the line below says "estimated" or "chart"). Metal, wet, glowing and rough looks only show the kind of paint:
+   do not read a colour from them. Add a short list: ready to save, unsure with possible paints, not measured with reasons, and the
    warnings. Ask one question: save these? Include the unsure tiles in it.
 6. Call `swatch_save` with the same input, limited to the tiles the user confirmed. If the photo was saved
    before, add the `revision` that `swatch_measure` returned. Say how many paints were updated and which colours moved most.
@@ -55,7 +56,8 @@ Each photo is measured and saved on its own. With several photos, ask about all 
 ## Questions and removing
 
 - "How well do you know 72.024?": `swatch_list` with `paint`. Say its colours, its readings with photo and date,
-  and how far they are apart.
+  and how far they are apart. An estimated colour comes from a comparable paint, named in `estimated_from`. Say that it
+  is estimated, and offer a swatch.
 - "Which paints should I swatch?": `swatch_list` without input. Name only those in `worth_a_swatch`, which are in recipes of open steps
   and known only from the catalogue. If there are none, say so. Never ask for swatches by yourself.
 - "Remove that photo" or one reading of it: find it with `swatch_list`, then `swatch_remove`. Say what changed.

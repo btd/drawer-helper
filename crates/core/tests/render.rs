@@ -148,7 +148,7 @@ fn a_target_without_a_colour_has_no_image() {
     let paints = paints_with(&[]);
     let varnish = paints.iter().find(|p| p.code == "70.510").unwrap().clone();
     assert!(varnish.colour().is_none());
-    let target = Target::new("varnish", Wanted::Paint(varnish));
+    let target = Target::new("varnish", Wanted::Paint(Box::new(varnish)));
     let results = answer(&KubelkaMunk, &paints, vec![target]).results;
     assert!(comparison_svg(&results[0]).is_none());
     assert!(overview_svg(&results).is_none());
@@ -262,7 +262,7 @@ fn planned(size: (u32, u32)) -> PaintPlan {
         { "name": "plate", "outlines": [common::outline(plate)], "surface": "flat",
           "colours": { "base": "#A0522D" } },
         { "name": "belt", "outlines": [common::outline(belt)], "surface": "textured" },
-        { "name": "sword", "share": 0.1, "paint": { "vendor": "Vallejo", "code": "72.054" } },
+        { "name": "sword", "share": 0.1, "paint": { "vendor": "Vallejo", "code": "74.249" } },
         { "name": "gem", "outlines": [common::outline(gem)] },
     ]});
     let request = serde_json::from_value(request).unwrap();
@@ -434,7 +434,6 @@ fn a_metallic_without_a_usable_colour_is_drawn_without_one() {
     let is_empty_bar = |l: &&str| l.contains("\"bar\"") && l.contains("fill=\"none\"");
     assert_eq!(svg.lines().filter(is_empty_bar).count(), 2);
     assert_eq!(svg.matches("class=\"unknown\"").count(), 2);
-    assert!(!svg.contains("#DADADA"), "the chart colour of a metallic");
     assert!(labels(&svg).contains("colour not known"));
 }
 
@@ -730,4 +729,46 @@ fn ways_without_a_paint_have_a_row_each_beside_the_wanted_colour() {
     // A varnish has no colour to show.
     let varnish = replace(&KubelkaMunk, &paints, paint("WP3173"), &[]);
     assert!(replacement_svg(&varnish, &[]).is_none());
+}
+
+// Looks of paints
+
+#[test]
+fn a_ball_of_one_paint_has_its_look_and_a_mix_does_not() {
+    let paints = painter();
+    let gold = paints.iter().find(|p| p.code == "72.056").unwrap();
+    let found = replace(&KubelkaMunk, &paints, gold, &[]);
+    let svg = replacement_svg(&found, &[]).unwrap();
+    // The wanted colours beside them have none.
+    assert_eq!(svg.matches("class=\"metal\"").count(), found.ways.len());
+    to_png(&svg).unwrap();
+
+    let paints = paints_with(&["72.001", "72.021"]);
+    let results = ask(&paints, &[("sky", hex("#6090C0"))]);
+    let svg = comparison_svg(&results[0]).unwrap();
+    assert!(!svg.contains("clip-path"), "{svg}");
+}
+
+#[test]
+fn the_colour_sheet_says_which_colours_are_estimated() {
+    let dir = tempfile::tempdir().unwrap();
+    let card = common::Card::new()
+        .patch(cell(1, 1), [190; 3])
+        .patch(cell(2, 1), [150, 110, 70]);
+    let path = card.save(dir.path(), "card.png");
+    let measured = common::store_in(dir.path())
+        .measure(&common::request(
+            &path,
+            vec![common::grey_reference(cell(1, 1), 190)],
+            vec![tile(cell(2, 1), "72.056")],
+        ))
+        .unwrap();
+    let svg = colour_sheet_svg(&measured).unwrap();
+    let text = labels(&svg);
+    assert!(
+        text.contains("estimated") && !text.contains("chart"),
+        "{text}"
+    );
+    assert!(svg.contains("#C4905E") && !svg.contains("#F4E3C5"));
+    assert_eq!(svg.matches("class=\"metal\"").count(), 2);
 }

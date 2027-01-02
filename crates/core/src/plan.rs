@@ -1368,7 +1368,7 @@ impl Draft {
                     step,
                     source: Source::Given,
                     original: self.seen,
-                    wanted: Wanted::Paint(paint.clone()),
+                    wanted: Wanted::Paint(Box::new(paint.clone())),
                 });
                 continue;
             }
@@ -1405,7 +1405,7 @@ impl Draft {
                 source,
                 original: Some(original),
                 wanted: match &paint {
-                    Some(paint) if step == Step::Base => Wanted::Paint(paint.clone()),
+                    Some(paint) if step == Step::Base => Wanted::Paint(Box::new(paint.clone())),
                     _ => Wanted::Colour(original),
                 },
             });
@@ -1436,15 +1436,8 @@ impl Draft {
             .map(|(wish, result)| {
                 let predicted = result.recommended.as_ref().map(|r| r.predicted);
                 let bought = || result.suggested.as_ref()?.paint.lab();
-                let special = |paint: &ResolvedPaint| {
-                    paint
-                        .measured_colour
-                        .as_ref()
-                        .map(Colour::lab)
-                        .or(self.seen)
-                };
                 let planned_colour = match &result.target.wanted {
-                    Wanted::Paint(paint) if !paint.mixable => special(paint),
+                    Wanted::Paint(paint) if !paint.mixable => paint.painted().or(self.seen),
                     _ => predicted.or_else(bought),
                 };
                 let aim = result.target.lab();
@@ -1628,7 +1621,7 @@ impl Goal {
             && !paint.mixable
         {
             let paint = paint.clone();
-            return unmixable_result(self.target, Some(paint));
+            return unmixable_result(self.target, Some(*paint));
         }
         let aim = self.aim();
         mixed_result(self.target, aim, self.choice, stock)

@@ -2,10 +2,7 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use paint_core::{
-    catalogue::{ColourUsed, ResolvedPaint},
-    projects::DataError,
-};
+use paint_core::{catalogue::ResolvedPaint, projects::DataError};
 
 use super::State;
 use crate::work::{Outcome, PaintId};
@@ -152,7 +149,7 @@ impl State {
             .filter(|p| !worth.contains(&PaintId::of(p)))
             .collect();
         others.sort_by_key(|p| {
-            let is_known = p.colour_used != Some(ColourUsed::Chart);
+            let is_known = p.measured_colour.is_some() || p.colour_used.is_none();
             (is_known, &p.code, &p.vendor)
         });
         [first, others]

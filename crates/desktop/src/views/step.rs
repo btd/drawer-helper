@@ -6,7 +6,7 @@ use paint_core::{advice::Wanted, colour::Lab, plan::PlanStep};
 use super::{
     beside, buttons, column, group, one_panel,
     outline::Hand,
-    row, warning,
+    planned, row, warning,
     ways::{Titled, in_groups},
 };
 use crate::{
@@ -17,6 +17,7 @@ use crate::{
         colours::{self, colour},
         elements::{button, heading, normal, note, scrolled_panel},
         foundation::*,
+        paints::Sample,
     },
     state::{Choosing, StepProblem, StepView, closer_paints, recipes_of, waits_for_paint},
     work::ListFor,
@@ -136,7 +137,7 @@ impl Desk {
             .children(self.no_paints(cx));
         let another = self.another_colour(cx);
         if let Wanted::Paint(paint) = &step.result.target.wanted {
-            let sample = colour(words, step.planned_colour, COLOUR_LARGE, Surface::Panel);
+            let sample = colour(words, planned(step, paint), COLOUR_LARGE, Surface::Panel);
             let line = colours::paint(words, paint, None);
             let as_it_is = note(words.get("use-as-it-is"));
             let about = group().flex_1().child(line).child(as_it_is);
@@ -185,7 +186,7 @@ impl Desk {
         } else {
             let used = used.iter().flat_map(|r| &r.ingredients).map(|i| &i.paint);
             let missing = used.filter(|p| !p.owned).map(|p| {
-                let sample = colour(words, p.lab(), COLOUR_MEDIUM, Surface::Panel);
+                let sample = colour(words, Sample::of(p), COLOUR_MEDIUM, Surface::Panel);
                 let line = colours::paint(words, p, None).flex_1();
                 let both = div().flex().gap(AROUND).child(sample).child(line);
                 group()
@@ -254,7 +255,7 @@ impl Desk {
             ("to-buy", COLOUR_LARGE)
         };
         let mix = result.suggested_mix.as_ref();
-        let shown = mix.map_or(paint.lab(), |mix| Some(mix.predicted));
+        let shown = mix.map_or(Sample::of(paint), |mix| mix.predicted.into());
         let sample = colour(words, shown, side, Surface::Panel);
         let line = mix.map_or_else(|| colours::paint(words, paint, None), |mix| self.mixed(mix));
         let both = div().flex().gap(AROUND).child(sample).child(line.flex_1());

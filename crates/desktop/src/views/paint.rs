@@ -1,9 +1,11 @@
 //! One paint, and the form for a paint that is not in the catalogue.
 
-use gpui_kit::{App, Context, Div, Entity, Window, component::input::InputState, div, prelude::*};
+use gpui_kit::{
+    App, Context, Div, Entity, Pixels, Window, component::input::InputState, div, prelude::*,
+};
 use paint_core::{
     catalogue::{ColourUsed, ProductType, ResolvedPaint},
-    colour::{Colour, difference},
+    colour::{Colour, Lab, difference},
     message::Missing,
 };
 
@@ -18,10 +20,19 @@ use crate::{
             main_button, mark, normal, note, panel_heading, small,
         },
         foundation::*,
+        paints::Sample,
     },
     state::{FormProblem, read_code},
     work::{ListFor, PaintId},
 };
+
+/// What the colour of a paint in the catalogue is called.
+pub(super) fn known_as(paint: &ResolvedPaint) -> &'static str {
+    match paint.estimated_colour {
+        Some(_) => "estimate",
+        None => "chart",
+    }
+}
 
 impl Desk {
     pub(crate) fn paint_page(&self, paint: &ResolvedPaint, cx: &mut Context<Self>) -> Div {
@@ -81,6 +92,10 @@ impl Desk {
             let problem = problem.map(|p| normal(words.reading_problem(p)));
             let is_unused = !reading.used && !is_by_hand && reading.colour.is_some();
             let unused = is_unused.then(|| note(words.get("reading-unused")));
+            let shown = Sample {
+                colour: reading.colour,
+                look: measured.paint.look,
+            };
             let photo = reading.photo.clone();
             let name = [("photo", reading.file.as_str().into())];
             let remove = button_shown_as(
@@ -103,7 +118,7 @@ impl Desk {
             div()
                 .flex()
                 .gap(GROUP)
-                .child(colour(words, reading.colour, COLOUR_MEDIUM, Surface::Panel))
+                .child(colour(words, shown, COLOUR_MEDIUM, Surface::Panel))
                 .child(about)
         });
         let part = column().gap(AROUND).child(line());
@@ -125,26 +140,74 @@ impl Desk {
         let from = match paint.colour_used {
             Some(ColourUsed::Photo) => words.count("colour-photos", paint.photos),
             Some(ColourUsed::Measured) => words.get("colour-measured"),
+            Some(ColourUsed::Estimated) => match &paint.estimated_from {
+                Some(from) => words.with("estimated-from", [("paint", from.as_str().into())]),
+                None => words.get("estimated-alone"),
+            },
             Some(ColourUsed::Chart) => words.get("colour-chart"),
             None => words.get("colour-none"),
         };
-        let chart = paint.chart_colour.as_ref().map(Colour::lab);
         let own = paint.measured_colour.as_ref().map(Colour::lab);
-        let (shown, compared) = match (chart, own) {
-            (Some(chart), Some(own)) => {
-                let difference = words.difference(&difference(chart, own));
-                let args = [("difference", difference.into())];
-                let halves = [(words.get("chart"), chart), (words.get("yours"), own)];
-                let both = pair(words, halves, COLOUR_LARGE, Surface::Panel);
-                let compared = normal(words.with("compared-with-chart", args));
-                (column().child(both), Some(compared))
-            }
+        let (shown, compared) = match (paint.catalogue_colour().map(Colour::lab), own) {
+            (Some(known), Some(own)) => (
+                column().child(self.known_and_own(paint, [known, own], COLOUR_LARGE)),
+                Some(self.compared_with_known(paint, [known, own])),
+            ),
             _ => {
-                let only = wide_colour(words, paint.lab(), COLOUR_LARGE, Surface::Panel);
+                let only = wide_colour(words, Sample::of(paint), COLOUR_LARGE, Surface::Panel);
                 (only, None)
             }
         };
-        group().child(shown).children(compared).child(note(from))
+        let is_estimated = paint.colour_used == Some(ColourUsed::Estimated);
+        let chart = paint.chart_colour.as_ref().filter(|_| is_estimated);
+        let chart = chart.map(|chart| {
+            let chart = Sample {
+                colour: Some(chart.lab()),
+                look: paint.look,
+            };
+            row()
+                .gap(INSIDE)
+                .child(colour(words, chart, COLOUR_SMALL, Surface::Panel))
+                .child(small(words.get("chart")))
+        });
+        group()
+            .child(shown)
+            .children(compared)
+            .child(note(from))
+            .children(chart)
+    }
+
+    /// The colour of a paint in the catalogue, touching the one that was measured.
+    pub(super) fn known_and_own(
+        &self,
+        paint: &ResolvedPaint,
+        colours: [Lab; 2],
+        height: Pixels,
+    ) -> impl IntoElement + use<> {
+        let words = &self.words;
+        let [known, own] = colours.map(|colour| Sample {
+            colour: Some(colour),
+            look: paint.look,
+        });
+        let halves = [
+            (words.get(known_as(paint)), known),
+            (words.get("yours"), own),
+        ];
+        pair(words, halves, height, Surface::Panel)
+    }
+
+    pub(super) fn compared_with_known(
+        &self,
+        paint: &ResolvedPaint,
+        [known, own]: [Lab; 2],
+    ) -> impl IntoElement + use<> {
+        let words = &self.words;
+        let key = match paint.estimated_colour {
+            Some(_) => "compared-with-estimate",
+            None => "compared-with-chart",
+        };
+        let differs = words.difference(&difference(known, own));
+        normal(words.with(key, [("difference", differs.into())]))
     }
 
     /// What to do without a paint that is not owned.

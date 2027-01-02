@@ -3,6 +3,7 @@
 pub mod colours;
 pub mod elements;
 pub mod foundation;
+pub mod paints;
 
 use std::{
     cell::{Cell, RefCell},
@@ -136,6 +137,7 @@ fn number() -> usize {
 /// Numbers the texts of a picture of the window anew. Call it before drawing.
 pub fn start() {
     TEXTS.set(0);
+    paints::start();
 }
 
 /// Text that screen readers and tests can read too.

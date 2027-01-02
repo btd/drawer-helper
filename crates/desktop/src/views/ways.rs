@@ -14,6 +14,7 @@ use crate::{
         colours::{self, card, colour, pair, tile},
         elements::{mark, name, normal},
         foundation::*,
+        paints::Sample,
     },
     state::{OwnWay, SAME_COLOUR},
 };
@@ -138,7 +139,7 @@ impl Desk {
         is_far: bool,
         top: Option<Div>,
     ) -> Div {
-        let shown = self.compared(recipe.predicted, wanted, Surface::Control);
+        let shown = self.compared(recipe, wanted, Surface::Control);
         let differs = wanted.filter(|_| is_far).map(|wanted| {
             let differs = difference(wanted, recipe.predicted);
             normal(capitalised(&self.words.difference(&differs)))
@@ -152,13 +153,21 @@ impl Desk {
         content.child(shown).child(about)
     }
 
-    /// The colour of a mix, and touching it the wanted one if there is one.
-    pub(super) fn compared(&self, mix: Lab, wanted: Option<Lab>, on: Surface) -> Div {
+    /// The colour of a mix or of a paint alone, and touching it the wanted one if there is one.
+    pub(super) fn compared(&self, recipe: &Recipe, wanted: Option<Lab>, on: Surface) -> Div {
         let words = &self.words;
-        let Some(wanted) = wanted.filter(|w| delta_e(mix, *w) >= SAME_COLOUR) else {
-            return colour(words, Some(mix), COLOUR_LARGE, on);
+        let mix = Sample {
+            colour: Some(recipe.predicted),
+            look: recipe.look(),
         };
-        let halves = [(words.get("predicted"), mix), (words.get("wanted"), wanted)];
+        let differs = |w: &Lab| delta_e(recipe.predicted, *w) >= SAME_COLOUR;
+        let Some(wanted) = wanted.filter(differs) else {
+            return colour(words, mix, COLOUR_LARGE, on);
+        };
+        let halves = [
+            (words.get("predicted"), mix),
+            (words.get("wanted"), wanted.into()),
+        ];
         let both = pair(words, halves, COLOUR_LARGE, on);
         div().flex_none().w(COLOUR_LARGE).child(both)
     }

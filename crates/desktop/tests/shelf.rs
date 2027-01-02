@@ -339,3 +339,37 @@ fn a_measured_colour_has_no_mark(cx: &mut TestAppContext) {
     store.add(vec![add("72.051")]).unwrap();
     screen.wait_for(cx, "Catalogue colour");
 }
+
+/// Estimated, without a paint that it is from, and measured.
+#[gpui_kit::test]
+fn the_page_of_a_metallic_says_that_its_colour_is_estimated(cx: &mut TestAppContext) {
+    let knight = knight();
+    own(&knight, &["72.056", "72.060"]);
+    let screen = shelf(cx, &data(&knight));
+    screen.sees(cx, &["Estimated colour"]);
+    screen.reach_and_press(cx, "paint-Vallejo-72.056");
+    let from = "Estimated from Vallejo 72.756 Glorious Gold.";
+    screen.sees(cx, &[from, "Chart"]);
+    assert!(!["Yours", "Estimate"].iter().any(|t| screen.shows(cx, t)));
+    screen.reach_and_press(cx, "paint-Vallejo-72.060");
+    screen.sees(cx, &["Estimated.", "Chart"]);
+
+    screen.reach_and_press(cx, "paint-Vallejo-72.056");
+    let wanted = PaintRef {
+        code: Some("72.056".into()),
+        ..Default::default()
+    };
+    let change = paint_core::shelf::PaintChange {
+        measured_colour: Some(Some(Colour::parse(&json!("#805020")).unwrap())),
+        ..Default::default()
+    };
+    core::store_in(&data(&knight))
+        .update(&wanted, change)
+        .unwrap();
+    screen.wait_for(cx, "This colour was given by hand.");
+    screen.sees(cx, &["Estimate", "Yours"]);
+    screen.sees_not(cx, &[from]);
+    assert!(!screen.shows(cx, "Chart"));
+    assert!(screen.mentions(cx, "Compared with the estimate: "));
+    assert!(screen.mentions(cx, "darker"));
+}

@@ -730,7 +730,7 @@ async fn measures_without_saving() {
     let blue = &data["tiles"][0];
     assert_eq!(blue["paint"]["name"], "Magic Blue");
     assert!(blue["colour"].as_str().unwrap().starts_with('#'));
-    assert!(blue["chart_delta_e"].as_f64().unwrap() > 0.0);
+    assert!(blue["catalogue_delta_e"].as_f64().unwrap() > 0.0);
     assert!(
         data["tiles"][2]["message"]
             .as_str()
@@ -2359,4 +2359,45 @@ async fn says_why_a_sheet_cannot_be_measured() {
     let wrong = json!({ "photo": photo, "leave_out": [{ "code": "72.090" }] });
     let message = session.fails("swatch_measure", wrong).await;
     assert!(message.contains("not on the sheet"), "{message}");
+}
+
+#[tokio::test]
+async fn tells_which_colours_are_estimated_and_how_paints_look() {
+    let session = with_paints(&["72.056", "72.021"]).await;
+    let found = session
+        .call("paint_search", json!({ "query": "72.056" }))
+        .await;
+    let gold = &found.data["paints"][0];
+    assert_eq!(gold["colour_used"], "estimated");
+    assert_eq!(gold["estimated_colour"], "#C4905E");
+    assert_eq!(gold["estimated_from"], "Vallejo 72.756 Glorious Gold");
+    assert_eq!(gold["chart_colour"], "#F4E3C5");
+    assert_eq!(gold["look"], "metal");
+    let told = "estimated #C4905E from Vallejo 72.756 Glorious Gold (used), chart #F4E3C5";
+    assert!(found.text.contains(told), "{}", found.text);
+    let blue = session
+        .call("paint_search", json!({ "query": "72.021" }))
+        .await;
+    let blue = &blue.data["paints"][0];
+    assert!(blue.get("look").is_none() && blue.get("estimated_colour").is_none());
+
+    let photo = card(
+        &session,
+        "gold.png",
+        &[((0, 0), [192; 3]), ((2, 2), [150, 110, 70])],
+    );
+    let input = swatches(&photo, grey_card(), tiles(&[("72.056", (2, 2))]));
+    let measured = session.call("swatch_measure", input.clone()).await;
+    let tile = &measured.data["tiles"][0];
+    assert!(tile["catalogue_delta_e"].as_f64().unwrap() > 5.0, "{tile}");
+    assert!(tile.get("chart_delta_e").is_none());
+    assert!(
+        measured.text.contains("estimated #C4905E"),
+        "{}",
+        measured.text
+    );
+    session.call("swatch_save", input).await;
+    let shelf = session.call("shelf_list", json!({})).await;
+    let told = "estimated #C4905E from Vallejo 72.756 Glorious Gold, chart #F4E3C5";
+    assert!(shelf.text.contains(told), "{}", shelf.text);
 }

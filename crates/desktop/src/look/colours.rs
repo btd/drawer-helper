@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    AnyElement, App, Bounds, Div, ObjectFit, PathBuilder, Pixels, RenderImage, Role, ScrollHandle,
-    SharedString, Stateful, StyleRefinement, TestSupportExt as _, Window, canvas,
+    AnyElement, App, Bounds, Corners, Div, ObjectFit, PathBuilder, Pixels, RenderImage, Role,
+    ScrollHandle, SharedString, Stateful, StyleRefinement, TestSupportExt as _, Window, canvas,
     component::scroll::{Scrollbar, ScrollbarMode},
     div, img, point,
     prelude::*,
@@ -13,6 +13,7 @@ use gpui_kit::{
 use paint_core::{
     catalogue::{ColourUsed, ResolvedPaint},
     colour::{Lab, screen_hex},
+    look::Look,
     plan::{Step, Tones},
 };
 
@@ -23,6 +24,7 @@ use super::{
     },
     foundation::*,
     number,
+    paints::{Sample, surface},
 };
 use crate::{icons::IconName, words::Words};
 
@@ -39,10 +41,17 @@ fn on_screen(colour: Lab) -> Colour {
     Colour(u32::from_str_radix(&hex[1..], 16).expect("always #RRGGBB"))
 }
 
-fn named(words: &Words, colour: Option<Lab>) -> String {
-    match colour.map(screen_hex) {
+fn named(words: &Words, sample: Sample) -> String {
+    let colour = match sample.colour.map(screen_hex) {
         Some(hex) => words.with("sample", [("colour", hex.as_str().into())]),
         None => words.get("sample-none"),
+    };
+    match words.look(sample.look) {
+        Some(look) => {
+            let args = [("colour", colour.into()), ("look", look.into())];
+            words.with("sample-look", args)
+        }
+        None => colour,
     }
 }
 
@@ -60,27 +69,40 @@ fn edge(is_shown: bool) -> Div {
 }
 
 /// Colours that touch, each with its share of the width, with one edge around all of them.
-fn touching(parts: &[(Colour, f32)], on: Surface) -> Div {
-    let has_edge = parts.iter().any(|(colour, _)| needs_edge(*colour, on));
+fn touching(parts: &[(Sample, f32)], on: Surface) -> Div {
+    let colours = parts.iter().filter_map(|(sample, _)| sample.colour);
+    let has_edge = colours.map(on_screen).any(|colour| needs_edge(colour, on));
     plain(parts).when(has_edge, |d| d.child(edge(true)))
 }
 
-fn plain(parts: &[(Colour, f32)]) -> Div {
+fn plain(parts: &[(Sample, f32)]) -> Div {
     let last = parts.len().saturating_sub(1);
-    let shown = parts.iter().enumerate().map(|(index, (colour, share))| {
+    let shown = parts.iter().enumerate().map(|(index, (sample, share))| {
+        let corner = |is_outside| if is_outside { CORNER } else { px(0.0) };
+        let (left, right) = (corner(index == 0), corner(index == last));
+        let corners = Corners {
+            top_left: left,
+            top_right: right,
+            bottom_right: right,
+            bottom_left: left,
+        };
         div()
+            .relative()
             .h_full()
             .w_0()
             .flex_grow(*share)
-            .bg(*colour)
-            .when(index == 0, |d| d.rounded_l(CORNER))
-            .when(index == last, |d| d.rounded_r(CORNER))
+            .rounded_l(left)
+            .rounded_r(right)
+            .when_some(sample.colour, |d, colour| d.bg(on_screen(colour)))
+            .when(!sample.look.is_flat(), |d| {
+                d.child(surface(*sample, corners))
+            })
     });
     div().relative().flex().size_full().children(shown)
 }
 
 /// Crossed out, because there is no colour.
-fn none() -> Div {
+fn none(look: Look) -> Div {
     let cross = |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
         let mut line = PathBuilder::stroke(RING);
         let inset = CORNER;
@@ -96,42 +118,49 @@ fn none() -> Div {
         .border(THIN)
         .border_color(EDGE)
         .bg(FIELD)
-        .child(canvas(|_, _, _| (), cross).size_full())
+        .relative()
+        .when(!look.is_flat(), |d| {
+            let sample = Sample { colour: None, look };
+            d.child(surface(sample, Corners::all(CORNER)))
+        })
+        .child(canvas(|_, _, _| (), cross).absolute().inset_0())
 }
 
-fn face(colour: Option<Lab>, on: Surface) -> Div {
-    match colour {
-        Some(colour) => touching(&[(on_screen(colour), 1.0)], on),
-        None => none(),
+fn face(sample: Sample, on: Surface) -> Div {
+    match sample.colour {
+        Some(_) => touching(&[(sample, 1.0)], on),
+        None => none(sample.look),
     }
 }
 
 /// Tells screen readers the colour that is drawn.
-fn told(words: &Words, colour: Option<Lab>, face: Div) -> impl IntoElement + use<> {
+fn told(words: &Words, sample: Sample, face: Div) -> impl IntoElement + use<> {
     div()
         .id(("colour", number()))
         .role(Role::Image)
-        .aria_label(named(words, colour))
+        .aria_label(named(words, sample))
         .test_support()
         .size_full()
         .child(face)
 }
 
-/// A square with a colour, or crossed out without one.
-pub fn colour(words: &Words, colour: Option<Lab>, side: Pixels, on: Surface) -> Div {
+/// A square with a colour or a paint, crossed out without a colour.
+pub fn colour(words: &Words, shown: impl Into<Sample>, side: Pixels, on: Surface) -> Div {
+    let shown = shown.into();
     div()
         .flex_none()
         .size(side)
-        .child(told(words, colour, face(colour, on)))
+        .child(told(words, shown, face(shown, on)))
 }
 
-/// A field of colour over the full width.
-pub fn wide_colour(words: &Words, colour: Option<Lab>, height: Pixels, on: Surface) -> Div {
+/// A field with a colour or a paint over the full width.
+pub fn wide_colour(words: &Words, shown: impl Into<Sample>, height: Pixels, on: Surface) -> Div {
+    let shown = shown.into();
     div()
         .flex_none()
         .w_full()
         .h(height)
-        .child(told(words, colour, face(colour, on)))
+        .child(told(words, shown, face(shown, on)))
 }
 
 /// Beside a name.
@@ -149,22 +178,24 @@ pub fn dot(colour: Option<Lab>, on: Surface) -> Div {
 }
 
 /// Two colours that touch, such as mix and wanted colour. When they look the same, it is one field.
-pub fn pair(
+pub fn pair<T: Into<Sample>>(
     words: &Words,
-    halves: [(String, Lab); 2],
+    halves: [(String, T); 2],
     height: Pixels,
     on: Surface,
 ) -> Stateful<Div> {
-    let colours = halves.each_ref().map(|(_, colour)| on_screen(*colour));
+    let halves = halves.map(|(name, shown)| (name, shown.into()));
     let heard = halves
         .each_ref()
-        .map(|(name, colour)| format!("{name}: {}", named(words, Some(*colour))));
-    let names = halves.map(|(name, _)| name);
-    let is_same = colours[0] == colours[1];
+        .map(|(name, sample)| format!("{name}: {}", named(words, *sample)));
+    let [(first_name, first), (second_name, second)] = halves;
+    let names = [first_name, second_name];
+    let seen = |sample: Sample| (sample.colour.map(on_screen), sample.look);
+    let is_same = seen(first) == seen(second);
     let parts: &[_] = if is_same {
-        &[(colours[0], 1.0)]
+        &[(first, 1.0)]
     } else {
-        &[(colours[0], 1.0), (colours[1], 1.0)]
+        &[(first, 1.0), (second, 1.0)]
     };
     let names = if is_same {
         vec![words.list(&names)]
@@ -209,9 +240,10 @@ pub fn row(
         State::Hovered => Surface::Hover,
         State::Pressed => Surface::Selected,
     };
-    let drawn = match given.map(on_screen) {
-        None => none(),
-        Some(colour) => {
+    let drawn = match given {
+        None => none(Look::Flat),
+        Some(given) => {
+            let colour = on_screen(given);
             let is_hidden = |state| needs_edge(colour, surface(state));
             let edged = |s: StyleRefinement, state| match is_hidden(state) {
                 true => s.border_color(EDGE),
@@ -223,13 +255,13 @@ pub fn row(
                     d.group_hover(id.clone(), |s| edged(s, State::Hovered))
                         .group_active(id.clone(), |s| edged(s, State::Pressed))
                 });
-            plain(&[(colour, 1.0)]).child(edge)
+            plain(&[(given.into(), 1.0)]).child(edge)
         }
     };
     let colour = div()
         .flex_none()
         .size(COLOUR_SMALL)
-        .child(told(words, given, drawn));
+        .child(told(words, given.into(), drawn));
     let text = div().min_w_0().font_weight(STRONG).child(name.clone());
     let face = div()
         .flex()
@@ -250,10 +282,10 @@ pub fn row(
 /// The colours of an area in painting order. The base takes the most room.
 pub fn tones(tones: Option<&Tones>, height: Pixels, on: Surface) -> Div {
     let face = match tones {
-        None => none(),
+        None => none(Look::Flat),
         Some(tones) => {
             let share = |step| if step == Step::Base { 2.0 } else { 1.0 };
-            let all = tones.all().map(|(step, c)| (on_screen(c), share(step)));
+            let all = tones.all().map(|(step, c)| (c.into(), share(step)));
             touching(&all.collect::<Vec<_>>(), on)
         }
     };
@@ -301,12 +333,13 @@ fn about(
     is_missing: bool,
     has_source: bool,
 ) -> Div {
-    let is_from_catalogue = paint.colour_used == Some(ColourUsed::Chart) && !paint.rough;
+    let is_from = |source| has_source && !paint.rough && paint.colour_used == Some(source);
     let marks = [
         (is_missing, "not-owned"),
         (paint.owned && !paint.in_use, "not-used"),
         (paint.rough, "rough"),
-        (has_source && is_from_catalogue, "from-catalogue"),
+        (is_from(ColourUsed::Estimated), "estimated"),
+        (is_from(ColourUsed::Chart), "from-catalogue"),
     ];
     let marks = marks.into_iter().filter(|(applies, _)| *applies);
     // Beside the code, so that a card with a mark is not higher than the others.
@@ -666,7 +699,7 @@ pub fn paint_card(
     is_selected: bool,
     cx: &App,
 ) -> Pressable {
-    let top = wide_colour(words, shown.lab(), COLOUR_MEDIUM, Surface::Panel);
+    let top = wide_colour(words, Sample::of(shown), COLOUR_MEDIUM, Surface::Panel);
     let is_dimmed = shown.owned && !shown.in_use;
     let content = framed(top, paint(words, shown, None)).when(is_dimmed, |d| d.opacity(DIMMED));
     ringed(
@@ -688,7 +721,7 @@ pub fn paint_tick_card(
     is_on: bool,
     cx: &App,
 ) -> Pressable {
-    let top = wide_colour(words, shown.lab(), COLOUR_MEDIUM, Surface::Control);
+    let top = wide_colour(words, Sample::of(shown), COLOUR_MEDIUM, Surface::Control);
     let top = top.relative().child(tick_mark(is_on));
     let content = framed(top, paint(words, shown, None)).bg(CONTROL);
     ringed(id.into(), label.into(), is_on, content, CORNER_LARGE, cx)

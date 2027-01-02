@@ -1933,7 +1933,7 @@ async fn two_projects(session: &Session) {
     for name in ["Knight", "Paladin"] {
         let input = json!({ "name": name, "picture": knight(session), "areas": [
             area("cloak", CLOAK, json!({ "paint": vallejo("72.024") })),
-            { "name": "axe", "paint": vallejo("72.052") },
+            { "name": "axe", "paint": vallejo("72.056") },
         ] });
         session.call("project_save", input).await;
     }
@@ -1965,7 +1965,7 @@ async fn doing_without_a_paint_is_the_same() {
     let app = App::beside(&session);
     let mut taken = Vec::new();
     let mut number = 0;
-    for code in ["72.024", "72.052"] {
+    for code in ["72.024", "72.056"] {
         for unavailable in [true, false, true] {
             mark(&app, code, unavailable);
             let input = json!({ "paint": vallejo(code), "unavailable": unavailable });
@@ -2054,13 +2054,13 @@ async fn a_paint_is_marked_on_one_side_and_replaced_on_the_other() {
     let session = with_paints(&SHELF).await;
     two_projects(&session).await;
     let app = App::on(&session);
-    let silver = id("72.052");
-    let is_marked = |paints: &[ResolvedPaint]| silver.find(paints).unwrap().unavailable;
+    let gold = id("72.056");
+    let is_marked = |paints: &[ResolvedPaint]| gold.find(paints).unwrap().unavailable;
     assert!(!is_marked(&app.paints()));
 
     // Nobody asks the app to look.
     let agent_marks = async |unavailable: bool| {
-        let input = json!({ "paint": vallejo("72.052"), "unavailable": unavailable });
+        let input = json!({ "paint": vallejo("72.056"), "unavailable": unavailable });
         session.call("shelf_update", input).await;
         let start = Instant::now();
         app.wait(|told| match told {
@@ -2071,12 +2071,12 @@ async fn a_paint_is_marked_on_one_side_and_replaced_on_the_other() {
     };
     agent_marks(true).await;
     agent_marks(false).await;
-    mark(&app, "72.052", true);
+    mark(&app, "72.056", true);
     let shelf = session.call("shelf_list", json!({})).await;
-    assert_eq!(shelf.data["unavailable"][0]["code"], "72.052");
+    assert_eq!(shelf.data["unavailable"][0]["code"], "72.056");
 
     // Taken in the app, and taken back by the agent.
-    let before = ways(&app, "72.052");
+    let before = ways(&app, "72.056");
     let pure = before.found.way(WayKind::OtherSeries).unwrap();
     let what = Box::new((before.found.paint.clone(), pure.taken()));
     let projects = before.needing.projects.clone();
@@ -2093,7 +2093,7 @@ async fn a_paint_is_marked_on_one_side_and_replaced_on_the_other() {
         let input = json!({ "project": project.name, "revision": project.revision });
         session.call("project_undo", input).await;
     }
-    let now = ways(&app, "72.052");
+    let now = ways(&app, "72.056");
     assert_eq!(now.needing.steps.len(), before.needing.steps.len());
 
     // Taken by the agent, and taken back in the app.
@@ -2101,7 +2101,7 @@ async fn a_paint_is_marked_on_one_side_and_replaced_on_the_other() {
     for project in &now.needing.projects {
         let input = json!({
             "project": project.name, "revision": project.revision,
-            "replace": { "paint": vallejo("72.052"), "with": "same_series" },
+            "replace": { "paint": vallejo("72.056"), "with": "same_series" },
         });
         let answer = session.call("project_update", input).await;
         changed.push(Seen {
@@ -2109,11 +2109,11 @@ async fn a_paint_is_marked_on_one_side_and_replaced_on_the_other() {
             revision: answer.data["revision"].as_str().unwrap().into(),
         });
     }
-    assert!(ways(&app, "72.052").needing.steps.is_empty());
+    assert!(ways(&app, "72.056").needing.steps.is_empty());
     replaced(&app, 2, Ask::TakeBack(2, changed));
-    let input = json!({ "paint": vallejo("72.052") });
+    let input = json!({ "paint": vallejo("72.056") });
     let found = session.call("paint_replacements", input).await.data;
-    same_ways(&ways(&app, "72.052"), &found);
+    same_ways(&ways(&app, "72.056"), &found);
     assert_eq!(
         found["steps"].as_array().unwrap().len(),
         before.needing.steps.len()
@@ -2790,4 +2790,38 @@ async fn measuring_a_printed_sheet_is_the_same() {
     input["revision"] = saved.data["revision"].clone();
     session.call("swatch_save", input).await;
     app.saved_the_same_as(&session);
+}
+
+/// The nine Game Color metallics: the same colour, origin and look, and a swatch replaces them.
+#[tokio::test(flavor = "multi_thread")]
+async fn colours_and_looks_of_metallics_are_the_same() {
+    let session = with_paints(&["72.021", "72.056"]).await;
+    card(session.dir.path());
+    let app = App::beside(&session);
+    for number in 52..=60 {
+        let code = format!("72.0{number}");
+        let paints = app.paints();
+        let own = id(&code).find(&paints).unwrap();
+        let found = session.call("paint_search", json!({ "query": code })).await;
+        let theirs = &found.data["paints"][0];
+        assert_eq!(&serde_json::to_value(own).unwrap(), theirs);
+        assert_eq!(theirs["look"], "metal");
+        assert_eq!(theirs["colour_used"], "estimated");
+        assert!(theirs["chart_colour"].is_string());
+    }
+
+    let tiles = [("72.056", 1, 1, TILES[0].3)];
+    let ask = Ask::SavePhoto(draft(&app.open_photo(), &tiles), None);
+    app.ask(ask, |told| match told {
+        Told::PhotoSaved(saved) => Some(saved.unwrap()),
+        _ => None,
+    });
+    session.call("swatch_save", input(&session, &tiles)).await;
+    app.saved_the_same_as(&session);
+    let paints = app.paints();
+    let own = serde_json::to_value(id("72.056").find(&paints).unwrap()).unwrap();
+    let found = session.call("paint_search", json!({ "query": "72.056" }));
+    assert_eq!(own, found.await.data["paints"][0]);
+    assert_eq!(own["colour_used"], "photo");
+    assert_eq!(own["estimated_colour"], "#C4905E");
 }

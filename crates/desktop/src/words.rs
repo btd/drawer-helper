@@ -8,6 +8,7 @@ use paint_core::{
     colour::{Difference, Direction, Strength},
     edit::Did,
     effects::{Effect, Material, Unsuited},
+    look::Look,
     measure::TileWarning,
     message::{
         AreaProblem, MeasureWarning, Missing, ModelProblem, NoMatch, PictureProblem, Problem,
@@ -273,6 +274,18 @@ impl Words {
             ProductType::Fluorescent => "type-fluorescent",
             ProductType::Other => "type-other",
         })
+    }
+
+    /// What a field of a paint looks like, unless it is only its colour.
+    pub fn look(&self, look: Look) -> Option<String> {
+        let key = match look {
+            Look::Metal => "look-metal",
+            Look::Wet => "look-wet",
+            Look::Glow => "look-glow",
+            Look::Rough => "look-rough",
+            Look::Flat => return None,
+        };
+        Some(self.get(key))
     }
 
     /// Manufacturer, range and type. A type that the range already names is not repeated.

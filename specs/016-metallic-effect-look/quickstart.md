@@ -16,7 +16,7 @@ packaging/mac.sh
 | Open Glorious Gold | "Estimated from Vallejo 72.756 Glorious Gold." and the chart colour beside it |
 | Search the catalogue for "blood", "rust" and "glow" | Wet, rough and glowing. Dark Rust is crossed out |
 | Add chipped paint to an area | Silver 72.052 is proposed |
-| Ask for a replacement of Glorious Gold | Golds come first |
+| Ask for a replacement of Glorious Gold | Imperial Gold of Vallejo and True Copper of The Army Painter |
 | Measure a photo with a metallic | Compared with the estimate. After saving, "Yours" counts |
 | Ask the agent for the metallics on the shelf | Same colours as in the app, called estimated |
 | Compare recipes of all projects before and after | No difference for matt and satin paints |

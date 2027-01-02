@@ -442,7 +442,7 @@ fn is_inside(corners: &[Vec<f64>], x: f64, y: f64) -> bool {
 pub fn paints_of(step: &PlanStep) -> impl Iterator<Item = &ResolvedPaint> {
     let recipe = step.result.recommended.iter();
     let as_it_is = match &step.result.target.wanted {
-        Wanted::Paint(paint) => Some(paint),
+        Wanted::Paint(paint) => Some(&**paint),
         Wanted::Colour(_) => None,
     };
     let mixed = recipe.flat_map(|r| r.ingredients.iter().map(|i| &i.paint));

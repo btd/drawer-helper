@@ -8,24 +8,26 @@ use gpui_kit::{
 };
 use paint_core::{
     catalogue::ResolvedPaint,
-    colour::{Colour, difference},
+    colour::Colour,
+    look::Look,
     message::{MeasureWarning, Problem},
     photo::Area,
     projects::DataError,
 };
 
-use super::{beside, buttons, column, group, one_panel, row, warning};
+use super::{beside, buttons, column, group, one_panel, paint::known_as, row, warning};
 use crate::{
     Desk,
     drawing::{DARK, Drawing, LIGHT, Tools, dashed, paint_line, stroke},
     icons::IconName,
     look::{
-        colours::{self, colour, pair},
+        colours::{self, colour},
         elements::{
             Pressable, button, button_shown_as, choice, choices, heading, line, main_button,
             normal, note, quiet_button, scrolled_panel, small,
         },
         foundation::*,
+        paints::Sample,
     },
     outlining::Files,
     refining::PHOTO,
@@ -558,7 +560,7 @@ impl Desk {
         Some(column().gap(AROUND).children(save).children(rows))
     }
 
-    /// Chart and own colour of one paint.
+    /// The colour of a paint in the catalogue, and its own.
     fn measured_paint(
         &self,
         photo: &OpenPhoto,
@@ -571,33 +573,35 @@ impl Desk {
         let paint = self.state.paint(&place.paint);
         let tile = photo.tile(&place.area);
         let own = tile.and_then(|t| t.colour);
-        let chart = paint.and_then(|p| p.chart_colour.as_ref());
-        let chart = chart.map(Colour::lab);
+        let known = paint.and_then(ResolvedPaint::catalogue_colour);
+        let known = known.map(Colour::lab);
         // The mark is about this measurement, not about the ones before.
         let paint = paint.map(|p| ResolvedPaint {
             rough: is_rough,
             ..p.clone()
         });
-        let compared = match (chart, own) {
-            (Some(chart), Some(own)) => {
-                let args = [(
-                    "difference",
-                    words.difference(&difference(chart, own)).into(),
-                )];
-                Some(normal(words.with("compared-with-chart", args)))
+        let compared = match (&paint, known, own) {
+            (Some(paint), Some(known), Some(own)) => {
+                let compared = self.compared_with_known(paint, [known, own]);
+                Some(compared.into_any_element())
             }
-            (None, Some(_)) => Some(normal(words.get("no-chart"))),
+            (_, None, Some(_)) => Some(normal(words.get("no-chart")).into_any_element()),
             _ => None,
         };
-        let shown = match (chart, own) {
-            (Some(chart), Some(own)) => {
-                let halves = [(words.get("chart"), chart), (words.get("yours"), own)];
-                let both = pair(words, halves, COLOUR_MEDIUM, Surface::Panel);
-                column().child(both)
+        let shown = match (&paint, known, own) {
+            (Some(paint), Some(known), Some(own)) => {
+                column().child(self.known_and_own(paint, [known, own], COLOUR_MEDIUM))
             }
-            (chart, own) => {
-                let key = if chart.is_some() { "chart" } else { "yours" };
-                let only = colour(words, chart.or(own), COLOUR_MEDIUM, Surface::Panel);
+            (paint, known, own) => {
+                let key = match paint.as_ref().filter(|_| known.is_some()) {
+                    Some(paint) => known_as(paint),
+                    None => "yours",
+                };
+                let only = Sample {
+                    colour: known.or(own),
+                    look: paint.as_ref().map_or(Look::Flat, |p| p.look),
+                };
+                let only = colour(words, only, COLOUR_MEDIUM, Surface::Panel);
                 column().gap(TIGHT).child(only).child(small(words.get(key)))
             }
         };

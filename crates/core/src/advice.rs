@@ -11,6 +11,7 @@ use crate::{
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, Series, look_up},
     colour::{Lab, delta_e, describe_difference},
     compromise::add_closer,
+    look::Look,
     mixer::PigmentMixer,
     replacements::other_series,
     shelf::no_match,
@@ -39,7 +40,7 @@ pub enum Confidence {
 #[derive(Clone, Debug)]
 pub enum Wanted {
     Colour(Lab),
-    Paint(ResolvedPaint),
+    Paint(Box<ResolvedPaint>),
 }
 
 #[derive(Clone, Debug)]
@@ -88,6 +89,16 @@ pub struct Recipe {
     pub ingredients: Vec<Ingredient>,
     pub predicted: Lab,
     pub delta_e: f64,
+}
+
+impl Recipe {
+    /// A mix has only a colour. A paint alone looks as it does in its pot.
+    pub fn look(&self) -> Look {
+        match self.ingredients.as_slice() {
+            [alone] => alone.paint.look,
+            _ => Look::Flat,
+        }
+    }
 }
 
 /// The colour of these drops with the colours the paints have now. `None` if one has no colour.

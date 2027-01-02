@@ -17,6 +17,7 @@ use crate::{
     },
     colour::Colour,
     file::DataFile,
+    look::Look,
     message::{Missing, NoMatch},
     swatches::{self, Swatches},
 };
@@ -216,6 +217,13 @@ impl Shelf {
 fn resolve(paint: Option<&CataloguePaint>, entry: Option<&ShelfEntry>) -> ResolvedPaint {
     let details = entry.and_then(|e| e.details.clone()).unwrap_or_default();
     let measured_colour = entry.and_then(|e| e.measured_colour.clone());
+    // A chart colour given by the user is meant to be used.
+    let (estimated_colour, estimated_from) = match paint {
+        Some(paint) if details.chart_colour.is_none() => {
+            (paint.estimated_colour.clone(), paint.estimated_from.clone())
+        }
+        _ => (None, None),
+    };
     let chart_colour = details
         .chart_colour
         .or_else(|| paint.and_then(|p| p.chart_colour.clone()));
@@ -223,6 +231,10 @@ fn resolve(paint: Option<&CataloguePaint>, entry: Option<&ShelfEntry>) -> Resolv
         .product_type
         .or(paint.map(|p| p.product_type))
         .unwrap_or(ProductType::Other);
+    let look = paint
+        .filter(|p| p.product_type == product_type)
+        .and_then(|p| p.look)
+        .unwrap_or(Look::of(product_type));
     let own = |from_catalogue: fn(&CataloguePaint) -> &String,
                from_entry: fn(&ShelfEntry) -> &String| {
         paint
@@ -242,12 +254,16 @@ fn resolve(paint: Option<&CataloguePaint>, entry: Option<&ShelfEntry>) -> Resolv
         product_type,
         owned: entry.is_some_and(|e| e.owned),
         mixable: product_type.is_mixable(),
-        colour_used: match (&measured_colour, &chart_colour) {
-            (Some(_), _) => Some(ColourUsed::Measured),
-            (None, Some(_)) => Some(ColourUsed::Chart),
-            (None, None) => None,
+        colour_used: match (&measured_colour, &estimated_colour, &chart_colour) {
+            (Some(_), _, _) => Some(ColourUsed::Measured),
+            (None, Some(_), _) => Some(ColourUsed::Estimated),
+            (None, None, Some(_)) => Some(ColourUsed::Chart),
+            (None, None, None) => None,
         },
         chart_colour,
+        estimated_colour,
+        estimated_from,
+        look,
         measured_colour,
         photos: 0,
         rough: false,

@@ -173,10 +173,17 @@ not-owned = Not owned
 not-used = Not used
 rough = Rough colour
 from-catalogue = Catalogue colour
+estimated = Estimated colour
 predicted = This mix
 wanted = Wanted
 sample = Colour { $colour }
 sample-none = No colour
+# For example: Colour #C4905E, metal
+sample-look = { $colour }, { $look }
+look-metal = metal
+look-wet = wet
+look-glow = glowing
+look-rough = rough
 drops = { $count ->
     [one] drop
    *[other] drops
@@ -411,10 +418,14 @@ colour-photos = { $count ->
 }
 colour-measured = This colour was given by hand.
 colour-chart = This colour comes from the chart of the manufacturer.
+estimated-from = Estimated from { $paint }.
+estimated-alone = Estimated.
 colour-none = The colour is not known.
 chart = Chart
+estimate = Estimate
 yours = Yours
 compared-with-chart = Compared with the chart: { $difference }.
+compared-with-estimate = Compared with the estimate: { $difference }.
 not-mixable = Paints of this kind cannot be mixed from others.
 measurements = Your measurements
 reading-odd = Far from the others
@@ -432,7 +443,7 @@ colour-invalid = This is not a colour code. It looks like this: #2F6F73.
 correct = Correct
 correct-paint = Correct a paint
 field-hand-colour = Colour given by hand
-hand-colour-how = The code of your own dry swatch, such as #2F6F73. If the field is empty, the measured colour is used, or else that of the chart.
+hand-colour-how = The code of your own dry swatch, such as #2F6F73. If the field is empty, the measured colour is used, or else that of the catalogue.
 paint-changed = { $paint } was changed elsewhere in the meantime. Save again to keep what you entered.
 code-taken = This code belongs to { $paint } already.
 

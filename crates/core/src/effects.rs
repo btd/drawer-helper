@@ -74,9 +74,15 @@ pub const BRIGHT_ENOUGH: f64 = 55.0;
 /// A new effect starts with the simplest recipe that is at most this far from its usual colour.
 pub const NEAR_USUAL: f64 = 8.0;
 /// A metallic with at least this much chroma is no bare metal.
-pub(crate) const COLOURED_METAL: f64 = 15.0;
-/// Bare metal as makers show it: colours of metallics are those of their lightest reflection.
-pub(crate) const BARE_METAL: Colour = Colour::Rgb([0xE0, 0xE2, 0xE4]);
+const COLOURED_METAL: f64 = 10.0;
+/// Nor is one that is yellower (b*) than this: dull copper, tin and brass have little chroma too.
+const WARM_METAL: f64 = 5.0;
+/// Steel between its reflections.
+pub(crate) const BARE_METAL: Colour = Colour::Rgb([0xA7, 0xAC, 0xB0]);
+
+pub fn is_bare_metal(metallic: Lab) -> bool {
+    metallic.a.hypot(metallic.b) < COLOURED_METAL && metallic.b <= WARM_METAL
+}
 
 // How effects look. Lengths are pixels of a picture whose longer side has `GRAIN_SIDE`. Pairs are
 // where something begins to show and where it shows completely. `MORE` is added for a lot, and half

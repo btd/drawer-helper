@@ -20,7 +20,7 @@ data at the same time.
 
 The built-in catalogue has 1,414 paints of Vallejo and the 216 of Warpaints Fanatic by The Army Painter. Only matte and satin paints are mixed, and only
 paints of one series, such as Game Color, with each other. Results are
-estimates from chart or photo colours, so check a dry swatch before you paint the model.
+estimates from catalogue or photo colours, so check a dry swatch before you paint the model.
 
 ## Setup
 
@@ -129,7 +129,7 @@ The window is in English or Russian. "EN" and "RU" at the bottom right of every 
 
 ## Measuring swatches
 
-Recipes use measured colours instead of the vendor's chart. They improve with every photo you add.
+Recipes use measured colours instead of those of the catalogue. They improve with every photo you add.
 
 The easy way is a printed sheet:
 
@@ -204,7 +204,17 @@ one for each maker. All files are added to the built-in lists. If a paint is in 
 ```
 
 `product_type` is one of matte, satin, metallic, wash, ink, primer, varnish, effect, speedpaint, airbrush, fluorescent and
-other. `chart_colour` and `"discontinued": true` may be left out. Take a paint off your shelf before you delete its list.
+other. These may be left out:
+
+- `chart_colour`: the colour that the maker shows.
+- `estimated_colour`: used instead of `chart_colour`, for paints whose chart is far from the real paint. `estimated_from` says
+  what it is based on. In the built-in lists, 17 metallics of Vallejo have one, because their charts are nearly white.
+  Both the app and the agent call such a colour "estimated" until you measure the paint.
+- `look`: how squares and balls of the paint are drawn: `metal`, `wet`, `glow`, `rough` or `flat`. Without it, metallics
+  look like metal and all others are flat.
+- `"discontinued": true`: no longer sold.
+
+Take a paint off your shelf before you delete its list.
 
 ## Development
 

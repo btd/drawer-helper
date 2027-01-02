@@ -29,9 +29,9 @@ Matt and satin paints, washes, primers and varnishes look as they do today.
 | Metallics in Premium Airbrush and Arte Deco, no longer sold | 18 | Most are nearly white in Premium Airbrush. They stay as they are: nobody can buy them, and the owner uses no airbrush |
 | Effects of Vallejo and Army Painter | 25 | 21 have a colour, 4 have none |
 
-Seven of the nine Game Color metallics were also sold as Game Air with the same name. The maker's colours for those are believable:
+Seven of the nine Game Color metallics were also sold as Game Air with the same or nearly the same name. The maker's colours for those are believable:
 
-| Paint | Catalogue now | Game Air with the same name |
+| Paint | Catalogue now | Game Air |
 |---|---|---|
 | 72.052 Silver | `#EBEDEC` | `#A7ACB0` |
 | 72.053 Chainmail | `#E4E5E9` | `#AEAEAE` |
@@ -59,7 +59,7 @@ The user opens the shelf and sees Glorious Gold as gold and Hammered Copper as c
 2. **Given** a colour that is not from the maker's chart of this paint, **When** the paint is opened, **Then** it says "Estimated", and the maker's colour is still there to compare.
 3. **Given** a metallic is measured from a swatch, **When** it is shown, **Then** the measured colour is used, as for every other paint.
 4. **Given** bare metal is needed for chipped paint, **When** the program proposes an owned metallic, **Then** it is a silver or steel, and not copper, tin or gold.
-5. **Given** a metallic is to be replaced, **When** the program lists the nearest ones, **Then** Glorious Gold gets other golds.
+5. **Given** a metallic is to be replaced, **When** the program lists the nearest ones, **Then** Glorious Gold gets a gold of Vallejo, and of The Army Painter the nearest one, True Copper. It no longer gets a paint that is only as pale as the chart.
 
 ---
 
@@ -111,7 +111,7 @@ The user asks the agent for their metallics, or gets a picture with a metallic i
 
 ### Edge Cases
 
-- **A very dark or very light metallic**: the dark part and the reflection stay visible. White silver gets a darker dark part, and a gunmetal a lighter reflection.
+- **A very dark or very light metallic**: the dark part and the reflection stay visible. On a white metal nothing can be brighter, so the dark part shows the sheen. A gunmetal gets a lighter reflection.
 - **An airbrush metallic**: it looks like metal too, though its type is "airbrush".
 - **A metallic without a colour** (the seven of Squidmar): shown as unknown with a metal sheen in neutral grey and the mark for a missing colour.
 - **A metallic in an effect or a saved project**: the project keeps its paints. Only their shown colour changes.
@@ -138,7 +138,7 @@ The user asks the agent for their metallics, or gets a picture with a metallic i
 
 At least half of each square shows the colour of the paint unchanged. Nothing moves.
 
-**Where a colour comes from** is one word beside the colour in the details of a paint: "Measured", "Estimated" or "Maker's colour". With an estimated colour, the maker's colour is shown smaller beside it. Cards already have the mark "Catalogue colour" for a colour that is not measured. With an estimate it says "Estimated colour" in the same place.
+**Where a colour comes from** is one short sentence below the colour in the details of a paint, as today. For an estimate it also names the paint it is taken from. With an estimated colour, the maker's colour is shown smaller beside it. Cards already have the mark "Catalogue colour" for a colour that is not measured. With an estimate it says "Estimated colour" in the same place.
 
 | State | What is shown |
 |---|---|
@@ -165,8 +165,8 @@ Nothing is missing on either side.
 **Colours**
 
 - **FR-001**: The nine Game Color metallics MUST get an estimated colour that stands for the paint between its reflections.
-- **FR-002**: Where the maker sold a paint with the same name in another range with a believable colour, the estimate MUST be that colour. This covers seven of the nine.
-- **FR-003**: For Hammered Copper and Tinny Tin, and for the eight Liquid Gold paints, the estimate MUST come from a comparable metallic of the same maker, or for Tinny Tin, which has none, from the colour that the owner confirmed in the sketch. Each one MUST be recorded with what it is based on.
+- **FR-002**: Where the maker sold a paint with the same or nearly the same name in another range with a believable colour, the estimate MUST be that colour. This covers seven of the nine.
+- **FR-003**: For Hammered Copper and Tinny Tin, and for the eight Liquid Gold paints, the estimate MUST come from a comparable metallic of the same maker, or for Tinny Tin, which has none, from the colour that the owner confirmed in the sketch. Each one except Tinny Tin MUST be recorded with what it is based on.
 - **FR-004**: The colour of the maker's chart MUST be kept beside the estimate.
 - **FR-005**: A measured colour MUST win over an estimate, and an estimate over the maker's chart, everywhere a paint's colour is used or shown.
 - **FR-006**: The colours of all other metallics MUST stay as they are. A primer and a varnish that the catalogue lists as metallics MUST get their real type.
@@ -205,7 +205,7 @@ Nothing is missing on either side.
 
 ## Assumptions
 
-- Game Air metallics and Game Color metallics with the same name have about the same colour. Only the names support this so far. A swatch of Silver or Glorious Gold will show if it is true.
+- Game Air metallics and Game Color metallics with the same or nearly the same name have about the same colour. Only the names support this so far. A swatch of Silver or Glorious Gold will show if it is true.
 - One colour and a sheen are enough to recognise a metallic. How it really reflects depends on the light in the room.
 - The colours of effects stay as the makers give them. Fresh Blood (`#F27466`) looks pale for blood, but no better source was found. A swatch corrects it.
 - The four metallics of the owner can be painted on a swatch sheet later. Then the estimates no longer matter for them.

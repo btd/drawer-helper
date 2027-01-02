@@ -859,3 +859,32 @@ fn a_paint_of_another_maker_is_measured_the_same_way() {
     assert!(close(after.lab().unwrap(), lab([30, 90, 160])));
     assert_eq!(after.colour_used, Some(ColourUsed::Photo));
 }
+
+#[test]
+fn a_paint_with_an_estimate_is_no_reference_until_it_is_measured() {
+    let s = shot();
+    let of = |reference| request(&s.photo, vec![reference], vec![tile(cell(2, 2), "72.021")]);
+    let silver = of(paint_reference(cell(0, 0), "72.052"));
+    let error = s.store.measure(&silver).unwrap_err().to_string();
+    let unknown = of(paint_reference(cell(0, 0), GLOSS_VARNISH));
+    let same = s.store.measure(&unknown).unwrap_err().to_string();
+    let reason = |text: &str| text.split_once(" has ").map(|(_, why)| why.to_owned());
+    assert_eq!(reason(&error), reason(&same), "{error} / {same}");
+    set(&s.store, "72.052", Some("#A0A0A0"));
+    s.store.measure(&silver).unwrap();
+}
+
+#[test]
+fn a_photo_of_a_metallic_replaces_its_estimate() {
+    let s = shot();
+    let request = request(&s.photo, grey_at(), vec![tile(cell(3, 2), "72.056")]);
+    let result = s.store.save_photo(&request, None).unwrap();
+    assert_eq!(
+        result.saved[0].before.colour_used,
+        Some(ColourUsed::Estimated)
+    );
+    let gold = paint(&s.store, "72.056");
+    assert_eq!(gold.colour_used, Some(ColourUsed::Photo));
+    assert!(close(gold.lab().unwrap(), lab([200, 30, 40])));
+    assert!(gold.estimated_colour.is_some());
+}

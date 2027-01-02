@@ -14,7 +14,7 @@ use paint_core::{
     render::overview_columns,
 };
 
-use super::{buttons, column, done, group, in_the_middle, page, row, told, warning};
+use super::{buttons, column, done, group, in_the_middle, page, planned, row, told, warning};
 use crate::{
     ADD_PICTURE, Desk, FROM_MODEL, Shown,
     correcting::NOTE_BUTTON,
@@ -29,6 +29,7 @@ use crate::{
             scrolled_panel, small, tall_field,
         },
         foundation::*,
+        paints::Sample,
     },
     outlining::Files,
     state::{Open, Shade, Text, paints_of, waits_for_paint},
@@ -646,7 +647,8 @@ impl Desk {
             self.square_of_step(at, label, colours, cx)
                 .w(COLOUR_LARGE + (RING + RING_GAP + RING) * 2.0)
         };
-        let one = |shown| colour(words, shown, COLOUR_LARGE, Surface::Panel).into_any_element();
+        let one =
+            |shown: Sample| colour(words, shown, COLOUR_LARGE, Surface::Panel).into_any_element();
         let beside = |colours, paints: Div| {
             let both = div().flex().items_start().gap(AROUND);
             both.child(more(colours)).child(paints.flex_1())
@@ -655,22 +657,22 @@ impl Desk {
             let about = group()
                 .child(colours::paint(words, paint, None))
                 .child(note(words.get("use-as-it-is")));
-            return beside(one(step.planned_colour), about);
+            return beside(one(planned(step, paint)), about);
         }
         let helpful = result.suggested.as_ref().filter(|_| waits_for_paint(step));
         if let (Some(suggested), None) = (helpful, &result.recommended) {
             let about = group()
                 .child(normal(words.get("to-buy")))
                 .child(colours::paint(words, &suggested.paint, None));
-            return beside(one(suggested.paint.lab()), about);
+            return beside(one(Sample::of(&suggested.paint)), about);
         }
         let Some(recipe) = &result.recommended else {
             let none = column().child(normal(words.get("no-recipe")));
-            return beside(one(step.planned_colour), none);
+            return beside(one(step.planned_colour.into()), none);
         };
         let (wanted, reason) = self.not_reached(step).unzip();
         let wanted = wanted.or(step.planned_colour);
-        let shown = self.compared(recipe.predicted, wanted, Surface::Panel);
+        let shown = self.compared(recipe, wanted, Surface::Panel);
         let shown = shown.into_any_element();
         let mixed = beside(shown, self.mixed(recipe));
         group()

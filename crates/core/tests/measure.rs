@@ -138,3 +138,31 @@ fn an_open_picture_can_be_measured_without_tiles() {
     let too_bright = measure(&[tile(cell(2, 2), "72.021")]);
     assert!(too_bright.tiles[0].message.is_some());
 }
+
+/// Silver as it is, beside paints that fit their charts.
+#[test]
+fn a_metallic_is_compared_with_its_estimate_and_says_nothing_about_the_light() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+    let codes = [
+        "72.052", "72.053", "72.054", "72.056", "72.057", "72.058", "72.059",
+    ];
+    let mut card = Card::new().patch(cell(0, 0), [192; 3]);
+    let mut tiles = Vec::new();
+    for (n, code) in (0..).zip(codes) {
+        let at = cell(n % 4, 1 + n / 4);
+        let hex = paint_core::colour::screen_hex(paint(&store, code).lab().unwrap());
+        let rgb = [1, 3, 5].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap());
+        card = card.patch(at, rgb);
+        tiles.push(tile(at, code));
+    }
+    let photo = card.save(dir.path(), "card.png");
+    let reference = vec![grey_reference(cell(0, 0), 192)];
+    let found = store.measure(&request(&photo, reference, tiles)).unwrap();
+    for tile in &found.tiles {
+        let differs = tile.catalogue_delta_e.unwrap();
+        assert!(differs < 1.5, "{:?} {differs}", tile.paint);
+    }
+    let is_drift = |w: &MeasureWarning| matches!(w, MeasureWarning::Drift { .. });
+    assert!(!found.warnings.iter().any(is_drift));
+}

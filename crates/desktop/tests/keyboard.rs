@@ -559,6 +559,8 @@ fn a_changed_shelf_and_the_shopping_list(cx: &mut TestAppContext) {
     use_it(&screen, cx, "take-offers", "enter");
     assert_ne!(saved(&knight).project.areas, stored.project.areas);
     use_it(&screen, cx, "undo", "enter");
+    // They are worked out anew.
+    screen.wait_for(cx, "Keep as they are");
     use_it(&screen, cx, "keep-offers", "enter");
     screen.sees(cx, &["The recipes stay as they are."]);
 

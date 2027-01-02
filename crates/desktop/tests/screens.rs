@@ -452,6 +452,7 @@ fn main() {
             effects(&mut camera, language, width);
             buy(&mut camera, language, width);
             mix_any(&mut camera, language, width);
+            metallics(&mut camera, language, width);
             recipes(&mut camera, language, width);
             no_close_paint(&mut camera, language, width);
             model(&mut camera, language, width);
@@ -1064,6 +1065,53 @@ fn no_close_paint(camera: &mut Camera, language: &str, width: f32) {
     });
     camera.settle(&shot);
     camera.save(&shot, &name("colour-far"));
+}
+
+/// Paints that are more than a colour: on the shelf, estimated, measured, in the catalogue, and as
+/// a replacement.
+fn metallics(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let mut knight = common::knight();
+    common::own(&knight, &common::core::METALLICS);
+    let store = common::core::store_in(&common::data(&knight));
+    knight.paints = store.paints().unwrap();
+    let id = |code: &str| PaintId {
+        vendor: "Vallejo".into(),
+        code: code.into(),
+    };
+    let change = paint_core::shelf::PaintChange {
+        measured_colour: Some(Some(paint_core::colour::Colour::Hex("#8A4A2C".into()))),
+        ..Default::default()
+    };
+    store.update(&id("72.059").to_ref(), change).unwrap();
+    let areas = serde_json::json!([{ "name": "axe", "paint": { "code": "72.055" } }]);
+    let folder = common::save_areas(&knight, "Orc", areas).folder();
+    let shot = camera.open(&common::data(&knight), language, width);
+    camera.settle(&shot);
+    camera.update(&shot, Desk::open_shelf);
+    camera.update(&shot, |desk, window, cx| {
+        desk.search_for("metallic", window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("metallics"));
+    for (code, what) in [
+        ("72.056", "metallic-estimated"),
+        ("72.059", "metallic-measured"),
+    ] {
+        camera.update(&shot, |desk, _, cx| desk.open_paint(id(code), cx));
+        camera.settle(&shot);
+        camera.save(&shot, &name(what));
+    }
+    camera.update(&shot, |desk, window, cx| {
+        desk.search_for("effect", window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("effect-paints"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_project(&folder, window, cx)
+    });
+    camera.settle(&shot);
+    camera.save(&shot, &name("project-metallic"));
 }
 
 /// A step with as many recipes as there can be.

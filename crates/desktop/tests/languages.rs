@@ -587,7 +587,19 @@ fn a_sold_out_paint_is_translated_and_fits(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
-    let knight = knight();
+    let mut knight = knight();
+    common::own(&knight, &["72.056", "72.059"]);
+    let store = common::core::store_in(&data(&knight));
+    let copper = paint_core::catalogue::PaintRef {
+        code: Some("72.059".into()),
+        ..Default::default()
+    };
+    let measured = paint_core::shelf::PaintChange {
+        measured_colour: Some(Some(paint_core::colour::Colour::Hex("#8A4A2C".into()))),
+        ..Default::default()
+    };
+    store.update(&copper, measured).unwrap();
+    knight.paints = store.paints().unwrap();
     let stored = knight.save();
     mark(&knight, &stored, "cloak");
     let project = &stored.project;
@@ -636,6 +648,12 @@ fn everything_is_translated_and_fits(cx: &mut TestAppContext) {
                 check(cx, &screen, &own, width);
                 screen.press(cx, "escape");
                 screen.press(cx, "escape");
+                screen.reach_and_press(cx, "paint-Vallejo-72.056");
+                check(cx, &screen, &own, width);
+                screen.click(cx, "close-side");
+                screen.reach_and_press(cx, "paint-Vallejo-72.059");
+                check(cx, &screen, &own, width);
+                screen.click(cx, "close-side");
                 screen.reach_and_press(cx, "paint-Vallejo-72.021");
                 check(cx, &screen, &own, width);
                 screen.click(cx, "correct");

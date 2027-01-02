@@ -35,8 +35,16 @@ fn used(paint: &ResolvedPaint) -> &'static str {
         Some(ColourUsed::Measured) => "measured colour",
         Some(ColourUsed::Photo) if paint.rough => "rough colour",
         Some(ColourUsed::Photo) => "photo colour",
+        Some(ColourUsed::Estimated) => "estimated colour",
         Some(ColourUsed::Chart) => "chart colour",
         None => "no colour value",
+    }
+}
+
+fn catalogue(paint: &ResolvedPaint) -> &'static str {
+    match paint.estimated_colour {
+        Some(_) => "estimated",
+        None => "chart",
     }
 }
 
@@ -61,6 +69,16 @@ fn describe(paint: &ResolvedPaint) -> String {
     }
     if !paint.mixable {
         parts.push("cannot be mixed".into());
+    }
+    if let Some(estimated) = &paint.estimated_colour {
+        let mut estimate = format!("estimated {}", screen_hex(estimated.lab()));
+        if let Some(from) = &paint.estimated_from {
+            estimate += &format!(" from {from}");
+        }
+        if paint.colour_used == Some(ColourUsed::Estimated) {
+            estimate += " (used)";
+        }
+        parts.push(estimate);
     }
     parts.push(format!("chart {}", colour(&paint.chart_colour)));
     if paint.colour_used == Some(ColourUsed::Photo) {
@@ -791,9 +809,10 @@ fn tile(tile: &Tile) -> String {
     if let Some(paint) = &tile.paint
         && tile.colour.is_some()
     {
-        parts.push(match (&paint.chart_colour, tile.chart_delta_e) {
-            (Some(chart), Some(delta_e)) => {
-                format!("chart {}, delta E {delta_e:.1}", screen_hex(chart.lab()))
+        parts.push(match (paint.catalogue_colour(), tile.catalogue_delta_e) {
+            (Some(known), Some(delta_e)) => {
+                let hex = screen_hex(known.lab());
+                format!("{} {hex}, delta E {delta_e:.1}", catalogue(paint))
             }
             _ => "no chart colour".into(),
         });
@@ -1008,8 +1027,8 @@ fn paint_readings(readings: &PaintReadings, in_detail: bool) -> String {
     if paint.colour_used == Some(ColourUsed::Measured) {
         line += &format!(", but {} given by hand is used", hex(paint));
     }
-    if let Some(chart) = &paint.chart_colour {
-        line += &format!(", chart {}", screen_hex(chart.lab()));
+    if let Some(known) = paint.catalogue_colour() {
+        line += &format!(", {} {}", catalogue(paint), screen_hex(known.lab()));
     }
     line += &format!(", {}", count(paint.photos, "photo"));
     if let Some(spread) = readings.spread

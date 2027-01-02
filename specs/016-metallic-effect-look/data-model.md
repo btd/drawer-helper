@@ -10,7 +10,7 @@ In `data/catalogue/*.json` and in own lists in the data folder. All fields from 
 | :---- | :---- |
 | `chart_colour` | As before: the colour of the maker |
 | `estimated_colour` | Optional colour. Used instead of `chart_colour` |
-| `estimated_from` | Optional text: what the estimate is based on, such as "Vallejo 72.752 Silver". Only together with `estimated_colour`; alone it is an error that names the paint |
+| `estimated_from` | Optional text: what the estimate is based on, such as "Vallejo 72.752 Silver". Only together with `estimated_colour`; alone it is an error that names the paint. Tinny Tin 72.060 has none, because its estimate is the colour that the owner confirmed |
 | `look` | Optional: `metal`, `wet`, `glow`, `rough` or `flat` |
 
 ## ResolvedPaint
@@ -22,6 +22,12 @@ In `data/catalogue/*.json` and in own lists in the data folder. All fields from 
 | `colour_used` | New value `estimated`. Order: measured by hand, photos, estimated, chart |
 
 The colour of the paint follows the same order. The **catalogue colour** is the estimate, or without one the chart. Measured colours are compared with it.
+
+A step that is painted with a metallic shows its measured colour, otherwise its estimate, otherwise the colour in the picture. The chart of a metallic is never used there, as before.
+
+## Replacements
+
+A metallic counts as near to another one up to a difference of 8 (CIEDE2000) instead of 5 as for other paints. With 5, Glorious Gold has no replacement of either maker; the nearest gold of Vallejo is 6.0 away.
 
 ## Look
 

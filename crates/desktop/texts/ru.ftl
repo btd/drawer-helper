@@ -174,10 +174,17 @@ not-owned = Нет на полке
 not-used = Не используется
 rough = Примерный цвет
 from-catalogue = Цвет из каталога
+estimated = Примерный цвет
 predicted = Эта смесь
 wanted = Нужный цвет
 sample = Цвет { $colour }
 sample-none = Без цвета
+# For example: Цвет #C4905E, металлик
+sample-look = { $colour }, { $look }
+look-metal = металлик
+look-wet = мокрая
+look-glow = светится
+look-rough = шероховатая
 drops = { $count ->
     [one] капля
     [few] капли
@@ -419,10 +426,14 @@ colour-photos = { $count ->
 }
 colour-measured = Цвет указан вручную.
 colour-chart = Цвет из таблицы производителя.
+estimated-from = Примерный цвет, взят от { $paint }.
+estimated-alone = Примерный цвет.
 colour-none = Цвет неизвестен.
 chart = По таблице
+estimate = Примерно
 yours = Ваш цвет
 compared-with-chart = По сравнению с таблицей: { $difference }.
+compared-with-estimate = По сравнению с примерным цветом: { $difference }.
 not-mixable = Краску такого типа нельзя смешать из других.
 measurements = Ваши измерения
 reading-odd = Сильно отличается от остальных
@@ -440,7 +451,7 @@ colour-invalid = Неверный код цвета. Пример: #2F6F73.
 correct = Исправить
 correct-paint = Исправить краску
 field-hand-colour = Цвет, указанный вручную
-hand-colour-how = Код цвета вашего высохшего выкраса, например #2F6F73. Если поле пустое, берётся измеренный цвет, а если его нет — цвет из таблицы.
+hand-colour-how = Код цвета вашего высохшего выкраса, например #2F6F73. Если поле пустое, берётся измеренный цвет, а если его нет — цвет из каталога.
 paint-changed = Краску { $paint } только что изменили в другом месте. Чтобы записать свой вариант, сохраните ещё раз.
 code-taken = Этот код уже занят: { $paint }.
 

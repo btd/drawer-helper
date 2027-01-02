@@ -22,6 +22,7 @@ use std::{
 use paint_core::{
     catalogue::{CataloguePaint, ProductType},
     colour::Colour,
+    look::Look,
 };
 use serde::Deserialize;
 
@@ -163,6 +164,106 @@ const UNNUMBERED: [(&str, [&str; 18]); 3] = [
 /// The only ones that the source does not have.
 const VARNISHES: [&str; 2] = ["Gloss Varnish", "Matt Varnish"];
 
+enum Estimate {
+    /// The chart colour of this paint.
+    Of(&'static str),
+    /// The owner confirmed it by looking at it. The maker has nothing comparable.
+    Seen(&'static str),
+}
+use Estimate::{Of, Seen};
+
+/// Metallics of Vallejo whose chart shows their lightest reflection, which is nearly white.
+const ESTIMATES: [(&str, Estimate); 17] = [
+    ("72.052", Of("72.752")),
+    ("72.053", Of("72.753")),
+    ("72.054", Of("72.754")),
+    ("72.055", Of("72.755")),
+    ("72.056", Of("72.756")),
+    ("72.057", Of("72.757")),
+    ("72.058", Of("72.758")),
+    ("72.059", Of("69.061")),
+    ("72.060", Seen("#6B5A50")),
+    ("70.790", Of("72.752")),
+    ("70.791", Of("69.059")),
+    ("70.792", Of("69.060")),
+    ("70.793", Of("70.996")),
+    ("70.794", Of("72.756")),
+    ("70.795", Of("77.136")),
+    ("70.796", Of("77.725")),
+    ("70.797", Of("69.061")),
+];
+
+/// The source calls them metallics.
+const WRONG_TYPES: [(&str, ProductType); 2] = [
+    ("77.657", ProductType::Varnish),
+    ("77.660", ProductType::Primer),
+];
+
+/// Metallics that the source does not call so, from the first to the last code.
+const METALLICS: [[&str; 2]; 5] = [
+    ["62.041", "62.053"],
+    ["70.790", "70.797"],
+    ["72.752", "72.758"],
+    ["81.121", "81.124"],
+    ["81.171", "81.171"],
+];
+
+const EFFECTS: [(&str, Look); 25] = [
+    ("72.600", Look::Wet),
+    ("72.601", Look::Wet),
+    ("72.602", Look::Wet),
+    ("72.603", Look::Wet),
+    ("72.604", Look::Rough),
+    ("72.605", Look::Rough),
+    ("72.606", Look::Wet),
+    ("72.607", Look::Wet),
+    ("72.608", Look::Rough),
+    ("72.609", Look::Rough),
+    ("72.610", Look::Rough),
+    ("72.611", Look::Rough),
+    ("WP3163", Look::Wet),
+    ("WP3164", Look::Flat),
+    ("WP3165", Look::Wet),
+    ("WP3166", Look::Rough),
+    ("WP3167", Look::Rough),
+    ("WP3168", Look::Rough),
+    ("WP3169", Look::Wet),
+    ("WP3170", Look::Wet),
+    ("WP3176", Look::Glow),
+    ("WP3177", Look::Glow),
+    ("WP3178", Look::Glow),
+    ("WP3179", Look::Glow),
+    ("WP3180", Look::Glow),
+];
+
+fn effects_look(paints: &mut Paints) -> Result<(), String> {
+    let effects = paints.values_mut();
+    for paint in effects.filter(|p| p.product_type == ProductType::Effect) {
+        let known = EFFECTS.iter().find(|(code, _)| *code == paint.code);
+        let (_, look) = known.ok_or(format!("the look of {} is missing", paint.code))?;
+        paint.look = Some(*look).filter(|look| !look.is_flat());
+    }
+    Ok(())
+}
+
+fn estimate(paints: &mut Paints) -> Result<(), String> {
+    for (code, estimate) in ESTIMATES {
+        let (colour, from) = match estimate {
+            Seen(hex) => (Colour::Hex(hex.into()), None),
+            Of(other) => {
+                let other = paints.get(other).ok_or(format!("{other} is missing"))?;
+                let colour = other.chart_colour.clone();
+                let from = format!("{} {} {}", other.vendor, other.code, other.name);
+                (colour.ok_or(format!("{from} has no colour"))?, Some(from))
+            }
+        };
+        let paint = paints.get_mut(code).ok_or(format!("{code} is missing"))?;
+        paint.estimated_colour = Some(colour);
+        paint.estimated_from = from;
+    }
+    Ok(())
+}
+
 type Paints = BTreeMap<String, CataloguePaint>;
 
 fn add(paints: &mut Paints, paint: CataloguePaint) -> Result<(), String> {
@@ -184,6 +285,9 @@ fn army_painter() -> Result<Paints, Box<dyn Error>> {
         range: range.into(),
         product_type,
         chart_colour: colour,
+        estimated_colour: None,
+        estimated_from: None,
+        look: None,
         discontinued: false,
     };
     let mut paints = Paints::new();
@@ -226,6 +330,7 @@ fn army_painter() -> Result<Paints, Box<dyn Error>> {
     if let Some(name) = unnumbered.keys().next() {
         return Err(format!("{name} has no code").into());
     }
+    effects_look(&mut paints)?;
     Ok(paints)
 }
 
@@ -236,9 +341,22 @@ fn vallejo() -> Result<Paints, Box<dyn Error>> {
         let list: Vec<SourcePaint> = serde_json::from_str(&fs::read_to_string(entry?.path())?)?;
         for paint in list {
             let code = paint.code.ok_or(format!("{} has no code", paint.name))?;
+            let wrong = WRONG_TYPES.iter().find(|(wrong, _)| *wrong == code);
+            let product_type = match wrong {
+                Some((_, right)) => *right,
+                None => product_type(&paint.range, &paint.r#type)?,
+            };
+            let is_metallic = (paint.r#type == "metallic" && wrong.is_none())
+                || METALLICS
+                    .iter()
+                    .any(|[first, last]| (*first..=*last).contains(&code.as_str()));
+            let look = is_metallic.then_some(Look::Metal);
             let paint = CataloguePaint {
                 vendor: "Vallejo".into(),
-                product_type: product_type(&paint.range, &paint.r#type)?,
+                product_type,
+                estimated_colour: None,
+                estimated_from: None,
+                look: look.filter(|look| *look != Look::of(product_type)),
                 chart_colour: colours.get(&code).cloned().map(Colour::Hex),
                 name: repair_name(&paint.name),
                 discontinued: paint.status == "discontinued",
@@ -266,6 +384,8 @@ fn vallejo() -> Result<Paints, Box<dyn Error>> {
         }
     }
 
+    estimate(&mut paints)?;
+    effects_look(&mut paints)?;
     Ok(paints)
 }
 

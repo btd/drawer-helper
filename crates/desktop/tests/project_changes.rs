@@ -142,22 +142,22 @@ fn a_damaged_shelf_hides_recipes_with_a_reason(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_sold_out_paint_is_replaced_at_its_step(cx: &mut TestAppContext) {
     let knight = knight();
-    let axe = serde_json::json!([{ "name": "axe", "paint": { "code": "72.052" } }]);
+    let axe = serde_json::json!([{ "name": "axe", "paint": { "code": "72.056" } }]);
     let stored = save_areas(&knight, "Orc", axe);
     let screen = open(cx, &knight, &stored);
     screen.settle(cx);
     screen.click(cx, "step-base");
     screen.settle(cx);
-    screen.click(cx, "cannot-get-Vallejo-72.052");
+    screen.click(cx, "cannot-get-Vallejo-72.056");
     screen.settle(cx);
     screen.sees(cx, &["Another Vallejo", "Warpaints Fanatic"]);
     screen.click(cx, "way-other-series");
     screen.settle(cx);
     assert_eq!(place(&screen, cx), Place::Step);
-    assert!(screen.mentions(cx, "Instead of Silver: Mithril."));
-    screen.sees(cx, &["WP3190"]);
+    assert!(screen.mentions(cx, "Instead of Glorious Gold: True Copper."));
+    screen.sees(cx, &["WP3184"]);
     screen.click(cx, "take-back");
     screen.settle(cx);
-    screen.sees(cx, &["72.052", "Another Vallejo"]);
-    screen.sees_not(cx, &["Instead of Silver: Mithril."]);
+    screen.sees(cx, &["72.056", "Another Vallejo"]);
+    screen.sees_not(cx, &["Instead of Glorious Gold: True Copper."]);
 }

@@ -475,7 +475,11 @@ impl<'a> Truth<'a> {
             }
             (None, Some(paint)) => {
                 let paint = paint.key();
-                let chart = || self.paints.get(&paint)?.chart_colour.as_ref();
+                let chart = || {
+                    let known = self.paints.get(&paint)?;
+                    let is_estimated = known.estimated_colour.is_some();
+                    known.chart_colour.as_ref().filter(|_| !is_estimated)
+                };
                 self.by_hand(&paint)
                     .map(|c| (c, Source::ByHand))
                     .or_else(|| {

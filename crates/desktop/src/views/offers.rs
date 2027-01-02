@@ -1,11 +1,9 @@
 //! The steps that today's shelf would change, before and after.
 
 use gpui_kit::{Context, Div, div, prelude::*};
-use paint_core::{
-    advice::Wanted, catalogue::ResolvedPaint, colour::Lab, plan::PlanStep, replan::StepChange,
-};
+use paint_core::{advice::Wanted, catalogue::ResolvedPaint, plan::PlanStep, replan::StepChange};
 
-use super::{buttons, column, group, row};
+use super::{buttons, column, group, planned, row};
 use crate::{
     Desk,
     buying::{KEEP, TAKE},
@@ -14,6 +12,7 @@ use crate::{
         colours::colour,
         elements::{button, line, main_button, mark, normal, note, small},
         foundation::*,
+        paints::Sample,
     },
     state::{Open, waits_for_paint},
 };
@@ -66,17 +65,17 @@ impl Desk {
             return side.child(normal(words.get(none)));
         };
         let result = &step.result;
-        let sample = |shown: Option<Lab>| colour(words, shown, COLOUR_MEDIUM, Surface::Panel);
+        let sample = |shown: Sample| colour(words, shown, COLOUR_MEDIUM, Surface::Panel);
         if let Wanted::Paint(paint) = &result.target.wanted {
-            let paint = self.short(paint, None);
-            return side.child(sample(step.planned_colour)).child(paint);
+            let shown = sample(planned(step, paint));
+            return side.child(shown).child(self.short(paint, None));
         }
         let helpful = result.suggested.as_ref().filter(|_| waits_for_paint(step));
         let recipe = result.recommended.as_ref();
         let shown = match (recipe, helpful) {
-            (Some(recipe), _) => Some(recipe.predicted),
-            (None, Some(helpful)) => helpful.paint.lab(),
-            (None, None) => None,
+            (Some(recipe), _) => Sample::from(recipe.predicted),
+            (None, Some(helpful)) => Sample::of(&helpful.paint),
+            (None, None) => None.into(),
         };
         let none = (recipe.is_none() && helpful.is_none()).then(|| normal(words.get("no-recipe")));
         let mixed = recipe.iter().flat_map(|r| &r.ingredients);

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     colour::{Colour, Lab},
     file::{DataError, DataFile},
+    look::Look,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -88,6 +89,15 @@ pub struct CataloguePaint {
     pub product_type: ProductType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_colour: Option<Colour>,
+    /// Used instead of the chart colour, where that is far from the real paint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_colour: Option<Colour>,
+    /// What the estimate is based on, for example "Vallejo 72.752 Silver".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_from: Option<String>,
+    /// Only if it is not that of its type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
     #[serde(default)]
     pub discontinued: bool,
 }
@@ -149,6 +159,11 @@ pub(crate) fn with_own_lists(
                 let problem = format!("paint {}: vendor and code must not be empty", index + 1);
                 return Err(file.invalid(problem));
             }
+            if paint.estimated_from.is_some() && paint.estimated_colour.is_none() {
+                let name = format!("{} {}", paint.vendor, paint.code);
+                let problem = format!("{name}: estimated_from needs estimated_colour");
+                return Err(file.invalid(problem));
+            }
             match places.entry(key) {
                 Entry::Occupied(place) => paints[*place.get()] = paint,
                 Entry::Vacant(place) => {
@@ -165,6 +180,8 @@ pub(crate) fn with_own_lists(
 #[serde(rename_all = "snake_case")]
 pub enum ColourUsed {
     Chart,
+    /// Of the catalogue, but not that of the maker.
+    Estimated,
     /// Given by hand.
     Measured,
     Photo,
@@ -181,6 +198,12 @@ pub struct ResolvedPaint {
     pub owned: bool,
     pub mixable: bool,
     pub chart_colour: Option<Colour>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_colour: Option<Colour>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_from: Option<String>,
+    #[serde(skip_serializing_if = "Look::is_flat")]
+    pub look: Look,
     /// Given by hand, otherwise worked out from photos.
     pub measured_colour: Option<Colour>,
     pub colour_used: Option<ColourUsed>,
@@ -215,9 +238,24 @@ impl std::fmt::Display for Series {
 }
 
 impl ResolvedPaint {
-    /// The measured colour if there is one, otherwise the chart colour.
+    /// The measured colour if there is one, otherwise that of the catalogue.
     pub fn colour(&self) -> Option<&Colour> {
-        self.measured_colour.as_ref().or(self.chart_colour.as_ref())
+        let measured = self.measured_colour.as_ref();
+        measured.or_else(|| self.catalogue_colour())
+    }
+
+    /// The best that is known without measuring: the estimate, or else the chart colour.
+    pub fn catalogue_colour(&self) -> Option<&Colour> {
+        let estimated = self.estimated_colour.as_ref();
+        estimated.or(self.chart_colour.as_ref())
+    }
+
+    /// How a surface looks that is painted with this paint alone: measured or estimated. The chart
+    /// of a paint that is not mixed says too little about it.
+    pub fn painted(&self) -> Option<Lab> {
+        let measured = self.measured_colour.as_ref();
+        let known = measured.or(self.estimated_colour.as_ref());
+        known.map(Colour::lab)
     }
 
     pub fn lab(&self) -> Option<Lab> {

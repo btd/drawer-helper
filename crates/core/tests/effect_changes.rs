@@ -3,15 +3,16 @@
 mod common;
 
 use common::{
-    METALLICS,
+    METALLICS, PAINTER,
     knight::{ARMOUR, CLOAK, Knight, area},
     lab, outline, painter, painter_with_gloss, painter_without_metallics, paints_with,
 };
 use paint_core::{
     advice::Advice,
+    catalogue::ProductType,
     colour::{Lab, delta_e},
     edit::{Did, compare},
-    effects::{BRIGHT_ENOUGH, Effect, HowMuch, NEAR_USUAL, glaze_over},
+    effects::{BRIGHT_ENOUGH, Effect, HowMuch, NEAR_USUAL, glaze_over, is_bare_metal},
     mixer::KubelkaMunk,
     plan::{Pictures, Source, Step},
     project::{Owner, Project, ProjectEffect, ProjectPicture, Shelf, StepAt, StepRef},
@@ -694,4 +695,54 @@ fn layers_know_where_they_show() {
     assert!(everywhere(Effect::Blood).is_some_and(|l| l.strokes.is_none()));
     assert!(everywhere(Effect::Rust).is_some());
     let _ = CLOAK;
+}
+
+#[test]
+fn only_metallics_without_a_colour_of_their_own_are_bare_metal() {
+    let of_colour = ["copper", "tin", "gold", "bronze", "brass"];
+    let bare = ["silver", "aluminium", "chrome"];
+    let paints = painter();
+    let metallics = paints
+        .iter()
+        .filter(|p| p.product_type == ProductType::Metallic);
+    for paint in metallics {
+        let Some(colour) = paint.lab() else { continue };
+        let name = paint.name.to_lowercase();
+        let has = |words: &[&str]| {
+            let mut parts = name.split(|c: char| !c.is_alphabetic());
+            parts.any(|part| words.contains(&part))
+        };
+        let counts = is_bare_metal(colour);
+        if has(&of_colour) {
+            assert!(!counts, "{}", paint.label());
+        } else if has(&bare) {
+            // It is brown.
+            assert_eq!(counts, paint.code != "WP3185", "{}", paint.label());
+        }
+    }
+}
+
+#[test]
+fn the_silver_of_the_user_is_their_bare_metal() {
+    let on_armour = json!({
+        "areas": [{ "name": "armour", "material": "metal" }],
+        "effects": [{ "effect": "chips", "on": [{ "areas": ["armour"] }] }],
+    });
+    let with_codes = |metallics: &[&str]| {
+        let mut knight = Knight::new();
+        let mut codes: Vec<_> = PAINTER.to_vec();
+        codes.retain(|code| !METALLICS.contains(code));
+        codes.extend(metallics);
+        knight.paints = paints_with(&codes);
+        knight
+    };
+    let metal = |knight: &Knight| {
+        let stored = with(knight, &knight.save(), on_armour.clone());
+        let steps = effect(&stored.project, Effect::Chips).steps.clone();
+        let metal = steps.into_iter().find(|s| s.step == Step::Metal);
+        metal.map(|s| serde_json::to_string(&s).unwrap())
+    };
+    let all = metal(&with_codes(&METALLICS)).expect("a step for bare metal");
+    assert!(all.contains("72.052"), "{all}");
+    assert_eq!(metal(&with_codes(&METALLICS[1..])), None);
 }

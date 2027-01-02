@@ -122,6 +122,9 @@ fn owned(code: &str, lab: [f64; 3]) -> ResolvedPaint {
         owned: true,
         mixable: true,
         chart_colour: Some(Colour::Lab(lab)),
+        estimated_colour: None,
+        estimated_from: None,
+        look: Default::default(),
         measured_colour: None,
         colour_used: None,
         photos: 0,
@@ -967,11 +970,12 @@ fn areas_with_nearly_the_same_lightness_are_named_together() {
 }
 
 #[test]
-fn a_metallic_uses_its_measured_or_picture_colour_but_never_the_chart() {
-    let armour = |measured: Option<[f64; 3]>, place: Value| {
+fn a_metallic_uses_its_measured_estimated_or_picture_colour_but_never_the_chart() {
+    let armour = |[measured, estimated]: [Option<[f64; 3]>; 2], place: Value| {
         let mut scene = scene();
         scene.paints.push(ResolvedPaint {
             measured_colour: measured.map(Colour::Lab),
+            estimated_colour: estimated.map(Colour::Lab),
             ..metallic("steel")
         });
         let paint = json!({ "paint": { "vendor": "Test", "code": "steel" } });
@@ -982,12 +986,19 @@ fn a_metallic_uses_its_measured_or_picture_colour_but_never_the_chart() {
         (find(&plan, "armour").base_colour(), plan.alike)
     };
     let placed = json!({ "outlines": [outline(ARMOUR)] });
-    let (colour, alike) = armour(Some([30.0, 0.0, 0.0]), placed.clone());
-    assert!((colour.unwrap().l - 30.0).abs() < 1e-9 && alike.is_empty());
-    let (colour, alike) = armour(None, placed);
+    let (dark, grey) = (Some([30.0, 0.0, 0.0]), Some([40.0, 0.0, 0.0]));
+    for (known, lightness) in [
+        ([dark, None], 30.0),
+        ([dark, grey], 30.0),
+        ([None, grey], 40.0),
+    ] {
+        let (colour, alike) = armour(known, placed.clone());
+        assert!((colour.unwrap().l - lightness).abs() < 1e-9 && alike.is_empty());
+    }
+    let (colour, alike) = armour([None; 2], placed);
     assert!(delta_e(colour.unwrap(), Lab::new(55.0, 0.0, 0.0)) < 2.0);
     assert!(alike.is_empty());
-    let (colour, alike) = armour(None, json!({}));
+    let (colour, alike) = armour([None; 2], json!({}));
     assert!(colour.is_none() && alike.is_empty());
 }
 
