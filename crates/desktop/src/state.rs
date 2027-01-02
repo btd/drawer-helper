@@ -1343,6 +1343,13 @@ impl State {
         self.list = Some(list);
     }
 
+    /// The new list comes later, and until then the name must be free.
+    fn unlist(&mut self, deleted: &Deleted) {
+        if let Some(Ok(list)) = &mut self.list {
+            list.projects.retain(|p| p.project.name != deleted.name);
+        }
+    }
+
     /// There is no such project any more.
     fn close_lost_project(&mut self, folder: &str) {
         self.open = None;
@@ -1372,6 +1379,7 @@ impl State {
             .retain(|n| !matches!(n, Notice::ProjectNotSaved(_)));
         match outcome {
             Ok(deleted) => {
+                self.unlist(&deleted);
                 if let Some(folder) = self.open.as_ref().map(|o| o.folder.clone()) {
                     self.close_lost_project(&folder);
                 }

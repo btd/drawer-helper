@@ -6,7 +6,7 @@ use common::*;
 use gpui_kit::TestAppContext;
 use paint_desktop::{
     look::foundation::{CARD, CARD_PICTURE},
-    state::Place,
+    state::{Place, State},
 };
 use serde_json::json;
 
@@ -144,4 +144,16 @@ fn every_project_has_a_card_with_a_large_picture(cx: &mut TestAppContext) {
         screen.settle(cx);
         screen.click(cx, "back");
     }
+}
+
+#[test]
+fn the_name_of_a_deleted_project_is_free_at_once() {
+    let knight = knight();
+    let stored = knight.save();
+    let mut state = State::default();
+    state.listed(Ok(knight.store.list().unwrap()));
+    assert_eq!(state.project_names().collect::<Vec<_>>(), ["Knight"]);
+    let deleted = knight.store.delete("Knight", &stored.revision).unwrap();
+    state.deleted(1, Ok(deleted));
+    assert_eq!(state.project_names().count(), 0);
 }

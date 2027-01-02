@@ -346,8 +346,9 @@ impl State {
         if let Some(model) = &mut self.model {
             model.taking_back = None;
         }
-        if outcome.is_err() {
-            return self.deleted(number, outcome);
+        match &outcome {
+            Ok(deleted) => self.unlist(deleted),
+            Err(_) => return self.deleted(number, outcome),
         }
         self.saving.remove(&number);
         if let Some(model) = &mut self.model {
