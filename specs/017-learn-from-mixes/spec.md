@@ -65,7 +65,7 @@ The user prepares a swatch sheet and adds mixes of their projects. Each has its 
 
 **Acceptance Scenarios**:
 
-1. **Given** open projects with recipes, **When** the user opens the page for the sheet, **Then** their mixes stand in an own group, and none is chosen yet.
+1. **Given** open projects with recipes, **When** the user opens the page for the sheet, **Then** their mixes stand in an own group, and one is chosen already: of those not measured yet, the one with the smallest error. The user can take it out or choose others.
 2. **Given** a chosen mix with a paint whose colour is not measured, **When** the sheet is made, **Then** that paint gets a box too, and the user sees why. They can take it out.
 3. **Given** the printed page, **When** the user reads a box for a mix, **Then** it says the drops, name and code of each paint.
 4. **Given** a photo of the painted sheet, **When** it is opened, **Then** mixes and paints are measured without a click in the photo, and shown as in story 1.
@@ -131,7 +131,7 @@ The user wonders why a recipe has changed, or notices that they had counted the 
 | Page of a step, at the recipe that is used | "Measure this mix" |
 | "Mix it yourself" | The same button, for the drops that are put together |
 | Page for refining, at a place in the photo | Beside the search for a paint: "A mix". It shows the mixes of the projects, and "Another mix" to put one together |
-| Page for the swatch sheet | A third group: "Mixes of your projects" |
+| Page for the swatch sheet | A third group: "Mixes of your projects", with one chosen already |
 
 **What is shown after measuring**: for each mix its drops and names, and large and side by side "Expected" and "Yours". Below in words: "Darker and slightly bluer than expected." After saving: "Saved. Later recipes with Magic Blue and Dead White use it." No number for strength and no delta E is shown in the app, and there is nothing to set by hand.
 
@@ -143,6 +143,7 @@ The user wonders why a recipe has changed, or notices that they had counted the 
 
 | State | What is shown |
 |---|---|
+| All mixes are measured | The group, with none chosen |
 | No mixes in the projects | The group is missing on the page for the sheet. "Another mix" stays in the page for refining |
 | A paint of the mix is not measured | "The colour of Dead White is not measured yet. A swatch of it makes this more exact." Saving stays possible |
 | Mix does not fit | "No strength of these paints explains this colour. Check the paints and the drops." with both colours. Saving stays possible; then only this recipe uses it |
@@ -155,7 +156,7 @@ The user wonders why a recipe has changed, or notices that they had counted the 
 |---|---|---|
 | Measure a mix | "Measure this mix", or "A mix" in a photo | `swatch_measure`, with the drops in place of the paint |
 | Save it | "Save" | `swatch_save`, after the user confirmed |
-| Put mixes on a sheet | Group "Mixes of your projects" | `swatch_sheet`, with mixes |
+| Put mixes on a sheet | Group "Mixes of your projects" | `swatch_sheet`. Without a list it proposes the same mix as the app; with one it takes those |
 | See what was learned | Page of a paint | `swatch_list` with the paint |
 | See measured mixes | Page of each of their paints | `swatch_list` |
 | Correct a mix | Open its photo | `swatch_save` with the corrected drops |
@@ -188,7 +189,7 @@ Nothing is missing on either side. The agent MUST NOT ask for mixes to be measur
 
 **The sheet**
 
-- **FR-013**: Both clients MUST be able to put mixes on a swatch sheet. The mixes of open steps MUST be offered, each once, and none MUST be chosen without the user.
+- **FR-013**: Both clients MUST be able to put mixes on a swatch sheet. The mixes in use in open steps MUST be offered, each once. One MUST be chosen already: of those not measured yet, the one whose calculated colour is nearest to the colour its step wants. If two are equally near, the one that comes first in the projects. The user MUST be able to take it out and to choose others. If all are measured, none is chosen.
 - **FR-014**: With a mix, the sheet MUST also get a box for each of its paints without a measured colour. The user MUST be able to take these out.
 - **FR-015**: A box for a mix MUST have the same size as all others, and the drops, name and code of each paint below it. Everything that feature 015 requires of a sheet and its photo MUST hold for it too, including that a photo is understood on another computer.
 
@@ -222,7 +223,7 @@ Nothing is missing on either side. The agent MUST NOT ask for mixes to be measur
 - A single strength for each paint explains most of the difference between calculation and palette. If it does not, FR-009 still gives the right colour for recipes that were measured. Real mixes will show it, and there are none yet.
 - Drops of one series have about the same size, because the bottles are the same.
 - The user counts drops, as recipes need it today. The order of mixing does not matter.
-- Mixes of two paints teach most, and those with a common partner, such as white, most of all. The program does not ask for them: the user decides what is worth the time.
+- Mixes of two paints teach most, and those with a common partner, such as white, most of all. The program does not ask for them. On a sheet it proposes one mix, and the user decides what is worth the time.
 - The colour of a mix is measured dry and covering, as for single paints.
 - Measuring, correcting and removing come from features 002 and 005, the sheet from 015, "mix it yourself" from 006 and "offered recipes" from 004.
 
