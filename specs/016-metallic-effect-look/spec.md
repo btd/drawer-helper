@@ -2,7 +2,7 @@
 
 **Created**: 2027-01-02
 
-**Status**: Draft
+**Status**: Implemented
 
 **Input**: "Can we improve how metallics and effects are shown in the catalogue? Current metallics are very far from what I see in the paint."
 

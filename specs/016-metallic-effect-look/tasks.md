@@ -45,7 +45,7 @@
 - [X] T006 [US1] Write tests in `crates/core/tests/measure.rs` for, then change `crates/core/src/measure.rs` and `crates/core/src/swatches.rs` as in research.md section 3: comparison with the catalogue colour as `catalogue_delta_e` instead of `chart_delta_e`, no estimates in the drift warning, and no reference whose colour is only estimated (needs T004)
 - [X] T007 [US1] Write tests in `crates/paint-helper/tests/mcp.rs` for, then change `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text.rs` as in contracts/mcp-tools.md, "Results" (FR-014) (needs T006)
 - [X] T008 [US1] Write screen tests in `crates/desktop/tests/shelf.rs` and `crates/desktop/tests/refine.rs` for, then change `crates/desktop/src/views/paint.rs`, `crates/desktop/src/views/refine.rs`, `crates/desktop/src/look/colours.rs` and `crates/desktop/src/words.rs`: the three states of contracts/desktop.md, "Details of a paint", the mark on cards, and the comparison with an estimate while measuring (FR-014, FR-015) (needs T007)
-- [ ] T009 [US1] Repeat T001 with the new build and compare. Recipes of matt and satin paints are the same (SC-006). Look at chips on dark and light areas before and after; if they are hard to see, change only how bright a chip is drawn in `crates/core/src/weathering.rs`, not the colour of bare metal (needs T005, T007)
+- [X] T009 [US1] Repeat T001 with the new build and compare. Recipes of matt and satin paints are the same (SC-006). Look at chips on dark and light areas before and after; if they are hard to see, change only how bright a chip is drawn in `crates/core/src/weathering.rs`, not the colour of bare metal (needs T005, T007)
 
 **Checkpoint**: commit after each task. The colours are right, the squares are still flat.
 
@@ -93,12 +93,12 @@
 
 ## Phase 7: Polish
 
-- [ ] T019 [P] Extend `crates/desktop/tests/performance.rs`: scrolling a list of 200 metallics and effects draws each frame within 100 ms, the limit that the search has today (SC-007)
+- [X] T019 [P] Extend `crates/desktop/tests/performance.rs`: scrolling a list of 200 metallics and effects draws each frame within 100 ms, the limit that the search has today (SC-007)
 - [X] T020 [P] Extend `crates/desktop/tests/languages.rs`: nothing cut off or left in English at every width
 - [X] T021 [P] Add the details of an estimated and of a measured metallic, and a catalogue search for effects, to `crates/desktop/tests/screens.rs`, and look at them at 480, 700, 1100 and 1440 in both languages
 - [X] T022 [P] Update `README.md`: the new fields of own catalogue files, and what "estimated" means
-- [ ] T023 Run formatting, lints and all tests with the ignored ones, for `--no-default-features` too, and build with `packaging/mac.sh` (needs T017 to T022)
-- [ ] T024 Go through quickstart.md with a copy of the data, in both clients and languages, and compare with spec.md, "User Experience" (needs T023, T009)
+- [X] T023 Run formatting, lints and all tests with the ignored ones, for `--no-default-features` too, and build with `packaging/mac.sh` (needs T017 to T022)
+- [X] T024 Go through quickstart.md with a copy of the data, in both clients and languages, and compare with spec.md, "User Experience" (needs T023, T009)
 - [ ] T025 (owner) Compare Silver, Glorious Gold, Hammered Copper and Tinny Tin on the screen with the pots (SC-002), and pick the metallics out of a mixed list of 20 paints (SC-003). Change the table in `crates/core/examples/import_catalogue.rs` if a colour is wrong (needs T024)
 
 ---
