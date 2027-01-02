@@ -30,6 +30,8 @@ Two mixes are **the same** if paints and proportions are the same: 2 and 2 drops
 
 **Removed** (what `swatch_remove` returns): also gets `mixes`, each with its `place`. Putting back follows the rules for readings: if the photo has the same mix again by now, it is left as it is.
 
+**Undo of saving**: the result of saving (`SavedPhoto`) has `before`: the photo as it was saved before with its place in the list, or nothing. Undoing needs the revision after saving. If the photo has another one by now, nothing changes and the user is told.
+
 ## Learned
 
 Worked out whenever paints are read. Part of a paint (`ResolvedPaint`), never saved.
@@ -61,6 +63,7 @@ What both clients show of a saved mix.
 | `colour`, or why there is none | Corrected with the light of today |
 | `expected` | With equal strengths |
 | `photo`, `file`, `added`, `rough`, `used` | As for a reading of a paint |
+| `strength` of a paint in words | `stronger`, `weaker`, `as_expected`, with the limits of research.md section 6. Both clients use the same |
 | `fit` | `fits`, `alone` (no strength explains it), `apart` (far from what the others teach) |
 
 ## Tile (measured, not saved)

@@ -48,7 +48,7 @@ The user has mixed a recipe, and it is darker than the program said. They paint 
 
 1. **Given** a photo with a dry spot of a mix and something neutral, **When** the user marks the spot and names the mix, **Then** the expected and the measured colour stand side by side, with the difference in words.
 2. **Given** this result, **When** the user has not confirmed, **Then** nothing is saved and no recipe changes.
-3. **Given** a saved mix of two paints, **When** a recipe with other drops of the same two is shown, **Then** its colour is calculated with what was learned.
+3. **Given** a saved mix of two paints, **When** a recipe with other drops of the same two is searched or mixed, **Then** its colour is calculated with what was learned.
 4. **Given** a saved mix, **When** a recipe with exactly these proportions is shown, **Then** it has the measured colour and says so.
 5. **Given** a project with open steps that use these paints, **When** the mix is saved, **Then** the steps behave as today after the colour of a paint has changed: recipes stay, and better ones are offered.
 6. **Given** recipes with paints that are not connected to any measured mix, **When** they are shown, **Then** they are the same as before.
@@ -140,7 +140,7 @@ The user wonders why a recipe has changed, or notices that they had counted the 
 
 **At a recipe**: the mark "Measured mix" where its colour is not calculated.
 
-**The printed box**: the same size as the others. Below it: "2 Magic Blue 72.021 + 1 Dead White 72.001". The text at the top says also: "Mix the drops of a box well, and do not thin them."
+**The printed box**: the same size as the others. Below it: "2 Magic Blue 72.021 + 1 Dead White 72.001". On a sheet with mixes, the text at the top says also: "Mix the drops of a box well, and do not thin them."
 
 | State | What is shown |
 |---|---|
@@ -149,7 +149,7 @@ The user wonders why a recipe has changed, or notices that they had counted the 
 | A paint of the mix is not measured | "The colour of Dead White is not measured yet. A swatch of it makes this more exact." Saving stays possible |
 | Mix does not fit | "No strength of these paints explains this colour. Check the paints and the drops." with both colours. Saving stays possible; then only this recipe uses it |
 | No neutral place, glare, wrong file | As today for swatches |
-| Saved | The sentence above, with "Undo" |
+| Saved | The sentence above, with "Undo", at the place where the user came from |
 
 **Both ways to each outcome**:
 
@@ -172,7 +172,7 @@ Nothing is missing on either side. The agent MUST NOT ask for mixes to be measur
 
 **Measuring a mix**
 
-- **FR-001**: A place in a photo MUST be able to belong to a mix: two or three owned or once owned paints of one series that can be mixed, each with whole drops, at most 6 in total. Anything else MUST be refused with the reason.
+- **FR-001**: A place in a photo MUST be able to belong to a mix: two or three known paints of one series that can be mixed, each with whole drops, at most 6 in total. Anything else MUST be refused with the reason.
 - **FR-002**: A mix MUST be measured like a swatch: dry, corrected with something neutral in the same photo, and saved only after the user has confirmed.
 - **FR-003**: Before saving, the expected and the measured colour MUST be shown side by side, with the difference in words.
 - **FR-004**: Paints and mixes MUST be possible in the same photo.
@@ -186,12 +186,12 @@ Nothing is missing on either side. The agent MUST NOT ask for mixes to be measur
 - **FR-009**: A recipe with the same proportions as a measured mix MUST have the measured colour, and MUST be marked as measured.
 - **FR-010**: Strengths MUST always follow from the saved mixes and the colours of the paints. If a mix is corrected, removed or restored, or the colour of a paint changes, they MUST be calculated again. They cannot be set by hand.
 - **FR-011**: If no allowed strength brings the calculated colour near the measured one, the user MUST be told before saving. Such a mix MUST count only for its own recipe.
-- **FR-012**: Recipes in projects MUST stay as they are saved. Their colour is calculated again, and better recipes are offered in the same way as after the colour of a paint has changed.
+- **FR-012**: Recipes in projects MUST stay as they are saved, with their saved colour, and better recipes are offered in the same way as after the colour of a paint has changed. One exception: in an open step, a recipe that was measured MUST show its measured colour, and how close it is MUST be judged from that. Done steps do not change.
 
 **The sheet**
 
 - **FR-013**: Both clients MUST be able to put mixes on a swatch sheet. The mixes in use in open steps MUST be offered, each once. One MUST be chosen already: of those not measured yet, the one whose calculated colour is nearest to the colour its step wants. If two are equally near, the one that comes first in the projects. The user MUST be able to take it out and to choose others. If all are measured, none is chosen.
-- **FR-014**: With a mix, the sheet MUST also get a box for each of its paints without a measured colour. The user MUST be able to take these out.
+- **FR-014**: With a mix, the sheet MUST also get a box for each of its paints without a measured colour. The user MUST be able to take these out. If the agent names the paints for the sheet itself, exactly those MUST be used, and the result MUST name the paints of the mixes that have no measured colour and no box.
 - **FR-015**: A box for a mix MUST have the same size as all others, and the drops, name and code of each paint below it. Everything that feature 015 requires of a sheet and its photo MUST hold for it too, including that a photo is understood on another computer.
 
 **Seeing it**
@@ -214,7 +214,7 @@ Nothing is missing on either side. The agent MUST NOT ask for mixes to be measur
 - **SC-003**: In the same calculations, at most 1 in 10 mixes gets worse by more than 1.
 - **SC-004**: Without a measured mix, recipes for 50 colours, all plans and the shopping list are exactly the same as before.
 - **SC-005**: After a mix is removed, they are exactly as they were before it was saved.
-- **SC-006**: From the recipe of a step to the saved mix, the user presses at most five times: the button, the photo, the grey, the spot, and "Save".
+- **SC-006**: From the recipe of a step to the saved mix, the user presses at most five times: the button, the photo, the grey, the spot, and "Save". This is for a neutral place of the same kind as in the last photo. Otherwise its kind has to be chosen first.
 - **SC-007**: App and agent give the same recipes for 20 colours with the same saved mixes.
 - **SC-008**: Recipes still come within the time limits of feature 001, with 100 paints and 50 measured mixes.
 - **SC-009**: The owner measures two mixes of the same two paints. The second one is closer to what the program expects after the first one was saved than before.

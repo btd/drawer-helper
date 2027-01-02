@@ -9,7 +9,7 @@ States are in the [spec](../spec.md#user-experience-mandatory). Only elements an
 | Step, at the recipe in use, if it has two or more paints | Quiet button "Measure this mix" |
 | "Mix it yourself", in a step and for any colour | The same, with two or more paints |
 
-Both open the page for refining with this mix, as "Refine with a photo" does for one paint. The title is the mix. After the neutral place, one press in the photo measures it. Back leads to where the user came from.
+Both open the page for refining with this mix, as "Refine with a photo" does for one paint. The title is the mix. After the neutral place, one press in the photo measures it. Back, and saving, lead to where the user came from. The sentence after saving is shown there, with "Undo".
 
 ## Page for refining
 
@@ -27,6 +27,8 @@ Both open the page for refining with this mix, as "Refine with a photo" does for
 Third group "Mixes of your projects", after the other two. Tiles as above. One is chosen already. Its paints without a measured colour are chosen too, with "For the mix" at their card. The preview shows all. A mix that is measured already says so.
 
 If the user takes such a paint out, it stays out while the mix is chosen.
+
+The text on a sheet has the sentence about mixing only if the sheet has mixes.
 
 ## Page of a paint
 

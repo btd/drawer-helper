@@ -63,7 +63,9 @@ With a limit of 5 a third of the right mixes with catalogue colours would be ref
 
 **Decision**: what was learned is part of each paint in the list that all functions get (`ResolvedPaint`). It has the strength, the group and the measured mixes with this paint. The mixer gets colour and learned data of a paint, instead of only the colour.
 
-**Rationale** [code]: recipes, plans, replacements, paints to buy, own mixes and saved projects all start from this list: about 40 calls in both clients. None of them changes. A forgotten one is not possible, because a paint has no other way into the mixer. The comparison of saved projects with today (feature 004) sees the new colours by itself, which is FR-012.
+**Rationale** [code]: recipes, plans, replacements, paints to buy, own mixes and saved projects all start from this list: about 40 calls in both clients. None of them changes. A forgotten one is not possible, because a paint has no other way into the mixer. The comparison of saved projects with today (feature 004) sees the new colours by itself and makes its offers.
+
+**Exception** [code]: an opened project shows the colour that is saved with a recipe, and makes an offer only if it moved by 2 or more. So for open steps with a measured recipe, the measured colour and its distance replace the saved ones when the project is shown (FR-009, FR-012). Nothing is written.
 
 **Alternative**: a mixer that is built with the swatches and given to each call. Every call has to change, and one with the plain mixer would give other results without an error.
 
@@ -77,7 +79,9 @@ With a limit of 5 a third of the right mixes with catalogue colours would be ref
 
 **Decision**: a photo in `swatches.json` gets a second list `mixes`, with the uncorrected values of the photo. Strengths are never saved.
 
-**Rationale**: a better colour of the reference corrects mixes as it does paints today. Correcting, removing and undoing work with the same code.
+**Rationale**: a better colour of the reference corrects mixes as it does paints today. Correcting and removing work with the same code.
+
+**Undo of saving** [code]: today, saving a photo cannot be undone. Saving now returns what was saved from the photo before, if anything. Undoing puts that back, or removes the photo, but only if its revision is still the one that was saved.
 
 ## 10. The sheet
 
