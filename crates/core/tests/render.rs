@@ -739,8 +739,8 @@ fn a_ball_of_one_paint_has_its_look_and_a_mix_does_not() {
     let gold = paints.iter().find(|p| p.code == "72.056").unwrap();
     let found = replace(&KubelkaMunk, &paints, gold, &[]);
     let svg = replacement_svg(&found, &[]).unwrap();
-    // The wanted colours beside them have none.
-    assert_eq!(svg.matches("class=\"metal\"").count(), found.ways.len());
+    // The gold itself is beside each of them.
+    assert_eq!(svg.matches("class=\"metal\"").count(), 2 * found.ways.len());
     to_png(&svg).unwrap();
 
     let paints = paints_with(&["72.001", "72.021"]);

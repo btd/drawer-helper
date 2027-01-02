@@ -72,10 +72,10 @@ fn in_a_project_only_paints_have_a_look(cx: &mut TestAppContext) {
     screen.click(cx, "cannot-get-Vallejo-72.056");
     screen.settle(cx);
     let ways = squares(cx, &screen);
-    // The colour that is wanted is no paint.
+    // The gold itself is wanted.
     let both = ways.iter().find(|l| l.starts_with("Wanted: ")).unwrap();
     let (wanted, instead) = both.split_once(". ").unwrap();
-    assert!(!wanted.contains("metal"), "{both}");
+    assert!(wanted.ends_with(", metal"), "{both}");
     assert!(instead.ends_with(", metal"), "{both}");
 }
 

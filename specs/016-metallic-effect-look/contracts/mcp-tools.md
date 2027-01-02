@@ -14,7 +14,7 @@ No new tool and no new input. What is not named here stays.
 
 ## Pictures
 
-A ball that stands for one paint has its look: a suggested paint to buy, a replacement by another paint, a step of a plan that is painted with one paint, and measured swatches with their catalogue colour. Balls of mixes and wanted colours stay as they are. The line below a ball says "estimated" instead of "chart" where this applies.
+A ball that stands for one paint has its look: a suggested paint to buy, a replacement by another paint and the replaced paint if it cannot be mixed, a step of a plan that is painted with one paint, and measured swatches with their catalogue colour. Balls of mixes and wanted colours stay as they are. The line below a ball says "estimated" instead of "chart" where this applies.
 
 ## Instructions of the agent
 

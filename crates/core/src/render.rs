@@ -235,7 +235,11 @@ pub fn replacement_svg(found: &Replacement, names: &[String]) -> Option<String> 
             look: way.look(),
         };
         let name = names.get(furthest.index).unwrap_or(&own);
-        Some([wanted_item(name, furthest.wanted), offered])
+        let wanted = Item {
+            look: found.wanted_look(),
+            ..wanted_item(name, furthest.wanted)
+        };
+        Some([wanted, offered])
     });
     let rows: Vec<_> = rows.collect();
     if rows.is_empty() {

@@ -9,7 +9,7 @@ States are in the [spec](../spec.md#user-experience-mandatory). No new page, but
 | Cards on the shelf, in the catalogue search and on the page for the swatch sheet | Wanted colours and colours that are typed in |
 | Details of a paint | Mixes of several paints |
 | Steps and effects with one paint, and its card in a list of ways | Areas and their tones |
-| Replacements by another paint | Painted areas in pictures |
+| Replacements by another paint, and beside them the replaced paint if it cannot be mixed | Painted areas in pictures |
 | Paints to buy | Dots beside names |
 | Measured paints, before and now | |
 

@@ -157,8 +157,12 @@ impl Desk {
                 colour: Some(f.offered),
                 look: way.look(),
             };
+            let wanted = Sample {
+                colour: Some(f.wanted),
+                look: ways.found.wanted_look(),
+            };
             let halves = [
-                (words.get("wanted"), Sample::from(f.wanted)),
+                (words.get("wanted"), wanted),
                 (words.get("instead"), offered),
             ];
             pair(words, halves, COLOUR_LARGE, Surface::Control)

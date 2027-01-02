@@ -187,6 +187,15 @@ impl Replacement {
     pub fn way(&self, kind: WayKind) -> Option<&Way> {
         self.ways.iter().find(|w| w.kind == kind)
     }
+
+    /// Of the colour that is wanted. A paint that cannot be mixed is wanted itself.
+    pub fn wanted_look(&self) -> Look {
+        if self.paint.mixable {
+            Look::Flat
+        } else {
+            self.paint.look
+        }
+    }
 }
 
 /// The ways to these colours without the paint. Without colours, those to its own one.
