@@ -86,6 +86,8 @@ In the real app, brushed on by hand: smoke 10.7 % dry brush; one half of the hel
 **SC-002 is not met: 5 of 7.** The surface of the lightsaber is found as round, but areas below 5 % get one colour. The eyes are about as small, so no
 limit for the size separates the two. "Show highlights" and one press give it layers.
 
+These results are from the first limit of 5 %. Section 12 has the one in use now.
+
 ## 4. Where a highlight lies
 
 **Decision**: one set of four maps for each picture, called relief: edge, raised, hollow, light. In pictures of a model they come from the shape. In others they come from light and dark, separately for each area.
@@ -166,7 +168,9 @@ painters start with. Each value stands in one place, for the owner to change aft
 
 **Finding**: today the size is the share of all outlined areas together. The first area has all of it, so an eye that is outlined first is not small.
 
-**Decision**: in a picture of a 3D model, an area is small if it covers less than 5 % of the model that the picture shows, divided by the square of the zoom. A share that was given wins. Other pictures keep today's rule. The share for
+**Decision**: in a picture of a 3D model, an area is small if it covers less than 1.5 % of the model that the picture shows, divided by the square of the zoom. A share that was given wins. Other pictures keep today's rule. The share for
 the plan and the scheme does not change.
+
+The limit for models was 5 % at first. Then half of a helmet (4.3 %) and the visible cape (4.7 %) got one colour, so the owner chose 1.5 %. In other pictures it stays 5 %, about a belt or a face.
 
 **Limit**: in an enlarged view the visible part of the model fills more of the picture than the whole model would, so an area can count as small up to about twice the limit.

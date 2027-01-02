@@ -12,6 +12,8 @@ use crate::{
 
 /// Areas with a smaller share of the miniature are small.
 const SMALL_SHARE: f64 = 0.05;
+/// The same in a picture of a 3D model, whose smaller parts are still clear enough for highlights.
+const SMALL_SHARE_OF_MODEL: f64 = 0.015;
 /// Shares that were given as decimal fractions are rounded.
 pub(crate) const ROUNDING: f64 = 1e-9;
 
@@ -238,7 +240,11 @@ impl Suggestion {
         const DRY: Step = Step::DryBrush;
         const EDGES: Step = Step::Edges;
         let share = share.or(found.map(|f| f.share));
-        let is_small = share.is_some_and(|s| s < SMALL_SHARE - ROUNDING);
+        let limit = match found {
+            Some(_) => SMALL_SHARE_OF_MODEL,
+            None => SMALL_SHARE,
+        };
+        let is_small = share.is_some_and(|s| s < limit - ROUNDING);
         let surface = said.or(found.map(|f| f.surface));
         // Plates that someone calls flat have edges.
         let has_edges = said.is_some() || found.is_some_and(|f| f.has_hard_edges);

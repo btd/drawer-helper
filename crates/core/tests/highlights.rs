@@ -200,12 +200,13 @@ fn surfaces_are_recognised_at_every_zoom() {
 /// The groove beside an area does not make the area itself textured.
 #[test]
 fn a_smooth_part_in_a_hollow_is_not_textured() {
-    for zoom in [1.0, 2.0] {
+    // The same size in the picture is a smaller part of the model when it is enlarged.
+    for (zoom, reason) in [(1.0, Reason::Round), (2.0, Reason::Small)] {
         let seen = seen(shapes::eye_in_socket(), [0.0, 0.0], zoom);
         let found = Found::of(&seen.shape, zoom, &seen.eye()).unwrap();
         assert_ne!(found.surface, Surface::Textured, "at {zoom}: {found:?}");
         let suggestion = Suggestion::of(false, None, None, Some(found));
-        assert_eq!(suggestion.reason, Reason::Small, "at {zoom}: {found:?}");
+        assert_eq!(suggestion.reason, reason, "at {zoom}: {found:?}");
     }
 }
 
@@ -279,7 +280,11 @@ fn suggestions_follow_the_table() {
         let special = Suggestion::of(true, None, None, found);
         assert_eq!(special.reason, Reason::SpecialPaint);
         assert!(special.suggested.is_empty() && special.offered.is_empty());
-        let small = Suggestion::of(false, Some(0.049), None, found);
+        // Parts of a 3D model are small only below a lower limit.
+        let limit = if found.is_some() { 0.015 } else { 0.05 };
+        let at_limit = Suggestion::of(false, Some(limit), None, found);
+        assert_eq!((at_limit.reason, at_limit.size), (reason, Size::Normal));
+        let small = Suggestion::of(false, Some(limit - 0.001), None, found);
         let is_textured = found.is_some_and(|f| f.surface == Surface::Textured);
         let why = if is_textured {
             Reason::Textured
