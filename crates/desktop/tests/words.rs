@@ -230,6 +230,8 @@ fn every_value_of_the_core_has_a_text() {
         TileProblem::TooDark,
         TileProblem::IsReference,
         TileProblem::NoMatch(unknown()),
+        TileProblem::Mix(MixProblem::NoColour("Grey".into())),
+        TileProblem::Mix(MixProblem::Drops),
     ];
     let warnings = [
         MeasureWarning::OtherProfile,

@@ -323,6 +323,7 @@ impl SwatchInput {
         let tiles = self.tiles.into_iter().enumerate().map(|(n, t)| {
             Ok(TileInput {
                 paint: t.paint,
+                mix: Vec::new(),
                 label: t.label,
                 area: read_area(&t.area).map_err(|e| format!("tile {}: {e}", n + 1))?,
             })

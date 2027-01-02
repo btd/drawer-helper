@@ -836,9 +836,10 @@ fn short(colour: Lab) -> Lab {
     Lab::new(short(colour.l), short(colour.a), short(colour.b))
 }
 
-/// Adds the colours from photos to paints that have only chart and hand-given colours, and what
-/// the mixes in photos say.
+/// Gives paints the colours from these photos, and what the mixes in them say. What they had from
+/// other photos is forgotten.
 pub(crate) fn apply(swatches: &Swatches, paints: &mut [ResolvedPaint]) {
+    paints.iter_mut().for_each(ResolvedPaint::forget_photos);
     if swatches.photos.is_empty() {
         return;
     }
@@ -878,6 +879,33 @@ pub struct SavedPhoto {
     pub not_saved: Vec<Tile>,
     /// How many paints outside the photo changed, because one in it is their reference.
     pub also_changed: usize,
+    /// The saved mixes.
+    pub mixes: Vec<Tile>,
+    /// Paints that count as more or fewer drops in a mix than before.
+    pub learned: Vec<Change>,
+    /// What was saved from this photo before.
+    pub before: Option<Removed>,
+}
+
+impl SavedPhoto {
+    pub fn saving(&self) -> Saving {
+        Saving {
+            id: self.id.clone(),
+            file: self.file.clone(),
+            revision: self.revision.clone(),
+            before: self.before.clone(),
+        }
+    }
+}
+
+/// What is needed to take back that a photo was saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Saving {
+    pub id: String,
+    pub file: String,
+    /// After saving.
+    pub revision: String,
+    pub before: Option<Removed>,
 }
 
 #[derive(Clone, Debug)]
@@ -907,6 +935,20 @@ pub(crate) fn differences(before: &[ResolvedPaint], after: &[ResolvedPaint]) -> 
             after: after.clone(),
         })
         .collect()
+}
+
+/// Whether mixes say something else about the paint than before.
+fn has_learned(before: &ResolvedPaint, after: &ResolvedPaint) -> bool {
+    /// Smaller changes of the logarithm of a strength are not worth a word.
+    const CHANGED: f64 = 0.01;
+    let strength = |paint: &ResolvedPaint| {
+        let learned = paint.learned.as_ref()?;
+        learned.group.map(|_| learned.strength.ln())
+    };
+    match (strength(before), strength(after)) {
+        (Some(before), Some(after)) => (after - before).abs() > CHANGED,
+        (before, after) => before.is_some() != after.is_some(),
+    }
 }
 
 impl ShelfStore {
@@ -974,51 +1016,62 @@ impl ShelfStore {
         revision: Option<&str>,
         measure: impl FnOnce(&Swatches, &[ResolvedPaint]) -> Result<Measurement, Problem>,
     ) -> Result<SavedPhoto, ShelfError> {
-        let ((new, old, not_saved), before, after) = self.edit_swatches(|swatches, paints| {
-            let measurement = measure(swatches, paints).map_err(ShelfError::Request)?;
-            if measurement.revision.as_deref() != revision.map(str::trim) {
-                let file = measurement.picture.file.clone();
-                return Err(ShelfError::Request(Problem::PhotoChanged(file)));
-            }
-            let mut readings = Vec::new();
-            let mut not_saved = Vec::new();
-            for tile in measurement.tiles {
-                match (tile.outcome, &tile.paint, tile.raw) {
-                    (Outcome::Measured, Some(paint), Some(raw)) => readings.push(Reading {
-                        vendor: paint.vendor.clone(),
-                        code: paint.code.clone(),
-                        area: tile.area,
-                        raw,
-                    }),
-                    _ => not_saved.push(tile),
+        let ((new, old, mixes, not_saved), before, after) =
+            self.edit_swatches(|swatches, paints| {
+                let measurement = measure(swatches, paints).map_err(ShelfError::Request)?;
+                if measurement.revision.as_deref() != revision.map(str::trim) {
+                    let file = measurement.picture.file.clone();
+                    return Err(ShelfError::Request(Problem::PhotoChanged(file)));
                 }
-            }
-            if readings.is_empty() {
-                let why = if not_saved.is_empty() {
-                    "No box of the sheet is painted".into()
-                } else {
-                    reasons(&not_saved)
+                let mut readings = Vec::new();
+                let mut mixed = Vec::new();
+                let mut mixes = Vec::new();
+                let mut not_saved = Vec::new();
+                for tile in measurement.tiles {
+                    if let Some(reading) = tile.mixed_reading() {
+                        mixed.push(reading);
+                        mixes.push(tile);
+                        continue;
+                    }
+                    match (tile.outcome, &tile.paint, tile.raw) {
+                        (Outcome::Measured, Some(paint), Some(raw)) => readings.push(Reading {
+                            vendor: paint.vendor.clone(),
+                            code: paint.code.clone(),
+                            area: tile.area,
+                            raw,
+                        }),
+                        _ => not_saved.push(tile),
+                    }
+                }
+                if readings.is_empty() && mixes.is_empty() {
+                    let why = if not_saved.is_empty() {
+                        "No box of the sheet is painted".into()
+                    } else {
+                        reasons(&not_saved)
+                    };
+                    return Err(ShelfError::Request(Problem::NothingToSave(why)));
+                }
+                let id = measurement.picture.id.clone();
+                let index = swatches.photos.iter().position(|p| p.id == id);
+                let old = index.map(|i| {
+                    let old = swatches.photos.remove(i);
+                    Removed::new(i, &old, |_| true, |_| true)
+                });
+                let new = Photo {
+                    id,
+                    file: measurement.picture.file.clone(),
+                    added: jiff::ZonedDateTime::now().date().to_string(),
+                    references: measurement
+                        .references
+                        .into_iter()
+                        .map(|r| r.reference)
+                        .collect(),
+                    readings,
+                    mixes: mixed,
                 };
-                return Err(ShelfError::Request(Problem::NothingToSave(why)));
-            }
-            let id = measurement.picture.id.clone();
-            let index = swatches.photos.iter().position(|p| p.id == id);
-            let old = index.map(|i| swatches.photos.remove(i));
-            let new = Photo {
-                id,
-                file: measurement.picture.file.clone(),
-                added: jiff::ZonedDateTime::now().date().to_string(),
-                references: measurement
-                    .references
-                    .into_iter()
-                    .map(|r| r.reference)
-                    .collect(),
-                readings,
-                mixes: Vec::new(),
-            };
-            swatches.photos.push(new.clone());
-            Ok((new, old, not_saved))
-        })?;
+                swatches.photos.push(new.clone());
+                Ok((new, old, mixes, not_saved))
+            })?;
 
         let keys = |photo: &Photo| {
             photo
@@ -1027,7 +1080,8 @@ impl ShelfStore {
                 .map(Reading::key)
                 .collect::<HashSet<_>>()
         };
-        let old = old.as_ref().map(keys).unwrap_or_default();
+        let former = old.as_ref().map(|old| keys(&old.photo()));
+        let former = former.unwrap_or_default();
         let saved = keys(&new);
         let mut result = SavedPhoto {
             revision: new.revision(),
@@ -1037,18 +1091,42 @@ impl ShelfStore {
             removed: Vec::new(),
             not_saved,
             also_changed: 0,
+            mixes,
+            learned: Vec::new(),
+            before: old,
         };
         for (before, after) in before.into_iter().zip(after) {
+            if has_learned(&before, &after) {
+                let (before, after) = (before.clone(), after.clone());
+                result.learned.push(Change { before, after });
+            }
             let paint = key(&after.vendor, &after.code);
             if saved.contains(&paint) {
                 result.saved.push(Change { before, after });
-            } else if old.contains(&paint) {
+            } else if former.contains(&paint) {
                 result.removed.push(after);
             } else if !before.is_equal_alone(&after) {
                 result.also_changed += 1;
             }
         }
         Ok(result)
+    }
+
+    /// Takes back that a photo was saved: what was saved from it before is there again. Changes
+    /// nothing if the photo was changed since.
+    pub fn undo_saving(&self, saving: &Saving) -> Result<Vec<Change>, ShelfError> {
+        let ((), before, after) = self.edit_swatches(|swatches, _| {
+            let place = (swatches.photos.iter())
+                .position(|p| p.id == saving.id && p.revision() == saving.revision);
+            let changed = || ShelfError::Request(Problem::PhotoChanged(saving.file.clone()));
+            swatches.photos.remove(place.ok_or_else(changed)?);
+            if let Some(before) = &saving.before {
+                let place = before.place.min(swatches.photos.len());
+                swatches.photos.insert(place, before.photo());
+            }
+            Ok(())
+        })?;
+        Ok(differences(&before, &after))
     }
 
     /// Removes a photo, or only its readings of one paint.

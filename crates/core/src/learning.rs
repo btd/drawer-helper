@@ -199,6 +199,23 @@ pub fn learn(colours: &[Option<Lab>], mixes: &[MeasuredMix]) -> Taught {
     }
 }
 
+/// How far a mix of paints with these colours is from `colour` with the strengths that explain it
+/// best. A paint counts as `drops`.
+pub(crate) fn explained_to(parts: &[(Lab, u8)], colour: Lab) -> f64 {
+    let pigments = parts
+        .iter()
+        .map(|(colour, _)| KubelkaMunk.pigment(*colour, None));
+    let mut search = Search {
+        pigments: pigments.map(|p| Some(Arc::new(p))).collect(),
+        strengths: vec![0.0; parts.len()],
+    };
+    let drops = parts.iter().map(|(_, drops)| *drops);
+    search.explain(&MeasuredMix {
+        parts: drops.enumerate().collect(),
+        colour,
+    })
+}
+
 struct Search {
     pigments: Vec<Option<Arc<KubelkaMunkPigment>>>,
     /// As logarithms, so that twice as strong is as far as half as strong.

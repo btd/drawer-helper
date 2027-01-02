@@ -2237,7 +2237,7 @@ pub(crate) fn read_ingredients(
     Ok(read)
 }
 
-fn two_series(first: &ResolvedPaint, second: &ResolvedPaint) -> String {
+pub(crate) fn two_series(first: &ResolvedPaint, second: &ResolvedPaint) -> String {
     let no_range = |paint: &ResolvedPaint| {
         format!(
             "{} has no range, and only paints of one range are mixed. Set its range with shelf_update",

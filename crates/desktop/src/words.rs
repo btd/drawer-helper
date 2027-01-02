@@ -11,8 +11,8 @@ use paint_core::{
     look::Look,
     measure::TileWarning,
     message::{
-        AreaProblem, MeasureWarning, Missing, ModelProblem, NoMatch, PictureProblem, Problem,
-        ReadingProblem, ReferenceProblem, SheetProblem, StlProblem, TileProblem,
+        AreaProblem, MeasureWarning, Missing, MixProblem, ModelProblem, NoMatch, PictureProblem,
+        Problem, ReadingProblem, ReferenceProblem, SheetProblem, StlProblem, TileProblem,
     },
     model::Side,
     plan::Step,
@@ -663,6 +663,10 @@ impl Words {
         self.get(match problem {
             TileProblem::Area(problem) => return self.area_problem(problem),
             TileProblem::NoMatch(problem) => return self.no_match(problem),
+            TileProblem::Mix(MixProblem::NoColour(paint)) => {
+                return self.with("spot-mix-no-colour", [("paint", paint.as_str().into())]);
+            }
+            TileProblem::Mix(_) => "spot-mix-wrong",
             TileProblem::Overexposed => "spot-bright",
             TileProblem::TooDark => "spot-dark",
             TileProblem::IsReference => "spot-is-reference",

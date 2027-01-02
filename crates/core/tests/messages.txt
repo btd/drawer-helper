@@ -7,6 +7,18 @@ Vallejo 72.008 Orange Fire: area [0.5, 0.5, 0.4, 0.6] is not valid. Give [left, 
 tile 6 (Vallejo 99.999): no paint matches "Vallejo 99.999". Closest: Vallejo 70.999 Copper (Model Color Metallic). To add a paint that is not in the catalogue, use shelf_add with details
 tile 9 (Black): "Black" matches 10 paints: Vallejo 28.012 Black (Hobby Paint); Vallejo 70.602 Black (Surface Primer); Vallejo 70.950 Black (Model Color); Vallejo 72.051 Black (Game Color); Vallejo 72.094 Black (Game Ink); Vallejo 73.201 Black (Game Wash); Vallejo 73.602 Black (Surface Primer); Vallejo 74.602 Black (Surface Primer); Vallejo 76.518 Black (Wash FX); Vallejo 85.120 Black (Arte Deco). Give the code
 
+## mixes
+With one reference area, light that changes across the card is not seen. Name one at each end next time.
+tile 1 (1 drop Vallejo 72.021): a mix has at least 2 paints. Give a single paint as paint, without drops
+tile 2 (1 drop Vallejo 72.021 + 1 drop Vallejo 72.021 + 1 drop Vallejo 72.021 + 1 drop Vallejo 72.021): the mix has 4 paints, but a mix has at most 3
+tile 3 (1 drop Vallejo 72.021 + 2 drops Vallejo 72.021): Vallejo 72.021 Magic Blue is in the mix twice. Add its drops together
+tile 4 (6 drops Vallejo 72.021 + 1 drop Vallejo 72.001): drops are whole numbers from 1, and a mix has at most 6 in all. Give the smallest drops with the same proportions
+tile 5 (1 drop Vallejo 72.021 + 1 drop Vallejo 70.951): Magic Blue is Vallejo Game Color and White is Vallejo Model Color. Paints of different series are never mixed
+tile 6 (1 drop Vallejo 72.021 + 1 drop Vallejo 72.052): Vallejo 72.052 Silver is metallic and cannot be mixed. Measure what it looks like alone
+tile 7 (1 drop Vallejo 72.021 + 1 drop Vallejo 99.999): no paint matches "Vallejo 99.999". Closest: Vallejo 70.999 Copper (Model Color Metallic). To add a paint that is not in the catalogue, use shelf_add with details
+1 drop Faded Red + 1 drop Yellow Fluorescent: Vallejo 70.747 Faded Red has no colour value. Measure it first, it can be in the same photo
+tile 9 (1 drop Vallejo 72.021 + 1 drop Vallejo 72.001): a tile is either a paint or a mix. Give one of them
+
 ## no tile
 no tile can be measured.
 tile 1: too dark in the photo to measure. Take the photo with more light

@@ -76,6 +76,30 @@ fn measuring(texts: &mut Texts, dir: &Path) {
         },
     ];
     texts.measured("tiles", &store, &request(&photo, grey(), tiles));
+    let mix = |parts: &[(&str, u8)]| mix_tile(cell(1, 1), parts);
+    let paints = store.paints().unwrap();
+    let of_vallejo = || paints.iter().filter(|p| p.vendor == "Vallejo" && p.mixable);
+    let pairs = of_vallejo().filter(|p| p.lab().is_none()).filter_map(|p| {
+        let other = of_vallejo().find(|o| o.lab().is_some() && o.mixes_with(p))?;
+        Some([(&*p.code, 1), (&*other.code, 1)])
+    });
+    let no_colour = pairs.min().unwrap();
+    let tiles = vec![
+        mix(&[("72.021", 1)]),
+        mix(&[("72.021", 1); 4]),
+        mix(&[("72.021", 1), ("72.021", 2)]),
+        mix(&[("72.021", 6), ("72.001", 1)]),
+        mix(&[("72.021", 1), ("70.951", 1)]),
+        mix(&[("72.021", 1), ("72.052", 1)]),
+        mix(&[("72.021", 1), ("99.999", 1)]),
+        mix(&no_colour),
+        TileInput {
+            paint: Some(vallejo("72.021")),
+            ..mix(&[("72.021", 1), ("72.001", 1)])
+        },
+        good(),
+    ];
+    texts.measured("mixes", &store, &request(&photo, grey(), tiles));
     let bad = vec![tile(cell(2, 1), "72.023")];
     texts.measured("no tile", &store, &request(&photo, grey(), bad.clone()));
     let saved = store.save_photo(&request(&photo, grey(), vec![no_paint(None)]), None);

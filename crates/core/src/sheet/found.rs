@@ -55,8 +55,8 @@ impl FoundBox {
     pub fn tile(&self) -> TileInput {
         TileInput {
             paint: Some(reference_to(&self.paint)),
-            label: None,
             area: self.area,
+            ..Default::default()
         }
     }
 }

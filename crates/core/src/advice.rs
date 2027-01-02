@@ -85,6 +85,18 @@ pub struct Ingredient {
     pub drops: u8,
 }
 
+/// Such as "2 drops Magic Blue + 1 drop Dead White".
+pub fn in_drops(ingredients: &[Ingredient]) -> String {
+    let part = |i: &Ingredient| drops_of(i.drops.into(), &i.paint.name);
+    let parts: Vec<_> = ingredients.iter().map(part).collect();
+    parts.join(" + ")
+}
+
+pub(crate) fn drops_of(drops: f64, paint: &str) -> String {
+    let unit = if drops == 1.0 { "drop" } else { "drops" };
+    format!("{drops} {unit} {paint}")
+}
+
 #[derive(Clone, Debug)]
 pub struct Recipe {
     pub ingredients: Vec<Ingredient>,

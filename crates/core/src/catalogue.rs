@@ -279,6 +279,21 @@ impl ResolvedPaint {
         self.series().is_some_and(|own| other.series() == Some(own))
     }
 
+    /// Leaves only what the catalogue and the shelf say.
+    pub(crate) fn forget_photos(&mut self) {
+        if self.colour_used == Some(ColourUsed::Photo) {
+            self.measured_colour = None;
+            self.colour_used = match (&self.estimated_colour, &self.chart_colour) {
+                (Some(_), _) => Some(ColourUsed::Estimated),
+                (None, Some(_)) => Some(ColourUsed::Chart),
+                (None, None) => None,
+            };
+        }
+        self.photos = 0;
+        self.rough = false;
+        self.learned = None;
+    }
+
     /// Whether both are equal apart from what measured mixes say.
     pub(crate) fn is_equal_alone(&self, other: &Self) -> bool {
         let alone = |paint: &Self| Self {

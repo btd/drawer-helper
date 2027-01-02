@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::{
     colour::Direction,
     photo::{Area, MIN_PIXELS, NEUTRAL_CHROMA},
+    solver::{MAX_DROPS, MAX_PAINTS},
 };
 
 /// Why a picture cannot be used. `detail` is what the system or the decoder reports.
@@ -252,6 +253,58 @@ pub enum TileProblem {
     TooDark,
     IsReference,
     NoMatch(NoMatch),
+    Mix(MixProblem),
+}
+
+/// Why drops of paints are not a mix that can be measured.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MixProblem {
+    PaintToo,
+    /// With the number of paints.
+    Paints(usize),
+    Twice(String),
+    Drops,
+    /// Why they do not belong together.
+    Series(String),
+    NotMixable {
+        paint: String,
+        product_type: &'static str,
+    },
+    NoColour(String),
+}
+
+impl Display for MixProblem {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::PaintToo => f.write_str("a tile is either a paint or a mix. Give one of them"),
+            Self::Paints(1) => f.write_str(
+                "a mix has at least 2 paints. Give a single paint as paint, without drops",
+            ),
+            Self::Paints(count) => {
+                write!(
+                    f,
+                    "the mix has {count} paints, but a mix has at most {MAX_PAINTS}"
+                )
+            }
+            Self::Twice(paint) => write!(f, "{paint} is in the mix twice. Add its drops together"),
+            Self::Drops => write!(
+                f,
+                "drops are whole numbers from 1, and a mix has at most {MAX_DROPS} in all. Give the smallest drops with the same proportions"
+            ),
+            Self::Series(why) => f.write_str(why),
+            Self::NotMixable {
+                paint,
+                product_type,
+            } => write!(
+                f,
+                "{paint} is {product_type} and cannot be mixed. Measure what it looks like alone"
+            ),
+            Self::NoColour(paint) => write!(
+                f,
+                "{paint} has no colour value. Measure it first, it can be in the same photo"
+            ),
+        }
+    }
 }
 
 impl Display for TileProblem {
@@ -268,6 +321,7 @@ impl Display for TileProblem {
                 f.write_str("this paint is a reference of the photo, so it cannot be measured here")
             }
             Self::NoMatch(problem) => problem.fmt(f),
+            Self::Mix(problem) => problem.fmt(f),
         }
     }
 }

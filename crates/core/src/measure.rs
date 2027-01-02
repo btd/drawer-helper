@@ -6,13 +6,21 @@ use image::RgbImage;
 use serde::Serialize;
 
 use crate::{
-    catalogue::{Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
-    colour::{Colour, Direction, Lab, delta_e},
-    message::{MeasureWarning, Problem, ReferenceProblem, SheetProblem, TileProblem},
+    advice::{Ingredient, drops_of, in_drops, predict},
+    catalogue::{ColourUsed, Lookup, PaintRef, ProductType, ResolvedPaint, look_up},
+    colour::{Colour, Difference, Direction, Lab, delta_e, difference},
+    learning::{Fit, UNEXPLAINED, explained_to},
+    message::{MeasureWarning, MixProblem, Problem, ReferenceProblem, SheetProblem, TileProblem},
+    mixer::KubelkaMunk,
     photo::{Area, Light, Picture, reference_photo_problem, too_dark_to_measure},
+    project::{OwnIngredient, two_series},
     sheet::found::{BoxState, FoundBox, FoundSheet, find_sheet},
     shelf::{ShelfError, ShelfStore, no_match},
-    swatches::{PaintId, Photo, Reference, Source, Swatches, Truth, mean, reference_name},
+    solver::{MAX_DROPS, MAX_PAINTS},
+    swatches::{
+        MixedReading, PaintId, Part, Photo, Reading, Reference, Source, Swatches, Truth, apply,
+        mean, reference_name,
+    },
 };
 
 /// A hint that the reference has another colour than assumed needs at least this many paints.
@@ -37,6 +45,8 @@ pub struct ReferenceInput {
 #[derive(Clone, Debug, Default)]
 pub struct TileInput {
     pub paint: Option<PaintRef>,
+    /// Instead of a paint. Empty if it is none.
+    pub mix: Vec<OwnIngredient>,
     pub label: Option<String>,
     pub area: Area,
 }
@@ -71,12 +81,27 @@ pub enum TileWarning {
     SpecialFinish,
 }
 
+/// A painted mix, with what was known before it was measured.
+#[derive(Clone, Debug)]
+pub struct MixTile {
+    pub ingredients: Vec<Ingredient>,
+    /// Calculated with everything that is known without the mixes of this photo. `None` if the
+    /// tile is not measured.
+    pub expected: Option<Lab>,
+    pub delta_e: Option<f64>,
+    /// `Fits` or `Alone`.
+    pub fit: Option<Fit>,
+    /// Paints whose colour nobody measured.
+    pub not_measured: Vec<ResolvedPaint>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Tile {
     /// Number in the request, from 1.
     pub number: usize,
     pub outcome: Outcome,
     pub paint: Option<ResolvedPaint>,
+    pub mix: Option<MixTile>,
     pub label: Option<String>,
     pub colour: Option<Lab>,
     pub catalogue_delta_e: Option<f64>,
@@ -88,13 +113,41 @@ pub struct Tile {
 }
 
 impl Tile {
-    /// The paint, what the caller called the tile, or its number.
+    /// The paint, the mix, what the caller called the tile, or its number.
     pub fn name(&self) -> String {
+        if let Some(mix) = &self.mix {
+            return in_drops(&mix.ingredients);
+        }
         match (&self.paint, &self.label) {
             (Some(paint), _) => paint.label(),
             (None, Some(label)) => format!("tile {} ({label})", self.number),
             (None, None) => format!("tile {}", self.number),
         }
+    }
+
+    /// How a mix differs from what was expected.
+    pub fn difference(&self) -> Option<Difference> {
+        Some(difference(self.mix.as_ref()?.expected?, self.colour?))
+    }
+
+    pub(crate) fn mixed_reading(&self) -> Option<MixedReading> {
+        let mix = self.mix.as_ref()?;
+        let raw = self.raw.filter(|_| self.outcome == Outcome::Measured)?;
+        let part = |i: &Ingredient| Part {
+            vendor: i.paint.vendor.clone(),
+            code: i.paint.code.clone(),
+            drops: i.drops,
+        };
+        Some(MixedReading {
+            paints: mix.ingredients.iter().map(part).collect(),
+            area: self.area,
+            raw,
+        })
+    }
+
+    fn refuse(&mut self, problem: TileProblem) {
+        self.outcome = Outcome::NotMeasured;
+        self.message = Some(problem);
     }
 }
 
@@ -281,19 +334,25 @@ pub(crate) fn measure_picture(
         let mut used = measured.iter().filter_map(|r| r.reference.paint.as_ref());
         used.any(|r| paint.is_same(&r.vendor, &r.code))
     };
-    let tiles: Vec<_> = tiles
+    let mut tiles: Vec<_> = tiles
         .iter()
         .enumerate()
         .map(|(index, input)| {
             let mut tile = settle(index + 1, input, paints);
             if tile.paint.as_ref().is_some_and(is_reference) {
-                tile.outcome = Outcome::NotMeasured;
-                tile.message = Some(TileProblem::IsReference);
+                tile.refuse(TileProblem::IsReference);
+            }
+            if tile.outcome == Outcome::NotMeasured {
                 return tile;
             }
             read_tile(tile, &picture, &light)
         })
         .collect();
+    if tiles.iter().any(|t| t.mixed_reading().is_some()) {
+        let known = known_with(swatches, paints, &picture, &measured, &tiles);
+        (tiles.iter_mut().filter(|t| t.mixed_reading().is_some()))
+            .for_each(|tile| compare(tile, &known));
+    }
     if let Some((direction, moved, paints)) = drift(&shifts(&tiles)) {
         let mut names: Vec<_> = measured.iter().map(|r| r.name.as_str()).collect();
         names.dedup();
@@ -314,6 +373,75 @@ pub(crate) fn measure_picture(
         sheet: None,
         light,
     })
+}
+
+/// The paints with what the photo says about single paints, but not about mixes.
+fn known_with(
+    swatches: &Swatches,
+    paints: &[ResolvedPaint],
+    picture: &Picture,
+    references: &[MeasuredReference],
+    tiles: &[Tile],
+) -> Vec<ResolvedPaint> {
+    let reading = |tile: &Tile| {
+        let paint = tile.paint.as_ref()?;
+        Some(Reading {
+            vendor: paint.vendor.clone(),
+            code: paint.code.clone(),
+            area: tile.area,
+            raw: tile.raw?,
+        })
+    };
+    let mut swatches = swatches.clone();
+    swatches.photos.retain(|p| p.id != picture.id);
+    swatches.photos.push(Photo {
+        id: picture.id.clone(),
+        file: picture.file.clone(),
+        added: String::new(),
+        references: references.iter().map(|r| r.reference.clone()).collect(),
+        readings: tiles.iter().filter_map(reading).collect(),
+        mixes: Vec::new(),
+    });
+    let mut paints = paints.to_vec();
+    apply(&swatches, &mut paints);
+    paints
+}
+
+/// Compares a measured mix with what these paints are expected to give.
+fn compare(tile: &mut Tile, paints: &[ResolvedPaint]) {
+    let (Some(mix), Some(colour)) = (&mut tile.mix, tile.colour) else {
+        return;
+    };
+    for ingredient in &mut mix.ingredients {
+        let own = &ingredient.paint;
+        let known = paints.iter().find(|p| p.is_same(&own.vendor, &own.code));
+        ingredient.paint = known.expect("the same paints").clone();
+    }
+    let parts: Result<Vec<_>, String> = (mix.ingredients.iter())
+        .map(|i| {
+            let lab = i.paint.lab().ok_or_else(|| i.paint.label())?;
+            Ok((lab, i.drops))
+        })
+        .collect();
+    let parts = match parts {
+        Ok(parts) => parts,
+        Err(paint) => return tile.refuse(TileProblem::Mix(MixProblem::NoColour(paint))),
+    };
+    let is_measured = |p: &ResolvedPaint| {
+        matches!(
+            p.colour_used,
+            Some(ColourUsed::Measured | ColourUsed::Photo)
+        )
+    };
+    let paints = mix.ingredients.iter().map(|i| &i.paint);
+    mix.not_measured = paints.filter(|p| !is_measured(p)).cloned().collect();
+    mix.expected = predict(&KubelkaMunk, &mix.ingredients);
+    mix.delta_e = mix.expected.map(|expected| delta_e(expected, colour));
+    mix.fit = Some(if explained_to(&parts, colour) > UNEXPLAINED {
+        Fit::Alone
+    } else {
+        Fit::Fits
+    });
 }
 
 /// Chart and measured colour of each paint. An estimate says nothing about the light. Several
@@ -411,12 +539,13 @@ fn read_reference(
     })
 }
 
-/// Finds out which paint a tile is.
+/// Finds out which paint or mix a tile is.
 fn settle(number: usize, input: &TileInput, paints: &[ResolvedPaint]) -> Tile {
     let mut tile = Tile {
         number,
         outcome: Outcome::Unsure,
         paint: None,
+        mix: None,
         label: input.label.clone(),
         colour: None,
         catalogue_delta_e: None,
@@ -426,6 +555,10 @@ fn settle(number: usize, input: &TileInput, paints: &[ResolvedPaint]) -> Tile {
         area: input.area,
         raw: None,
     };
+    if !input.mix.is_empty() {
+        settle_mix(&mut tile, input, paints);
+        return tile;
+    }
     let Some(wanted) = &input.paint else {
         return tile;
     };
@@ -445,6 +578,67 @@ fn settle(number: usize, input: &TileInput, paints: &[ResolvedPaint]) -> Tile {
     tile
 }
 
+fn settle_mix(tile: &mut Tile, input: &TileInput, paints: &[ResolvedPaint]) {
+    let part = |i: &OwnIngredient| drops_of(i.drops, &i.paint.to_string());
+    let parts: Vec<_> = input.mix.iter().map(part).collect();
+    tile.label.get_or_insert_with(|| parts.join(" + "));
+    let refused = |problem| TileProblem::Mix(problem);
+    if input.paint.is_some() {
+        return tile.refuse(refused(MixProblem::PaintToo));
+    }
+    if !(2..=MAX_PAINTS).contains(&input.mix.len()) {
+        return tile.refuse(refused(MixProblem::Paints(input.mix.len())));
+    }
+    let mut ingredients: Vec<Ingredient> = Vec::new();
+    for own in &input.mix {
+        let lookup = look_up(paints, &own.paint);
+        let paint = match &lookup {
+            Lookup::One(paint) => *paint,
+            Lookup::Several(found) | Lookup::None(found) => {
+                tile.matches = found.iter().map(|p| (*p).clone()).collect();
+                tile.message = Some(TileProblem::NoMatch(no_match(&own.paint, &lookup)));
+                return;
+            }
+        };
+        let label = paint.label();
+        if !paint.mixable {
+            return tile.refuse(refused(MixProblem::NotMixable {
+                paint: label,
+                product_type: paint.product_type.name(),
+            }));
+        }
+        let mut others = ingredients.iter().map(|i| &i.paint);
+        if others.any(|p| p.is_same(&paint.vendor, &paint.code)) {
+            return tile.refuse(refused(MixProblem::Twice(label)));
+        }
+        if let Some(first) = ingredients.first()
+            && !first.paint.mixes_with(paint)
+        {
+            let why = two_series(&first.paint, paint);
+            return tile.refuse(refused(MixProblem::Series(why)));
+        }
+        if own.drops.fract() != 0.0 || !(1.0..=f64::from(MAX_DROPS)).contains(&own.drops) {
+            return tile.refuse(refused(MixProblem::Drops));
+        }
+        ingredients.push(Ingredient {
+            paint: paint.clone(),
+            drops: own.drops as u8,
+        });
+    }
+    if ingredients.iter().map(|i| i.drops).sum::<u8>() > MAX_DROPS {
+        return tile.refuse(refused(MixProblem::Drops));
+    }
+    tile.outcome = Outcome::Measured;
+    tile.label = None;
+    tile.mix = Some(MixTile {
+        ingredients,
+        expected: None,
+        delta_e: None,
+        fit: None,
+        not_measured: Vec::new(),
+    });
+}
+
 fn read_tile(mut tile: Tile, picture: &Picture, light: &Light) -> Tile {
     let sample = picture
         .sample(&tile.area)
@@ -461,8 +655,7 @@ fn read_tile(mut tile: Tile, picture: &Picture, light: &Light) -> Tile {
     let sample = match sample {
         Ok(sample) => sample,
         Err(message) => {
-            tile.outcome = Outcome::NotMeasured;
-            tile.message = Some(message);
+            tile.refuse(message);
             return tile;
         }
     };

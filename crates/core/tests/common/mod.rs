@@ -12,6 +12,7 @@ use paint_core::{
     colour::{Colour, Lab},
     measure::{MeasureRequest, ReferenceInput, TileInput},
     photo::Area,
+    project::OwnIngredient,
     shelf::{NewPaint, ShelfStore},
     solver::Mixable,
 };
@@ -208,8 +209,20 @@ pub fn paint_reference(area: [f64; 4], code: &str) -> ReferenceInput {
 pub fn tile(area: [f64; 4], code: &str) -> TileInput {
     TileInput {
         paint: Some(vallejo(code)),
-        label: None,
         area: Area(area),
+        ..Default::default()
+    }
+}
+
+pub fn mix_tile(area: [f64; 4], parts: &[(&str, u8)]) -> TileInput {
+    let part = |(code, drops): &(&str, u8)| OwnIngredient {
+        paint: vallejo(code),
+        drops: f64::from(*drops),
+    };
+    TileInput {
+        mix: parts.iter().map(part).collect(),
+        area: Area(area),
+        ..Default::default()
     }
 }
 
