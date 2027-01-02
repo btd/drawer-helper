@@ -18,9 +18,10 @@ use std::{
 };
 
 use common::core::{
-    cell,
+    Card, cell,
     knight::{ARMOUR, BELT, CLOAK, Knight, PACK, on},
-    photo_of::{self, Shot as PhotoShot, photo_of_sheet},
+    photo_of::{self, Shot as PhotoShot, photo_of_sheet, photo_with_mixes},
+    write_mixes,
 };
 use gpui_kit::{
     App, Entity, ExternalPaths, FileDropEvent, HeadlessAppContext, InputEvent as _, Pixels, Role,
@@ -31,6 +32,7 @@ use gpui_kit::{
 };
 use image::{Rgba, RgbaImage};
 use paint_core::{
+    colour::Lab,
     effects::{Effect, HowMuch},
     plan::Step,
     project::StepAt,
@@ -44,7 +46,7 @@ use paint_desktop::{
     icons::Icons,
     look::foundation::PRESS,
     prepare,
-    state::{Choice, Choosing, Neutral, Place, Shade, Tool},
+    state::{Choice, Choosing, Mixing, Neutral, Painted, Part as MixPart, Place, Shade, Tool},
     work::{ListFor, PaintId},
 };
 use serde_json::json;
@@ -458,6 +460,7 @@ fn main() {
             camera.save(&shot, &name("shelf-no-match"));
             refine(&mut camera, &shot, &photo, name);
             swatch_sheet(&mut camera, language, width);
+            mixes(&mut camera, language, width);
             begin(&mut camera, language, width);
             correct(&mut camera, language, width);
             choose(&mut camera, language, width);
@@ -1225,4 +1228,110 @@ fn swatch_sheet(camera: &mut Camera, language: &str, width: f32) {
     });
     camera.settle(&shot);
     camera.save(&shot, &name("refine-sheet"));
+}
+
+/// Measuring a mix, a sheet with mixes and its photo, and what the mixes taught.
+fn mixes(camera: &mut Camera, language: &str, width: f32) {
+    let name = |what: &str| format!("{what}-{language}-{width}");
+    let knight = common::knight();
+    knight.save();
+    common::own(&knight, &["74.601"]);
+    let data = common::data(&knight);
+    let card = Card::new()
+        .patch(cell(0, 0), [128; 3])
+        .patch(cell(2, 1), [60, 80, 120])
+        .patch(cell(3, 1), [150, 40, 40]);
+    let card = card.save(&data, "mix.png");
+    let sheet = photo_with_mixes(
+        &[("72.021", Some([40, 60, 150]))],
+        &[
+            (&[("72.021", 2), ("72.001", 1)], Some([90, 120, 180])),
+            (&[("72.021", 1), ("72.051", 2), ("72.001", 1)], None),
+        ],
+        &PhotoShot::new(4),
+    );
+    let sheet = photo_of::save(&sheet, &data, "sheet.jpg");
+    let own = |code: &str, drops: u8| MixPart {
+        paint: PaintId {
+            vendor: "Vallejo".into(),
+            code: code.into(),
+        },
+        drops,
+    };
+    let parts = vec![own("72.021", 2), own("72.001", 1)];
+
+    let shot = camera.open(&data, language, width);
+    camera.update(&shot, |desk, window, cx| desk.open_shelf(window, cx));
+    camera.settle(&shot);
+    camera.update(&shot, Desk::open_sheet);
+    camera.settle(&shot);
+    camera.save(&shot, &name("mix-on-sheet"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.start_refining(None, window, cx);
+        desk.open_photo(card, cx);
+    });
+    camera.settle(&shot);
+    camera.update(&shot, |desk, window, cx| {
+        let photo = desk.state.refine.as_mut().unwrap().photo.as_mut().unwrap();
+        photo.choice = Choice::Is(Neutral::Grey);
+        let middle = |[l, t, r, b]: [f64; 4]| [(l + r) / 2.0, (t + b) / 2.0];
+        desk.press_photo(middle(cell(0, 0)), window, cx);
+        desk.press_photo(middle(cell(2, 1)), window, cx);
+        desk.choose_mix(window, cx);
+    });
+    camera.save(&shot, &name("mix-which"));
+    camera.update(&shot, |desk, window, cx| {
+        let mixing = Mixing::new(parts.clone());
+        desk.choose_painted(Painted::OtherMix(mixing), window, cx);
+    });
+    camera.save(&shot, &name("mix-other"));
+    camera.update(&shot, |desk, window, cx| desk.take_mix(parts, window, cx));
+    camera.save(&shot, &name("mix-measured"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.start_refining(None, window, cx);
+        desk.open_photo(sheet, cx);
+    });
+    camera.save(&shot, &name("mix-sheet-photo"));
+
+    write_mixes(
+        &data,
+        &[
+            (
+                vec![("72.021", 1), ("72.001", 1)],
+                Lab::new(40.0, 8.0, -45.0),
+            ),
+            (
+                vec![("72.021", 1), ("72.001", 3)],
+                Lab::new(58.0, 2.0, -36.0),
+            ),
+            (
+                vec![("72.021", 1), ("72.001", 2), ("72.051", 1)],
+                Lab::new(60.0, -50.0, 40.0),
+            ),
+        ],
+    );
+    let shot = camera.open(&data, language, width);
+    camera.update(&shot, |desk, window, cx| {
+        desk.open_shelf(window, cx);
+    });
+    camera.settle(&shot);
+    camera.update(&shot, |desk, _, cx| {
+        let (vendor, code) = ("Vallejo".into(), "72.021".into());
+        desk.open_paint(PaintId { vendor, code }, cx);
+    });
+    let start = Instant::now();
+    let desk = shot.desk.clone();
+    while camera
+        .cx
+        .update(|cx| desk.read(cx).state.mixes_of_paint().is_empty())
+    {
+        assert!(start.elapsed() < Duration::from_secs(20), "no mixes");
+        camera.update(&shot, Desk::receive_all);
+        thread::sleep(Duration::from_millis(10));
+    }
+    camera.save(&shot, &name("mix-taught"));
+    camera.update(&shot, |desk, window, cx| {
+        desk.correct_photo("mixes.jpg".into(), window, cx);
+    });
+    camera.save(&shot, &name("mix-correct"));
 }

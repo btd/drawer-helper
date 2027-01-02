@@ -13,12 +13,13 @@ use common::{
     FIND, Screen,
     core::{
         self, Card, cell,
-        photo_of::{self, Shot, photo_of_sheet, photo_with_primer},
+        photo_of::{self, Shot, photo_of_sheet, photo_with_mixes, photo_with_primer},
+        write_mixes,
     },
     data, knight, mark, own, save_areas, sold_out, start_in, take_off,
 };
 use gpui_kit::{OwnedMenuItem, Role, TestAppContext, px, test::ElementSnapshot};
-use paint_core::plan::Step;
+use paint_core::{colour::Lab, plan::Step};
 use paint_desktop::{NAME, chrome::Chrome, look::foundation::PREVIEW, state::Place};
 use serde_json::json;
 
@@ -775,5 +776,144 @@ fn a_printed_sheet_is_translated_and_fits(cx: &mut TestAppContext) {
             screen.settle(cx);
             check(cx);
         }
+    }
+}
+
+/// Ultramarine Blue, Camouflage Green and Scrofulous Brown.
+const LONG: [&str; 3] = ["72.022", "72.031", "72.038"];
+
+/// A painter with long names on the shelf and in projects.
+fn long_names() -> (core::knight::Knight, Vec<String>) {
+    let knight = knight();
+    knight.save();
+    own(&knight, &LONG);
+    own(&knight, &["74.601"]);
+    let paints = core::store_in(&data(&knight)).paints().unwrap();
+    let mut names: Vec<_> = paints
+        .into_iter()
+        .filter(|p| p.owned)
+        .map(|p| p.name)
+        .collect();
+    names.extend(["photo.png".into(), "mixes.jpg".into()]);
+    (knight, names)
+}
+
+#[gpui_kit::test]
+fn measuring_a_mix_is_translated_and_fits(cx: &mut TestAppContext) {
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let (knight, names) = long_names();
+        let data = data(&knight);
+        let photo = card(&data);
+        let screen = start_in(cx, &data, "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &names, width);
+        screen.click(cx, "shelf");
+        screen.settle(cx);
+        screen.reach_and_press(cx, "refine");
+        screen.choose_photo(cx, &photo);
+        screen.click(cx, "neutral-grey");
+        screen.click_photo(cx, cell(0, 0));
+        screen.click_photo(cx, cell(1, 1));
+        check(cx);
+        screen.reach_and_press(cx, "is-mix");
+        check(cx);
+        screen.reach_and_press(cx, "other-mix");
+        check(cx);
+        for code in LONG {
+            if code != LONG[0] {
+                screen.reach_and_press(cx, "add-to-mix");
+            }
+            screen.input(cx, code);
+            check(cx);
+            screen.press(cx, "enter");
+            check(cx);
+        }
+        screen.reach_and_press(cx, "add-to-mix");
+        check(cx);
+        screen.reach_and_press(cx, "take-mix");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "save-photo");
+        screen.settle(cx);
+        check(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn what_mixes_taught_is_translated_and_fits(cx: &mut TestAppContext) {
+    let blue = Lab::new(35.0, 5.0, -40.0);
+    let green = Lab::new(60.0, -50.0, 40.0);
+    let [first, second, third] = LONG;
+    let parts = |drops: [u8; 3]| vec![(first, drops[0]), (second, drops[1]), (third, drops[2])];
+    let mixes = [
+        (parts([4, 1, 1]), blue),
+        (parts([1, 1, 4]), green),
+        (vec![(first, 1), (second, 2)], blue),
+        (vec![(first, 2), (third, 1)], Lab::new(40.0, 10.0, 10.0)),
+    ];
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let (knight, names) = long_names();
+        let data = data(&knight);
+        write_mixes(&data, &mixes);
+        let screen = start_in(cx, &data, "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &names, width);
+        let mixes_are_loaded = |cx: &mut TestAppContext| {
+            screen.wait_until(cx, "the mixes", |s, cx| {
+                s.desk
+                    .read_with(cx, |desk, _| !desk.state.mixes_of_paint().is_empty())
+            });
+        };
+        screen.click(cx, "shelf");
+        screen.settle(cx);
+        for code in LONG {
+            screen.reach_and_press(cx, &format!("paint-Vallejo-{code}"));
+            mixes_are_loaded(cx);
+            for mix in 0..3 {
+                screen.reach(cx, &format!("remove-mix-{mix}"));
+                check(cx);
+            }
+            screen.reach_and_press(cx, "close-side");
+        }
+        screen.reach_and_press(cx, &format!("paint-Vallejo-{first}"));
+        mixes_are_loaded(cx);
+        screen.reach_and_press(cx, "remove-mix-0");
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "correct-mix-0");
+        check(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn a_sheet_with_mixes_is_translated_and_fits(cx: &mut TestAppContext) {
+    let [first, second, third] = LONG;
+    let photo = photo_with_mixes(
+        &[(first, Some([40, 60, 150]))],
+        &[
+            (&[(first, 2), (second, 1), (third, 1)], Some([60, 70, 90])),
+            (&[(first, 1), (second, 2), (third, 2)], None),
+        ],
+        &Shot::plain(1),
+    );
+    for width in [480.0, 700.0, 1100.0, 1440.0] {
+        let (knight, names) = long_names();
+        let data = data(&knight);
+        let screen = start_in(cx, &data, "en-XA", (width, 900.0));
+        let check = |cx: &mut TestAppContext| check(cx, &screen, &names, width);
+        screen.click(cx, "shelf");
+        screen.settle(cx);
+        screen.reach_and_press(cx, "swatch-sheet");
+        screen.settle(cx);
+        for mix in [0, 1] {
+            screen.reach_and_press(cx, &format!("box-mix-{mix}"));
+            screen.settle(cx);
+            check(cx);
+        }
+        screen.press(cx, "escape");
+        screen.reach_and_press(cx, "refine");
+        screen.choose_photo(cx, &photo_of::save(&photo, &data, "sheet.jpg"));
+        screen.settle(cx);
+        check(cx);
+        screen.reach_and_press(cx, "change-1");
+        check(cx);
     }
 }

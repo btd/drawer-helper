@@ -274,7 +274,7 @@ impl Desk {
     }
 
     /// A paint or a mix is at the opened place.
-    pub(crate) fn choose_painted(
+    pub fn choose_painted(
         &mut self,
         painted: Painted,
         window: &mut Window,
@@ -297,7 +297,7 @@ impl Desk {
     }
 
     /// Shows the mixes of the projects, or without any starts a new one.
-    pub(crate) fn choose_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn choose_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let painted = if self.state.shelf.for_sheet.mixes.is_empty() {
             Painted::OtherMix(Mixing::new(Vec::new()))
         } else {
@@ -307,12 +307,7 @@ impl Desk {
     }
 
     /// This mix is at the opened place.
-    pub(crate) fn take_mix(
-        &mut self,
-        parts: Vec<Drops>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn take_mix(&mut self, parts: Vec<Drops>, window: &mut Window, cx: &mut Context<Self>) {
         self.refine(window, cx, |refine| refine.is_swatch(Swatch::Mix(parts)));
     }
 
@@ -486,12 +481,7 @@ impl Desk {
     }
 
     /// Only the name of a saved photo is known, so the user has to choose it again.
-    pub(crate) fn correct_photo(
-        &mut self,
-        file: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn correct_photo(&mut self, file: String, window: &mut Window, cx: &mut Context<Self>) {
         self.start_refining(None, window, cx);
         if let Some(refine) = &mut self.state.refine {
             refine.correcting = Some(file);

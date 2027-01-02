@@ -147,6 +147,20 @@ The PDFs are in `.paint-helper/swatch-sheets` in your home folder. Your own card
 - Use even light without glare. Indirect daylight is best, a table light works.
 - Send the original file as JPEG, PNG or WebP. A copy compressed by a chat app counts as another photo.
 
+Measure mixes too. A mix on the palette often differs from the calculated one, because some paints are stronger than others.
+From each measured mix the program learns how strong its paints are, and later recipes with them use that:
+
+- Count the drops, mix, paint a patch, and let it dry. Under "Mix it yourself", press "Measure this mix" and choose the
+  photo. In any photo under "Refine colours" you can also say that a place is a mix.
+- The swatch sheet has one box for a mix of your projects already. Choose more there if you like. Mix the drops that stand
+  in the box.
+- The agent does the same: "this is 2 drops of 72.021 and 1 of 72.001".
+- A mix that was measured itself is marked "Measured mix" and shows its real colour.
+- The page of a paint lists its mixes under "In mixes". If one does not fit the others, check its drops. To correct them,
+  choose its photo again.
+
+Exchanged drops, such as 1 and 2 instead of 2 and 1, cannot be noticed by the program.
+
 One phone photo is only approximate. An error that all photos share, such as a wrong reference colour, does not
 go away with more photos. If a code or a reference was wrong, say so, and the saved readings are corrected.
 
@@ -187,7 +201,8 @@ The colours include the light in the picture. The plan stays in the conversation
 ## Your data
 
 Your paints are in `.paint-helper/shelf.json` in your home folder, and readings from photos in
-`swatches.json` next to it. Swatch photos are not copied. Each project has a folder in `.paint-helper/projects`, with
+`swatches.json` next to it. Each photo in there has a list `readings` for single paints and a list `mixes` for mixes with their
+drops. Swatch photos are not copied. Each project has a folder in `.paint-helper/projects`, with
 `project.json` and copies of its pictures. Copy the whole `.paint-helper` folder to back everything up. You can edit the
 JSON files by hand; the next request uses the change. `desktop.json` only remembers the language, the last project and
 the place of the window. `--data-dir <folder>` uses another folder. Nothing is sent
