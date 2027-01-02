@@ -107,6 +107,7 @@ The user wonders why a recipe has changed, or notices that they had counted the 
 - **A mix of three paints**: it is measured and used in the same way. It teaches less about each of them than two mixes of two.
 - **The same mix was measured twice**: both count, and the result lies between them.
 - **Two mixes contradict each other**: the strengths that fit both best are used. If one of them is still far off, it is named on the page of its paints.
+- **The drops were exchanged**, such as 3 and 1 instead of 1 and 3: a strength explains this as well, so the program cannot notice it. The drops stand beside both colours before saving, and the agent repeats them.
 - **A mix in other words**: 2 and 2 drops are the same as 1 and 1.
 - **The colour of a paint is corrected later**: the strengths are calculated again, because they depend on it.
 - **A paint is known only from the catalogue**: the mix can be measured. The user is told once that the result is rougher, and which paint would help.
