@@ -108,6 +108,12 @@ pub struct MixTile {
     pub not_measured: Vec<ResolvedPaint>,
 }
 
+/// `None` if the colours are close.
+pub(crate) fn mix_difference(expected: Lab, colour: Lab) -> Option<Difference> {
+    let is_far = Verdict::of(delta_e(expected, colour)) != Verdict::Close;
+    is_far.then(|| difference(expected, colour))
+}
+
 #[derive(Clone, Debug)]
 pub struct Tile {
     /// Number in the request, from 1.
@@ -140,12 +146,7 @@ impl Tile {
 
     /// How a mix differs from what was expected. `None` if it does not.
     pub fn difference(&self) -> Option<Difference> {
-        let mix = self.mix.as_ref()?;
-        let is_far = mix
-            .delta_e
-            .is_some_and(|d| Verdict::of(d) != Verdict::Close);
-        let (expected, colour) = (mix.expected?, self.colour?);
-        is_far.then(|| difference(expected, colour))
+        mix_difference(self.mix.as_ref()?.expected?, self.colour?)
     }
 
     pub(crate) fn mixed_reading(&self) -> Option<MixedReading> {

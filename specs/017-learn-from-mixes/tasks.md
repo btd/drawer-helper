@@ -81,7 +81,7 @@
 
 **Independent test**: measure and save the same mixes in the app and through the agent, and compare the recipes for 20 colours afterwards.
 
-- [ ] T019 [P] [US3] Change the instructions of the server in `crates/paint-helper/src/mcp.rs` and `plugin/skills/measure-swatches/SKILL.md`, as in contracts/mcp-tools.md, "Instructions of the agent" (needs T016)
+- [X] T019 [P] [US3] Change the instructions of the server in `crates/paint-helper/src/mcp.rs` and `plugin/skills/measure-swatches/SKILL.md`, as in contracts/mcp-tools.md, "Instructions of the agent" (needs T016)
 - [ ] T020 [US3] Cover in `crates/paint-helper/tests/parity.rs` every line of contracts/mcp-tools.md, "Parity", that exists by now: measure, save, undo, the mixes of the projects, both sheets, its photo, and recipes for 20 colours (SC-007) (needs T016, T017, T018, T012)
 
 **Checkpoint**: commit.
@@ -94,8 +94,8 @@
 
 **Independent test**: save a mix with wrong drops, find it, correct it, remove it, and compare the recipes with those from before.
 
-- [ ] T021 [US4] Write tests in `crates/core/tests/learning.rs` and `crates/core/tests/swatches.rs` for, then add to `crates/core/src/swatches.rs` and `crates/core/src/learning.rs`: the list of mixes with data-model.md, "MixReading" (`MixReading.ingredients`, `colour`, `expected`, `used`, `fit` with its three values), the word for the strength as in research.md section 6, and removing only one mix of a photo (needs T005)
-- [ ] T022 [US4] Write tests in `crates/paint-helper/tests/mcp.rs` for, then change `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text.rs`: `strength` with its word and `mixes` in `swatch_list`, with the mixes of a photo in `input`, and `mix` in `swatch_remove` and `swatch_restore` (FR-016) (needs T021, T016)
+- [X] T021 [US4] Write tests in `crates/core/tests/learning.rs` and `crates/core/tests/swatches.rs` for, then add to `crates/core/src/swatches.rs` and `crates/core/src/learning.rs`: the list of mixes with data-model.md, "MixReading" (`MixReading.ingredients`, `colour`, `expected`, `used`, `fit` with its three values), the word for the strength as in research.md section 6, and removing only one mix of a photo (needs T005)
+- [X] T022 [US4] Write tests in `crates/paint-helper/tests/mcp.rs` for, then change `crates/paint-helper/src/mcp.rs` and `crates/paint-helper/src/text.rs`: `strength` with its word and `mixes` in `swatch_list`, with the mixes of a photo in `input`, and `mix` in `swatch_remove` and `swatch_restore` (FR-016) (needs T021, T016)
 - [ ] T023 [US4] Write screen tests in `crates/desktop/tests/correct_paint.rs` and `crates/desktop/tests/refine_again.rs` for, then add "In mixes" to `crates/desktop/src/views/paint.rs`, as in contracts/desktop.md, "Page of a paint": the three sentences, both colours, a mix that does not fit, removing with "Undo", and opening the photo to correct the drops. Nothing is shown for a paint without a mix (FR-016, FR-017) (needs T021, T018)
 - [ ] T024 [US4] Add the last lines of "Parity" to `crates/paint-helper/tests/parity.rs`: what was learned, correct, remove, undo (needs T022, T023, T020)
 

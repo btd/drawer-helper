@@ -17,7 +17,8 @@ use paint_core::{
     mixer::{KubelkaMunk, PigmentMixer},
     project::{OwnIngredient, Shelf},
     replacements::{Instead, Needed, replace},
-    shelf::PaintChange,
+    shelf::{PaintChange, ShelfStore},
+    swatches::MixReading,
 };
 
 type Parts = Vec<(usize, u8)>;
@@ -556,4 +557,146 @@ fn after_removing_a_mix_everything_is_as_before() {
     let removed = store.remove_readings("mixes.jpg", None).unwrap();
     assert!(removed.changed.is_empty(), "{:?}", removed.changed);
     assert_eq!(all(store.paints().unwrap()), plain);
+}
+
+// The list of mixes
+
+/// Whites and blues under even light: two that agree, and what the caller adds.
+fn listed(more: &[(Vec<(&str, u8)>, Lab)]) -> (tempfile::TempDir, ShelfStore, Vec<MixReading>) {
+    let plain = paints_with(&SHELF);
+    let mut mixes = Vec::new();
+    for parts in [vec![(BLUE, 1), (WHITE, 1)], vec![(BLUE, 1), (WHITE, 3)]] {
+        let colour = stronger(&plain, 2.5, &parts);
+        mixes.push((parts, colour));
+    }
+    mixes.extend(more.iter().cloned());
+    let (dir, store) = store_with_mixes(&SHELF, &mixes);
+    let list = store.mixes().unwrap();
+    (dir, store, list)
+}
+
+fn drops(mix: &MixReading) -> Vec<(&str, u8)> {
+    let parts = mix.ingredients.iter();
+    parts.map(|i| (i.paint.code.as_str(), i.drops)).collect()
+}
+
+#[test]
+fn saved_mixes_are_listed_with_what_was_expected() {
+    let plain = paints_with(&SHELF);
+    let (_dir, store, list) = listed(&[]);
+    assert_eq!(list.len(), 2);
+    assert_eq!(drops(&list[0]), [(BLUE, 1), (WHITE, 1)]);
+    assert_eq!(drops(&list[1]), [(BLUE, 1), (WHITE, 3)]);
+    for mix in &list {
+        assert_eq!(
+            (mix.file.as_str(), mix.added.as_str()),
+            ("mixes.jpg", "2027-01-02")
+        );
+        assert_eq!(
+            (mix.used, mix.rough, mix.fit),
+            (true, false, Some(Fit::Fits))
+        );
+        // As if nothing was learned, even though a strength is known now.
+        assert_eq!(mix.expected, Some(predicted(&plain, &drops(mix))));
+        assert!(mix.delta_e().unwrap() > 2.0);
+        assert!(mix.difference().is_some());
+    }
+    let blue = paint(&store, BLUE).learned.unwrap();
+    assert_eq!(blue.in_words(), Some(Strength::Stronger));
+}
+
+#[test]
+fn a_mix_in_the_list_says_how_it_fits() {
+    let (_dir, _, list) = listed(&[(vec![(BLUE, 1), ("72.010", 1)], Lab::new(60.0, -60.0, 50.0))]);
+    let fits: Vec<_> = list.iter().map(|m| m.fit.unwrap()).collect();
+    assert_eq!(fits, [Fit::Fits, Fit::Fits, Fit::Alone]);
+
+    let plain = paints_with(&SHELF);
+    let parts = vec![(BLUE, 3), (WHITE, 1)];
+    let other = stronger(&plain, 0.26, &parts);
+    let (_dir, _, list) = listed(&[(parts, other)]);
+    assert!(list.iter().any(|m| m.fit == Some(Fit::Apart)), "{list:?}");
+}
+
+#[test]
+fn a_mix_whose_paint_cannot_be_mixed_now_is_still_listed() {
+    let (_dir, store, _) = listed(&[]);
+    let change = PaintChange {
+        details: paint_core::shelf::Details {
+            product_type: Some(paint_core::catalogue::ProductType::Wash),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    store.update(&vallejo(WHITE), change).unwrap();
+    for mix in store.mixes().unwrap() {
+        assert!(mix.colour.is_some());
+        assert_eq!((mix.fit, mix.expected), (None, None));
+    }
+}
+
+#[test]
+fn only_one_mix_of_a_photo_is_removed_and_put_back() {
+    let (dir, store, list) = listed(&[]);
+    // Any edit writes the file in its own form.
+    let all = store.remove_readings("mixes.jpg", None).unwrap();
+    store.restore_readings(&all.removed).unwrap();
+    let file = || std::fs::read_to_string(dir.path().join("swatches.json")).unwrap();
+    let before = file();
+    let own = |parts: &[(&str, f64)]| -> Vec<OwnIngredient> {
+        let part = |(code, drops): &(&str, f64)| OwnIngredient {
+            paint: vallejo(code),
+            drops: *drops,
+        };
+        parts.iter().map(part).collect()
+    };
+    // In other words and another order.
+    let mix = own(&[(WHITE, 2.0), (BLUE, 2.0)]);
+    let done = store.remove_mix("mixes.jpg", &mix).unwrap();
+    assert!(done.changed.is_empty());
+    assert!(!done.learned.is_empty());
+    assert_eq!(done.removed.mixes.len(), 1);
+    let left = store.mixes().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(drops(&left[0]), drops(&list[1]));
+
+    for (mix, told) in [
+        (mix, "It has: 1 drop Magic Blue + 3 drops Dead White"),
+        (own(&[(WHITE, 3.5), (BLUE, 1.0)]), "is not in mixes.jpg"),
+        (own(&[("99.999", 1.0), (BLUE, 1.0)]), "99.999"),
+    ] {
+        let error = store.remove_mix("mixes.jpg", &mix).unwrap_err().to_string();
+        assert!(error.contains(told), "{error}");
+    }
+    let back = store.restore_readings(&done.removed).unwrap();
+    assert!(!back.learned.is_empty());
+    assert_eq!(file(), before);
+
+    // The last one takes the photo with it.
+    for mix in [
+        own(&[(BLUE, 1.0), (WHITE, 1.0)]),
+        own(&[(BLUE, 1.0), (WHITE, 3.0)]),
+    ] {
+        store.remove_mix("mixes.jpg", &mix).unwrap();
+    }
+    assert!(store.swatches().unwrap().photos.is_empty());
+}
+
+#[test]
+fn a_rough_mix_counts_only_without_a_better_one() {
+    let (dir, store, _) = listed(&[]);
+    let path = dir.path().join("swatches.json");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut rough = file["photos"][0].clone();
+    rough["id"] = serde_json::json!("b".repeat(64));
+    rough["references"][0]["estimated"] = serde_json::json!(true);
+    file["photos"].as_array_mut().unwrap().push(rough);
+    std::fs::write(&path, file.to_string()).unwrap();
+    let list = store.mixes().unwrap();
+    let seen: Vec<_> = list.iter().map(|m| (m.rough, m.used)).collect();
+    assert_eq!(
+        seen,
+        [(false, true), (false, true), (true, false), (true, false)]
+    );
 }

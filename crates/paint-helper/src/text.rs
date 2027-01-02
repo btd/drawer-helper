@@ -11,9 +11,9 @@ use paint_core::{
         drops_of, in_drops, is_measured,
     },
     catalogue::{ColourUsed, PaintRef, ProductType, ResolvedPaint},
-    colour::{delta_e, difference, screen_hex},
+    colour::{Difference, delta_e, difference, screen_hex},
     highlights::{Reason, Suggestion},
-    learning::Fit,
+    learning::{Fit, Learned, Strength},
     measure::{Measurement, Outcome, Tile, TileWarning},
     mix::{Compared, Mix},
     places::Placed,
@@ -26,7 +26,7 @@ use paint_core::{
     },
     shelf::{AddOutcome, Change, Updated},
     solver::NEAR_LIMIT,
-    swatches::{PaintId, PaintReadings, Photo, Restored, SavedPhoto},
+    swatches::{MixReading, PaintId, PaintReadings, Photo, RemovedReadings, Restored, SavedPhoto},
 };
 
 const DRY_SWATCH: &str = "Check a dry swatch under your working light before painting the model.";
@@ -109,7 +109,11 @@ fn hex(paint: &ResolvedPaint) -> String {
 }
 
 fn count(number: usize, thing: &str) -> String {
-    let end = if number == 1 { "" } else { "s" };
+    let end = match (number, thing.ends_with('x')) {
+        (1, _) => "",
+        (_, true) => "es",
+        (_, false) => "s",
+    };
     format!("{number} {thing}{end}")
 }
 
@@ -856,7 +860,7 @@ fn tile(tile: &Tile) -> String {
             "expected {}, measured {}, delta E {delta_e:.1}. {}",
             screen_hex(expected),
             screen_hex(colour),
-            than_expected(tile)
+            than_expected(tile.difference())
         ));
         if mix.fit == Some(Fit::Alone) {
             parts.push("No strength of these paints explains this colour. Check the paints and the drops with the user. If it is saved, only this recipe uses it".into());
@@ -899,8 +903,8 @@ fn tile(tile: &Tile) -> String {
 }
 
 /// Such as "Darker and bluer than expected".
-fn than_expected(tile: &Tile) -> String {
-    let Some(difference) = tile.difference() else {
+fn than_expected(difference: Option<Difference>) -> String {
+    let Some(difference) = difference else {
         return "As expected".into();
     };
     let text = format!("{difference} than expected");
@@ -1071,28 +1075,44 @@ pub fn photo_saved(saved: &SavedPhoto, readings: &[PaintReadings]) -> String {
     parts.join("\n\n")
 }
 
-pub fn removed(changed: &[Change]) -> String {
-    let lines: Vec<_> = changed.iter().map(step).collect();
-    format!(
-        "Removed. {} changed:\n{}\n\nTo take it back, send removed to swatch_restore.",
-        count(changed.len(), "paint"),
-        lines.join("\n")
-    )
+pub fn removed(result: &RemovedReadings) -> String {
+    let mut parts = vec!["Removed.".into()];
+    parts.extend(changes(&result.changed, &result.learned));
+    parts.push("To take it back, send removed to swatch_restore.".into());
+    parts.join("\n\n")
+}
+
+/// Paints with another colour, and those that count differently in mixes.
+fn changes(changed: &[Change], learned: &[Change]) -> Vec<String> {
+    let mut parts = Vec::new();
+    if !changed.is_empty() {
+        let lines: Vec<_> = changed.iter().map(step).collect();
+        let paints = count(changed.len(), "paint");
+        parts.push(format!("{paints} changed:\n{}", lines.join("\n")));
+    }
+    if !learned.is_empty() {
+        let names: Vec<_> = learned.iter().map(|c| c.after.label()).collect();
+        parts.push(format!(
+            "Count differently in mixes now: {}.",
+            names.join(", ")
+        ));
+    }
+    parts
 }
 
 pub fn restored(result: &Restored) -> String {
-    let mut parts = vec![format!(
-        "Put back. {} changed.",
-        count(result.changed.len(), "paint")
-    )];
-    if !result.changed.is_empty() {
-        let lines: Vec<_> = result.changed.iter().map(step).collect();
-        parts.push(lines.join("\n"));
-    }
+    let mut parts = vec!["Put back.".into()];
+    parts.extend(changes(&result.changed, &result.learned));
     if !result.not_restored.is_empty() {
         parts.push(format!(
             "Left as they are, because the photo has another reading of them now or uses them as reference:\n{}",
             list(&result.not_restored)
+        ));
+    }
+    if !result.mixes_not_restored.is_empty() {
+        parts.push(format!(
+            "Left out, because the photo has another reading of the same mix now: {}.",
+            count(result.mixes_not_restored.len(), "mix")
         ));
     }
     parts.join("\n\n")
@@ -1177,38 +1197,107 @@ pub fn project_mixes(mixes: &[ProjectMix], proposed: Option<usize>) -> String {
 
 pub fn readings(
     readings: &[PaintReadings],
+    mixes: &[MixReading],
     photos: &[&Photo],
     asked: Option<&ResolvedPaint>,
     in_detail: bool,
 ) -> String {
     const HOW_TO_START: &str = "Paint swatches, let them dry, and take a photo in even light together with something neutral grey, white or black whose colour is known, such as a grey primer. Then measure it with swatch_measure.";
     match asked {
-        Some(paint) if readings.is_empty() => {
+        Some(paint) if readings.is_empty() && mixes.is_empty() => {
             return format!("No readings yet.\n- {}\n{HOW_TO_START}", describe(paint));
         }
         None if photos.is_empty() => return format!("No readings yet. {HOW_TO_START}"),
         _ => {}
     }
-    let paints: Vec<_> = readings
-        .iter()
-        .map(|r| paint_readings(r, in_detail))
-        .collect();
+    let mut parts = Vec::new();
+    if !readings.is_empty() {
+        let paints = readings.iter().map(|r| paint_readings(r, in_detail));
+        parts.push(format!(
+            "{} with readings:\n{}",
+            count(readings.len(), "paint"),
+            paints.collect::<Vec<_>>().join("\n")
+        ));
+    }
+    parts.extend(asked.and_then(|paint| {
+        let learned = paint.learned.as_ref()?;
+        strength(paint, learned)
+    }));
+    if !mixes.is_empty() {
+        let lines: Vec<_> = mixes.iter().map(mix_reading).collect();
+        parts.push(format!("Measured mixes:\n{}", lines.join("\n")));
+    }
     let photos: Vec<_> = photos
         .iter()
         .map(|p| {
+            let mut has = Vec::new();
+            if !p.readings.is_empty() {
+                has.push(count(p.readings.len(), "reading"));
+            }
+            if !p.mixes.is_empty() {
+                has.push(count(p.mixes.len(), "mix"));
+            }
             format!(
                 "- {} ({}, id {}): {}",
                 p.file,
                 p.added,
                 &p.id[..12],
-                count(p.readings.len(), "reading")
+                has.join(", ")
             )
         })
         .collect();
+    parts.push(format!("Photos:\n{}", photos.join("\n")));
+    parts.join("\n\n")
+}
+
+/// Such as "Stronger in mixes than expected: a drop of Magic Blue counts as 1.6 drops."
+fn strength(paint: &ResolvedPaint, learned: &Learned) -> Option<String> {
+    let word = match learned.in_words()? {
+        Strength::Stronger => "Stronger in mixes than expected",
+        Strength::Weaker => "Weaker in mixes than expected",
+        Strength::AsExpected => return Some("As expected in mixes.".into()),
+    };
+    let drops = learned.strength;
+    Some(format!(
+        "{word}: a drop of {} counts as {drops:.1} drops.",
+        paint.name
+    ))
+}
+
+fn mix_reading(mix: &MixReading) -> String {
+    let mut parts = Vec::new();
+    if let Some(colour) = mix.colour {
+        let measured = format!("measured {}", screen_hex(colour));
+        parts.push(match (mix.expected, mix.delta_e()) {
+            (Some(expected), Some(delta_e)) => format!(
+                "expected {}, {measured}, delta E {delta_e:.1}. {}",
+                screen_hex(expected),
+                than_expected(mix.difference())
+            ),
+            _ => format!("{measured}. Its paints cannot be mixed now, so it is not used"),
+        });
+    }
+    if let Some(problem) = &mix.message {
+        parts.push(format!("left out: {problem}"));
+    }
+    parts.extend(match mix.fit {
+        Some(Fit::Alone) => {
+            Some("no strength of its paints explains it, so it counts only for this recipe".into())
+        }
+        Some(Fit::Apart) => Some("does not fit the other mixes, check the drops".into()),
+        Some(Fit::Fits) | None => None,
+    });
+    if mix.rough {
+        parts.push(match mix.used {
+            true => "rough".into(),
+            false => "not used: rough, and there is a better reading".into(),
+        });
+    }
+    let name = in_drops(&mix.ingredients);
     format!(
-        "{} with readings:\n{}\n\nPhotos:\n{}",
-        count(readings.len(), "paint"),
-        paints.join("\n"),
-        photos.join("\n")
+        "- {name} ({}, {}): {}",
+        mix.file,
+        mix.added,
+        parts.join("; ")
     )
 }

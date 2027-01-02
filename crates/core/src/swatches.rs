@@ -11,16 +11,18 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{
-    advice::Ingredient,
+    advice::{Ingredient, in_drops, predict},
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
-    colour::{Colour, Lab, delta_e},
-    learning::{MeasuredMix, learn},
+    colour::{Colour, Difference, Lab, delta_e},
+    learning::{Fit, MeasuredMix, learn},
     measure::{
-        MeasureRequest, Measurement, Outcome, ReferenceInput, Tile, TileInput, check_measured,
-        measure, measure_picture, reasons,
+        MeasureRequest, Measurement, Outcome, ReferenceInput, Tile, TileInput, as_written,
+        check_measured, measure, measure_picture, mix_difference, reasons,
     },
     message::{Problem, ReadingProblem, ReferenceProblem},
+    mixer::KubelkaMunk,
     photo::{Area, Light, Picture, reference_problem, sha256},
+    project::OwnIngredient,
     shelf::{Change, ShelfError, ShelfStore, key, no_match},
     solver::{MAX_DROPS, MAX_PAINTS, gcd},
 };
@@ -797,8 +799,94 @@ fn all_readings(swatches: &Swatches, truth: &Truth<'_>) -> Vec<PaintReadings> {
         .collect()
 }
 
-/// The best colour of each measured mix.
-fn mixed_colours(swatches: &Swatches, truth: &Truth<'_>) -> BTreeMap<MixKey, Lab> {
+/// What one photo says about a mix.
+#[derive(Clone, Debug)]
+pub struct MixReading {
+    pub ingredients: Vec<Ingredient>,
+    pub photo: String,
+    pub file: String,
+    pub added: String,
+    /// `None` when the reference cannot be used. Then `message` says why.
+    pub colour: Option<Lab>,
+    pub message: Option<ReadingProblem>,
+    /// Calculated as if all paints were equally strong.
+    pub expected: Option<Lab>,
+    /// A reference of the photo is only estimated, or known only from such photos.
+    pub rough: bool,
+    /// Whether it counts for the colour of the mix.
+    pub used: bool,
+    /// `None` if the mix says nothing, because it has no colour or its paints cannot be mixed now.
+    pub fit: Option<Fit>,
+}
+
+impl MixReading {
+    pub fn has(&self, paint: &PaintId) -> bool {
+        let mut paints = self.ingredients.iter().map(|i| &i.paint);
+        paints.any(|p| p.is_same(&paint.vendor, &paint.code))
+    }
+
+    pub fn delta_e(&self) -> Option<f64> {
+        Some(delta_e(self.expected?, self.colour?))
+    }
+
+    /// How it differs from what was expected. `None` if it does not.
+    pub fn difference(&self) -> Option<Difference> {
+        mix_difference(self.expected?, self.colour?)
+    }
+}
+
+fn all_mixes(swatches: &Swatches, truth: &Truth<'_>, paints: &[ResolvedPaint]) -> Vec<MixReading> {
+    let best = mixed_colours(swatches, truth);
+    let rough: HashMap<_, _> = (best.iter())
+        .map(|(mix, (_, rough))| (mix.clone(), *rough))
+        .collect();
+    let (keys, mixes) = usable(paints, best);
+    let colours: Vec<_> = paints.iter().map(ResolvedPaint::lab).collect();
+    let fits = learn(&colours, &mixes).fits;
+    let fits: HashMap<_, _> = keys.into_iter().zip(fits).collect();
+
+    let mut all = Vec::new();
+    for photo in &swatches.photos {
+        let is_rough = truth.is_rough(photo);
+        let mut mixed = truth.mixed(photo);
+        for mix in &photo.mixes {
+            let key = mix.key();
+            // Several places with the same mix are one reading.
+            let Some(colour) = mixed.remove(&key) else {
+                continue;
+            };
+            let part = |part: &Part| {
+                let paint = truth.paints.get(&self::key(&part.vendor, &part.code))?;
+                Some(Ingredient {
+                    paint: (*paint).clone(),
+                    drops: part.drops,
+                })
+            };
+            let Some(ingredients) = mix.paints.iter().map(part).collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            let fit = colour.as_ref().ok().and_then(|_| fits.get(&key).copied());
+            let mut equal = ingredients.clone();
+            equal.iter_mut().for_each(|i| i.paint.learned = None);
+            all.push(MixReading {
+                expected: fit.and_then(|_| predict(&KubelkaMunk, &equal)),
+                ingredients,
+                photo: photo.id.clone(),
+                file: photo.file.clone(),
+                added: photo.added.clone(),
+                used: colour.is_ok() && rough.get(&key) == Some(&is_rough),
+                colour: colour.as_ref().ok().copied(),
+                message: colour.err(),
+                rough: is_rough,
+                fit,
+            });
+        }
+    }
+    all
+}
+
+/// The best colour of each measured mix, and whether it is rough.
+fn mixed_colours(swatches: &Swatches, truth: &Truth<'_>) -> BTreeMap<MixKey, (Lab, bool)> {
     let mut all: BTreeMap<MixKey, Vec<(Lab, bool)>> = BTreeMap::new();
     for photo in &swatches.photos {
         let rough = truth.is_rough(photo);
@@ -808,30 +896,38 @@ fn mixed_colours(swatches: &Swatches, truth: &Truth<'_>) -> BTreeMap<MixKey, Lab
                 .extend(colour.ok().map(|c| (c, rough)));
         }
     }
-    let colour = |(mix, colours): (MixKey, Vec<_>)| Some((mix, best(&colours)?.0));
+    let colour = |(mix, colours): (MixKey, Vec<_>)| Some((mix, best(&colours)?));
     all.into_iter().filter_map(colour).collect()
 }
 
-/// Adds what the mixes say. Mixes that cannot be made with the paints as they are now say nothing.
-fn teach(paints: &mut [ResolvedPaint], mixes: BTreeMap<MixKey, Lab>) {
+/// The mixes that can be made with the paints as they are now.
+fn usable(
+    paints: &[ResolvedPaint],
+    mixes: BTreeMap<MixKey, (Lab, bool)>,
+) -> (Vec<MixKey>, Vec<MeasuredMix>) {
     let places: HashMap<_, _> = (paints.iter().enumerate())
         .map(|(index, p)| (key(&p.vendor, &p.code), index))
         .collect();
-    let mix = |(parts, colour): (MixKey, Lab)| {
+    let mix = |(key, (colour, _)): (MixKey, (Lab, bool))| {
         let part = |(paint, drops): &(Key, u8)| {
             let place = *places.get(paint)?;
             let paint = &paints[place];
             (paint.mixable && paint.lab().is_some()).then_some((place, *drops))
         };
-        let parts: Vec<_> = parts.iter().map(part).collect::<Option<_>>()?;
+        let parts: Vec<_> = key.iter().map(part).collect::<Option<_>>()?;
         let first = &paints[parts[0].0];
         let one_series = parts[1..]
             .iter()
             .all(|(p, _)| first.mixes_with(&paints[*p]));
         let colour = short(colour);
-        one_series.then_some(MeasuredMix { parts, colour })
+        one_series.then_some((key, MeasuredMix { parts, colour }))
     };
-    let mixes: Vec<_> = mixes.into_iter().filter_map(mix).collect();
+    mixes.into_iter().filter_map(mix).unzip()
+}
+
+/// Adds what the mixes say. Those that cannot be made say nothing.
+fn teach(paints: &mut [ResolvedPaint], mixes: BTreeMap<MixKey, (Lab, bool)>) {
+    let (_, mixes) = usable(paints, mixes);
     if mixes.is_empty() {
         return;
     }
@@ -923,12 +1019,15 @@ pub struct Saving {
 pub struct RemovedReadings {
     /// Every paint that changed.
     pub changed: Vec<Change>,
+    /// Paints that count as more or fewer drops in a mix than before.
+    pub learned: Vec<Change>,
     pub removed: Removed,
 }
 
 #[derive(Clone, Debug)]
 pub struct Restored {
     pub changed: Vec<Change>,
+    pub learned: Vec<Change>,
     /// Paints that were left as they are, because the photo has another reading of them by now or
     /// uses them as reference.
     pub not_restored: Vec<ResolvedPaint>,
@@ -939,7 +1038,16 @@ pub struct Restored {
 /// Paints that are not the same in both lists, apart from what mixes say about them. Both have the same paints in the same order.
 pub(crate) fn differences(before: &[ResolvedPaint], after: &[ResolvedPaint]) -> Vec<Change> {
     let pairs = before.iter().zip(after);
-    let pairs = pairs.filter(|(b, a)| !b.is_equal_alone(a));
+    changes(pairs.filter(|(b, a)| !b.is_equal_alone(a)))
+}
+
+/// Paints about which mixes say something else than before.
+fn newly_learned(before: &[ResolvedPaint], after: &[ResolvedPaint]) -> Vec<Change> {
+    let pairs = before.iter().zip(after);
+    changes(pairs.filter(|(b, a)| has_learned(b, a)))
+}
+
+fn changes<'a>(pairs: impl Iterator<Item = (&'a ResolvedPaint, &'a ResolvedPaint)>) -> Vec<Change> {
     pairs
         .map(|(before, after)| Change {
             before: before.clone(),
@@ -972,6 +1080,15 @@ impl ShelfStore {
         let swatches = self.read_swatches(&shelf)?;
         let paints = self.resolve(&shelf, &swatches)?;
         Ok(all_readings(&swatches, &Truth::new(&swatches, &paints)))
+    }
+
+    /// The saved mixes, from the oldest photo to the newest.
+    pub fn mixes(&self) -> Result<Vec<MixReading>, ShelfError> {
+        let shelf = self.read()?;
+        let swatches = self.read_swatches(&shelf)?;
+        let paints = self.resolve(&shelf, &swatches)?;
+        let truth = Truth::new(&swatches, &paints);
+        Ok(all_mixes(&swatches, &truth, &paints))
     }
 
     /// Changes the latest readings and saves them, or saves nothing at all. Returns the result
@@ -1103,14 +1220,10 @@ impl ShelfStore {
             not_saved,
             also_changed: 0,
             mixes,
-            learned: Vec::new(),
+            learned: newly_learned(&before, &after),
             before: old,
         };
         for (before, after) in before.into_iter().zip(after) {
-            if has_learned(&before, &after) {
-                let (before, after) = (before.clone(), after.clone());
-                result.learned.push(Change { before, after });
-            }
             let paint = key(&after.vendor, &after.code);
             if saved.contains(&paint) {
                 result.saved.push(Change { before, after });
@@ -1146,11 +1259,7 @@ impl ShelfStore {
         photo: &str,
         paint: Option<&PaintRef>,
     ) -> Result<RemovedReadings, ShelfError> {
-        let (removed, before, after) = self.edit_swatches(|swatches, paints| {
-            let photo = swatches.find_photo(photo);
-            let id = &photo.map_err(|e| ShelfError::Request(e.into()))?.id;
-            let place = swatches.photos.iter().position(|p| p.id == *id);
-            let place = place.expect("found above");
+        self.remove(photo, |swatches, paints, place| {
             let Some(wanted) = paint else {
                 let photo = swatches.photos.remove(place);
                 return Ok(Removed::new(place, &photo, |_| true, |_| true));
@@ -1177,18 +1286,87 @@ impl ShelfStore {
             }
             let removed = Removed::new(place, photo, |r| r.key() == own, |_| false);
             photo.readings.retain(|r| r.key() != own);
-            swatches
-                .photos
-                .retain(|p| !p.readings.is_empty() || !p.mixes.is_empty());
+            Ok(removed)
+        })
+    }
+
+    /// Removes one mix from a photo, in any order of its paints and with any equal proportions.
+    pub fn remove_mix(
+        &self,
+        photo: &str,
+        mix: &[OwnIngredient],
+    ) -> Result<RemovedReadings, ShelfError> {
+        self.remove(photo, |swatches, paints, place| {
+            let mut parts = Vec::new();
+            for own in mix {
+                let paint = match look_up(paints, &own.paint) {
+                    Lookup::One(paint) => paint,
+                    other => {
+                        return Err(ShelfError::Request(no_match(&own.paint, &other).into()));
+                    }
+                };
+                parts.push(Part {
+                    vendor: paint.vendor.clone(),
+                    code: paint.code.clone(),
+                    drops: own.drops as u8,
+                });
+            }
+            let is_whole = mix.iter().all(|own| own.drops.fract() == 0.0);
+            let wanted = mix_key(&parts);
+            let photo = &mut swatches.photos[place];
+            if !is_whole || !photo.mixes.iter().any(|m| m.key() == wanted) {
+                let named = |part: &Part| {
+                    let paint = key(&part.vendor, &part.code);
+                    let same = paints.iter().find(|p| key(&p.vendor, &p.code) == paint);
+                    Some(Ingredient {
+                        paint: same?.clone(),
+                        drops: part.drops,
+                    })
+                };
+                let saved = photo.mixes.iter().map(|m| {
+                    let parts: Vec<_> = m.paints.iter().filter_map(named).collect();
+                    in_drops(&parts)
+                });
+                let saved: Vec<_> = saved.collect();
+                let has = match saved.is_empty() {
+                    true => "It has no mixes".into(),
+                    false => format!("It has: {}", saved.join("; ")),
+                };
+                return Err(ShelfError::Request(Problem::Call(format!(
+                    "{} is not in {}. {has}",
+                    as_written(mix),
+                    photo.file,
+                ))));
+            }
+            let removed = Removed::new(place, photo, |_| false, |m| m.key() == wanted);
+            photo.mixes.retain(|m| m.key() != wanted);
+            Ok(removed)
+        })
+    }
+
+    /// Removes something from the photo at the given place, and the photo if nothing is left.
+    fn remove(
+        &self,
+        photo: &str,
+        part: impl FnOnce(&mut Swatches, &[ResolvedPaint], usize) -> Result<Removed, ShelfError>,
+    ) -> Result<RemovedReadings, ShelfError> {
+        let (removed, before, after) = self.edit_swatches(|swatches, paints| {
+            let photo = swatches.find_photo(photo);
+            let id = &photo.map_err(|e| ShelfError::Request(e.into()))?.id;
+            let place = swatches.photos.iter().position(|p| p.id == *id);
+            let removed = part(swatches, paints, place.expect("found above"))?;
+            let is_empty = |p: &Photo| p.readings.is_empty() && p.mixes.is_empty();
+            swatches.photos.retain(|p| !is_empty(p));
             Ok(removed)
         })?;
         Ok(RemovedReadings {
             changed: differences(&before, &after),
+            learned: newly_learned(&before, &after),
             removed,
         })
     }
 
-    /// Puts back what `remove_readings` removed.
+    /// Puts back what `remove_readings` or `remove_mix` removed.
     pub fn restore_readings(&self, removed: &Removed) -> Result<Restored, ShelfError> {
         let (left, before, after) = self.edit_swatches(|swatches, paints| {
             let known: HashSet<_> = paints.iter().map(|p| key(&p.vendor, &p.code)).collect();
@@ -1253,6 +1431,7 @@ impl ShelfStore {
             not_restored: left.cloned().collect(),
             mixes_not_restored,
             changed: differences(&before, &after),
+            learned: newly_learned(&before, &after),
         })
     }
 }

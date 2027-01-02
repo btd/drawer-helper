@@ -32,8 +32,8 @@ use paint_core::{
         self, Content, SheetRequest,
         found::{BoxState, FoundBox},
     },
-    shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
-    swatches::{PaintId, PaintReadings, Part, Photo, Reference, Removed},
+    shelf::{Change, Details, NewPaint, PaintChange, ShelfStore, no_match},
+    swatches::{MixReading, PaintId, PaintReadings, Part, Photo, Reference, Removed},
 };
 use rmcp::{
     ErrorData, ServerHandler,
@@ -425,9 +425,12 @@ pub struct SwatchListInput {
 pub struct SwatchRemoveInput {
     /// Id of a saved photo, its first characters, or the file name.
     photo: String,
-    /// Remove only the readings of this paint. Without it, everything from the photo goes.
+    /// Remove only the readings of this paint. Without it and mix, everything from the photo goes.
     #[serde(default)]
     paint: Option<PaintRef>,
+    /// Remove only this mix.
+    #[serde(default)]
+    mix: Vec<OwnIngredient>,
 }
 
 /// Keeps `null` apart from a missing field.
@@ -722,7 +725,7 @@ impl PaintServer {
                     "revision": saved.revision,
                     "saved": saved.saved,
                     "mixes": saved.mixes.iter().map(tile_data).collect::<Vec<_>>(),
-                    "learned": saved.learned.iter().map(|c| PaintId::of(&c.after)).collect::<Vec<_>>(),
+                    "learned": learned_data(&saved.learned),
                     "before": before,
                     "removed": saved.removed,
                     "not_saved": saved.not_saved.iter().map(tile_data).collect::<Vec<_>>(),
@@ -733,7 +736,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "List saved swatch readings by paint or photo, with how far they are apart. With a photo, also returns the saved input, to correct it and send it to swatch_save with its revision. Also returns the references of the last photo.",
+        description = "List saved swatch readings and measured mixes by paint or photo, with how far readings are apart. With a paint, also says how strong it is in mixes. With a photo, also returns the saved input, to correct it and send it to swatch_save with its revision. Also returns the references of the last photo.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn swatch_list(
@@ -746,7 +749,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Remove a saved photo with all its readings, or only its readings of one paint. Returns what was removed, so that swatch_restore can put it back.",
+        description = "Remove a saved photo with all its readings and mixes, or only its readings of one paint, or only one mix. Returns what was removed, so that swatch_restore can put it back.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -758,19 +761,26 @@ impl PaintServer {
         Parameters(input): Parameters<SwatchRemoveInput>,
     ) -> Result<CallToolResult, ErrorData> {
         self.run(move |store| {
-            let result = store
-                .remove_readings(&input.photo, input.paint.as_ref())
-                .map_err(|e| e.to_string())?;
+            let result = match (&input.paint, &input.mix[..]) {
+                (Some(_), [_, ..]) => return Err("give paint or mix, not both".into()),
+                (paint, []) => store.remove_readings(&input.photo, paint.as_ref()),
+                (None, mix) => store.remove_mix(&input.photo, mix),
+            };
+            let result = result.map_err(|e| e.to_string())?;
             Ok(Answer::new(
-                text::removed(&result.changed),
-                json!({ "changed": result.changed, "removed": result.removed }),
+                text::removed(&result),
+                json!({
+                    "changed": result.changed,
+                    "learned": learned_data(&result.learned),
+                    "removed": result.removed,
+                }),
             ))
         })
         .await
     }
 
     #[tool(
-        description = "Put back readings that swatch_remove removed. A paint that has another reading in that photo by now is left as it is.",
+        description = "Put back readings that swatch_remove removed. A paint or mix that has another reading in that photo by now is left as it is.",
         annotations(
             destructive_hint = false,
             idempotent_hint = true,
@@ -790,7 +800,14 @@ impl PaintServer {
                 .map_err(|e| e.to_string())?;
             Ok(Answer::new(
                 text::restored(&result),
-                json!({ "changed": result.changed, "not_restored": result.not_restored }),
+                json!({
+                    "changed": result.changed,
+                    "learned": learned_data(&result.learned),
+                    "not_restored": result.not_restored,
+                    "mixes_not_restored": (result.mixes_not_restored.iter())
+                        .map(|m| parts_data(&m.paints))
+                        .collect::<Vec<_>>(),
+                }),
             ))
         })
         .await
@@ -814,6 +831,9 @@ impl ServerHandler for PaintServer {
                  swatches. If the user asks which paints are worth one, name only those in worth_a_swatch of swatch_list. \
                  Make a sheet with swatch_sheet only when the user asks for one. If a photo shows such a printed sheet, call \
                  swatch_measure with only the photo, ask about each paint in is_painted, and save after the user confirmed. \
+                 If the user says that a mix came out differently, offer to measure it with swatch_measure, but do not ask for \
+                 mixes on your own. Take the drops that were really mixed, not those of the recipe, and repeat them before \
+                 saving, because exchanged drops cannot be noticed. \
                  If a colour is estimated, say so when you name it, and offer a swatch only if the user asks how good the \
                  estimate is. Metal, wet, glowing and rough looks in images only show the kind of paint, so do not read a \
                  colour from them.",
@@ -1029,6 +1049,7 @@ fn swatch_list(
 ) -> Result<Answer, String> {
     let swatches = store.swatches().map_err(|e| e.to_string())?;
     let mut readings = store.readings().map_err(|e| e.to_string())?;
+    let mut mixes = store.mixes().map_err(|e| e.to_string())?;
     let mut photos: Vec<&Photo> = swatches.photos.iter().collect();
     let mut asked_paint = None;
     let mut saved = None;
@@ -1041,9 +1062,11 @@ fn swatch_list(
                 other => return Err(no_match(wanted, &other).to_string()),
             };
             readings.retain(|r| r.paint.is_same(&paint.vendor, &paint.code));
+            let id = PaintId::of(&paint);
+            mixes.retain(|m| m.has(&id));
             let own = |photo: &Photo| {
                 let mut all = readings.iter().flat_map(|r| &r.readings);
-                all.any(|r| r.photo == photo.id)
+                all.any(|r| r.photo == photo.id) || mixes.iter().any(|m| m.photo == photo.id)
             };
             photos.retain(|p| own(p));
             asked_paint = Some(paint);
@@ -1055,6 +1078,7 @@ fn swatch_list(
                 paint.readings.retain(|r| r.photo == photo.id);
             }
             readings.retain(|r| !r.readings.is_empty());
+            mixes.retain(|m| m.photo == photo.id);
             saved = Some((photo_input(photo), photo.revision()));
         }
         (None, None) => {}
@@ -1062,7 +1086,13 @@ fn swatch_list(
     let photo_data: Vec<_> = photos
         .iter()
         .map(|p| {
-            json!({ "id": p.id, "file": p.file, "added": p.added, "readings": p.readings.len() })
+            json!({
+                "id": p.id,
+                "file": p.file,
+                "added": p.added,
+                "readings": p.readings.len(),
+                "mixes": p.mixes.len(),
+            })
         })
         .collect();
     let mut last_references: Vec<Value> = swatches
@@ -1078,15 +1108,21 @@ fn swatch_list(
     last_references.dedup();
     let mut data = json!({
         "paints": readings.iter().map(readings_data).collect::<Vec<_>>(),
+        "mixes": mixes.iter().map(mix_reading_data).collect::<Vec<_>>(),
         "photos": photo_data,
         "last_references": last_references,
     });
+    if let Some(learned) = asked_paint.as_ref().and_then(|p| p.learned.as_ref())
+        && let Some(word) = learned.in_words()
+    {
+        data["strength"] = json!({ "drops": round(learned.strength), "is": word });
+    }
     if let Some((input, revision)) = saved {
         data["input"] = input;
         data["revision"] = json!(revision);
     }
     let in_detail = input.paint.is_some() || input.photo.is_some();
-    let mut text = text::readings(&readings, &photos, asked_paint.as_ref(), in_detail);
+    let mut text = text::readings(&readings, &mixes, &photos, asked_paint.as_ref(), in_detail);
     if !in_detail {
         let paints = store.paints().map_err(|e| e.to_string())?;
         let worth = projects
@@ -1100,12 +1136,12 @@ fn swatch_list(
             json!({ "paint": w.paint, "steps": w.needed_for.len(), "projects": projects })
         });
         data["worth_a_swatch"] = worth.collect();
-        let mixes = projects.mixes(&paints).map_err(|e| e.to_string())?;
-        let proposed = ProjectMix::proposed(&mixes);
-        if !mixes.is_empty() {
-            text += &format!("\n\n{}", text::project_mixes(&mixes, proposed));
+        let project_mixes = projects.mixes(&paints).map_err(|e| e.to_string())?;
+        let proposed = ProjectMix::proposed(&project_mixes);
+        if !project_mixes.is_empty() {
+            text += &format!("\n\n{}", text::project_mixes(&project_mixes, proposed));
         }
-        let mixes = mixes.iter().enumerate().map(|(at, mix)| {
+        let all = project_mixes.iter().enumerate().map(|(at, mix)| {
             json!({
                 "mix": ingredients(&mix.ingredients),
                 "colour": screen_hex(mix.predicted),
@@ -1115,9 +1151,37 @@ fn swatch_list(
                 "proposed": proposed == Some(at),
             })
         });
-        data["project_mixes"] = mixes.collect();
+        data["project_mixes"] = all.collect();
     }
     Ok(Answer::new(text, data))
+}
+
+fn learned_data(learned: &[Change]) -> Vec<PaintId> {
+    learned.iter().map(|c| PaintId::of(&c.after)).collect()
+}
+
+fn mix_reading_data(mix: &MixReading) -> Value {
+    let mut data = json!({
+        "mix": ingredients(&mix.ingredients),
+        "photo": mix.photo,
+        "file": mix.file,
+        "added": mix.added,
+        "rough": mix.rough,
+        "used": mix.used,
+    });
+    if let Some(colour) = mix.colour {
+        data["colour"] = json!(screen_hex(colour));
+    }
+    if let Some(message) = &mix.message {
+        data["message"] = json!(message.to_string());
+    }
+    if let (Some(expected), Some(delta_e)) = (mix.expected, mix.delta_e()) {
+        data["expected"] = json!(screen_hex(expected));
+        data["delta_e"] = json!(round(delta_e));
+        data["difference"] = json!(mix.difference().as_ref().map(ToString::to_string));
+        data["fit"] = json!(mix.fit);
+    }
+    data
 }
 
 fn readings_data(paint: &PaintReadings) -> Value {

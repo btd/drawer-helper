@@ -1228,7 +1228,7 @@ async fn lists_readings_by_paint_and_photo() {
             .data;
         assert_eq!(
             one["photos"],
-            json!([{ "id": id, "file": "first.png", "added": all["photos"][0]["added"], "readings": 2 }])
+            json!([{ "id": id, "file": "first.png", "added": all["photos"][0]["added"], "readings": 2, "mixes": 0 }])
         );
         assert_eq!(one["paints"].as_array().unwrap().len(), 2);
         let input = &one["input"];
@@ -1246,13 +1246,132 @@ async fn lists_readings_by_paint_and_photo() {
     assert!(unread.text.contains("No readings"));
 }
 
+/// A photo with a blue and two mixes of it.
+async fn with_mixes() -> Session {
+    let session = with_paints(&["72.021", "72.001", "72.010"]).await;
+    let photo = card(
+        &session,
+        "mixes.png",
+        &[
+            ((0, 0), GREY),
+            ((2, 2), BLUE),
+            ((3, 2), [60, 90, 170]),
+            ((4, 2), [90, 120, 190]),
+        ],
+    );
+    let input = json!([
+        { "paint": vallejo("72.021"), "area": cell(2, 2) },
+        { "mix": blue_and_white(1, 1), "area": cell(3, 2) },
+        { "mix": blue_and_white(1, 2), "area": cell(4, 2) },
+    ]);
+    session
+        .call("swatch_save", swatches(&photo, grey_card(), input))
+        .await;
+    session
+}
+
+#[tokio::test]
+async fn says_what_mixes_taught_about_a_paint() {
+    let session = with_mixes().await;
+    for (code, word, sentence) in [
+        (
+            "72.021",
+            "stronger",
+            "Stronger in mixes than expected: a drop of Magic Blue counts as ",
+        ),
+        (
+            "72.001",
+            "weaker",
+            "Weaker in mixes than expected: a drop of Dead White counts as ",
+        ),
+    ] {
+        let list = session
+            .call("swatch_list", json!({ "paint": vallejo(code) }))
+            .await;
+        assert_eq!(list.data["strength"]["is"], word, "{}", list.text);
+        assert!(list.data["strength"]["drops"].is_number());
+        assert!(list.text.contains(sentence), "{}", list.text);
+        assert!(list.text.contains("expected #"), "{}", list.text);
+        let mixes = list.data["mixes"].as_array().unwrap();
+        assert_eq!(mixes.len(), 2);
+        assert_eq!(mixes[0]["mix"][1]["paint"]["name"], "Dead White");
+        assert_eq!(
+            (&mixes[0]["fit"], &mixes[0]["used"]),
+            (&json!("fits"), &json!(true))
+        );
+        for field in [
+            "colour",
+            "expected",
+            "delta_e",
+            "difference",
+            "photo",
+            "file",
+            "added",
+        ] {
+            assert!(!mixes[0][field].is_null(), "{field}");
+        }
+        assert_eq!(list.data["photos"][0]["mixes"], 2);
+    }
+    let other = session
+        .call("swatch_list", json!({ "paint": vallejo("72.010") }))
+        .await;
+    assert_eq!(other.data["mixes"], json!([]));
+    assert!(other.data.get("strength").is_none());
+
+    let all = session.call("swatch_list", json!({})).await;
+    assert_eq!(all.data["mixes"].as_array().unwrap().len(), 2);
+    let photo = session
+        .call("swatch_list", json!({ "photo": "mixes.png" }))
+        .await;
+    assert_eq!(photo.data["mixes"], all.data["mixes"]);
+    assert!(photo.text.contains("Measured mixes:"), "{}", photo.text);
+}
+
+#[tokio::test]
+async fn one_mix_is_removed_and_put_back() {
+    let session = with_mixes().await;
+    let file = || fs::read(session.dir.path().join("swatches.json")).unwrap();
+    let before = file();
+    let wrong = json!({ "photo": "mixes.png", "mix": blue_and_white(3, 1) });
+    let message = session.fails("swatch_remove", wrong).await;
+    assert!(
+        message.contains("It has: 1 drop Magic Blue + 1 drop Dead White;"),
+        "{message}"
+    );
+    let both =
+        json!({ "photo": "mixes.png", "mix": blue_and_white(1, 1), "paint": vallejo("72.021") });
+    assert!(
+        session
+            .fails("swatch_remove", both)
+            .await
+            .contains("not both")
+    );
+
+    let one = json!({ "photo": "mixes.png", "mix": blue_and_white(1, 1) });
+    let answer = session.call("swatch_remove", one).await;
+    assert_eq!(answer.data["changed"], json!([]));
+    assert!(!answer.data["learned"].as_array().unwrap().is_empty());
+    assert!(
+        answer.text.contains("Count differently in mixes now: "),
+        "{}",
+        answer.text
+    );
+    let left = session.call("swatch_list", json!({})).await.data;
+    assert_eq!(left["mixes"].as_array().unwrap().len(), 1);
+
+    let removed = json!({ "removed": answer.data["removed"] });
+    let back = session.call("swatch_restore", removed).await;
+    assert_eq!(back.data["mixes_not_restored"], json!([]));
+    assert_eq!(file(), before);
+}
+
 #[tokio::test]
 async fn an_empty_list_explains_how_to_start() {
     let session = connect().await;
     let list = session.call("swatch_list", json!({})).await;
     assert_eq!(
         list.data,
-        json!({ "paints": [], "photos": [], "last_references": [], "worth_a_swatch": [], "project_mixes": [] })
+        json!({ "paints": [], "mixes": [], "photos": [], "last_references": [], "worth_a_swatch": [], "project_mixes": [] })
     );
     assert!(list.text.contains("photo") && list.text.contains("grey"));
 }

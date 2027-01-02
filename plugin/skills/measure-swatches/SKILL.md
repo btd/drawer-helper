@@ -1,6 +1,6 @@
 ---
 name: measure-swatches
-description: Measure paint colours from photos of painted swatch cards, save them after the user confirms, and correct or remove what was saved. Use when the user sends a photo of painted swatches or tiles, says "measure these", wants a sheet to print for swatches, asks how well a paint's colour is known, or says that a measured paint, code or reference was wrong. Not for pictures of a miniature to paint or of paint pots.
+description: Measure paint colours from photos of painted swatch cards, save them after the user confirms, and correct or remove what was saved. Use when the user sends a photo of painted swatches or tiles, says "measure these", wants a sheet to print for swatches, asks how well a paint's colour is known, says that a mix came out different from its recipe, or says that a measured paint, code or reference was wrong. Not for pictures of a miniature to paint or of paint pots.
 ---
 
 # Measure paint colours from swatch photos
@@ -9,7 +9,8 @@ The tool measures the colours. Never estimate a colour yourself. Save nothing be
 
 ## A printed sheet
 
-- **Make one** only when the user asks: `swatch_sheet`. Without `paints` it takes those worth a swatch. Write `note` in
+- **Make one** only when the user asks: `swatch_sheet`. Without `paints` it takes those worth a swatch
+  and one mix of the projects. With only `mixes` it takes these and their paints that are not measured yet. Write `note` in
   the user's language. Give the path of the PDF, and say that the four corner boxes need the grey primer, because
   they show the light.
 - **Measure one**: if the photo shows boxes with printed names and a square code, call `swatch_measure` with only
@@ -18,6 +19,7 @@ The tool measures the colours. Never estimate a colour yourself. Save nothing be
     the paints in `empty`.
   - After the user confirmed, call `swatch_save` with `photo`, the paints that are painted in `painted`, and those to
     skip in `leave_out`.
+  - Boxes of mixes are in the same lists, as `mix`. Repeat their drops before saving.
   - If another paint is in a box, take `input` of the answer, change that tile, and send it with `photo`.
   - If the answer says that the sheet cannot be used, pass on what to do. Otherwise measure it like a card, below.
 - **Saved before**: start from its saved `input` in `swatch_list`, as in "Correct a mistake". Measuring the sheet again
@@ -52,6 +54,22 @@ The tool measures the colours. Never estimate a colour yourself. Save nothing be
    before, add the `revision` that `swatch_measure` returned. Say how many paints were updated and which colours moved most.
 
 Each photo is measured and saved on its own. With several photos, ask about all of them together.
+
+## A mix
+
+A measured mix teaches how strong its paints are in mixes, and later recipes with them use it. If the user says that a
+mix came out differently, offer to measure it. Do not ask for mixes on your own.
+
+- The spot must be dry and cover the ground, and the paint must not be thinned.
+- Ask for the drops that were really mixed, not those of the recipe. Repeat them before saving: the program cannot
+  notice exchanged drops.
+- Measure it like a tile, with `mix` instead of `paint`. Its paints can be tiles of the same photo. If one is in
+  `not_measured`, say that a swatch of it makes the result more exact.
+- Show expected and measured side by side with the words of `difference`. If `fit` is `alone`, check the paints and the
+  drops with the user first. Save only after the user confirmed.
+- After saving, name the paints in `learned`. `swatch_list` with one of them says whether it is stronger or weaker in
+  mixes than expected.
+- "Undo that": `swatch_remove`, or if the answer of `swatch_save` has `before`, `swatch_save` with its content.
 
 ## Questions and removing
 
