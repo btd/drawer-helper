@@ -196,7 +196,7 @@ fn colours_are_refined_and_removed(cx: &mut TestAppContext) {
     }
     screen.press(cx, "enter");
     screen.settle(cx);
-    screen.sees(cx, &["Which paint is this?"]);
+    screen.sees(cx, &["What is this?"]);
     screen.input(cx, "72.021");
     screen.press(cx, "enter");
     screen.settle(cx);

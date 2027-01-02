@@ -318,6 +318,11 @@ impl Words {
         }
     }
 
+    /// The parts of a mix in one line.
+    pub fn mixed(&self, parts: &[String]) -> String {
+        parts.join(" + ")
+    }
+
     pub fn difference(&self, difference: &Difference) -> String {
         if difference.0.is_empty() {
             return self.get("almost-same");
@@ -325,6 +330,15 @@ impl Words {
         let part =
             |(strength, direction): &(Strength, Direction)| self.shift(*strength, *direction);
         self.list(&difference.0.iter().map(part).collect::<Vec<_>>())
+    }
+
+    /// How a mix differs from what was expected.
+    pub fn than_expected(&self, difference: Option<&Difference>) -> String {
+        let Some(difference) = difference else {
+            return self.get("as-expected");
+        };
+        let args = [("difference", self.difference(difference).into())];
+        self.with("than-expected", args)
     }
 
     fn shift(&self, strength: Strength, direction: Direction) -> String {

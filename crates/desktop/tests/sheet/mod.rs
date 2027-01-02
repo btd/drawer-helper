@@ -21,10 +21,10 @@ use paint_desktop::{
     icons::IconName,
     look::{
         colours::{
-            Picture, Room, card, colour, colour_button, dot, needs_edge, paint, paint_card,
-            paint_tick_card, paint_to_buy, paint_to_refine, pair, picture_card, preview,
-            preview_row, project_card, row, thumbnail, tick_card, tile, tones, wide_colour,
-            with_button,
+            MixCard, Picture, Room, card, colour, colour_button, dot, mix_card, needs_edge, paint,
+            paint_card, paint_tick_card, paint_to_buy, paint_to_refine, pair, picture_card,
+            preview, preview_row, project_card, row, thumbnail, tick_card, tile, tones,
+            wide_colour, with_button,
         },
         elements::*,
         foundation::*,
@@ -55,7 +55,7 @@ impl Part {
         match self {
             Self::Foundation => 1460.0,
             Self::Elements => 1800.0,
-            Self::Colours => 3440.0,
+            Self::Colours => 3640.0,
         }
     }
 }
@@ -749,6 +749,15 @@ impl Sheet {
                 let shown = self.paint("72.021");
                 let id = format!("tick-paint-{is}");
                 paint_tick_card(words, id, shown.name.clone(), shown, is, cx).w(CARD)
+            }))
+            .children([None, Some(false), Some(true)].map(|is| {
+                let shown = MixCard {
+                    colour: self.paint("72.021").lab().unwrap(),
+                    parts: vec!["2 drops Magic Blue".into(), "1 drop Dead White".into()],
+                    about: is.map(|_| "Measured already".into()),
+                    lines: 3,
+                };
+                mix_card(words, format!("mix-{is:?}"), shown, is, cx).w(CARD)
             }));
         let project =
             |id: &'static str, title: &'static str, about: Option<&'static str>, picture| {

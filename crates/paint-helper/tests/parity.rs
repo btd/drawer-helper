@@ -46,8 +46,8 @@ use paint_desktop::{
     memory::Remember,
     state::{
         AreaColour, Around, Brushing, Draft as TextDraft, EffectColour, Mixing, Outlining,
-        PaintForm, Part as MixPart, Ready, Refine, State, Text, Tool, Wish, buy_change, colour_at,
-        colour_change, colour_of, offer_change, parts_of, recipe_change,
+        PaintForm, Part as MixPart, Place, Ready, Refine, State, Swatch, Text, Tool, Wish,
+        buy_change, colour_at, colour_change, colour_of, offer_change, parts_of, recipe_change,
     },
     work::{
         AreaLook, Ask, Change, Draft, DrawnKey, EffectAsk, EffectLook, HighlightAsk, Known,
@@ -2726,7 +2726,7 @@ async fn measuring_a_printed_sheet_is_the_same() {
         })
     };
     let start = || {
-        let mut refine = Refine::new(None);
+        let mut refine = Refine::new(None, Place::Shelf);
         let _ = refine.opened(Ok(app.open_photo()));
         refine
     };
@@ -2740,9 +2740,15 @@ async fn measuring_a_printed_sheet_is_the_same() {
         let paints = paints.as_array().unwrap().iter();
         paints.map(|p| p["code"].as_str().unwrap().into()).collect()
     };
-    let unsure: Vec<_> = own.unsure().map(|p| p.paint.code.clone()).collect();
+    let unsure: Vec<_> = own
+        .unsure()
+        .map(|p| p.swatch.paint().unwrap().code.clone())
+        .collect();
     assert_eq!(unsure, codes(&theirs.data["sheet"]["is_painted"]));
-    let empty: Vec<_> = own.not_painted().map(|p| p.code.clone()).collect();
+    let empty: Vec<_> = own
+        .not_painted()
+        .map(|p| p.paint().unwrap().code.clone())
+        .collect();
     assert_eq!(empty, codes(&theirs.data["sheet"]["empty"]));
     let draft = own.ask(false).unwrap();
     app.work.ask(Ask::Measure(Box::new(draft)));
@@ -2777,7 +2783,7 @@ async fn measuring_a_printed_sheet_is_the_same() {
     // Both go on from what is saved, and another paint was used in a box.
     let mut refine = start();
     let _ = refine.press(shot.place_of(cell_of(0)), None);
-    let _ = refine.is_paint(id("72.010"));
+    let _ = refine.is_swatch(Swatch::Paint(id("72.010")));
     save(&refine);
     let saved = session
         .call("swatch_list", json!({ "photo": "card.png" }))

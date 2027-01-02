@@ -98,7 +98,9 @@ impl Desk {
         match self.state.place {
             Place::Step if self.state.is_step_of_effect() => paint.colour().is_some(),
             Place::Step | Place::Colour => colour_of(paint).is_ok(),
-            Place::Mixing | Place::Outline | Place::Effect if self.state.mixing().is_some() => {
+            Place::Mixing | Place::Outline | Place::Effect | Place::Refine
+                if self.state.mixing().is_some() =>
+            {
                 let Some(Ok(paints)) = &self.state.shelf.paints else {
                     return false;
                 };

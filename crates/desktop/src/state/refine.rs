@@ -1,4 +1,4 @@
-//! Refining colours with a photo: its neutral areas, its paints, and what is asked next.
+//! Refining colours with a photo: its neutral areas, its swatches, and what is asked next.
 
 use std::sync::Arc;
 
@@ -11,10 +11,10 @@ use paint_core::{
     photo::{Area, Picture},
     projects::DataError,
     sheet::found::{BoxState, FoundSheet},
-    swatches::{Photo, Reference},
+    swatches::{MixedReading, Photo, Reference},
 };
 
-use super::Place;
+use super::{Mixing, Part, Place, ingredients};
 use crate::work::{Draft, Opened, Outcome, PaintId};
 
 /// Colours that are assumed for things without a known one.
@@ -120,16 +120,66 @@ pub struct NeutralPlace {
     pub what: Neutral,
 }
 
+/// What is painted at a place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Swatch {
+    Paint(PaintId),
+    Mix(Vec<Part>),
+}
+
+impl Swatch {
+    fn of(mix: &MixedReading) -> Self {
+        let part = |part: &paint_core::swatches::Part| Part {
+            paint: PaintId {
+                vendor: part.vendor.clone(),
+                code: part.code.clone(),
+            },
+            drops: part.drops,
+        };
+        Self::Mix(mix.paints.iter().map(part).collect())
+    }
+
+    pub fn paint(&self) -> Option<&PaintId> {
+        match self {
+            Self::Paint(paint) => Some(paint),
+            Self::Mix(_) => None,
+        }
+    }
+
+    /// The order of the paints of a mix does not matter.
+    pub fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Mix(own), Self::Mix(other)) => {
+                own.len() == other.len() && own.iter().all(|part| other.contains(part))
+            }
+            _ => self == other,
+        }
+    }
+
+    fn input(&self, area: Area) -> TileInput {
+        let (paint, mix) = match self {
+            Self::Paint(paint) => (Some(paint.to_ref()), Vec::new()),
+            Self::Mix(parts) => (None, ingredients(parts)),
+        };
+        TileInput {
+            paint,
+            mix,
+            area,
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
-pub struct PaintPlace {
+pub struct SwatchPlace {
     pub area: Area,
-    pub paint: PaintId,
+    pub swatch: Swatch,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Places {
     pub neutral: Vec<NeutralPlace>,
-    pub paints: Vec<PaintPlace>,
+    pub swatches: Vec<SwatchPlace>,
 }
 
 impl Places {
@@ -138,16 +188,20 @@ impl Places {
             area: r.area,
             what: Neutral::of(r),
         });
-        let paints = photo.readings.iter().map(|r| PaintPlace {
+        let paints = photo.readings.iter().map(|r| SwatchPlace {
             area: r.area,
-            paint: PaintId {
+            swatch: Swatch::Paint(PaintId {
                 vendor: r.vendor.clone(),
                 code: r.code.clone(),
-            },
+            }),
+        });
+        let mixes = photo.mixes.iter().map(|m| SwatchPlace {
+            area: m.area,
+            swatch: Swatch::of(m),
         });
         Self {
             neutral: neutral.collect(),
-            paints: paints.collect(),
+            swatches: paints.chain(mixes).collect(),
         }
     }
 }
@@ -155,7 +209,7 @@ impl Places {
 /// A box of the printed page in the photo.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetBox {
-    pub place: PaintPlace,
+    pub place: SwatchPlace,
     pub state: BoxState,
 }
 
@@ -165,10 +219,21 @@ pub enum Task {
     /// Something neutral has to be clicked.
     Neutral,
     ChangeNeutral(usize),
-    /// A paint has to be clicked.
-    Paint,
-    /// Which paint is at this place? With its number if it was answered before.
+    /// A swatch has to be clicked.
+    Swatch,
+    /// What is painted at this place? With its number if it was answered before.
     Which(Area, Option<usize>),
+}
+
+/// What the user says about the opened place.
+#[derive(Debug, Default)]
+pub enum Painted {
+    #[default]
+    Paint,
+    /// One of the projects' mixes.
+    Mix,
+    /// One that is put together here.
+    OtherMix(Mixing),
 }
 
 /// What has to be done after a change.
@@ -204,8 +269,10 @@ pub enum Goal {
 
 #[derive(Debug)]
 pub struct Refine {
-    /// Only this paint is measured, so nobody asks which one it is.
-    pub only: Option<PaintId>,
+    /// Where the user came from, and gets back to.
+    pub from: Place,
+    /// Only this is measured, so nobody asks what it is.
+    pub only: Option<Swatch>,
     pub is_opening: bool,
     pub photo: Option<OpenPhoto>,
     pub problem: Option<RefineProblem>,
@@ -230,6 +297,7 @@ pub struct OpenPhoto {
     /// The neutral areas that worked last.
     working: Vec<NeutralPlace>,
     pub task: Task,
+    pub painted: Painted,
     pub choice: Choice,
     /// The paint that was the neutral area last.
     pub last_paint: Option<PaintId>,
@@ -241,8 +309,9 @@ pub struct OpenPhoto {
 }
 
 impl Refine {
-    pub fn new(only: Option<PaintId>) -> Self {
+    pub fn new(only: Option<Swatch>, from: Place) -> Self {
         Self {
+            from,
             only,
             is_opening: false,
             photo: None,
@@ -255,6 +324,23 @@ impl Refine {
     pub fn is_waiting(&self) -> bool {
         let is_measuring = |p: &OpenPhoto| p.number != p.answered;
         self.is_opening || self.is_saving || self.photo.as_ref().is_some_and(is_measuring)
+    }
+
+    /// The mix that is put together for the opened place.
+    pub fn mixing(&self) -> Option<&Mixing> {
+        let photo = self.photo.as_ref()?;
+        match (&photo.task, &photo.painted) {
+            (Task::Which(..), Painted::OtherMix(mixing)) => Some(mixing),
+            _ => None,
+        }
+    }
+
+    pub fn mixing_mut(&mut self) -> Option<&mut Mixing> {
+        let photo = self.photo.as_mut()?;
+        match (&photo.task, &mut photo.painted) {
+            (Task::Which(..), Painted::OtherMix(mixing)) => Some(mixing),
+            _ => None,
+        }
     }
 
     pub fn is_unsaved(&self) -> bool {
@@ -284,11 +370,16 @@ impl Refine {
         };
         if let Some(at) = photo
             .places
-            .paints
+            .swatches
             .iter()
             .position(|p| is_in(&p.area, point))
         {
-            photo.task = Task::Which(photo.places.paints[at].area, Some(at));
+            let place = &photo.places.swatches[at];
+            photo.painted = match &place.swatch {
+                Swatch::Paint(_) => Painted::Paint,
+                Swatch::Mix(parts) => Painted::OtherMix(Mixing::new(parts.clone())),
+            };
+            photo.task = Task::Which(place.area, Some(at));
             return Next::Nothing;
         }
         if let Some(at) = photo
@@ -308,6 +399,7 @@ impl Refine {
         }
         let area = photo.picture.area_around(point);
         if photo.task != Task::Neutral {
+            photo.painted = Painted::Paint;
             photo.task = Task::Which(area, None);
             return Next::Measure;
         }
@@ -320,7 +412,7 @@ impl Refine {
             return Next::Nothing;
         }
         photo.places.neutral.push(NeutralPlace { area, what });
-        photo.task = Task::Paint;
+        photo.task = Task::Swatch;
         Next::Correct
     }
 
@@ -341,8 +433,8 @@ impl Refine {
         Next::Correct
     }
 
-    /// Answers which paint is at the opened place.
-    pub fn is_paint(&mut self, paint: PaintId) -> Next {
+    /// Answers what is painted at the opened place.
+    pub fn is_swatch(&mut self, swatch: Swatch) -> Next {
         self.problem = None;
         let Some(photo) = &mut self.photo else {
             return Next::Nothing;
@@ -350,40 +442,43 @@ impl Refine {
         let Task::Which(area, at) = photo.task.clone() else {
             return Next::Nothing;
         };
-        let own = Neutral::Paint(paint.clone());
-        if photo.places.neutral.iter().any(|n| n.what == own) {
+        let is_it = |n: &NeutralPlace| match &n.what {
+            Neutral::Paint(paint) => swatch.paint() == Some(paint),
+            _ => false,
+        };
+        if photo.places.neutral.iter().any(is_it) {
             self.problem = Some(RefineProblem::IsNeutral);
             return Next::Nothing;
         }
-        let place = PaintPlace { area, paint };
+        let place = SwatchPlace { area, swatch };
         let Some(at) = at else {
             return self.add(place);
         };
         if let Some(own) = photo.box_at(&area) {
-            own.place.paint = place.paint.clone();
+            own.place.swatch = place.swatch.clone();
         }
-        photo.places.paints[at] = place;
-        photo.task = Task::Paint;
+        photo.places.swatches[at] = place;
+        photo.task = Task::Swatch;
         Next::Measure
     }
 
-    fn add(&mut self, place: PaintPlace) -> Next {
+    fn add(&mut self, place: SwatchPlace) -> Next {
         let Some(photo) = &mut self.photo else {
             return Next::Nothing;
         };
         if self.only.is_some() {
             // Pressed again because the place before was wrong. Saved ones stay.
-            let saved = &photo.saved.paints;
-            let keep = |p: &PaintPlace| p.paint != place.paint || saved.contains(p);
-            photo.places.paints.retain(keep);
+            let saved = &photo.saved.swatches;
+            let keep = |p: &SwatchPlace| !p.swatch.is_same(&place.swatch) || saved.contains(p);
+            photo.places.swatches.retain(keep);
         }
-        photo.places.paints.push(place);
+        photo.places.swatches.push(place);
         photo.rest();
         Next::Measure
     }
 
-    /// This box of the printed page is painted, with the paint that is printed beside it.
-    pub fn take_box(&mut self, place: &PaintPlace) -> Next {
+    /// This box of the printed page is painted, with what is printed beside it.
+    pub fn take_box(&mut self, place: &SwatchPlace) -> Next {
         self.problem = None;
         self.add(place.clone())
     }
@@ -397,7 +492,7 @@ impl Refine {
         let next = match photo.task {
             Task::Which(_, at) => {
                 if let Some(at) = at {
-                    let removed = photo.places.paints.remove(at);
+                    let removed = photo.places.swatches.remove(at);
                     if let Some(own) = photo.box_at(&removed.area) {
                         own.state = BoxState::Empty;
                     }
@@ -408,7 +503,7 @@ impl Refine {
                 photo.places.neutral.remove(at);
                 Next::Correct
             }
-            Task::Neutral | Task::Paint => Next::Nothing,
+            Task::Neutral | Task::Swatch => Next::Nothing,
         };
         photo.rest();
         next
@@ -447,10 +542,10 @@ impl Refine {
             Ok(measurement) => {
                 photo.working.clone_from(&photo.places.neutral);
                 photo.measurement = Some(*measurement);
-                if let (Some(paint), Task::Which(area, None)) = (&self.only, &photo.task)
+                if let (Some(only), Task::Which(area, None)) = (&self.only, &photo.task)
                     && photo.tile(area).is_some_and(|t| t.colour.is_some())
                 {
-                    return self.is_paint(paint.clone());
+                    return self.is_swatch(only.clone());
                 }
                 Next::Nothing
             }
@@ -483,10 +578,10 @@ impl Refine {
                 places.neutral.push(place);
             }
         }
-        for place in own.paints {
-            let is_known = places.paints.iter().any(|p| p.area == place.area);
-            if !is_known && !old.paints.contains(&place) {
-                places.paints.push(place);
+        for place in own.swatches {
+            let is_known = places.swatches.iter().any(|p| p.area == place.area);
+            if !is_known && !old.swatches.contains(&place) {
+                places.swatches.push(place);
             }
         }
         photo.revision = saved.map(Photo::revision);
@@ -506,7 +601,7 @@ impl Refine {
 }
 
 impl OpenPhoto {
-    fn new(opened: Opened, only: Option<&PaintId>) -> Self {
+    fn new(opened: Opened, only: Option<&Swatch>) -> Self {
         let saved = opened.saved.as_ref().map(Places::of).unwrap_or_default();
         let mut places = saved.clone();
         let (mut sheet, mut sheet_problem) = (None, None);
@@ -519,7 +614,7 @@ impl OpenPhoto {
                 let boxes = boxes_of(found, only);
                 let painted = boxes.iter().filter(|b| b.state == BoxState::Painted);
                 // The list shows the last one first.
-                places.paints = painted.rev().map(|b| b.place.clone()).collect();
+                places.swatches = painted.rev().map(|b| b.place.clone()).collect();
                 sheet = Some(boxes);
             }
             Ok(None) => {}
@@ -537,6 +632,7 @@ impl OpenPhoto {
             revision: opened.saved.as_ref().map(Photo::revision),
             working: Vec::new(),
             task: Task::Neutral,
+            painted: Painted::Paint,
             choice: choice.unwrap_or(Choice::Is(Neutral::White)),
             last_paint: match &last {
                 Some(Neutral::Paint(paint)) => Some(paint.clone()),
@@ -555,7 +651,7 @@ impl OpenPhoto {
         self.task = if self.places.neutral.is_empty() {
             Task::Neutral
         } else {
-            Task::Paint
+            Task::Swatch
         };
     }
 
@@ -571,14 +667,14 @@ impl OpenPhoto {
         let Neutral::Paint(paint) = what else {
             return None;
         };
-        let mut own = self.places.paints.iter();
-        own.any(|p| p.paint == *paint)
+        let mut own = self.places.swatches.iter();
+        own.any(|p| p.swatch.paint() == Some(paint))
             .then(|| RefineProblem::AlreadyMeasured(paint.clone()))
     }
 
     /// Without a neutral area nothing is measured, so there is nothing to save.
     fn is_unsaved(&self) -> bool {
-        let is_measured = !self.places.paints.is_empty() && !self.places.neutral.is_empty();
+        let is_measured = !self.places.swatches.is_empty() && !self.places.neutral.is_empty();
         self.places != self.saved && (is_measured || self.is_emptied())
     }
 
@@ -588,18 +684,18 @@ impl OpenPhoto {
     }
 
     fn unused_boxes(&self) -> impl Iterator<Item = &SheetBox> {
-        let is_used = |b: &&SheetBox| self.places.paints.iter().any(|p| p.area == b.place.area);
+        let is_used = |b: &&SheetBox| self.places.swatches.iter().any(|p| p.area == b.place.area);
         self.sheet.iter().flatten().filter(move |b| !is_used(b))
     }
 
-    fn unused_box(&self, point: [f64; 2]) -> Option<PaintPlace> {
+    fn unused_box(&self, point: [f64; 2]) -> Option<SwatchPlace> {
         let mut boxes = self.unused_boxes();
         let own = boxes.find(|b| is_in(&b.place.area, point));
         own.map(|b| b.place.clone())
     }
 
     /// The boxes that the user has to say something about.
-    pub fn unsure(&self) -> impl Iterator<Item = &PaintPlace> {
+    pub fn unsure(&self) -> impl Iterator<Item = &SwatchPlace> {
         let boxes = self.unused_boxes();
         boxes
             .filter(|b| b.state == BoxState::Unsure)
@@ -607,10 +703,10 @@ impl OpenPhoto {
     }
 
     /// The boxes that are not painted, or were left out.
-    pub fn not_painted(&self) -> impl Iterator<Item = &PaintId> {
+    pub fn not_painted(&self) -> impl Iterator<Item = &Swatch> {
         let boxes = self.unused_boxes();
         let boxes = boxes.filter(|b| b.state != BoxState::Unsure);
-        boxes.map(|b| &b.place.paint)
+        boxes.map(|b| &b.place.swatch)
     }
 
     /// Why the page in the photo cannot be used, until the user goes on without it.
@@ -621,7 +717,7 @@ impl OpenPhoto {
 
     /// Everything that was saved from the photo is removed here.
     pub fn is_emptied(&self) -> bool {
-        self.places.paints.is_empty() && !self.saved.paints.is_empty()
+        self.places.swatches.is_empty() && !self.saved.swatches.is_empty()
     }
 
     /// What is measured next. `None` without a neutral area.
@@ -641,21 +737,15 @@ impl OpenPhoto {
             return None;
         }
         let neutral = self.places.neutral.iter();
-        let mut paints: Vec<_> = self.places.paints.iter().collect();
+        let mut swatches: Vec<_> = self.places.swatches.iter().collect();
         // In the order of the page, as the agent saves them.
         let boxes = || self.sheet.iter().flatten();
-        paints.sort_by_key(|p| {
+        swatches.sort_by_key(|p| {
             let on_page = boxes().position(|b| b.place.area == p.area);
             on_page.unwrap_or(usize::MAX)
         });
-        let mut tiles: Vec<_> = paints
-            .into_iter()
-            .map(|p| TileInput {
-                paint: Some(p.paint.to_ref()),
-                area: p.area,
-                ..Default::default()
-            })
-            .collect();
+        let tiles = swatches.into_iter().map(|p| p.swatch.input(p.area));
+        let mut tiles: Vec<_> = tiles.collect();
         if let Task::Which(area, None) = self.task {
             tiles.push(TileInput {
                 area,
@@ -680,12 +770,12 @@ impl OpenPhoto {
 
     /// How many colours can be saved.
     pub fn ready(&self) -> usize {
-        let paints = self.places.paints.iter();
-        let is_ready = |p: &&PaintPlace| {
+        let swatches = self.places.swatches.iter();
+        let is_ready = |p: &&SwatchPlace| {
             let tile = self.tile(&p.area);
             tile.is_none_or(|t| t.outcome != TileOutcome::NotMeasured)
         };
-        paints.filter(is_ready).count()
+        swatches.filter(is_ready).count()
     }
 
     pub fn warnings(&self) -> &[MeasureWarning] {
@@ -714,19 +804,19 @@ fn neutral_of(sheet: &FoundSheet) -> Vec<NeutralPlace> {
     places.collect()
 }
 
-fn boxes_of(sheet: &FoundSheet, only: Option<&PaintId>) -> Vec<SheetBox> {
+fn boxes_of(sheet: &FoundSheet, only: Option<&Swatch>) -> Vec<SheetBox> {
     let boxes = sheet.boxes.iter().map(|own| SheetBox {
-        place: PaintPlace {
+        place: SwatchPlace {
             area: own.area,
-            paint: PaintId {
+            swatch: Swatch::Paint(PaintId {
                 vendor: own.paint.vendor.clone(),
                 code: own.paint.code.clone(),
-            },
+            }),
         },
         state: own.state,
     });
     boxes
-        .filter(|b| only.is_none_or(|only| b.place.paint == *only))
+        .filter(|b| only.is_none_or(|only| b.place.swatch.is_same(only)))
         .collect()
 }
 

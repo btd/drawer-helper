@@ -205,7 +205,7 @@ project-note = About the project: { $note }
 change-missing = No longer on your shelf: { $paints }. The saved recipe is unchanged.
 change-bought-used = You own { $paint } now, so it is used.
 change-bought = You own { $paint } now. The saved recipe is unchanged.
-change-moved = The colours of your paints have changed, so this mix now comes out different.
+change-moved = The program knows more about your paints now: this mix comes out different.
 no-picture = No picture belongs to this area.
 picture-failed = This picture cannot be shown.
 
@@ -267,6 +267,7 @@ on-list = On your list
 closer-take = Put on your list: { $paints }
 closer-taken = On your list: { $paints }
 in-use = In use
+measured-mix = Measured mix
 recipe-use = Use { $paints }
 recipe-used = In use: { $paints }
 another-colour = Another colour
@@ -275,6 +276,11 @@ no-paint-colour = The colour of { $paint } is not known. Choose another paint.
 
 # An own mix
 mix-own = I mixed my own
+measure-mix = Measure this mix
+drops-of = { $count ->
+    [one] { $count } drop { $paint }
+   *[other] { $count } drops { $paint }
+}
 mix-yourself = Mix it yourself: { $step }
 your-mix = Your mix
 use-mix = Use this mix
@@ -387,6 +393,8 @@ said-measured = { $count ->
     [one] { $count } colour is saved.
    *[other] { $count } colours are saved.
 }
+said-mix-saved = Saved.
+said-mix-used = Later recipes with { $paints } use it.
 said-readings-removed = { $photo }: { $count ->
     [one] { $count } measurement is removed.
    *[other] { $count } measurements are removed.
@@ -596,13 +604,24 @@ light-corrected = ✓ Light corrected with { $names }
 click-paint = 2. Click a paint
 click-next = Click the next paint
 click-this = 2. Click { $paint }
-which-paint = Which paint is this?
+click-mix = 2. Click the mix: { $mix }
+what-is-this = What is this?
+a-paint = A paint
+a-mix = A mix
+another-mix = Another mix
+project-mixes = Mixes of your projects
 which-paint-field = Code, last digits or name
 which-of = Several paints match. Choose one:
 measuring = Measuring…
 ok = OK
 cancel = Cancel
 change = Change
+expected = Expected
+than-expected = { $difference } than expected.
+as-expected = As expected.
+mix-not-measured = The colour of { $paint } is not measured yet. A swatch of it makes this more exact.
+mix-unexplained = No strength of these paints explains this colour. Check the paints and the drops.
+mix-alone = Counts only for this recipe.
 change-paint = Change { $paint }
 remove-place = Remove
 no-chart = No chart colour

@@ -8,7 +8,10 @@ use paint_core::{measure::Measurement, message::PictureProblem, swatches::Photo}
 
 use crate::{
     Desk, look, on_screen,
-    state::{Choice, Goal, Named, Neutral, Next, Place, Refine, RefineProblem, Said, State, Task},
+    state::{
+        Choice, Goal, Mixing, Named, Neutral, Next, Painted, Part as Drops, Place, Refine,
+        RefineProblem, Said, State, Swatch, Task,
+    },
     work::{Ask, Opened, Outcome, PaintId, Part},
 };
 
@@ -16,14 +19,18 @@ use crate::{
 pub const PHOTO: &str = "photo";
 
 impl Desk {
-    /// With a paint, only that one is measured.
+    /// With a paint or a mix, only that is measured.
     pub fn start_refining(
         &mut self,
-        only: Option<PaintId>,
+        only: Option<Swatch>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.state.refine = Some(Refine::new(only));
+        let from = match self.state.place {
+            from @ (Place::Step | Place::Mixing) => from,
+            _ => Place::Shelf,
+        };
+        self.state.refine = Some(Refine::new(only, from));
         self.state.go(Place::Refine);
         self.refining.set_offset(point(px(0.0), px(0.0)));
         look::focus_of(&"choose-photo".into(), cx).focus(window, cx);
@@ -162,10 +169,10 @@ impl Desk {
             }
         };
         let paint = match photo.task {
-            Task::Which(_, at) => at.map(|at| &photo.places.paints[at].paint),
+            Task::Which(_, at) => at.and_then(|at| photo.places.swatches[at].swatch.paint()),
             Task::ChangeNeutral(at) => neutral(Some(at)),
             Task::Neutral => neutral(None).or(photo.last_paint.as_ref()),
-            Task::Paint => return,
+            Task::Swatch => return,
         };
         let text = paint.map(|p| format!("{} {}", p.vendor, p.code));
         let text = text.unwrap_or_default();
@@ -232,10 +239,13 @@ impl Desk {
         if self.state.place == Place::Step {
             return self.take_step_paint(&paint, cx);
         }
-        if matches!(
-            self.state.place,
-            Place::Mixing | Place::Outline | Place::Effect
-        ) {
+        let is_mixing = self.state.place == Place::Refine && self.state.mixing().is_some();
+        if is_mixing
+            || matches!(
+                self.state.place,
+                Place::Mixing | Place::Outline | Place::Effect
+            )
+        {
             return self.more_of(&paint, window, cx);
         }
         if self.state.place == Place::Colour {
@@ -251,14 +261,57 @@ impl Desk {
             return;
         };
         let next = match task {
-            Task::Which(..) => refine.is_paint(paint),
+            Task::Which(..) => refine.is_swatch(Swatch::Paint(paint)),
             Task::ChangeNeutral(_) => refine.is_neutral(Neutral::Paint(paint)),
-            Task::Neutral | Task::Paint => Next::Nothing,
+            Task::Neutral | Task::Swatch => Next::Nothing,
         };
         if refine.problem.is_none() {
             look::focus_of(&PHOTO.into(), cx).focus(window, cx);
         }
         self.then(next, window, cx);
+    }
+
+    /// A paint or a mix is at the opened place.
+    pub(crate) fn choose_painted(
+        &mut self,
+        painted: Painted,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let refine = self.state.refine.as_mut();
+        let Some(photo) = refine.and_then(|r| r.photo.as_mut()) else {
+            return;
+        };
+        photo.painted = painted;
+        let asks_paint = match &photo.painted {
+            Painted::Paint => true,
+            Painted::Mix => false,
+            Painted::OtherMix(mixing) => mixing.is_choosing,
+        };
+        if asks_paint {
+            self.ask_paint(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Shows the mixes of the projects, or without any starts a new one.
+    pub(crate) fn choose_mix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let painted = if self.state.shelf.for_sheet.mixes.is_empty() {
+            Painted::OtherMix(Mixing::new(Vec::new()))
+        } else {
+            Painted::Mix
+        };
+        self.choose_painted(painted, window, cx);
+    }
+
+    /// This mix is at the opened place.
+    pub(crate) fn take_mix(
+        &mut self,
+        parts: Vec<Drops>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.refine(window, cx, |refine| refine.is_swatch(Swatch::Mix(parts)));
     }
 
     /// Changes the refining, and goes on with the photo.
@@ -383,11 +436,12 @@ impl Desk {
 
     pub fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let goal = self.state.refine.as_ref().and_then(|r| r.leaving);
+        let goal = goal.unwrap_or(Goal::Place(self.state.before_refining()));
         self.close_photo(window, cx);
-        self.reach(goal.unwrap_or(Goal::Place(Place::Shelf)), window, cx);
+        self.reach(goal, window, cx);
     }
 
-    /// Goes one step back: from the question, from an opened place, or to the shelf.
+    /// Goes one step back: from the question, from an opened place, or to where the user came from.
     pub(crate) fn leave_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(refine) = &mut self.state.refine else {
             return;
@@ -400,7 +454,7 @@ impl Desk {
         if refine.leaving.take().is_some() || is_place_open {
             self.refine(window, cx, Refine::rest);
         } else {
-            self.go(Place::Shelf, window, cx);
+            self.go(self.state.before_refining(), window, cx);
         }
     }
 
@@ -424,6 +478,11 @@ impl Desk {
                     self.work.ask(Ask::Correct(Box::new(back)));
                     cx.notify();
                 }
+            }
+            Some(Said::Measured { saving, .. }) if !self.state.shelf.is_saving => {
+                self.state.shelf.is_saving = true;
+                self.work.ask(Ask::UndoSaving(saving.clone()));
+                cx.notify();
             }
             Some(Said::ReadingsRemoved(removed)) if !self.state.shelf.is_saving => {
                 self.state.shelf.is_saving = true;

@@ -264,8 +264,18 @@ impl Faults {
         let language = elements.iter().find(|e| e.label() == Some("English"));
         let middle = language.map_or(end, |e| e.bounds().center().y);
         let footer = middle - (end - middle);
-        // What is scrolled partly behind the top bar.
-        let bar = PRESS + px(16.0);
+        // What is scrolled behind the top bar, which has two rows in a narrow window.
+        let in_bar = |e: &&ElementSnapshot| {
+            let id = e.path().last().map(ToString::to_string);
+            id.is_some_and(|id| id == "back" || id == "shelf")
+        };
+        let rows: Vec<_> = elements.iter().filter(in_bar).map(|e| e.bounds()).collect();
+        let last_row = rows.iter().map(|row| row.bottom());
+        let bar = last_row.fold(PRESS, Pixels::max) + px(16.0);
+        let is_row = |y: Pixels| {
+            let mut rows = rows.iter();
+            rows.len() == 0 || rows.any(|row| (row.center().y - y).abs() < px(3.0))
+        };
         for element in elements {
             let bounds = element.bounds();
             let label = element.label().unwrap_or_default();
@@ -289,7 +299,9 @@ impl Faults {
             }
             // What is scrolled away has no pixels.
             let is_below = bounds.top() >= footer && (bounds.center().y - middle).abs() < px(1.0);
-            let is_hidden = bounds.top() < bar && bounds.bottom() > bar + px(1.0)
+            let is_above = bounds.top() < bar;
+            let is_hidden = is_above
+                && (bounds.bottom() > bar + px(1.0) || !is_row(bounds.center().y))
                 || !is_below && bounds.bottom() > footer - px(7.0);
             if is_hidden
                 || !element.visible()
@@ -1046,8 +1058,9 @@ fn no_close_paint(camera: &mut Camera, language: &str, width: f32) {
         });
         camera.settle(&shot);
         camera.save(&shot, &name(what));
-        camera.update(&shot, |desk, _, _| {
+        camera.update(&shot, |desk, _, cx| {
             desk.step_page.scroll_to_bottom();
+            cx.notify();
         });
         camera.save(&shot, &name(&format!("{what}-below")));
     }

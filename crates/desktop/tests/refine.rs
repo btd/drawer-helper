@@ -87,7 +87,7 @@ fn from_a_photo_to_saved_colours(cx: &mut TestAppContext) {
         ],
     );
     screen.click_photo(cx, patch("72.021"));
-    screen.sees(cx, &["Which paint is this?"]);
+    screen.sees(cx, &["What is this?"]);
     screen.input(cx, "021");
     let known = paint(&store_in(&data), "72.021");
     screen.sees(cx, &[&known.name, "72.021", "OK"]);
@@ -131,11 +131,13 @@ fn measures_what_the_agent_measures(cx: &mut TestAppContext) {
         let own = refine.photo.as_ref().unwrap();
         let mut reference = grey_reference(own.places.neutral[0].area.0, 128);
         reference.estimated = Some(true);
-        let tiles = own.places.paints.iter();
-        let tiles = tiles.map(|p| tile(p.area.0, &p.paint.code)).collect();
+        let tiles = own.places.swatches.iter();
+        let tiles = tiles
+            .map(|p| tile(p.area.0, &p.swatch.paint().unwrap().code))
+            .collect();
         let agent = store_in(&data).measure(&request(&photo, vec![reference], tiles));
         let agent = agent.unwrap();
-        for (place, theirs) in own.places.paints.iter().zip(agent.tiles) {
+        for (place, theirs) in own.places.swatches.iter().zip(agent.tiles) {
             assert_eq!(own.tile(&place.area).unwrap().colour, theirs.colour);
         }
     });
@@ -244,7 +246,7 @@ fn a_further_neutral_area_changes_the_colours_at_once(cx: &mut TestAppContext) {
         screen.desk.read_with(cx, |desk, _| {
             let refine = desk.state.refine.as_ref().unwrap();
             let photo = refine.photo.as_ref().unwrap();
-            let own = photo.tile(&photo.places.paints[0].area).unwrap();
+            let own = photo.tile(&photo.places.swatches[0].area).unwrap();
             own.colour.unwrap()
         })
     };
@@ -309,7 +311,7 @@ fn everything_works_with_the_keyboard(cx: &mut TestAppContext) {
     screen.press(cx, "end");
     screen.press(cx, "enter");
     screen.settle(cx);
-    screen.sees(cx, &["Which paint is this?"]);
+    screen.sees(cx, &["What is this?"]);
     screen.press(cx, "escape");
     screen.settle(cx);
     screen.sees(cx, &["Click the next paint", "Save 1 colour"]);
@@ -334,12 +336,12 @@ fn a_paint_is_named_by_code_digits_or_name(cx: &mut TestAppContext) {
     screen.sees(cx, &["No paint matches “99999”. Check the code or name."]);
     screen.sees_not(cx, &["OK"]);
     screen.press(cx, "enter");
-    screen.sees(cx, &["Which paint is this?"]);
+    screen.sees(cx, &["What is this?"]);
     // Two owned paints end like this.
     screen.replace(cx, "vallejo");
     screen.sees(cx, &["Several paints match. Choose one:"]);
     screen.press(cx, "enter");
-    screen.sees(cx, &["Which paint is this?"]);
+    screen.sees(cx, &["What is this?"]);
     let labels = screen.labels(cx);
     let first = own_candidate(&labels);
     screen.click(cx, &format!("take-Vallejo-{first}"));
@@ -375,7 +377,7 @@ fn from_the_page_of_a_paint_no_code_is_asked(cx: &mut TestAppContext) {
     screen.sees(cx, &["Save 1 colour"]);
     screen.click_photo(cx, patch("72.021"));
     screen.sees(cx, &["Save 1 colour"]);
-    screen.sees_not(cx, &["Which paint is this?"]);
+    screen.sees_not(cx, &["What is this?"]);
     screen.click(cx, "save-photo");
     screen.wait_for(cx, "1 colour is saved.");
     // Back on the page of the paint.
@@ -404,7 +406,7 @@ fn a_place_is_changed_and_removed(cx: &mut TestAppContext) {
     screen.sees_not(cx, &["72.010"]);
     // In the list.
     screen.click(cx, "change-0");
-    screen.sees(cx, &["Which paint is this?"]);
+    screen.sees(cx, &["What is this?"]);
     screen.click(cx, "remove-place");
     screen.settle(cx);
     screen.sees(cx, &["2. Click a paint"]);
@@ -636,7 +638,7 @@ fn a_printed_sheet_is_saved_with_one_press(cx: &mut TestAppContext) {
         cx,
         &[
             "1. Correct the light",
-            "Which paint is this?",
+            "What is this?",
             "Click the next paint",
         ],
     );
@@ -675,7 +677,7 @@ fn boxes_are_answered_left_out_and_brought_back(cx: &mut TestAppContext) {
     screen.sees(cx, &["Save 2 colours", "Not painted: Magic Blue and Black"]);
     screen.click_photo(cx, box_in(&shot, 0));
     screen.sees(cx, &["Save 3 colours", "Not painted: Black"]);
-    screen.sees_not(cx, &["Which paint is this?"]);
+    screen.sees_not(cx, &["What is this?"]);
 
     // An empty one is measured in the same way.
     screen.click_photo(cx, box_in(&shot, 2));
@@ -782,4 +784,116 @@ fn a_sheet_without_primer_waits_for_something_neutral(cx: &mut TestAppContext) {
     screen.click(cx, "save-photo");
     screen.wait_for(cx, "2 colours are saved.");
     assert_eq!(saved_codes(&data), ["72.010", "72.021"]);
+}
+
+/// A shelf with a project whose open steps need mixes, and a photo of a grey and a painted patch.
+fn mixer(cx: &mut TestAppContext) -> (core::knight::Knight, Screen) {
+    let knight = knight();
+    knight.save();
+    let dir = data(&knight);
+    let photo = Card::new()
+        .patch(cell(0, 0), [128; 3])
+        .patch(cell(2, 1), [90, 90, 110])
+        .save(&dir, "mix.png");
+    let screen = begin(cx, &dir);
+    screen.choose_photo(cx, &photo);
+    screen.click(cx, "neutral-grey");
+    screen.click_photo(cx, cell(0, 0));
+    screen.click_photo(cx, cell(2, 1));
+    (knight, screen)
+}
+
+fn saved_mixes(dir: &Path) -> Vec<Vec<(String, u8)>> {
+    let photos = store_in(dir).swatches().unwrap().photos;
+    let mixes = photos.iter().flat_map(|p| &p.mixes);
+    let parts = mixes.map(|m| m.paints.iter().map(|p| (p.code.clone(), p.drops)).collect());
+    parts.collect()
+}
+
+#[gpui_kit::test]
+fn a_mix_of_a_project_is_named_with_one_press(cx: &mut TestAppContext) {
+    let (knight, screen) = mixer(cx);
+    let dir = data(&knight);
+    screen.sees(cx, &["What is this?", "A paint", "A mix"]);
+    screen.sees_not(cx, &["Mixes of your projects"]);
+    screen.click(cx, "is-mix");
+    screen.sees(cx, &["Mixes of your projects", "Another mix"]);
+    let sizes = screen.elements(cx).into_iter().filter(|e| {
+        let id = e.path().last().map(ToString::to_string).unwrap_or_default();
+        id.strip_prefix("mix-")
+            .is_some_and(|at| at.parse::<usize>().is_ok())
+    });
+    let sizes: Vec<_> = sizes.map(|e| e.bounds().size).collect();
+    assert!(sizes.len() > 1, "the test needs several mixes");
+    assert!(sizes.iter().all(|s| *s == sizes[0]), "{sizes:?}");
+    screen.click(cx, "mix-1");
+    screen.settle(cx);
+    screen.sees(cx, &["Expected", "Yours", "Save 1 colour"]);
+    let wanted = screen.desk.read_with(cx, |desk, _| {
+        let parts = desk.state.shelf.for_sheet.mixes[1].parts.iter();
+        parts
+            .map(|p| (p.paint.code.clone(), p.drops))
+            .collect::<Vec<_>>()
+    });
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "Undo");
+    assert_eq!(saved_mixes(&dir), [wanted]);
+}
+
+#[gpui_kit::test]
+fn another_mix_is_put_together_and_corrected(cx: &mut TestAppContext) {
+    let (knight, screen) = mixer(cx);
+    let dir = data(&knight);
+    screen.click(cx, "is-mix");
+    screen.reach_and_press(cx, "other-mix");
+    let owned = screen.desk.read_with(cx, |desk, _| {
+        let Some(Ok(paints)) = &desk.state.shelf.paints else {
+            panic!("no paints")
+        };
+        let own = paints
+            .iter()
+            .filter(|p| p.owned && p.mixable && p.lab().is_some());
+        own.take(2).map(|p| p.code.clone()).collect::<Vec<_>>()
+    });
+    screen.input(cx, &owned[0]);
+    screen.press(cx, "enter");
+    screen.sees_not(cx, &["OK"]);
+    screen.click(cx, "add-to-mix");
+    screen.input(cx, &owned[1]);
+    screen.press(cx, "enter");
+    screen.click(cx, &format!("plus-Vallejo-{}", owned[1]));
+    screen.click(cx, "take-mix");
+    screen.settle(cx);
+    screen.sees(cx, &["Expected", "Save 1 colour"]);
+
+    // The drops were wrong.
+    screen.click(cx, "change-0");
+    screen.sees(cx, &["A mix", "OK"]);
+    screen.click(cx, &format!("minus-Vallejo-{}", owned[1]));
+    screen.click(cx, "take-mix");
+    screen.settle(cx);
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "Undo");
+    let parts = owned.iter().map(|code| (code.clone(), 1));
+    assert_eq!(saved_mixes(&dir), [parts.collect::<Vec<_>>()]);
+}
+
+#[gpui_kit::test]
+fn without_a_project_a_mix_is_put_together_at_once(cx: &mut TestAppContext) {
+    let knight = painter();
+    let data = data(&knight);
+    let screen = begin(cx, &data);
+    screen.choose_photo(cx, &card(&data));
+    screen.click(cx, "neutral-grey");
+    screen.click_photo(cx, cell(0, 0));
+    screen.click_photo(cx, patch("72.021"));
+    screen.click(cx, "is-mix");
+    screen.sees(cx, &["Add a paint from your shelf"]);
+    screen.sees_not(cx, &["Mixes of your projects"]);
+    // A paint after all.
+    screen.click(cx, "is-paint");
+    screen.input(cx, "021");
+    screen.click(cx, "take");
+    screen.settle(cx);
+    screen.sees(cx, &["72.021", "Save 1 colour"]);
 }

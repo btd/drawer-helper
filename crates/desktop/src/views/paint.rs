@@ -22,7 +22,7 @@ use crate::{
         foundation::*,
         paints::Sample,
     },
-    state::{FormProblem, read_code},
+    state::{FormProblem, Swatch, read_code},
     work::{ListFor, PaintId},
 };
 
@@ -56,7 +56,7 @@ impl Desk {
             cx,
         )
         .on_click(cx.listener(move |desk, _, window, cx| {
-            desk.start_refining(Some(own.clone()), window, cx);
+            desk.start_refining(Some(Swatch::Paint(own.clone())), window, cx);
         }));
         let correct = button(CORRECT, IconName::Pencil, self.words.get("correct"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.correct_paint(window, cx)));

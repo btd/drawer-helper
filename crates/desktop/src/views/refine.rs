@@ -9,21 +9,26 @@ use gpui_kit::{
 use paint_core::{
     catalogue::ResolvedPaint,
     colour::Colour,
+    learning::Fit,
     look::Look,
+    measure::Tile,
     message::{MeasureWarning, Problem},
     photo::Area,
     projects::DataError,
 };
 
-use super::{beside, buttons, column, group, one_panel, paint::known_as, row, warning};
+use super::{
+    beside, buttons, cards, column, group, one_panel, paint::known_as, row, shelf::capitalised,
+    warning,
+};
 use crate::{
     Desk,
     drawing::{DARK, Drawing, LIGHT, Tools, dashed, paint_line, stroke},
     icons::IconName,
     look::{
-        colours::{self, colour},
+        colours::{self, MixCard, colour, mix_card, pair, wide_colour},
         elements::{
-            Pressable, button, button_shown_as, choice, choices, heading, line, main_button,
+            Pressable, button, button_shown_as, choice, choices, heading, line, main_button, name,
             normal, note, quiet_button, scrolled_panel, small,
         },
         foundation::*,
@@ -32,7 +37,8 @@ use crate::{
     outlining::Files,
     refining::PHOTO,
     state::{
-        Choice, GREY_LABEL, Neutral, Next, OpenPhoto, Refine, RefineProblem, Task, WHITE_LABEL,
+        Choice, GREY_LABEL, Mixing, Neutral, Next, OpenPhoto, Painted, Part, Refine, RefineProblem,
+        Swatch, SwatchPlace, Task, WHITE_LABEL,
     },
     words::Told,
     work::PaintId,
@@ -76,8 +82,11 @@ fn paint_place(area: &Area, kind: Kind, photo: Bounds<Pixels>, window: &mut Wind
 impl Desk {
     pub(super) fn refine_title(&self) -> String {
         let only = self.state.refine.as_ref().and_then(|r| r.only.as_ref());
-        let only = only.and_then(|id| self.state.paint(id));
-        only.map_or_else(|| self.words.get("refine-colours"), ResolvedPaint::label)
+        match only {
+            Some(Swatch::Mix(parts)) => self.in_drops(parts),
+            Some(Swatch::Paint(id)) if self.state.paint(id).is_some() => self.paint_name(id),
+            _ => self.words.get("refine-colours"),
+        }
     }
 
     pub(crate) fn refine_page(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -127,7 +136,7 @@ impl Desk {
     ) -> Div {
         let mut places: Vec<_> = photo.places.neutral.iter().map(|n| n.area).collect();
         let neutral = places.len();
-        places.extend(photo.places.paints.iter().map(|p| p.area));
+        places.extend(photo.places.swatches.iter().map(|p| p.area));
         let open = match photo.task {
             Task::ChangeNeutral(at) => Some(at),
             Task::Which(_, Some(at)) => Some(neutral + at),
@@ -135,7 +144,7 @@ impl Desk {
                 places.push(area);
                 Some(places.len() - 1)
             }
-            Task::Neutral | Task::Paint => None,
+            Task::Neutral | Task::Swatch => None,
         };
         let kind = move |index| match index {
             _ if Some(index) == open => Kind::Open,
@@ -188,7 +197,7 @@ impl Desk {
         cx: &mut Context<Self>,
     ) -> Div {
         let words = &self.words;
-        let is_again = photo.revision.is_some() && photo.task == Task::Paint;
+        let is_again = photo.revision.is_some() && photo.task == Task::Swatch;
         let again = is_again.then(|| note(words.get("photo-again")));
         let problem = self.refine_problem(refine, cx);
         let light = self.light(photo, cx);
@@ -228,13 +237,13 @@ impl Desk {
                         .child(self.drop_button(cx)),
                 ),
             Task::Which(area, at) => panel.child(self.which(refine, photo, area, *at, window, cx)),
-            Task::Paint => panel
+            Task::Swatch => panel
                 .children(again)
                 .child(light)
                 .children(self.unsure_boxes(photo, cx))
                 .children(self.not_painted(photo))
-                .children(self.click_paint(refine, photo))
-                .children(self.measured_paints(refine, photo, cx)),
+                .children(self.click_swatch(refine, photo))
+                .children(self.measured_swatches(refine, photo, cx)),
         }
     }
 
@@ -298,6 +307,13 @@ impl Desk {
             || format!("{} {}", id.vendor, id.code),
             ResolvedPaint::label,
         )
+    }
+
+    fn swatch_name(&self, swatch: &Swatch) -> String {
+        match swatch {
+            Swatch::Paint(id) => self.paint_name(id),
+            Swatch::Mix(parts) => self.in_drops(parts),
+        }
     }
 
     /// The names that the app gives are stored in English.
@@ -393,16 +409,20 @@ impl Desk {
             .child(row().child(add))
     }
 
-    fn click_paint(&self, refine: &Refine, photo: &OpenPhoto) -> Option<impl IntoElement + use<>> {
+    fn click_swatch(&self, refine: &Refine, photo: &OpenPhoto) -> Option<impl IntoElement + use<>> {
         let words = &self.words;
-        let is_first = photo.places.paints.is_empty();
+        let is_first = photo.places.swatches.is_empty();
         let text = match (&refine.only, is_first) {
-            (Some(paint), _) => {
-                let is_there = photo.places.paints.iter().any(|p| p.paint == *paint);
-                if is_there {
+            (Some(only), _) => {
+                let mut places = photo.places.swatches.iter();
+                if places.any(|p| p.swatch.is_same(only)) {
                     return None;
                 }
-                words.with("click-this", [("paint", self.paint_name(paint).into())])
+                let name = self.swatch_name(only).into();
+                match only {
+                    Swatch::Paint(_) => words.with("click-this", [("paint", name)]),
+                    Swatch::Mix(_) => words.with("click-mix", [("mix", name)]),
+                }
             }
             (None, true) => words.get("click-paint"),
             // A printed page is complete.
@@ -420,9 +440,9 @@ impl Desk {
             return None;
         }
         let boxes = boxes.into_iter().enumerate().map(|(at, place)| {
-            let name = self.paint_name(&place.paint);
+            let name = self.swatch_name(&place.swatch);
             let label = words.with("box-is-painted", [("paint", name.as_str().into())]);
-            let about = self.state.paint(&place.paint);
+            let about = place.swatch.paint().and_then(|id| self.state.paint(id));
             let about = about.map_or_else(
                 || column().child(normal(name)),
                 |paint| colours::paint_to_refine(words, paint),
@@ -472,9 +492,9 @@ impl Desk {
     }
 
     fn not_painted(&self, photo: &OpenPhoto) -> Option<impl IntoElement + use<>> {
-        let names = photo.not_painted().map(|id| {
-            let paint = self.state.paint(id);
-            paint.map_or_else(|| self.paint_name(id), |p| p.name.clone())
+        let names = photo.not_painted().map(|swatch| {
+            let paint = swatch.paint().and_then(|id| self.state.paint(id));
+            paint.map_or_else(|| self.swatch_name(swatch), |p| p.name.clone())
         });
         let names: Vec<_> = names.collect();
         let args = [("paints", self.words.list(&names).into())];
@@ -504,8 +524,7 @@ impl Desk {
             // Without something neutral nothing is measured.
             let is_waiting = photo.places.neutral.is_empty();
             let part = if is_waiting {
-                part.child(heading(words.get("which-paint")))
-                    .child(self.paint_field(true, window, cx))
+                part.child(self.asked(photo, window, cx))
             } else {
                 part.child(note(words.get("measuring")))
             };
@@ -519,30 +538,96 @@ impl Desk {
         let is_asked = refine.only.is_none() || at.is_some();
         let warnings = tile.warnings.iter();
         let warnings = warnings.map(|w| warning(words.tile_warning(*w), vec![]));
-        let field = is_asked.then(|| self.paint_field(photo.task != Task::Neutral, window, cx));
-        part.child(heading(words.get("which-paint")))
-            .child(colour(words, tile.colour, COLOUR_LARGE, Surface::Panel))
+        let asked = is_asked.then(|| self.asked(photo, window, cx));
+        // The choice of a further paint has its own way back.
+        let is_adding = refine.mixing();
+        let is_adding = is_adding.is_some_and(|m| m.is_choosing && !m.parts.is_empty());
+        part.child(colour(words, tile.colour, COLOUR_LARGE, Surface::Panel))
             .children(warnings)
-            .children(field)
-            .child(buttons)
+            .children(asked)
+            .children((!is_adding).then_some(buttons))
     }
 
-    fn measured_paints(
+    /// The question what is painted at the opened place.
+    fn asked(&self, photo: &OpenPhoto, window: &Window, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let is_paint = matches!(photo.painted, Painted::Paint);
+        let paint = choice("is-paint", words.get("a-paint"), is_paint, cx).on_click(
+            cx.listener(|desk, _, window, cx| desk.choose_painted(Painted::Paint, window, cx)),
+        );
+        let mix = choice("is-mix", words.get("a-mix"), !is_paint, cx)
+            .on_click(cx.listener(|desk, _, window, cx| desk.choose_mix(window, cx)));
+        let title = words.get("what-is-this");
+        let asked = column()
+            .gap(AROUND)
+            .child(heading(title.clone()))
+            .child(row().child(choices(title, [paint, mix])));
+        match &photo.painted {
+            Painted::Paint => asked.child(self.paint_field(true, window, cx)),
+            Painted::Mix => asked.child(self.project_mixes(cx)),
+            Painted::OtherMix(mixing) => {
+                let parts = mixing.parts.clone();
+                let is_ready = parts.len() > 1 && !mixing.is_choosing;
+                let ok = is_ready.then(|| {
+                    let ok = main_button("take-mix", IconName::Check, words.get("ok"), cx);
+                    row().child(ok.on_click(cx.listener(move |desk, _, window, cx| {
+                        desk.take_mix(parts.clone(), window, cx);
+                    })))
+                });
+                asked
+                    .child(self.mix_parts(mixing, None, window, cx))
+                    .children(ok)
+            }
+        }
+    }
+
+    fn project_mixes(&self, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let mixes = &self.state.shelf.for_sheet.mixes;
+        let lines = mixes.iter().map(|m| m.parts.len()).max().unwrap_or(0);
+        let all = mixes.iter().enumerate().map(|(at, mix)| {
+            let parts = mix.parts.clone();
+            let shown = MixCard {
+                colour: mix.colour,
+                parts: parts.iter().map(|p| self.part_in_drops(p)).collect(),
+                about: None,
+                lines,
+            };
+            let card = mix_card(words, format!("mix-{at}"), shown, None, cx);
+            let card = card.on_click(cx.listener(move |desk, _, window, cx| {
+                desk.take_mix(parts.clone(), window, cx);
+            }));
+            div().flex().child(card.flex_1())
+        });
+        let all: Vec<_> = all.collect();
+        let other = button("other-mix", IconName::Plus, words.get("another-mix"), cx).on_click(
+            cx.listener(|desk, _, window, cx| {
+                desk.choose_painted(Painted::OtherMix(Mixing::new(Vec::new())), window, cx);
+            }),
+        );
+        column()
+            .gap(AROUND)
+            .child(small(words.get("project-mixes")))
+            .child(cards(all))
+            .child(row().child(other))
+    }
+
+    fn measured_swatches(
         &self,
         refine: &Refine,
         photo: &OpenPhoto,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let words = &self.words;
-        let paints = &photo.places.paints;
+        let swatches = &photo.places.swatches;
         let label = if photo.is_emptied() {
             words.get("remove-all")
-        } else if paints.is_empty() {
+        } else if swatches.is_empty() {
             return None;
         } else {
             words.count("save-colours", photo.ready())
         };
-        let can_save = refine.is_unsaved() && (photo.ready() > 0 || paints.is_empty());
+        let can_save = refine.is_unsaved() && (photo.ready() > 0 || swatches.is_empty());
         let save = can_save.then(|| {
             let save = main_button("save-photo", IconName::Save, label, cx)
                 .on_click(cx.listener(|desk, _, _, cx| desk.save_photo(cx)));
@@ -553,25 +638,24 @@ impl Desk {
             _ => &[],
         };
         let is_rough = photo.is_rough(known);
-        let rows = (0..paints.len()).rev();
+        let rows = swatches.iter().enumerate().rev();
         let rows: Vec<_> = rows
-            .map(|at| self.measured_paint(photo, at, is_rough, cx))
+            .map(|(at, place)| {
+                let tile = photo.tile(&place.area);
+                let shown = match &place.swatch {
+                    Swatch::Paint(paint) => self.measured_paint(paint, tile, is_rough),
+                    Swatch::Mix(parts) => self.measured_mix(parts, tile),
+                };
+                self.measured_swatch(at, place, tile, shown, cx)
+            })
             .collect();
         Some(column().gap(AROUND).children(save).children(rows))
     }
 
     /// The colour of a paint in the catalogue, and its own.
-    fn measured_paint(
-        &self,
-        photo: &OpenPhoto,
-        at: usize,
-        is_rough: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn measured_paint(&self, paint: &PaintId, tile: Option<&Tile>, is_rough: bool) -> Div {
         let words = &self.words;
-        let place = &photo.places.paints[at];
-        let paint = self.state.paint(&place.paint);
-        let tile = photo.tile(&place.area);
+        let paint = self.state.paint(paint);
         let own = tile.and_then(|t| t.colour);
         let known = paint.and_then(ResolvedPaint::catalogue_colour);
         let known = known.map(Colour::lab);
@@ -605,13 +689,63 @@ impl Desk {
                 column().gap(TIGHT).child(only).child(small(words.get(key)))
             }
         };
+        let about = column()
+            .flex_1()
+            .gap(TIGHT)
+            .children(paint.map(|p| colours::paint_to_refine(words, &p)))
+            .children(compared);
+        div()
+            .flex()
+            .items_start()
+            .gap(INSIDE)
+            .child(shown.flex_none().w(COLOUR_LARGE))
+            .child(about)
+    }
+
+    /// The expected colour of a mix, and its own.
+    fn measured_mix(&self, parts: &[Part], tile: Option<&Tile>) -> Div {
+        let words = &self.words;
+        let about = group().child(name(self.in_drops(parts)));
+        let Some((tile, own)) = tile.and_then(|t| Some((t, t.colour?))) else {
+            return about;
+        };
+        let mix = tile.mix.as_ref();
+        let Some(expected) = mix.and_then(|m| m.expected) else {
+            return about.child(wide_colour(words, own, COLOUR_MEDIUM, Surface::Panel));
+        };
+        let halves = [(words.get("expected"), expected), (words.get("yours"), own)];
+        let not_measured = mix.iter().flat_map(|m| &m.not_measured);
+        let not_measured = not_measured.map(|paint| {
+            let args = [("paint", paint.name.as_str().into())];
+            note(words.with("mix-not-measured", args))
+        });
+        let is_alone = mix.is_some_and(|m| m.fit == Some(Fit::Alone));
+        about
+            .child(pair(words, halves, COLOUR_MEDIUM, Surface::Panel))
+            .child(normal(capitalised(
+                &words.than_expected(tile.difference().as_ref()),
+            )))
+            .children(not_measured)
+            .children(is_alone.then(|| warning(words.get("mix-unexplained"), vec![])))
+    }
+
+    /// What is measured at a place, with what to know about it and a button to change it.
+    fn measured_swatch(
+        &self,
+        at: usize,
+        place: &SwatchPlace,
+        tile: Option<&Tile>,
+        shown: Div,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let words = &self.words;
         let problem = tile.and_then(|t| t.message.as_ref());
         let problem = problem.map(|p| warning(words.tile_problem(p), vec![]));
         let warnings = tile.map(|t| t.warnings.as_slice()).unwrap_or_default();
         let warnings = warnings
             .iter()
             .map(|w| warning(words.tile_warning(*w), vec![]));
-        let name = self.paint_name(&place.paint);
+        let name = self.swatch_name(&place.swatch);
         let label = words.with("change-paint", [("paint", name.into())]);
         let [x0, y0, x1, y1] = place.area.0;
         let middle = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
@@ -624,21 +758,9 @@ impl Desk {
             cx,
         )
         .on_click(cx.listener(move |desk, _, window, cx| desk.press_photo(middle, window, cx)));
-        let about = column()
-            .flex_1()
-            .gap(TIGHT)
-            .children(paint.map(|p| colours::paint_to_refine(words, &p)))
-            .children(compared);
         group()
             .child(line())
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(INSIDE)
-                    .child(shown.flex_none().w(COLOUR_LARGE))
-                    .child(about),
-            )
+            .child(shown)
             .children(problem)
             .children(warnings)
             .child(row().child(change))

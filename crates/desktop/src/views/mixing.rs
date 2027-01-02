@@ -16,13 +16,13 @@ use crate::{
     look::{
         colours::{self, card, colour, pair, wide_colour},
         elements::{
-            button, large, main_button, name, normal, note, panel, panel_heading, scrolled_panel,
-            sign_button, small,
+            button, large, main_button, name, normal, note, panel, panel_heading, quiet_button,
+            scrolled_panel, sign_button, small,
         },
         foundation::*,
         paints::Sample,
     },
-    state::{Kin, Limit, MixProblem, Mixing, Part, Unfit},
+    state::{Kin, Limit, MixProblem, Mixing, Part, Swatch, Unfit},
     words::Told,
     work::PaintId,
 };
@@ -54,6 +54,7 @@ impl Desk {
         } else {
             self.mix_parts(mixing, mix.as_ref(), window, cx)
         };
+        let parts = column().gap(AROUND).children(self.said(cx)).child(parts);
         let parts = scrolled_panel("mix", &self.mix_page, parts).flex_1();
         if is_wide {
             let result = scrolled_panel("mix-result", &self.mix_panel, result)
@@ -64,6 +65,31 @@ impl Desk {
         }
         let result = panel().flex_none().child(result);
         page().flex_col().child(result).child(parts)
+    }
+
+    /// Opens the page for refining with this mix.
+    pub(super) fn measure_mix(&self, parts: Vec<Part>, cx: &mut Context<Self>) -> Option<Div> {
+        let label = self.words.get("measure-mix");
+        (parts.len() > 1).then(|| {
+            let measure = quiet_button("measure-mix", IconName::Image, label, cx);
+            row().child(measure.on_click(cx.listener(move |desk, _, window, cx| {
+                desk.start_refining(Some(Swatch::Mix(parts.clone())), window, cx);
+            })))
+        })
+    }
+
+    pub(super) fn part_in_drops(&self, part: &Part) -> String {
+        let id = &part.paint;
+        let paint = self.state.paint(id);
+        let name = paint.map_or_else(|| format!("{} {}", id.vendor, id.code), |p| p.name.clone());
+        let args = [("count", part.drops.into()), ("paint", name.into())];
+        self.words.with("drops-of", args)
+    }
+
+    /// The paints of a mix with their drops, in one line.
+    pub(super) fn in_drops(&self, parts: &[Part]) -> String {
+        let parts: Vec<_> = parts.iter().map(|p| self.part_in_drops(p)).collect();
+        self.words.mixed(&parts)
     }
 
     /// Both colours, how they differ, and what can be done with the mix.
@@ -111,7 +137,9 @@ impl Desk {
             )
             .on_click(cx.listener(|desk, _, window, cx| desk.start_mix_again(window, cx)))
         });
-        let buttons = buttons().children(own).children(again);
+        let measure = mix.filter(|_| !is_saving && !mixing.is_choosing);
+        let measure = measure.and_then(|_| self.measure_mix(mixing.parts.clone(), cx));
+        let buttons = buttons().children(own).children(again).children(measure);
         let about = group()
             .children(far)
             .children(compared)

@@ -2,8 +2,14 @@
 
 mod common;
 
+use std::path::{Path, PathBuf};
+
 use common::{
-    core::knight::{Knight, step},
+    core::{
+        Card, cell,
+        knight::{Knight, step},
+        store_in,
+    },
     *,
 };
 use gpui_kit::{TestAppContext, px};
@@ -553,4 +559,111 @@ fn the_choice_of_a_paint_leaves_out_unused_types(cx: &mut TestAppContext) {
     screen.reach_and_press(cx, "naming-kinds");
     let labels = screen.labels(cx);
     assert!(!labels.iter().any(|l| l.ends_with("in kinds you don't use")));
+}
+
+// A painted mix is measured
+
+/// A grey and a painted patch.
+fn painted(dir: &Path, name: &str, paint: [u8; 3]) -> PathBuf {
+    let card = Card::new().patch(cell(0, 0), [128; 3]);
+    card.patch(cell(2, 1), paint).save(dir, name)
+}
+
+/// The light is corrected with the same kind of place from now on.
+fn measured_before(cx: &mut TestAppContext, screen: &Screen, dir: &Path) {
+    screen.press(cx, FIND);
+    screen.click(cx, "refine");
+    screen.choose_photo(cx, &painted(dir, "before.png", [150, 40, 40]));
+    screen.click(cx, "neutral-grey");
+    screen.click_photo(cx, cell(0, 0));
+    screen.measure(cx, cell(2, 1), "72.010");
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "1 colour is saved.");
+}
+
+#[gpui_kit::test]
+fn the_recipe_of_a_step_is_measured_with_five_presses(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_armour(cx, &knight);
+    let dir = data(&knight);
+    measured_before(cx, &screen, &dir);
+    screen.click(cx, "back");
+    screen.settle(cx);
+    assert_eq!(place(&screen, cx), Place::Step);
+    has_read_the_shelf(cx, &screen);
+    let file = dir.join("swatches.json");
+    let before = std::fs::read(&file).unwrap();
+    let parts = recipe(&base_of(&knight, "armour"));
+    assert!(parts.len() > 1, "the test needs a mix");
+
+    let photo = painted(&dir, "mix.png", [90, 90, 110]);
+    screen.reach_and_press(cx, "measure-mix");
+    assert!(screen.mentions(cx, " drop"), "the title is the mix");
+    screen.choose_photo(cx, &photo);
+    assert!(screen.mentions(cx, "1. Correct the light"));
+    screen.click_photo(cx, cell(0, 0));
+    assert!(screen.mentions(cx, "2. Click the mix: "));
+    screen.click_photo(cx, cell(2, 1));
+    screen.sees(cx, &["Expected", "Yours", "Save 1 colour"]);
+    assert!(screen.mentions(cx, "xpected."));
+    for hidden in ["delta", "ΔE", "strength:", "%"] {
+        assert!(!screen.mentions(cx, hidden), "{hidden}");
+    }
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "Undo");
+    assert!(screen.mentions(cx, "Saved. "));
+    assert_eq!(place(&screen, cx), Place::Step);
+    let saved = store_in(&dir).swatches().unwrap().photos;
+    let mixes = saved.iter().flat_map(|p| &p.mixes);
+    let mixes: Vec<_> = mixes.flat_map(|m| &m.paints).collect();
+    let mixes: Vec<_> = mixes.iter().map(|p| (p.code.clone(), p.drops)).collect();
+    assert_eq!(mixes, parts);
+
+    screen.click(cx, "undo");
+    screen.wait_for(cx, "The last change is taken back.");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+#[gpui_kit::test]
+fn an_own_mix_is_measured_and_still_there_afterwards(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_armour(cx, &knight);
+    let dir = data(&knight);
+    screen.reach_and_press(cx, "mix-own");
+    has_read_the_shelf(cx, &screen);
+    let parts = mix(&screen, cx);
+    screen.reach_and_press(cx, "measure-mix");
+    screen.press(cx, "escape");
+    assert_eq!(place(&screen, cx), Place::Mixing);
+    screen.reach_and_press(cx, "measure-mix");
+    screen.choose_photo(cx, &painted(&dir, "mix.png", [90, 90, 110]));
+    screen.click(cx, "neutral-grey");
+    screen.click_photo(cx, cell(0, 0));
+    screen.click_photo(cx, cell(2, 1));
+    // Left without saving.
+    screen.click(cx, "back");
+    screen.click(cx, "discard");
+    assert_eq!(place(&screen, cx), Place::Mixing);
+    assert_eq!(mix(&screen, cx), parts);
+    start_with(cx, &screen, FIRST);
+    screen.sees_not(cx, &["Measure this mix"]);
+}
+
+#[gpui_kit::test]
+fn a_colour_far_from_the_recipe_is_pointed_out(cx: &mut TestAppContext) {
+    let knight = knight();
+    let screen = open_armour(cx, &knight);
+    let dir = data(&knight);
+    screen.reach_and_press(cx, "measure-mix");
+    screen.choose_photo(cx, &painted(&dir, "mix.png", [40, 170, 60]));
+    screen.click(cx, "neutral-grey");
+    screen.click_photo(cx, cell(0, 0));
+    screen.click_photo(cx, cell(2, 1));
+    screen.sees(
+        cx,
+        &["No strength of these paints explains this colour. Check the paints and the drops."],
+    );
+    assert!(screen.mentions(cx, " than expected."));
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "Saved. Counts only for this recipe.");
 }

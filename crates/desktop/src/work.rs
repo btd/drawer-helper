@@ -41,7 +41,7 @@ use paint_core::{
     sheet::found::FoundSheet,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     stl::Model,
-    swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto},
+    swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto, Saving},
     watch::Watch,
     weathering::{Layer, Paintwork, weathered},
 };
@@ -131,6 +131,8 @@ pub enum Ask {
     /// those of one paint.
     RemoveReadings(String, Part),
     Restore(Box<Removed>),
+    /// Takes back that a photo was saved.
+    UndoSaving(Box<Saving>),
     /// The number tells answers apart.
     DrawSheet(u64, Wish),
     SaveSheet(Wish),
@@ -330,6 +332,7 @@ pub enum Told {
     PhotoLoaded(Outcome<Option<Box<Photo>>>),
     ReadingsRemoved(Outcome<Box<Removed>>),
     Restored(Outcome<Box<Restored>>),
+    SavingUndone(Outcome<()>),
     Shopping(ListFor, Outcome<ProjectShopping>),
     /// How many files of the model with this number are read, and how many there are.
     ModelRead(u64, usize, usize),
@@ -882,6 +885,12 @@ impl Core {
                 self.again();
                 let restored = restored.map(Box::new).map_err(Arc::new);
                 self.answers.send(Told::Restored(restored));
+            }
+            Ask::UndoSaving(saving) => {
+                let undone = self.shelf.undo_saving(&saving);
+                self.again();
+                let undone = undone.map(|_| ()).map_err(Arc::new);
+                self.answers.send(Told::SavingUndone(undone));
             }
             Ask::Shopping(of) => {
                 self.shopping = of;

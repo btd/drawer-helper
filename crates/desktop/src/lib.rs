@@ -525,6 +525,7 @@ impl Desk {
                 }
                 Told::PhotoLoaded(outcome) => self.photo_loaded(outcome, window, cx),
                 Told::Restored(outcome) => self.state.restored(outcome),
+                Told::SavingUndone(outcome) => self.state.saving_undone(outcome),
                 Told::Owned(outcome) => self.state.owned(outcome),
                 Told::Drawn(key, picture) => self.picture_drawn(key, picture, window, cx),
                 Told::Created(number, outcome) => {

@@ -6,7 +6,7 @@ use std::{
 };
 
 use common::{
-    core::{Card, cell, grey_reference, paint, request, store_in, tile, vallejo},
+    core::{Card, cell, grey_reference, mix_tile, paint, request, store_in, tile, vallejo},
     *,
 };
 use gpui_kit::TestAppContext;
@@ -26,7 +26,8 @@ fn card(dir: &Path, name: &str, red: [u8; 3]) -> PathBuf {
         .patch(cell(0, 0), [192; 3])
         .patch(cell(1, 1), red)
         .patch(cell(2, 1), BLUE)
-        .patch(cell(3, 1), [60, 120, 60]);
+        .patch(cell(3, 1), [60, 120, 60])
+        .patch(cell(4, 1), [50, 80, 98]);
     card.save(dir, name)
 }
 
@@ -293,4 +294,83 @@ fn a_newer_measurement_is_not_replaced_by_undo(cx: &mut TestAppContext) {
         s.mentions(cx, "The photo has a newer measurement of ")
     });
     assert_eq!(saved(&data), newer);
+}
+
+// Mixes
+
+/// The agent measures the red patch, and a greyish blue one as a mix.
+fn mixed_by_agent(data: &Path, photo: &Path, parts: &[(&str, u8)]) {
+    let tiles = vec![tile(cell(1, 1), "72.010"), mix_tile(cell(4, 1), parts)];
+    let request = request(photo, vec![grey_reference(cell(0, 0), 192)], tiles);
+    store_in(data).save_photo(&request, None).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_saved_mix_stays_when_the_photo_is_saved_again(cx: &mut TestAppContext) {
+    let knight = painter();
+    let data = data(&knight);
+    let photo = card(&data, "card.png", RED);
+    mixed_by_agent(&data, &photo, &[("72.021", 2), ("72.010", 1)]);
+    let before = saved(&data);
+    let screen = begin(cx, &data, &photo);
+    screen.sees(
+        cx,
+        &[
+            "2 drops Magic Blue + 1 drop Bloody Red",
+            "Expected",
+            "Yours",
+        ],
+    );
+    screen.sees_not(cx, &["Save"]);
+    screen.measure(cx, cell(3, 1), "72.029");
+    screen.click(cx, "save-photo");
+    screen.wait_for(
+        cx,
+        "2 colours are saved. Later recipes with Magic Blue and Bloody Red use it.",
+    );
+    let after = saved(&data).photos.remove(0);
+    assert_eq!(after.mixes, before.photos[0].mixes);
+    assert_eq!(after.readings.len(), 2);
+    screen.click(cx, "undo");
+    screen.wait_for(cx, "The last change is taken back.");
+    assert_eq!(saved(&data), before);
+}
+
+#[gpui_kit::test]
+fn a_mix_is_removed_from_a_photo_or_becomes_a_paint(cx: &mut TestAppContext) {
+    let knight = painter();
+    let data = data(&knight);
+    let photo = card(&data, "card.png", RED);
+    mixed_by_agent(&data, &photo, &[("72.021", 2), ("72.010", 1)]);
+    let screen = begin(cx, &data, &photo);
+    screen.click(cx, "change-1");
+    screen.click(cx, "remove-place");
+    screen.settle(cx);
+    screen.sees_not(cx, &["Expected", "Magic Blue +"]);
+    screen.sees(cx, &["Save 1 colour"]);
+    // Someone else changed the mix in the meantime.
+    let revision = saved(&data).photos[0].revision();
+    let tiles = vec![mix_tile(cell(4, 1), &[("72.021", 3), ("72.010", 1)])];
+    let other = request(&photo, vec![grey_reference(cell(0, 0), 192)], tiles);
+    store_in(&data).save_photo(&other, Some(&revision)).unwrap();
+    screen.click(cx, "save-photo");
+    screen.wait_for(
+        cx,
+        "What is saved from this photo was changed in the meantime. Nothing was saved.",
+    );
+    screen.click(cx, "load-saved");
+    screen.wait_for(cx, "3 drops Magic Blue + 1 drop Bloody Red");
+    screen.settle(cx);
+
+    screen.click(cx, "change-0");
+    screen.click(cx, "is-paint");
+    screen.click(cx, "naming");
+    screen.replace(cx, "72.021");
+    screen.press(cx, "enter");
+    screen.settle(cx);
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "1 colour is saved.");
+    let after = saved(&data).photos.remove(0);
+    assert!(after.mixes.is_empty());
+    assert_eq!(after.readings[0].code, "72.021");
 }

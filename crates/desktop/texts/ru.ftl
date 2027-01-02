@@ -208,7 +208,7 @@ project-note = О проекте: { $note }
 change-missing = Больше нет на полке: { $paints }. Сохранённый рецепт не изменился.
 change-bought-used = Теперь у вас есть { $paint }, и она уже в рецепте.
 change-bought = Теперь у вас есть { $paint }. Сохранённый рецепт не изменился.
-change-moved = Цвета ваших красок изменились, поэтому смесь теперь получается другой.
+change-moved = Программа точнее знает ваши краски: эта смесь получится другой.
 no-picture = Для этой области нет изображения.
 picture-failed = Не удаётся показать это изображение.
 
@@ -271,6 +271,7 @@ on-list = В списке покупок
 closer-take = Добавить в список покупок: { $paints }
 closer-taken = В списке покупок: { $paints }
 in-use = Используется
+measured-mix = Измеренная смесь
 recipe-use = Использовать { $paints }
 recipe-used = Используется: { $paints }
 another-colour = Другой цвет
@@ -279,6 +280,12 @@ no-paint-colour = Цвет краски { $paint } неизвестен. Выб�
 
 # Своя смесь
 mix-own = Своя смесь
+measure-mix = Измерить эту смесь
+drops-of = { $count ->
+    [one] { $count } капля { $paint }
+    [few] { $count } капли { $paint }
+   *[many] { $count } капель { $paint }
+}
 mix-yourself = Своя смесь: { $step }
 your-mix = Ваша смесь
 use-mix = Использовать эту смесь
@@ -393,6 +400,8 @@ said-measured = { $count ->
     [few] Сохранены { $count } цвета.
    *[many] Сохранено { $count } цветов.
 }
+said-mix-saved = Сохранено.
+said-mix-used = Это учтётся в рецептах с { $paints }.
 said-readings-removed = { $photo }: { $count ->
     [one] удалено { $count } измерение.
     [few] удалены { $count } измерения.
@@ -604,13 +613,24 @@ light-corrected = ✓ Освещение исправлено: { $names }
 click-paint = 2. Нажмите на краску
 click-next = Нажмите на следующую краску
 click-this = 2. Нажмите на краску { $paint }
-which-paint = Какая это краска?
+click-mix = 2. Нажмите на смесь: { $mix }
+what-is-this = Что здесь?
+a-paint = Краска
+a-mix = Смесь
+another-mix = Другая смесь
+project-mixes = Смеси из ваших проектов
 which-paint-field = Код, последние цифры или название
 which-of = Подходят несколько красок. Выберите одну:
 measuring = Измеряем…
 ok = Готово
 cancel = Отмена
 change = Изменить
+expected = Ожидалось
+than-expected = По сравнению с ожидаемым: { $difference }.
+as-expected = Как и ожидалось.
+mix-not-measured = Цвет { $paint } ещё не измерен. С её выкраской результат будет точнее.
+mix-unexplained = Такой цвет из этих красок не получается. Проверьте краски и число капель.
+mix-alone = Учитывается только в этом рецепте.
 change-paint = Изменить { $paint }
 remove-place = Удалить
 no-chart = Нет цвета в таблице

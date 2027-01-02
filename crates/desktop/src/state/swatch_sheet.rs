@@ -2,13 +2,21 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use paint_core::{catalogue::ResolvedPaint, projects::DataError};
+use paint_core::{catalogue::ResolvedPaint, colour::Lab, projects::DataError};
 
-use super::State;
+use super::{Part, State};
 use crate::work::{Outcome, PaintId};
 
+/// A mix that an open step of a project uses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WantedMix {
+    pub parts: Vec<Part>,
+    pub colour: Lab,
+    pub is_measured: bool,
+}
+
 /// What can be on a sheet, as the core says.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ForSheet {
     /// The few paints for which a swatch makes the plans better.
     pub worth: Vec<PaintId>,
@@ -16,6 +24,7 @@ pub struct ForSheet {
     pub primers: Vec<PaintId>,
     /// The one to use unless the user says something else.
     pub proposed: Option<PaintId>,
+    pub mixes: Vec<WantedMix>,
 }
 
 /// What is printed.

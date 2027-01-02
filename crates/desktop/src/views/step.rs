@@ -19,7 +19,9 @@ use crate::{
         foundation::*,
         paints::Sample,
     },
-    state::{Choosing, StepProblem, StepView, closer_paints, recipes_of, waits_for_paint},
+    state::{
+        Choosing, StepProblem, StepView, closer_paints, parts_of, recipes_of, waits_for_paint,
+    },
     work::ListFor,
 };
 
@@ -127,7 +129,7 @@ impl Desk {
     ) -> Div {
         let words = &self.words;
         let open = self.state.open.as_ref();
-        let last = self.taken(cx);
+        let last = self.taken(cx).or_else(|| self.said(cx));
         let last = last.or_else(|| open.and_then(|open| self.last_change(open, cx)));
         let of = open.map_or(ListFor::All, |o| ListFor::Project(o.folder.clone()));
         let is_wide = window.viewport_size().width >= MIDDLE;
@@ -179,6 +181,8 @@ impl Desk {
         let none = (used.is_none() && !waits).then(|| normal(words.get("no-recipe")));
         let mix = button(MIX_OWN, IconName::Droplets, words.get("mix-own"), cx)
             .on_click(cx.listener(|desk, _, window, cx| desk.start_mixing(window, cx)));
+        let measure = used.filter(|_| !waits).map(parts_of);
+        let measure = measure.and_then(|parts| self.measure_mix(parts, cx));
         let missing: Vec<_> = if waits {
             let suggested = step.result.suggested.iter();
             let suggested = suggested.map(|s| self.cannot_get_it(&s.paint, &of, is_wide, cx));
@@ -199,6 +203,7 @@ impl Desk {
             .children(none)
             .children(helpful)
             .children(ways)
+            .children(measure)
             .children(nothing_closer)
             .children(missing)
             .child(another)

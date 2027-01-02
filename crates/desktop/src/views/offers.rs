@@ -93,8 +93,10 @@ impl Desk {
             }
             column().child(normal(words.get(key))).children(lines)
         });
+        let measured = recipe.and_then(|recipe| self.measured_mark(recipe));
         side.child(sample(shown))
             .children(none)
+            .children(measured)
             .children(mixed)
             .children(to_buy)
     }

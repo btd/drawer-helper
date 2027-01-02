@@ -6,19 +6,26 @@ use image::{DynamicImage, RgbImage};
 use paint_core::{
     catalogue::ResolvedPaint,
     message::Problem,
-    projects::DataError,
+    projects::{DataError, ProjectMix},
     sheet::{self, SheetRequest, SwatchSheet},
 };
 
 use super::{Core, PaintId, Told};
-use crate::state::{ForSheet, Wish};
+use crate::state::{ForSheet, WantedMix, Wish, parts_of_mix};
 
 impl Core {
     pub(super) fn for_sheet(&self, paints: &[ResolvedPaint]) -> ForSheet {
         // Projects and swatches that cannot be read are told in their own place.
         let worth = self.projects.worth_a_swatch(paints).unwrap_or_default();
         let (primers, proposed) = self.shelf.sheet_primers().unwrap_or_default();
+        let mixes = self.projects.mixes(paints).unwrap_or_default();
+        let wanted = |mix: &ProjectMix| WantedMix {
+            parts: parts_of_mix(&mix.ingredients),
+            colour: mix.predicted,
+            is_measured: mix.measured,
+        };
         ForSheet {
+            mixes: mixes.iter().map(wanted).collect(),
             worth: worth.iter().map(|w| PaintId::of(&w.paint)).collect(),
             primers: primers.iter().map(PaintId::of).collect(),
             proposed: proposed.as_ref().map(PaintId::of),

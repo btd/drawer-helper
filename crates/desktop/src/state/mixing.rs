@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use paint_core::{
-    advice::{Recipe, TargetResult},
+    advice::{Ingredient, Recipe, TargetResult},
     catalogue::ResolvedPaint,
     colour::Lab,
     mix::Mix,
@@ -82,11 +82,15 @@ pub struct Mixing {
 }
 
 pub fn parts_of(recipe: &Recipe) -> Vec<Part> {
-    let part = |i: &paint_core::advice::Ingredient| Part {
+    parts_of_mix(&recipe.ingredients)
+}
+
+pub fn parts_of_mix(ingredients: &[Ingredient]) -> Vec<Part> {
+    let part = |i: &Ingredient| Part {
         paint: PaintId::of(&i.paint),
         drops: i.drops,
     };
-    recipe.ingredients.iter().map(part).collect()
+    ingredients.iter().map(part).collect()
 }
 
 /// As the core takes them.

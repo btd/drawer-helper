@@ -1896,15 +1896,13 @@ impl Project {
         Ok(at)
     }
 
-    /// The steps that are not done, each with the paints that it is mixed from now.
-    pub fn open_mixes(&self) -> impl Iterator<Item = (StepAt, impl Iterator<Item = &SavedPaint>)> {
+    /// The steps that are not done, each with the recipe that it is mixed by now and the colour
+    /// that it is to have.
+    pub fn open_mixes(&self) -> impl Iterator<Item = (StepAt, &SavedRecipe, Lab)> {
         let open = self
             .all_steps()
             .filter(|(_, step)| !step.done && !step.is_waiting());
-        open.filter_map(|(at, step)| {
-            let parts = &step.recipe.as_ref()?.ingredients;
-            Some((at, parts.iter().map(|i| &i.paint)))
-        })
+        open.filter_map(|(at, step)| Some((at, step.recipe.as_ref()?, step.aim())))
     }
 
     /// Lets a step wait for a paint to buy. Until then it has the recipe that it has now.

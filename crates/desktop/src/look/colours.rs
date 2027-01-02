@@ -712,6 +712,52 @@ pub fn paint_card(
     )
 }
 
+/// What a card of a mix says.
+pub struct MixCard {
+    pub colour: Lab,
+    /// Each paint with its drops.
+    pub parts: Vec<String>,
+    pub about: Option<String>,
+    /// How many lines the longest card has, so that all are of one size.
+    pub lines: usize,
+}
+
+/// A mix to choose, or to switch on or off if `is_on` is given.
+pub fn mix_card(
+    words: &Words,
+    id: impl Into<SharedString>,
+    shown: MixCard,
+    is_on: Option<bool>,
+    cx: &App,
+) -> Pressable {
+    let about = shown.about.iter().cloned();
+    let label: Vec<_> = shown.parts.iter().cloned().chain(about).collect();
+    let top = wide_colour(words, shown.colour, COLOUR_MEDIUM, Surface::Control);
+    let top = top.relative().children(is_on.map(tick_mark));
+    let line = px(Style::Normal.size()[1]);
+    let below = div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .min_h(line * shown.lines as f32)
+        .children(shown.parts.into_iter().map(name))
+        .children(shown.about.map(small));
+    let content = framed(top, below).bg(CONTROL);
+    let label = words.list(&label);
+    let card = ringed(
+        id.into(),
+        label.into(),
+        is_on == Some(true),
+        content,
+        CORNER_LARGE,
+        cx,
+    );
+    match is_on {
+        Some(is_on) => card.role(Role::CheckBox).aria_toggled(is_on.into()),
+        None => card,
+    }
+}
+
 /// A paint to switch on or off, in a panel.
 pub fn paint_tick_card(
     words: &Words,

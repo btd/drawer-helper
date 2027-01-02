@@ -93,12 +93,21 @@ impl Desk {
         let paints = self.paints_in_words(ready.recipe);
         let label = words.with(key, [("paints", paints.into())]);
         let best = wanted.and_then(|wanted| self.best_in(&ready.best_in, wanted));
-        let label = [best.clone(), Some(label)].into_iter().flatten();
+        let measured = ready
+            .recipe
+            .is_measured()
+            .then(|| words.get("measured-mix"));
+        let label = [best.clone(), measured.clone(), Some(label)];
+        let label = label.into_iter().flatten();
         let label = label.collect::<Vec<_>>().join(". ");
         let used = is_used.then(|| mark(words.get("in-use")));
-        let has_top = best.is_some() || is_used;
+        let has_top = best.is_some() || is_used || measured.is_some();
+        let measured = measured.map(mark);
         let best = best.map(|best| name(best).flex_1());
-        let top = has_top.then(|| row().gap(GROUP).children(best).children(used));
+        let top = has_top.then(|| {
+            let top = row().flex_wrap().gap(GROUP).children(best);
+            top.children(measured).children(used)
+        });
         let content = self.shown_way(ready.recipe, wanted, is_far, top);
         card(format!("recipe-{index}"), label, is_used, content, cx).flex_1()
     }
@@ -147,7 +156,7 @@ impl Desk {
         let about = group()
             .flex_1()
             .children(top)
-            .child(self.mixed(recipe))
+            .child(self.drops(recipe))
             .children(differs);
         let content = div().flex().items_start().gap(AROUND);
         content.child(shown).child(about)
@@ -172,8 +181,20 @@ impl Desk {
         div().flex_none().w(COLOUR_LARGE).child(both)
     }
 
-    /// What is painted with: the drops of a mix, or a paint alone that is to be bought.
+    /// What is painted with, and whether its colour was measured.
     pub(super) fn mixed(&self, recipe: &Recipe) -> Div {
+        group()
+            .children(self.measured_mark(recipe))
+            .child(self.drops(recipe))
+    }
+
+    pub(super) fn measured_mark(&self, recipe: &Recipe) -> Option<Div> {
+        let is_measured = recipe.is_measured();
+        is_measured.then(|| row().child(mark(self.words.get("measured-mix"))))
+    }
+
+    /// The drops of a mix, or a paint alone that is to be bought.
+    fn drops(&self, recipe: &Recipe) -> Div {
         let lines = recipe.ingredients.iter();
         let lines = lines.map(|i| {
             let is_pure = recipe.ingredients.len() == 1 && !i.paint.owned;

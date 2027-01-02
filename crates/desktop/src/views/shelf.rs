@@ -16,7 +16,7 @@ use crate::{
         },
         foundation::*,
     },
-    state::{Found, Said, Side},
+    state::{Found, Mixed, Said, Side},
     work::PaintId,
 };
 
@@ -84,7 +84,7 @@ impl Desk {
     }
 
     /// What was saved last, above everything so that it is seen from both the list and a paint.
-    fn said(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn said(&self, cx: &mut Context<Self>) -> Option<Div> {
         let words = &self.words;
         let said = self.state.shelf.said.as_ref()?;
         let of_paint = |key, name: &str| words.with(key, [("paint", name.into())]);
@@ -92,7 +92,22 @@ impl Desk {
             Said::Added(name) => of_paint("said-added", name),
             Said::AlreadyOwned(name) => of_paint("said-owned", name),
             Said::Removed(_, name) => of_paint("said-removed", name),
-            Said::Measured(count) => words.count("said-measured", *count),
+            Said::Measured { paints, mixed, .. } => {
+                let saved = match (paints, mixed) {
+                    (0, Some(_)) => words.get("said-mix-saved"),
+                    _ => words.count("said-measured", *paints),
+                };
+                let mixed = mixed.as_ref().map(|mixed| match mixed {
+                    Mixed::Recipes(paints) => {
+                        let args = [("paints", words.list(paints).into())];
+                        words.with("said-mix-used", args)
+                    }
+                    Mixed::OnlyThisRecipe => words.get("mix-alone"),
+                });
+                let told: Vec<_> = [Some(saved), mixed].into_iter().flatten().collect();
+                told.join(" ")
+            }
+            Said::SavingUndone => words.get("taken-back"),
             Said::Corrected(updated) => of_paint("said-corrected", &updated.after.label()),
             Said::CorrectionUndone(name) => of_paint("said-correction-undone", name),
             Said::CorrectionStays(name) => of_paint("said-correction-stays", name),
@@ -109,7 +124,10 @@ impl Desk {
         };
         let can_undo = matches!(
             said,
-            Said::Removed(..) | Said::ReadingsRemoved(_) | Said::Corrected(_)
+            Said::Removed(..)
+                | Said::ReadingsRemoved(_)
+                | Said::Corrected(_)
+                | Said::Measured { .. }
         );
         let undo = can_undo.then(|| {
             quiet_button("undo", IconName::Undo2, words.get("undo"), cx)

@@ -14,12 +14,13 @@ use paint_core::{
     colour::delta_e,
     edit::Did,
     effects::Effect,
+    learning::Fit,
     message::{Missing, Problem},
     plan::{AreaPlan, PlanStep, Step},
     project::{Owner, ProjectArea, ProjectPicture, StepAt},
     projects::{DataError, Deleted, Listing, Stored},
     shelf::{AddOutcome, Updated},
-    swatches::{PaintReadings, Removed, Restored, SavedPhoto},
+    swatches::{PaintReadings, Removed, Restored, SavedPhoto, Saving},
 };
 
 use crate::{
@@ -113,6 +114,15 @@ impl PartialEq for Failure {
 
 impl Eq for Failure {}
 
+/// What saved mixes are good for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Mixed {
+    /// Every recipe with these paints uses them.
+    Recipes(Vec<String>),
+    /// No strength of the paints explains them.
+    OnlyThisRecipe,
+}
+
 /// What happened last on the shelf.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Said {
@@ -120,7 +130,13 @@ pub enum Said {
     AlreadyOwned(String),
     /// Can be undone.
     Removed(PaintId, String),
-    Measured(usize),
+    /// Can be undone.
+    Measured {
+        paints: usize,
+        mixed: Option<Mixed>,
+        saving: Box<Saving>,
+    },
+    SavingUndone,
     /// Can be undone.
     Corrected(Box<Updated>),
     CorrectionUndone(String),
@@ -482,6 +498,27 @@ fn changed_steps(before: &Loaded, after: &Loaded, area: &str) -> Vec<Step> {
     changed
 }
 
+fn mixed(photo: &SavedPhoto) -> Option<Mixed> {
+    let mixes = photo.mixes.iter().filter_map(|t| t.mix.as_ref());
+    let mixes: Vec<_> = mixes.collect();
+    if mixes.is_empty() {
+        return None;
+    }
+    let mut paints = Vec::new();
+    for mix in mixes.iter().filter(|m| m.fit == Some(Fit::Fits)) {
+        for part in &mix.ingredients {
+            if !paints.contains(&part.paint.name) {
+                paints.push(part.paint.name.clone());
+            }
+        }
+    }
+    Some(if paints.is_empty() {
+        Mixed::OnlyThisRecipe
+    } else {
+        Mixed::Recipes(paints)
+    })
+}
+
 /// Whether someone else changed the same.
 fn is_outdated(error: &DataError) -> bool {
     matches!(error, DataError::Request(Problem::ProjectChanged(_)))
@@ -551,7 +588,8 @@ impl State {
             if !keeps_list {
                 self.shopping = None;
             }
-            if let Some(any) = self.any.as_mut().filter(|_| place != Place::Mixing) {
+            let keeps_mix = matches!(place, Place::Mixing | Place::Refine);
+            if let Some(any) = self.any.as_mut().filter(|_| !keeps_mix) {
                 any.mixing = None;
             }
             self.leave_messages();
@@ -577,18 +615,28 @@ impl State {
 
     /// The mix that is put together.
     pub fn mixing(&self) -> Option<&Mixing> {
+        if self.place == Place::Refine {
+            return self.refine.as_ref()?.mixing();
+        }
         if let Some(own) = self.mixes_for_effect() {
             return own.mixing.as_ref();
         }
         if let Some(own) = self.mixes_for_area() {
             return own.mixing.as_ref();
         }
+        self.mixing_on_its_page()
+    }
+
+    fn mixing_on_its_page(&self) -> Option<&Mixing> {
         let free = self.any.as_ref().and_then(|a| a.mixing.as_ref());
         free.or_else(|| self.step.as_ref()?.mixing.as_ref())
     }
 
     /// Not while it is being saved.
     pub fn mixing_mut(&mut self) -> Option<&mut Mixing> {
+        if self.place == Place::Refine {
+            return self.refine.as_mut()?.mixing_mut();
+        }
         if self.mixes_for_effect().is_some() {
             return self.brushing_mut()?.mixing.as_mut();
         }
@@ -607,12 +655,30 @@ impl State {
         self.place == Place::Step || (self.place == Place::Mixing && !self.is_free_mix())
     }
 
+    /// Where the user came from to refine, or what is left of it.
+    pub fn before_refining(&self) -> Place {
+        let from = self.refine.as_ref().map_or(Place::Shelf, |r| r.from);
+        let is_there = match from {
+            Place::Mixing => self.mixing_on_its_page().is_some(),
+            Place::Step => self.step.is_some(),
+            _ => true,
+        };
+        if is_there {
+            from
+        } else if self.open.is_some() {
+            Place::Project
+        } else {
+            Place::Projects
+        }
+    }
+
     /// Where "back" leads.
     pub fn back(&self) -> Option<Place> {
         match self.place {
             Place::Projects => None,
             Place::Model => Some(self.model.as_ref().map_or(Place::Projects, |m| m.from)),
-            Place::Refine | Place::Colour | Place::Sheet => Some(Place::Shelf),
+            Place::Refine => Some(self.before_refining()),
+            Place::Colour | Place::Sheet => Some(Place::Shelf),
             Place::Mixing if self.is_free_mix() => Some(Place::Colour),
             Place::Settings | Place::Step | Place::Effect => Some(Place::Project),
             Place::Mixing => Some(Place::Step),
@@ -894,6 +960,7 @@ impl State {
             .retain(|n| !matches!(n, Notice::ProjectNotSaved(_)));
         match outcome {
             Ok(changed) => {
+                self.shelf.said = None;
                 let folder = changed.loaded.stored.folder();
                 if let Some(open) = self.open.as_mut().filter(|o| o.folder == folder) {
                     for did in &changed.did {
@@ -1206,7 +1273,11 @@ impl State {
 
     /// Whether the photo was saved. Then its place is left.
     pub fn photo_saved(&mut self, outcome: Outcome<Box<SavedPhoto>>) -> bool {
-        self.photo_done(outcome.map(|photo| Said::Measured(photo.saved.len())))
+        self.photo_done(outcome.map(|photo| Said::Measured {
+            paints: photo.saved.len(),
+            mixed: mixed(&photo),
+            saving: Box::new(photo.saving()),
+        }))
     }
 
     pub fn readings_removed(&mut self, outcome: Outcome<Box<Removed>>) -> bool {
@@ -1227,8 +1298,9 @@ impl State {
     fn photo_done(&mut self, outcome: Outcome<Said>) -> bool {
         match outcome {
             Ok(said) => {
+                let place = self.before_refining();
                 self.refine = None;
-                self.go(Place::Shelf);
+                self.go(place);
                 self.shelf.said = Some(said);
                 true
             }
@@ -1254,6 +1326,16 @@ impl State {
                 } else {
                     Said::NotRestored(left)
                 });
+            }
+            Err(error) => self.not_saved(error),
+        }
+    }
+
+    pub fn saving_undone(&mut self, outcome: Outcome<()>) {
+        match outcome {
+            Ok(()) => {
+                self.saved();
+                self.shelf.said = Some(Said::SavingUndone);
             }
             Err(error) => self.not_saved(error),
         }

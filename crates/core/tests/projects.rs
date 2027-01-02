@@ -14,7 +14,7 @@ use paint_core::{
     mixer::KubelkaMunk,
     plan::{PictureInput, PictureKind, Pictures, Step},
     project::{Project, Shelf, ShelfChange, StepRef},
-    projects::{ProjectShopping, Replace, Stored},
+    projects::{ProjectMix, ProjectShopping, Replace, Stored},
     solver::Verdict,
 };
 use serde_json::{Value, json};
@@ -733,4 +733,85 @@ fn a_new_plan_uses_a_measured_mix() {
         .collect();
     knight.paints = taught(&parts, Lab::new(90.0, 5.0, 60.0));
     assert_ne!(knight.project("Knight", &knight.simple()), before);
+}
+
+/// The mixes of the projects with these paints: codes with drops, and how many steps use each.
+fn mixes(knight: &Knight, paints: &[ResolvedPaint]) -> Vec<(Vec<(String, u8)>, usize)> {
+    let mixes = knight.store.mixes(paints).unwrap();
+    let of = |m: &ProjectMix| {
+        let parts = m.ingredients.iter();
+        let parts = parts.map(|i| (i.paint.code.clone(), i.drops)).collect();
+        (parts, m.needed_for.len())
+    };
+    mixes.iter().map(of).collect()
+}
+
+#[test]
+fn each_mix_of_the_open_steps_is_there_once() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let all = mixes(&knight, &knight.paints);
+    assert!(all.len() > 1);
+    let steps = stored.project.areas.iter().flat_map(|a| &a.steps);
+    let used = steps.filter(|s| s.advice != Advice::Buy);
+    let used = used.filter_map(|s| s.recipe.as_ref());
+    let used = used.filter(|r| r.ingredients.len() > 1).count();
+    assert_eq!(all.iter().map(|(_, steps)| steps).sum::<usize>(), used);
+
+    // The same areas in a second project add steps, and no mixes.
+    let request = knight.request(
+        knight.front_and_back(),
+        json!([common::knight::on("front", "cape", CLOAK)]),
+    );
+    knight.save_as("Another", &request).unwrap();
+    let both = mixes(&knight, &knight.paints);
+    assert_eq!(both.len(), all.len());
+    assert!(both.iter().map(|(_, steps)| steps).sum::<usize>() > used);
+
+    mark_done(&knight, &stored, "cloak");
+    let count = |all: &[(Vec<(String, u8)>, usize)]| all.iter().map(|(_, s)| s).sum::<usize>();
+    assert!(count(&mixes(&knight, &knight.paints)) < count(&both));
+
+    let missing = all[0].0[0].0.clone();
+    let mut paints = knight.paints.clone();
+    for paint in paints.iter_mut().filter(|p| p.code == missing) {
+        paint.owned = false;
+    }
+    let left = mixes(&knight, &paints);
+    let has = |(parts, _): &(Vec<(String, u8)>, usize)| parts.iter().any(|(c, _)| *c == missing);
+    assert!(!left.iter().any(has));
+
+    for stored in knight.store.list().unwrap().projects {
+        let mut finished = stored.project.clone();
+        finished.finished = true;
+        let saved = (knight.store).save_change(&stored, finished, &Pictures::default());
+        saved.unwrap();
+    }
+    assert!(mixes(&knight, &knight.paints).is_empty());
+}
+
+#[test]
+fn the_nearest_mix_that_is_not_measured_is_proposed() {
+    let knight = Knight::new();
+    knight.save();
+    let all = knight.store.mixes(&knight.paints).unwrap();
+    let first = ProjectMix::proposed(&all).unwrap();
+    assert!(all.iter().all(|m| m.distance >= all[first].distance));
+    let parts = all[first].ingredients.iter();
+    let parts: Vec<_> = parts.map(|i| (i.paint.code.clone(), i.drops)).collect();
+    let paints = taught(&parts, all[first].predicted);
+    let after = knight.store.mixes(&paints).unwrap();
+    assert!(after[first].measured);
+    let next = ProjectMix::proposed(&after).unwrap();
+    assert_ne!(next, first);
+
+    let mut equal = all.clone();
+    for mix in &mut equal {
+        mix.distance = 1.0;
+    }
+    assert_eq!(ProjectMix::proposed(&equal), Some(0));
+    for mix in &mut equal {
+        mix.measured = true;
+    }
+    assert_eq!(ProjectMix::proposed(&equal), None);
 }

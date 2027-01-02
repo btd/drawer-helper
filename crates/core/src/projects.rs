@@ -11,16 +11,23 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    advice::{Ingredient, is_measured, predict},
     catalogue::{ColourUsed, ResolvedPaint},
+    colour::{Lab, delta_e},
     file::DataFile,
     highlights::{Found, Suggestion, share_in},
     message::{PictureProblem, Problem},
+    mixer::KubelkaMunk,
     model::Shape,
     photo::{Picture, sha256},
     plan::{Labelled, OfModel, Pictures, same_name},
-    project::{Project, ProjectArea, ProjectPicture, Shelf, StepAt, check_name, group, today},
+    project::{
+        Project, ProjectArea, ProjectPicture, SavedIngredient, SavedRecipe, Shelf, StepAt,
+        check_name, group, today,
+    },
     relief::Relief,
     replacements::Needed,
+    swatches::{MixKey, Part, mix_key},
 };
 
 pub use crate::file::DataError;
@@ -73,6 +80,52 @@ pub struct ProjectWant {
     pub paint: ResolvedPaint,
     /// Name of the project and the step.
     pub needed_for: Vec<(String, StepAt)>,
+}
+
+/// A mix that open steps use, of paints that are all owned.
+#[derive(Clone, Debug)]
+pub struct ProjectMix {
+    pub ingredients: Vec<Ingredient>,
+    /// With what is known about the paints now.
+    pub predicted: Lab,
+    /// Exactly this mix was painted and measured.
+    pub measured: bool,
+    /// Delta E to the colour of the step that it fits best.
+    pub distance: f64,
+    /// Name of the project and the step.
+    pub needed_for: Vec<(String, StepAt)>,
+}
+
+impl ProjectMix {
+    fn of(recipe: &SavedRecipe, aim: Lab, shelf: &Shelf<'_>) -> Option<Self> {
+        let part = |i: &SavedIngredient| {
+            let (paint, drops) = (shelf.find(&i.paint), i.drops);
+            (paint.owned && paint.mixable).then_some(Ingredient { paint, drops })
+        };
+        let parts = recipe.ingredients.iter().map(part);
+        let ingredients: Vec<_> = parts.collect::<Option<_>>()?;
+        let [first, others @ ..] = ingredients.as_slice() else {
+            return None;
+        };
+        if others.is_empty() || !others.iter().all(|i| first.paint.mixes_with(&i.paint)) {
+            return None;
+        }
+        let predicted = predict(&KubelkaMunk, &ingredients)?;
+        Some(Self {
+            measured: is_measured(&ingredients),
+            distance: delta_e(predicted, aim),
+            predicted,
+            ingredients,
+            needed_for: Vec::new(),
+        })
+    }
+
+    /// The place of the one that is worth measuring first: the nearest that is not measured.
+    pub fn proposed(mixes: &[Self]) -> Option<usize> {
+        let open = mixes.iter().enumerate().filter(|(_, m)| !m.measured);
+        let nearest = open.min_by(|(_, a), (_, b)| a.distance.total_cmp(&b.distance));
+        nearest.map(|(at, _)| at)
+    }
 }
 
 impl ProjectWant {
@@ -669,8 +722,8 @@ impl ProjectStore {
         let listing = self.list()?;
         let mut all: Vec<ProjectWant> = Vec::new();
         for stored in listing.projects.iter().filter(|p| !p.project.finished) {
-            for (at, used) in stored.project.open_mixes() {
-                for used in used {
+            for (at, recipe, _) in stored.project.open_mixes() {
+                for used in recipe.ingredients.iter().map(|i| &i.paint) {
                     let step = (stored.project.name.clone(), at.clone());
                     let is_it = |p: &ResolvedPaint| p.is_same(&used.vendor, &used.code);
                     if let Some(known) = all.iter_mut().find(|w| is_it(&w.paint)) {
@@ -691,6 +744,36 @@ impl ProjectStore {
         let order = |w: &ProjectWant| (Reverse(w.needed_for.len()), w.paint.code.clone());
         all.sort_by_key(order);
         Ok(all)
+    }
+
+    /// The mixes of unfinished projects that can be painted now, in the order of the projects.
+    /// Without the projects that cannot be read.
+    pub fn mixes(&self, paints: &[ResolvedPaint]) -> Result<Vec<ProjectMix>, DataError> {
+        let listing = self.list()?;
+        let shelf = Shelf::new(paints);
+        let mut all: Vec<(MixKey, ProjectMix)> = Vec::new();
+        for stored in listing.projects.iter().filter(|p| !p.project.finished) {
+            for (at, recipe, aim) in stored.project.open_mixes() {
+                let Some(mix) = ProjectMix::of(recipe, aim, &shelf) else {
+                    continue;
+                };
+                let step = (stored.project.name.clone(), at);
+                let parts = recipe.ingredients.iter().map(|i| Part {
+                    vendor: i.paint.vendor.clone(),
+                    code: i.paint.code.clone(),
+                    drops: i.drops,
+                });
+                let key = mix_key(&parts.collect::<Vec<_>>());
+                if let Some((_, known)) = all.iter_mut().find(|(k, _)| *k == key) {
+                    known.needed_for.push(step);
+                    known.distance = known.distance.min(mix.distance);
+                    continue;
+                }
+                let needed_for = vec![step];
+                all.push((key, ProjectMix { needed_for, ..mix }));
+            }
+        }
+        Ok(all.into_iter().map(|(_, mix)| mix).collect())
     }
 
     /// The open steps that need a paint in the named projects, or in all unfinished ones.

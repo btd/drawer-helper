@@ -297,3 +297,46 @@ fn the_recipe_is_shown_before_the_picture(cx: &mut TestAppContext) {
         }),
     );
 }
+
+/// The mix of the first step with several paints, painted and measured in this colour.
+fn measure_first_mix(knight: &core::knight::Knight, project: &Project, colour: &str) -> StepAt {
+    let steps = project.areas.iter().flat_map(|a| {
+        let at = |s: &ProjectStep| StepAt::area(a.name(), s.step);
+        a.steps.iter().map(move |s| (at(s), s))
+    });
+    let mixes = steps.filter_map(|(at, s)| Some((at, &s.recipe.as_ref()?.ingredients)));
+    let (at, mix) = mixes.into_iter().find(|(_, i)| i.len() > 1).unwrap();
+    let parts = mix.iter().map(|i| (i.paint.code.as_str(), i.drops));
+    let colour = Colour::parse(&json!(colour)).unwrap().lab();
+    core::write_mixes(&data(knight), &[(parts.collect(), colour)]);
+    at
+}
+
+#[gpui_kit::test]
+fn a_measured_mix_is_marked_wherever_it_is_offered(cx: &mut TestAppContext) {
+    let knight = knight();
+    let stored = knight.save();
+    let screen = open(cx, &knight, &stored);
+    screen.settle(cx);
+    screen.sees_not(cx, &["Measured mix"]);
+    let at = measure_first_mix(&knight, &stored.project, "#405060");
+    let areas = stored.project.areas.iter();
+    let area = areas
+        .map(|a| StepAt::area(a.name(), at.step))
+        .position(|a| a == at);
+    screen.click(cx, &format!("area-{}", area.unwrap()));
+    // The offer, and the recipe in use.
+    screen.wait_for(cx, "Measured mix");
+    screen.settle(cx);
+    assert!(screen.mentions(
+        cx,
+        "The program knows more about your paints now: this mix comes out different."
+    ));
+    screen.update(cx, |window, cx| {
+        screen
+            .desk
+            .update(cx, |desk, cx| desk.open_step(at, window, cx));
+    });
+    screen.settle(cx);
+    screen.sees(cx, &["Measured mix", "From your paints"]);
+}
