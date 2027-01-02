@@ -160,7 +160,7 @@ The user wonders why a recipe has changed, or notices that they had counted the 
 | Put mixes on a sheet | Group "Mixes of your projects" | `swatch_sheet`. Without a list it proposes the same mix as the app; with one it takes those |
 | See what was learned | Page of a paint | `swatch_list` with the paint |
 | See measured mixes | Page of each of their paints | `swatch_list` |
-| Correct a mix | Open its photo | `swatch_save` with the corrected drops |
+| Correct a mix | "Correct" at the mix, then choose its photo again | `swatch_save` with the corrected drops |
 | Remove a mix, and undo it | As for any reading | `swatch_remove`, `swatch_restore` |
 | Get recipes that use it | Everywhere | Every tool that gives recipes |
 

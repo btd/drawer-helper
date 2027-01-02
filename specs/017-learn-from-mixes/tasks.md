@@ -108,8 +108,8 @@
 - [X] T025 [P] Extend `crates/desktop/tests/languages.rs`: nothing cut off or left in English at every width, with a mix of three paints with long names
 - [X] T026 [P] Add measuring a mix, a photo of a sheet with mixes, the page for the sheet and "In mixes" to `crates/desktop/tests/screens.rs`, and look at them at 480, 700, 1100 and 1440 in both languages
 - [X] T027 [P] Update `README.md`: measuring mixes, and the new list in `swatches.json`
-- [ ] T028 Run formatting, lints and all tests with the ignored ones except the one that records recommendations anew in `crates/core/tests/series.rs`, for `--no-default-features` too, and build with `packaging/mac.sh` (needs T019 to T027)
-- [ ] T029 Go through quickstart.md with a copy of the data, in both clients and languages, compare with spec.md, "User Experience", and repeat the comparison of T005 (needs T028)
+- [X] T028 Run formatting, lints and all tests with the ignored ones except the one that records recommendations anew in `crates/core/tests/series.rs`, for `--no-default-features` too, and build with `packaging/mac.sh` (needs T019 to T027)
+- [X] T029 Go through quickstart.md with a copy of the data, in both clients and languages, compare with spec.md, "User Experience", and repeat the comparison of T005 (needs T028)
 - [ ] T030 (owner) Measure two mixes of the same two paints, one after the other (SC-009). If the second is not closer, look at the two values of research.md section 2 and at other ratios before changing anything (needs T029)
 
 ---
