@@ -6,7 +6,9 @@ use gpui_kit::{
 use paint_core::{
     catalogue::{ColourUsed, ProductType, ResolvedPaint},
     colour::{Colour, Lab, difference},
+    learning::{Fit, Strength},
     message::Missing,
+    swatches::MixReading,
 };
 
 use super::{buttons, column, group, named, row, shelf::capitalised, warning};
@@ -22,7 +24,7 @@ use crate::{
         foundation::*,
         paints::Sample,
     },
-    state::{FormProblem, Swatch, read_code},
+    state::{FormProblem, Swatch, ingredients, parts_of_mix, read_code},
     work::{ListFor, PaintId},
 };
 
@@ -75,6 +77,7 @@ impl Desk {
             .child(change.child(refine).child(correct))
             .children(self.instead(paint, cx))
             .children(self.measurements(cx))
+            .children(self.in_mixes(paint, cx))
     }
 
     /// The photos in which the opened paint was measured.
@@ -127,6 +130,111 @@ impl Desk {
                 .children(by_hand)
                 .children(rows),
         )
+    }
+
+    /// The measured mixes with this paint, and what they say about it.
+    fn in_mixes(&self, paint: &ResolvedPaint, cx: &mut Context<Self>) -> Option<Div> {
+        let words = &self.words;
+        let mixes = self.state.mixes_of_paint();
+        if mixes.is_empty() {
+            return None;
+        }
+        let learned = paint.learned.as_ref().and_then(|l| l.in_words());
+        let learned = learned.map(|word| {
+            normal(words.get(match word {
+                Strength::Stronger => "mixes-stronger",
+                Strength::Weaker => "mixes-weaker",
+                Strength::AsExpected => "mixes-as-expected",
+            }))
+        });
+        let newest_first = mixes.iter().enumerate().rev();
+        let rows: Vec<_> = newest_first
+            .map(|(index, mix)| self.measured_in(index, mix, cx))
+            .collect();
+        Some(
+            column()
+                .gap(AROUND)
+                .child(line())
+                .child(heading(words.get("in-mixes")))
+                .children(learned)
+                .children(rows),
+        )
+    }
+
+    fn measured_in(&self, index: usize, mix: &MixReading, cx: &mut Context<Self>) -> Div {
+        let words = &self.words;
+        let parts = parts_of_mix(&mix.ingredients);
+        let drops = self.in_drops(&parts);
+        let shown = match (mix.expected, mix.colour) {
+            (Some(expected), Some(own)) => {
+                let halves = [(words.get("expected"), expected), (words.get("yours"), own)];
+                Some(div().child(pair(words, halves, COLOUR_MEDIUM, Surface::Panel)))
+            }
+            (None, Some(own)) => {
+                let own = wide_colour(words, own, COLOUR_MEDIUM, Surface::Panel);
+                Some(div().child(own))
+            }
+            (_, None) => None,
+        };
+        let differs = mix.expected.and(mix.colour).map(|_| {
+            let differs = words.than_expected(mix.difference().as_ref());
+            normal(capitalised(&differs))
+        });
+        let fit = match mix.fit {
+            Some(Fit::Apart) => Some("mix-apart"),
+            Some(Fit::Alone) => Some("mix-alone"),
+            Some(Fit::Fits) | None => None,
+        };
+        let problem = mix.message.as_ref();
+        let problem = problem.map(|p| normal(words.reading_problem(p)));
+        let is_unused = !mix.used && mix.colour.is_some();
+        let unused = is_unused.then(|| note(words.get("reading-unused")));
+        let rough = mix.rough.then(|| mark(words.get("rough")));
+        let named = |key| {
+            let args = [
+                ("mix", drops.as_str().into()),
+                ("photo", mix.file.as_str().into()),
+            ];
+            words.with(key, args)
+        };
+        let file = mix.file.clone();
+        let correct = button_shown_as(
+            format!("correct-mix-{index}"),
+            IconName::Pencil,
+            named("correct-mix"),
+            words.get("correct"),
+            cx,
+        )
+        .on_click(cx.listener(move |desk, _, window, cx| {
+            desk.correct_photo(file.clone(), window, cx);
+        }));
+        let photo = mix.photo.clone();
+        let remove = button_shown_as(
+            format!("remove-mix-{index}"),
+            IconName::Trash,
+            named("remove-mix"),
+            words.get("remove-place"),
+            cx,
+        )
+        .on_click(cx.listener(move |desk, _, _, cx| {
+            desk.remove_mix(photo.clone(), ingredients(&parts), cx);
+        }));
+        column()
+            .gap(INSIDE)
+            .child(normal(drops.clone()))
+            .children(shown)
+            .children(differs)
+            .children(fit.map(|key| warning(words.get(key), vec![])))
+            .children(problem)
+            .children(unused)
+            .child(buttons().children(rough))
+            .child(
+                column()
+                    .gap(TIGHT)
+                    .child(normal(mix.file.clone()))
+                    .child(small(words.date(&mix.added))),
+            )
+            .child(buttons().child(correct).child(remove))
     }
 
     fn close_side(&self, cx: &mut Context<Self>) -> Pressable {

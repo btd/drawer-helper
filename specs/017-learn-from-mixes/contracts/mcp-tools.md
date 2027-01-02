@@ -48,3 +48,5 @@ In the server and in the skill `measure-swatches`:
 | What was learned | Page of a paint | `swatch_list` | Same mixes, same word for the strength |
 | Correct, remove, undo | Photo, button at the mix, "Undo" | `swatch_save`, `swatch_remove`, `swatch_restore` | Same file |
 | Recipes | Everywhere | Every tool with recipes | Same for 20 colours |
+
+Undo in the app restores the file exactly. `swatch_save` with `before` saves the former readings as a new save: the photo moves to the end of the file with the date of today. The files are the same if it was the last photo, saved on the same day.

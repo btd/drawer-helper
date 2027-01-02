@@ -282,6 +282,8 @@ pub struct Refine {
     /// Asks what to do with measurements that are not saved.
     pub leaving: Option<Goal>,
     pub is_saving: bool,
+    /// The saved photo in which something has to be corrected.
+    pub correcting: Option<String>,
 }
 
 #[derive(Debug)]
@@ -321,6 +323,7 @@ impl Refine {
             problem: None,
             leaving: None,
             is_saving: false,
+            correcting: None,
         }
     }
 

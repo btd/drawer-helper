@@ -1062,8 +1062,7 @@ fn swatch_list(
                 other => return Err(no_match(wanted, &other).to_string()),
             };
             readings.retain(|r| r.paint.is_same(&paint.vendor, &paint.code));
-            let id = PaintId::of(&paint);
-            mixes.retain(|m| m.has(&id));
+            mixes.retain(|m| m.has(&paint.vendor, &paint.code));
             let own = |photo: &Photo| {
                 let mut all = readings.iter().flat_map(|r| &r.readings);
                 all.any(|r| r.photo == photo.id) || mixes.iter().any(|m| m.photo == photo.id)

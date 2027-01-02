@@ -4,7 +4,9 @@ use std::{path::PathBuf, sync::Arc};
 
 use gpui_kit::{Context, Focusable as _, RenderImage, Window, point, px};
 use image::RgbImage;
-use paint_core::{measure::Measurement, message::PictureProblem, swatches::Photo};
+use paint_core::{
+    measure::Measurement, message::PictureProblem, project::OwnIngredient, swatches::Photo,
+};
 
 use crate::{
     Desk, look, on_screen,
@@ -467,6 +469,32 @@ impl Desk {
             let ask = Ask::RemoveReadings(photo, Part::Paint(paint));
             self.work.ask(ask);
             cx.notify();
+        }
+    }
+
+    pub(crate) fn remove_mix(
+        &mut self,
+        photo: String,
+        mix: Vec<OwnIngredient>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.state.shelf.is_saving {
+            self.state.shelf.is_saving = true;
+            self.work.ask(Ask::RemoveReadings(photo, Part::Mix(mix)));
+            cx.notify();
+        }
+    }
+
+    /// Only the name of a saved photo is known, so the user has to choose it again.
+    pub(crate) fn correct_photo(
+        &mut self,
+        file: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_refining(None, window, cx);
+        if let Some(refine) = &mut self.state.refine {
+            refine.correcting = Some(file);
         }
     }
 

@@ -117,7 +117,13 @@ impl Desk {
         .on_click(cx.listener(|desk, _, window, cx| {
             desk.choose_files(Files::Photo, window, cx);
         }));
-        let how = normal(self.words.get("refine-how"));
+        let how = normal(match &refine.correcting {
+            Some(photo) => {
+                let args = [("photo", photo.as_str().into())];
+                self.words.with("correct-drops-how", args)
+            }
+            None => self.words.get("refine-how"),
+        });
         let loading = refine.is_opening.then(|| note(self.words.get("loading")));
         column()
             .gap(AROUND)

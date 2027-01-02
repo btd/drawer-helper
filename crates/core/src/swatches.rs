@@ -820,9 +820,9 @@ pub struct MixReading {
 }
 
 impl MixReading {
-    pub fn has(&self, paint: &PaintId) -> bool {
+    pub fn has(&self, vendor: &str, code: &str) -> bool {
         let mut paints = self.ingredients.iter().map(|i| &i.paint);
-        paints.any(|p| p.is_same(&paint.vendor, &paint.code))
+        paints.any(|p| p.is_same(vendor, code))
     }
 
     pub fn delta_e(&self) -> Option<f64> {

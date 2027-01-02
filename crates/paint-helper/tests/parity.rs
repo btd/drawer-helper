@@ -22,7 +22,7 @@ use common::{ARMOUR, Answer, BELT, CLOAK, SHELF, Session, area, knight, with_pai
 use paint_core::{
     advice::{Recipe, TargetResult},
     catalogue::{PaintRef, ProductType, ResolvedPaint},
-    colour::{Colour, difference, screen_hex},
+    colour::{Colour, Lab, difference, screen_hex},
     compromise::to_buy,
     edit::{PictureChange, ProjectEdit},
     effects::{Effect, HowMuch, Material},
@@ -33,13 +33,14 @@ use paint_core::{
     photo::Area,
     places::PLACES_BRUSH,
     plan::{DrawnInput, PictureInput, PictureKind, PlanStep, Step},
-    project::{Project, StepAt, View},
+    project::{OwnIngredient, Project, StepAt, View},
     projects::{ProjectWant, Seen, Stored},
     render::{amounts_picture, choices_picture, effects_picture},
     replacements::{Instead, WayKind},
     replan::{Replan, StepChange},
     shelf::{Details, NewPaint},
     stl::Model,
+    swatches::SavedPhoto,
     weathering::Layer,
 };
 use paint_desktop::{
@@ -250,11 +251,15 @@ fn recipe(recipe: &Recipe) -> Value {
     let parts = recipe.ingredients.iter();
     let parts = parts
         .map(|i| json!({ "paint": i.paint, "drops": i.drops, "colour_used": i.paint.colour_used }));
-    json!({
+    let mut data = json!({
         "ingredients": parts.collect::<Vec<_>>(),
         "predicted_hex": screen_hex(recipe.predicted),
         "delta_e": (recipe.delta_e * 100.0).round() / 100.0,
-    })
+    });
+    if recipe.is_measured() {
+        data["measured"] = json!(true);
+    }
+    data
 }
 
 #[track_caller]
@@ -2438,9 +2443,13 @@ const TILES: [(&str, u32, u32, [u8; 3]); 6] = [
 ];
 
 fn card(dir: &Path) {
+    card_of(dir, &TILES);
+}
+
+fn card_of(dir: &Path, tiles: &[(&str, u32, u32, [u8; 3])]) {
     let picture = image::RgbImage::from_fn(400, 400, |x, y| {
         let at = (x / 80, y / 80);
-        let tile = TILES.iter().find(|(_, c, r, _)| (*c, *r) == at);
+        let tile = tiles.iter().find(|(_, c, r, _)| (*c, *r) == at);
         let grey = if at == (0, 0) { 128 } else { 235 };
         image::Rgb(tile.map_or([grey; 3], |t| t.3))
     });
@@ -2563,7 +2572,7 @@ async fn measurements_are_listed_removed_and_restored_the_same() {
             _ => None,
         })
     };
-    let own = readings("72.021").unwrap();
+    let own = readings("72.021").readings.unwrap();
     let list = session
         .call("swatch_list", json!({ "paint": vallejo("72.021") }))
         .await;
@@ -2620,6 +2629,255 @@ async fn measurements_are_listed_removed_and_restored_the_same() {
         app.saved_the_same_as(&session);
         assert!(saved(session.dir.path()) == before);
     }
+}
+
+/// Two patches as mixes with the blue.
+fn mixes_in_card() -> [(Vec<OwnIngredient>, [f64; 4]); 2] {
+    let part = |code: &str, drops: u8| OwnIngredient {
+        paint: id(code).to_ref(),
+        drops: drops.into(),
+    };
+    [
+        (vec![part("72.021", 1), part("72.010", 2)], cell(3, 3)),
+        (vec![part("72.021", 1), part("72.001", 4)], cell(2, 3)),
+    ]
+}
+
+fn mix_data(mix: &[OwnIngredient]) -> Value {
+    let part = |i: &OwnIngredient| json!({ "paint": vallejo(i.paint.code.as_ref().unwrap()), "drops": i.drops });
+    mix.iter().map(part).collect()
+}
+
+#[tokio::test]
+async fn a_measured_mix_teaches_both_the_same() {
+    let session = with_paints(&["72.001", "72.010", "72.021", "72.023", "72.051", "72.101"]).await;
+    let patches = [
+        TILES[0],
+        ("", 3, 3, [100, 42, 50]),
+        ("", 2, 3, [120, 150, 205]),
+    ];
+    card_of(session.dir.path(), &patches);
+    let app = App::beside(&session);
+    let opened = app.open_photo();
+    let wanted = |count: usize| {
+        let mut own = draft(&opened, &TILES[..1]);
+        let mut theirs = input(&session, &TILES[..1]);
+        for (mix, area) in mixes_in_card().into_iter().take(count) {
+            let tile = json!({ "mix": mix_data(&mix), "area": area });
+            theirs["tiles"].as_array_mut().unwrap().push(tile);
+            own.tiles.push(TileInput {
+                mix,
+                area: Area(area),
+                ..Default::default()
+            });
+        }
+        (own, theirs)
+    };
+
+    let (own, theirs) = wanted(2);
+    app.work.ask(Ask::Measure(own));
+    let measured: Box<Measurement> = app.wait(|told| match told {
+        Told::Measured(_, measured) => Some(measured.unwrap()),
+        _ => None,
+    });
+    let theirs = session.call("swatch_measure", theirs).await;
+    for (own, theirs) in measured.tiles[1..]
+        .iter()
+        .zip(&theirs.data["tiles"].as_array().unwrap()[1..])
+    {
+        let mix = own.mix.as_ref().unwrap();
+        assert_eq!(json!(own.colour.map(screen_hex)), theirs["colour"]);
+        assert_eq!(json!(mix.expected.map(screen_hex)), theirs["expected"]);
+        assert_eq!(json!(mix.fit), theirs["fit"]);
+        let words = own.difference().map(|d| d.to_string());
+        assert_eq!(json!(words), theirs["difference"]);
+        let count = theirs["not_measured"].as_array().unwrap().len();
+        assert_eq!(mix.not_measured.len(), count);
+    }
+
+    // Saved, saved again with another mix, and the second time taken back.
+    let save = async |count: usize, revision: Option<String>| {
+        let (own, mut theirs) = wanted(count);
+        let saved = app.ask(Ask::SavePhoto(own, revision.clone()), |told| match told {
+            Told::PhotoSaved(saved) => Some(saved.unwrap()),
+            _ => None,
+        });
+        theirs["revision"] = json!(revision);
+        let theirs = session.call("swatch_save", theirs).await;
+        assert_eq!(
+            saved.mixes.len(),
+            theirs.data["mixes"].as_array().unwrap().len()
+        );
+        let learned: Vec<_> = saved.learned.iter().map(|c| &c.after.code).collect();
+        let told = theirs.data["learned"].as_array().unwrap();
+        let told: Vec<_> = told.iter().map(|p| p["code"].as_str().unwrap()).collect();
+        assert_eq!(learned, told);
+        assert!(!learned.is_empty(), "{}", theirs.text);
+        app.saved_the_same_as(&session);
+        (saved, theirs)
+    };
+    let undo = |saved: &SavedPhoto| {
+        app.ask(
+            Ask::UndoSaving(Box::new(saved.saving())),
+            |told| match told {
+                Told::SavingUndone(undone) => undone.ok(),
+                _ => None,
+            },
+        );
+    };
+    let (first, _) = save(1, None).await;
+    let one = saved(session.dir.path());
+    let (second, theirs) = save(2, Some(first.revision.clone())).await;
+    undo(&second);
+    let mut before = theirs.data["before"].clone();
+    before["photo"] = json!(session.dir.path().join("card.png"));
+    session.call("swatch_save", before).await;
+    app.saved_the_same_as(&session);
+    assert!(saved(session.dir.path()) == one);
+
+    // What was learned.
+    let about = |code: &'static str| {
+        app.ask(Ask::Paint(Some(id(code))), |told| match told {
+            Told::Readings(paint, told) if paint == id(code) => Some(told),
+            _ => None,
+        })
+    };
+    for code in ["72.021", "72.010", "72.001"] {
+        let own = about(code).mixes;
+        let theirs = session
+            .call("swatch_list", json!({ "paint": vallejo(code) }))
+            .await;
+        let mixes = theirs.data["mixes"].as_array().unwrap();
+        assert_eq!(own.len(), mixes.len());
+        for (own, theirs) in own.iter().zip(mixes) {
+            assert_eq!(json!(own.colour.map(screen_hex)), theirs["colour"]);
+            assert_eq!(json!(own.expected.map(screen_hex)), theirs["expected"]);
+            assert_eq!(json!(own.fit), theirs["fit"]);
+            let drops = own.ingredients.iter().map(|i| json!(i.drops));
+            let told = theirs["mix"].as_array().unwrap();
+            assert!(drops.eq(told.iter().map(|p| p["drops"].clone())));
+        }
+        let paints = app.paints();
+        let learned = id(code).find(&paints).unwrap().learned.clone();
+        let word = learned.and_then(|l| l.in_words());
+        assert_eq!(json!(word), theirs.data["strength"]["is"]);
+    }
+
+    // Every recipe is the same.
+    let mut random = core::Random::new(17);
+    for number in 1..=20 {
+        let colour = Lab::new(
+            10.0 + 80.0 * random.unit(),
+            80.0 * random.unit() - 40.0,
+            80.0 * random.unit() - 40.0,
+        );
+        let ask = Ask::Recipes(Some((number, Want::Colour(colour))));
+        let own = app.ask(ask, |told| match told {
+            Told::Recipes(at, result) if at == number => Some(result.unwrap()),
+            _ => None,
+        });
+        let target = json!({ "colour": { "lab": [colour.l, colour.a, colour.b] } });
+        let theirs = session.find(json!([target])).await;
+        same_result(&own, &theirs.data["results"][0]);
+    }
+
+    // One mix is removed, and put back.
+    let photo = app.open_photo().saved.unwrap();
+    let [(mix, _), _] = mixes_in_card();
+    let ask = Ask::RemoveReadings(photo.id.clone(), Part::Mix(mix.clone()));
+    let own = app.ask(ask, |told| match told {
+        Told::ReadingsRemoved(removed) => Some(removed.unwrap()),
+        _ => None,
+    });
+    let request = json!({ "photo": photo.id, "mix": mix_data(&mix) });
+    let theirs = session.call("swatch_remove", request).await;
+    assert_eq!(json!(own), theirs.data["removed"]);
+    app.saved_the_same_as(&session);
+    assert!(saved(session.dir.path()) != one);
+    app.ask(Ask::Restore(own), |told| match told {
+        Told::Restored(restored) => Some(restored.unwrap()),
+        _ => None,
+    });
+    let removed = json!({ "removed": theirs.data["removed"] });
+    session.call("swatch_restore", removed).await;
+    app.saved_the_same_as(&session);
+    assert!(saved(session.dir.path()) == one);
+
+    // Without a photo before, removing it takes saving back.
+    let (again, _) = {
+        let request = json!({ "photo": photo.id });
+        session.call("swatch_remove", request).await;
+        let ask = Ask::RemoveReadings(
+            photo.id.clone(),
+            Part::All {
+                revision: Some(photo.revision()),
+            },
+        );
+        app.ask(ask, |told| match told {
+            Told::ReadingsRemoved(removed) => Some(removed.unwrap()),
+            _ => None,
+        });
+        save(2, None).await
+    };
+    undo(&again);
+    let request = json!({ "photo": photo.id });
+    session.call("swatch_remove", request).await;
+    app.saved_the_same_as(&session);
+}
+
+#[tokio::test]
+async fn a_photo_of_a_sheet_with_mixes_is_the_same() {
+    let session = with_paints(&["72.021", "72.010", "72.051", "72.001", "74.601"]).await;
+    let shot = Shot::new(4);
+    let photo = photo_of::photo_with_mixes(
+        &[("72.021", Some([40, 60, 150]))],
+        &[
+            (&[("72.021", 2), ("72.001", 1)], Some([90, 120, 180])),
+            (&[("72.021", 1), ("72.010", 2)], Some([110, 45, 80])),
+            (&[("72.021", 1), ("72.051", 2)], None),
+            (&[("72.001", 5), ("72.021", 1)], None),
+        ],
+        &shot,
+    );
+    let photo = photo_of::save(&photo, session.dir.path(), "card.png");
+    let app = App::beside(&session);
+    let mut refine = Refine::new(None, Place::Shelf);
+    let _ = refine.opened(Ok(app.open_photo()));
+    let own = refine.photo.as_mut().unwrap();
+    let theirs = session
+        .call("swatch_measure", json!({ "photo": photo }))
+        .await;
+    let drops = |mix: &Value| -> Vec<(String, u64)> {
+        let part = |p: &Value| {
+            let code = p["paint"]["code"].as_str().unwrap().to_owned();
+            (code, p["drops"].as_u64().unwrap())
+        };
+        mix.as_array().unwrap().iter().map(part).collect()
+    };
+    let told = |boxes: &Value| -> Vec<_> {
+        let boxes = boxes.as_array().unwrap().iter();
+        boxes.map(|b| drops(&b["mix"])).collect()
+    };
+    let of_swatch = |swatch: &Swatch| -> Vec<(String, u64)> {
+        let Swatch::Mix(parts) = swatch else {
+            panic!("{swatch:?}")
+        };
+        let part = |p: &MixPart| (p.paint.code.clone(), p.drops.into());
+        parts.iter().map(part).collect()
+    };
+    let unsure: Vec<_> = own.unsure().map(|p| of_swatch(&p.swatch)).collect();
+    assert_eq!(unsure, told(&theirs.data["sheet"]["is_painted"]));
+    let empty: Vec<_> = own.not_painted().map(of_swatch).collect();
+    assert_eq!(empty, told(&theirs.data["sheet"]["empty"]));
+    let ask = Ask::SavePhoto(Box::new(own.draft(false).unwrap()), None);
+    app.ask(ask, |told| match told {
+        Told::PhotoSaved(saved) => Some(saved.unwrap()),
+        _ => None,
+    });
+    session.call("swatch_save", json!({ "photo": photo })).await;
+    app.saved_the_same_as(&session);
+    let mixes = fs::read_to_string(session.dir.path().join("swatches.json")).unwrap();
+    assert_eq!(mixes.matches("\"drops\"").count(), 4);
 }
 
 #[tokio::test]

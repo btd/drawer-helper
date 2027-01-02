@@ -38,7 +38,7 @@ After "Your measurements", only if the paint is in a measured mix:
 | :---- | :---- |
 | Heading | "In mixes" |
 | Sentence | One of three, without a number |
-| Each mix | Drops and names, "Expected" and "Yours", file and date, button to remove. Pressing the row opens its photo |
+| Each mix | Drops and names, "Expected" and "Yours", file and date, buttons "Correct" and "Remove". Only the name of a photo is saved, so "Correct" opens "Refine colours", which asks for that photo again and says to press the mix in it |
 | A mix that does not fit | "Does not fit your other mixes. Check the drops." or "Counts only for this recipe." |
 
 ## At recipes

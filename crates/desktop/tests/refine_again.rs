@@ -6,11 +6,21 @@ use std::{
 };
 
 use common::{
-    core::{Card, cell, grey_reference, mix_tile, paint, request, store_in, tile, vallejo},
+    core::{
+        Card, cell, grey_reference, ingredients, mix_tile, paint, request, store_in, tile, vallejo,
+        write_mixes,
+    },
     *,
 };
 use gpui_kit::TestAppContext;
-use paint_core::{colour::Colour, shelf::PaintChange, swatches::Swatches};
+use paint_core::{
+    advice::predict,
+    colour::{Colour, Lab},
+    learning::Fit,
+    mixer::KubelkaMunk,
+    shelf::PaintChange,
+    swatches::Swatches,
+};
 
 const RED: [u8; 3] = [150, 40, 40];
 const BLUE: [u8; 3] = [40, 60, 150];
@@ -373,4 +383,119 @@ fn a_mix_is_removed_from_a_photo_or_becomes_a_paint(cx: &mut TestAppContext) {
     let after = saved(&data).photos.remove(0);
     assert!(after.mixes.is_empty());
     assert_eq!(after.readings[0].code, "72.021");
+}
+
+/// Opens the page of a paint that is in mixes with these colours.
+fn page_with_mixes(
+    cx: &mut TestAppContext,
+    code: &str,
+    mixes: &[(Vec<(&str, u8)>, Lab)],
+) -> (core::knight::Knight, Screen) {
+    let knight = painter();
+    let data = data(&knight);
+    write_mixes(&data, mixes);
+    let screen = shelf(cx, &data);
+    screen.click(cx, &format!("paint-Vallejo-{code}"));
+    screen.wait_for(cx, "In mixes");
+    (knight, screen)
+}
+
+/// Blue and red with the colour that these other drops are expected to give.
+fn like(drops: [u8; 2], other: [u8; 2]) -> (Vec<(&'static str, u8)>, Lab) {
+    let mix = |[blue, red]: [u8; 2]| vec![("72.021", blue), ("72.010", red)];
+    let parts = ingredients(&store_in(&data(&painter())), &mix(other));
+    (mix(drops), predict(&KubelkaMunk, &parts).unwrap())
+}
+
+#[gpui_kit::test]
+fn the_page_of_a_paint_says_what_mixes_taught(cx: &mut TestAppContext) {
+    let (knight, screen) = page_with_mixes(cx, "72.021", &[like([1, 1], [4, 1])]);
+    let data = data(&knight);
+    // Any edit writes the file in its own form.
+    let store = store_in(&data);
+    let all = store.remove_readings("mixes.jpg", None).unwrap();
+    store.restore_readings(&all.removed).unwrap();
+    let before = fs::read(data.join("swatches.json")).unwrap();
+    screen.settle(cx);
+    screen.sees(
+        cx,
+        &[
+            "In mixes",
+            "Stronger in mixes than expected.",
+            "1 drop Magic Blue + 1 drop Bloody Red",
+            "Expected",
+            "Yours",
+            "mixes.jpg",
+        ],
+    );
+    assert!(screen.mentions(cx, " than expected."));
+    screen.sees_not(cx, &["Your measurements", "ΔE", "delta", "counts as"]);
+
+    screen.reach_and_press(cx, "remove-mix-0");
+    screen.wait_for(cx, "mixes.jpg: 1 measurement is removed.");
+    screen.sees_not(cx, &["In mixes"]);
+    screen.click(cx, "undo");
+    screen.wait_for(cx, "In mixes");
+    assert_eq!(fs::read(data.join("swatches.json")).unwrap(), before);
+
+    screen.reach_and_press(cx, "close-side");
+    screen.click(cx, "paint-Vallejo-72.010");
+    screen.wait_for(cx, "Weaker in mixes than expected.");
+    screen.reach_and_press(cx, "close-side");
+    screen.click(cx, "paint-Vallejo-72.029");
+    screen.settle(cx);
+    screen.sees_not(cx, &["In mixes"]);
+}
+
+#[gpui_kit::test]
+fn a_mix_that_does_not_fit_is_named(cx: &mut TestAppContext) {
+    let green = (
+        vec![("72.021", 1), ("72.010", 2)],
+        Lab::new(60.0, -50.0, 40.0),
+    );
+    let (knight, screen) = page_with_mixes(
+        cx,
+        "72.021",
+        &[like([1, 1], [4, 1]), green, like([3, 1], [1, 2])],
+    );
+    let fits = store_in(&data(&knight)).mixes().unwrap();
+    let fits: Vec<_> = fits.iter().map(|m| m.fit.unwrap()).collect();
+    assert!(
+        fits.contains(&Fit::Apart) && fits.contains(&Fit::Alone),
+        "{fits:?}"
+    );
+    for (at, told) in [
+        (2, "Does not fit your other mixes. Check the drops."),
+        (1, "Counts only for this recipe."),
+    ] {
+        screen.reach(cx, &format!("remove-mix-{at}"));
+        screen.sees(cx, &[told]);
+    }
+}
+
+#[gpui_kit::test]
+fn wrong_drops_are_corrected_from_the_page_of_a_paint(cx: &mut TestAppContext) {
+    let knight = painter();
+    let data = data(&knight);
+    let photo = card(&data, "card.png", RED);
+    mixed_by_agent(&data, &photo, &[("72.021", 2), ("72.010", 1)]);
+    let screen = shelf(cx, &data);
+    screen.click(cx, "paint-Vallejo-72.021");
+    screen.wait_for(cx, "In mixes");
+    screen.reach_and_press(cx, "correct-mix-0");
+    screen.sees(
+        cx,
+        &["Choose card.png again. Then press the mix in it to correct its drops."],
+    );
+    screen.choose_photo(cx, &photo);
+    screen.click(cx, "change-1");
+    screen.click(cx, "plus-Vallejo-72.010");
+    screen.click(cx, "take-mix");
+    screen.settle(cx);
+    screen.click(cx, "save-photo");
+    screen.wait_for(cx, "In mixes");
+    screen.sees(cx, &["2 drops Magic Blue + 2 drops Bloody Red"]);
+    let mixes = saved(&data).photos.remove(0).mixes;
+    let drops: Vec<_> = mixes[0].paints.iter().map(|p| p.drops).collect();
+    assert_eq!(drops, [2, 2]);
 }

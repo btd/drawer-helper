@@ -136,7 +136,7 @@ The user wonders why a recipe has changed, or notices that they had counted the 
 
 **What is shown after measuring**: for each mix its drops and names, and large and side by side "Expected" and "Yours". Below in words: "Darker and slightly bluer than expected." After saving: "Saved. Later recipes with Magic Blue and Dead White use it." No number for strength and no delta E is shown in the app, and there is nothing to set by hand.
 
-**On the page of a paint**, only if it is in a measured mix: "Stronger in mixes than expected." (or "Weaker …", "As expected in mixes."), and the measured mixes, each with both colours. A mix opens its photo, to correct or remove it as any reading.
+**On the page of a paint**, only if it is in a measured mix: "Stronger in mixes than expected." (or "Weaker …", "As expected in mixes."), and the measured mixes, each with both colours. A mix can be removed there. Correcting its drops asks for its photo again, because photos are not copied.
 
 **At a recipe**: the mark "Measured mix" where its colour is not calculated.
 

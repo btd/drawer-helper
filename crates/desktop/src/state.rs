@@ -20,12 +20,12 @@ use paint_core::{
     project::{Owner, ProjectArea, ProjectPicture, StepAt},
     projects::{DataError, Deleted, Listing, Stored},
     shelf::{AddOutcome, Updated},
-    swatches::{PaintReadings, Removed, Restored, SavedPhoto, Saving},
+    swatches::{MixReading, PaintReadings, Removed, Restored, SavedPhoto, Saving},
 };
 
 use crate::{
     memory::MemoryProblem,
-    work::{Changed, Loaded, Outcome, PaintId, Planned, Touched},
+    work::{Changed, Loaded, OfPaint, Outcome, PaintId, Planned, Touched},
 };
 
 mod colour;
@@ -199,7 +199,7 @@ pub struct ShelfView {
     pub side: Option<Side>,
     pub said: Option<Said>,
     /// What photos say about the opened one.
-    pub readings: Option<(PaintId, Option<Box<PaintReadings>>)>,
+    pub readings: Option<(PaintId, Box<OfPaint>)>,
     /// The opened paint as it was when the user started to correct it.
     pub seen: Option<Box<ResolvedPaint>>,
     /// The correction that is being saved takes the last one back.
@@ -1258,7 +1258,7 @@ impl State {
     }
 
     /// An answer for a paint that is no longer open is dropped.
-    pub fn read(&mut self, paint: PaintId, readings: Option<Box<PaintReadings>>) {
+    pub fn read(&mut self, paint: PaintId, readings: Box<OfPaint>) {
         if self.is_opened(&paint) {
             self.shelf.readings = Some((paint, readings));
         }
@@ -1266,10 +1266,19 @@ impl State {
 
     /// The measurements of the opened paint, if it has any.
     pub fn readings(&self) -> Option<&PaintReadings> {
+        self.photos_say()?.readings.as_ref()
+    }
+
+    /// The measured mixes with the opened paint.
+    pub fn mixes_of_paint(&self) -> &[MixReading] {
+        self.photos_say().map_or(&[], |p| &p.mixes)
+    }
+
+    fn photos_say(&self) -> Option<&OfPaint> {
         let paint = self.opened_paint()?;
         let own = self.shelf.readings.as_ref();
         let own = own.filter(|(id, _)| paint.is_same(&id.vendor, &id.code));
-        own?.1.as_deref()
+        Some(&own?.1)
     }
 
     /// Whether the photo was saved. Then its place is left.
@@ -1322,7 +1331,11 @@ impl State {
             Ok(restored) => {
                 self.saved();
                 let left = restored.not_restored.iter().map(ResolvedPaint::label);
-                let left: Vec<_> = left.collect();
+                let mixes = restored.mixes_not_restored.iter().map(|mix| {
+                    let codes: Vec<_> = mix.paints.iter().map(|p| p.code.as_str()).collect();
+                    codes.join(" + ")
+                });
+                let left: Vec<_> = left.chain(mixes).collect();
                 self.shelf.said = Some(if left.is_empty() {
                     Said::Restored
                 } else {

@@ -41,7 +41,9 @@ use paint_core::{
     sheet::found::FoundSheet,
     shelf::{AddOutcome, NewPaint, PaintChange, ShelfStore, Updated},
     stl::Model,
-    swatches::{PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto, Saving},
+    swatches::{
+        MixReading, PaintReadings, Photo, Reference, Removed, Restored, SavedPhoto, Saving,
+    },
     watch::Watch,
     weathering::{Layer, Paintwork, weathered},
 };
@@ -183,10 +185,20 @@ pub struct ColourPicture {
     pub view: RgbImage,
 }
 
+/// What photos say about a paint.
+#[derive(Debug)]
+pub struct OfPaint {
+    /// `None` if it was never measured alone.
+    pub readings: Option<PaintReadings>,
+    /// The measured mixes that it is in.
+    pub mixes: Vec<MixReading>,
+}
+
 #[derive(Clone, Debug)]
 pub enum Part {
     All { revision: Option<String> },
     Paint(PaintId),
+    Mix(Vec<OwnIngredient>),
 }
 
 /// The places in a photo that are measured.
@@ -323,7 +335,7 @@ pub enum Told {
     ColourOpened(Result<ColourPicture, PictureProblem>),
     Recipes(u64, Outcome<Box<TargetResult>>),
     /// `None` if the paint was never measured.
-    Readings(PaintId, Option<Box<PaintReadings>>),
+    Readings(PaintId, Box<OfPaint>),
     PhotoOpened(Box<Result<Opened, PictureProblem>>),
     Measured(u64, Outcome<Box<Measurement>>),
     /// The photo in corrected colours.
@@ -1010,6 +1022,7 @@ impl Core {
     fn remove_readings(&self, photo: &str, part: Part) -> Result<Removed, DataError> {
         let paint = match part {
             Part::Paint(paint) => Some(paint.to_ref()),
+            Part::Mix(mix) => return Ok(self.shelf.remove_mix(photo, &mix)?.removed),
             Part::All { revision } => {
                 let saved = self.saved_photo(photo)?;
                 if saved.as_ref().map(Photo::revision) != revision {
@@ -1026,11 +1039,12 @@ impl Core {
     /// Says nothing if the shelf cannot be read, because that is told in its place.
     fn about_paint(&self) {
         let Some(id) = &self.paint else { return };
-        if let Ok(readings) = self.shelf.readings() {
+        if let (Ok(readings), Ok(mut mixes)) = (self.shelf.readings(), self.shelf.mixes()) {
             let mut readings = readings.into_iter();
-            let own = readings.find(|r| r.paint.is_same(&id.vendor, &id.code));
-            self.answers
-                .send(Told::Readings(id.clone(), own.map(Box::new)));
+            let readings = readings.find(|r| r.paint.is_same(&id.vendor, &id.code));
+            mixes.retain(|m| m.has(&id.vendor, &id.code));
+            let told = Box::new(OfPaint { readings, mixes });
+            self.answers.send(Told::Readings(id.clone(), told));
         }
     }
 
