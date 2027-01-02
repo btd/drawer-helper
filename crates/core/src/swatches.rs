@@ -223,7 +223,7 @@ impl Removed {
         }
     }
 
-    fn photo(&self) -> Photo {
+    pub fn photo(&self) -> Photo {
         let mut readings: Vec<_> = self.readings.iter().collect();
         readings.sort_by_key(|r| r.place);
         let mut mixes: Vec<_> = self.mixes.iter().collect();

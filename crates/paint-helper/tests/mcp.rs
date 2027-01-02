@@ -797,6 +797,107 @@ async fn marks_uneven_and_special_paints() {
     assert!(answer.text.contains("uneven") && answer.text.contains("shine"));
 }
 
+const MIXED: [u8; 3] = [70, 110, 165];
+
+fn blue_and_white(blue: u8, white: u8) -> Value {
+    json!([
+        { "paint": vallejo("72.021"), "drops": blue },
+        { "paint": vallejo("72.001"), "drops": white }
+    ])
+}
+
+fn mixed_card(session: &Session) -> String {
+    card(
+        session,
+        "palette.png",
+        &[((0, 0), GREY), ((2, 2), BLUE), ((3, 2), MIXED)],
+    )
+}
+
+#[tokio::test]
+async fn a_mix_is_measured_beside_what_was_expected() {
+    let session = connect().await;
+    let photo = mixed_card(&session);
+    let wanted = json!([
+        { "mix": blue_and_white(2, 1), "area": cell(3, 2) },
+        { "mix": blue_and_white(6, 1), "area": cell(3, 2) },
+        { "mix": blue_and_white(1, 1), "paint": vallejo("72.021"), "area": cell(3, 2) },
+    ]);
+    let answer = session
+        .call("swatch_measure", swatches(&photo, grey_card(), wanted))
+        .await;
+    let mix = &answer.data["tiles"][0];
+    assert_eq!(mix["outcome"], "measured");
+    assert_eq!(mix["mix"][0]["drops"], 2);
+    assert_eq!(mix["mix"][1]["paint"]["name"], "Dead White");
+    assert_eq!(mix["fit"], "fits");
+    assert_eq!(mix["not_measured"].as_array().unwrap().len(), 2);
+    assert!(mix["delta_e"].is_number() && mix.get("paint").is_none());
+    let line = format!(
+        "2 drops Magic Blue + 1 drop Dead White: expected {}, measured {}",
+        mix["expected"].as_str().unwrap(),
+        mix["colour"].as_str().unwrap()
+    );
+    assert!(answer.text.contains(&line), "{}", answer.text);
+    for (tile, says) in [(1, "at most 6"), (2, "either a paint or a mix")] {
+        let tile = &answer.data["tiles"][tile];
+        assert_eq!(tile["outcome"], "not_measured");
+        assert!(tile["message"].as_str().unwrap().contains(says), "{tile}");
+    }
+    assert!(!session.dir.path().join("swatches.json").exists());
+}
+
+#[tokio::test]
+async fn a_saved_mix_is_used_and_can_be_taken_back() {
+    let session = with_paints(&["72.021", "72.001", "72.005"]).await;
+    let photo = mixed_card(&session);
+    let save = |blue| {
+        let tile = json!([{ "mix": blue_and_white(blue, 1), "area": cell(3, 2) }]);
+        swatches(&photo, grey_card(), tile)
+    };
+    let first = session.call("swatch_save", save(2)).await;
+    assert_eq!(first.data["mixes"][0]["mix"][0]["drops"], 2);
+    let learned = first.data["learned"].as_array().unwrap();
+    let codes: Vec<_> = learned
+        .iter()
+        .map(|p| p["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.contains(&"72.021") && codes.contains(&"72.001"));
+    assert_eq!(first.data["before"], Value::Null);
+    assert!(first.text.contains("swatch_remove"), "{}", first.text);
+
+    let tried = json!({ "ingredients": blue_and_white(4, 2) });
+    let tried = session.call("mix_try", tried).await;
+    assert_eq!(tried.data["measured"], true);
+    let colour = first.data["mixes"][0]["colour"].as_str().unwrap();
+    assert_eq!(tried.data["predicted_hex"], colour);
+    assert!(tried.text.contains("(measured mix)"), "{}", tried.text);
+    let found = session.find(json!([{ "colour": colour }])).await;
+    let recipe = &found.data["results"][0]["recommended"];
+    assert_eq!(recipe["measured"], true, "{recipe}");
+    assert!(found.text.contains("(measured mix)"));
+
+    let second = session
+        .call("swatch_save", again(save(1), &first.data["revision"]))
+        .await;
+    let mut undo = second.data["before"].clone();
+    assert!(second.text.contains("before"), "{}", second.text);
+    undo["photo"] = json!(photo);
+    session.call("swatch_save", undo).await;
+    let after = session
+        .call("mix_try", json!({ "ingredients": blue_and_white(2, 1) }))
+        .await;
+    assert_eq!(after.data["measured"], true);
+    let other = session
+        .call("mix_try", json!({ "ingredients": blue_and_white(1, 1) }))
+        .await;
+    assert!(other.data.get("measured").is_none());
+    let list = session
+        .call("swatch_list", json!({ "photo": "palette.png" }))
+        .await;
+    assert_eq!(list.data["input"]["tiles"][0]["mix"][0]["drops"], 2);
+}
+
 #[tokio::test]
 async fn saved_colours_are_used_by_the_next_recipe() {
     let session = with_paints(&["72.021"]).await;

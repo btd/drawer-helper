@@ -6,10 +6,14 @@ pub mod projects;
 use std::{collections::HashSet, path::Path};
 
 use paint_core::{
-    advice::{Advice, Confidence, Ingredient, ListedPaint, Recipe, Report, TargetResult, Wanted},
+    advice::{
+        Advice, Confidence, Ingredient, ListedPaint, Recipe, Report, TargetResult, Wanted,
+        drops_of, is_measured,
+    },
     catalogue::{ColourUsed, PaintRef, ProductType, ResolvedPaint},
     colour::{delta_e, difference, screen_hex},
     highlights::{Reason, Suggestion},
+    learning::Fit,
     measure::{Measurement, Outcome, Tile, TileWarning},
     mix::{Compared, Mix},
     places::Placed,
@@ -477,25 +481,28 @@ fn alternatives(result: &TargetResult) -> impl Iterator<Item = String> {
 
 fn recipe(recipe: &Recipe) -> String {
     format!(
-        "{} = {}, delta E {:.1}",
+        "{} = {}{}, delta E {:.1}",
         ingredients(&recipe.ingredients),
         screen_hex(recipe.predicted),
+        measured_mark(&recipe.ingredients),
         recipe.delta_e
     )
+}
+
+fn measured_mark(ingredients: &[Ingredient]) -> &'static str {
+    match is_measured(ingredients) {
+        true => " (measured mix)",
+        false => "",
+    }
 }
 
 fn ingredients(ingredients: &[Ingredient]) -> String {
     let parts: Vec<_> = ingredients
         .iter()
         .map(|i| {
-            let unit = if i.drops == 1 { "drop" } else { "drops" };
             let owned = if i.paint.owned { "" } else { ", not owned" };
-            format!(
-                "{} {unit} {} ({}{owned})",
-                i.drops,
-                i.paint.label(),
-                used(&i.paint)
-            )
+            let paint = format!("{} ({}{owned})", i.paint.label(), used(&i.paint));
+            drops_of(i.drops.into(), &paint)
         })
         .collect();
     parts.join(" + ")
@@ -522,9 +529,10 @@ pub fn mix(mix: &Mix, wanted: Option<&str>) -> String {
         });
     }
     lines.push(format!(
-        "{} = {}{}",
+        "{} = {}{}{}",
         ingredients(&mix.ingredients),
         screen_hex(mix.predicted),
+        measured_mark(&mix.ingredients),
         compared(&mix.compared)
     ));
     if let Some(fewer) = mix.with_fewer_drops() {
@@ -803,7 +811,26 @@ pub fn sheet(sheet: &SwatchSheet, file: &Path) -> String {
 
 fn tile(tile: &Tile) -> String {
     let mut parts = Vec::new();
-    if let Some(colour) = tile.colour {
+    if let (Some(mix), Some(colour)) = (&tile.mix, tile.colour)
+        && let (Some(expected), Some(delta_e)) = (mix.expected, mix.delta_e)
+    {
+        parts.push(format!(
+            "expected {}, measured {}, delta E {delta_e:.1}. {}",
+            screen_hex(expected),
+            screen_hex(colour),
+            than_expected(tile)
+        ));
+        if mix.fit == Some(Fit::Alone) {
+            parts.push("No strength of these paints explains this colour. Check the paints and the drops with the user. If it is saved, only this recipe uses it".into());
+        }
+        if !mix.not_measured.is_empty() {
+            let paints: Vec<_> = mix.not_measured.iter().map(ResolvedPaint::label).collect();
+            parts.push(format!(
+                "not measured alone yet: {}. A swatch makes this more exact",
+                paints.join(", ")
+            ));
+        }
+    } else if let Some(colour) = tile.colour {
         parts.push(format!("measured {}", screen_hex(colour)));
     }
     if let Some(paint) = &tile.paint
@@ -831,6 +858,15 @@ fn tile(tile: &Tile) -> String {
         return format!("- {name}");
     }
     format!("- {name}: {}", parts.join("; "))
+}
+
+/// Such as "Darker and bluer than expected".
+fn than_expected(tile: &Tile) -> String {
+    let Some(difference) = tile.difference() else {
+        return "As expected".into();
+    };
+    let text = format!("{difference} than expected");
+    text[..1].to_uppercase() + &text[1..]
 }
 
 fn tiles<'a>(title: &str, tiles: impl Iterator<Item = &'a Tile>) -> Option<String> {
@@ -921,11 +957,20 @@ fn step(change: &Change) -> String {
 
 pub fn photo_saved(saved: &SavedPhoto, readings: &[PaintReadings]) -> String {
     const SHOWN: usize = 3;
-    let mut parts = vec![format!(
-        "{} updated from {}.",
-        count(saved.saved.len(), "paint"),
-        saved.file
-    )];
+    let paints = count(saved.saved.len(), "paint");
+    let mut parts = vec![format!("{paints} updated from {}.", saved.file)];
+    if !saved.mixes.is_empty() {
+        let lines: Vec<_> = saved.mixes.iter().map(tile).collect();
+        parts.push(format!("Saved mixes:\n{}", lines.join("\n")));
+    }
+    if !saved.learned.is_empty() {
+        let learned = saved.learned.iter().map(|c| c.after.label());
+        let learned: Vec<_> = learned.collect();
+        parts.push(format!(
+            "More is known now about how strong these are in mixes: {}. Recipes with them use it.",
+            learned.join(", ")
+        ));
+    }
     let mut largest: Vec<_> = saved.saved.iter().filter(|c| moved(c) > 0.0).collect();
     largest.sort_by(|a, b| moved(b).total_cmp(&moved(a)));
     if !largest.is_empty() {
@@ -984,6 +1029,10 @@ pub fn photo_saved(saved: &SavedPhoto, readings: &[PaintReadings]) -> String {
         ));
     }
     parts.extend(tiles("Not saved", saved.not_saved.iter()));
+    parts.push(match saved.before {
+        Some(_) => "To take it back, send before to swatch_save with the photo.".into(),
+        None => "To take it back, use swatch_remove with the photo.".into(),
+    });
     parts.join("\n\n")
 }
 

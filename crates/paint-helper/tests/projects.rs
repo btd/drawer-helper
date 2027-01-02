@@ -1099,6 +1099,42 @@ async fn rough_colours_are_marked_in_plans_and_projects() {
     assert_eq!(plan.text.contains("(rough colour)"), !codes.is_empty());
 }
 
+#[tokio::test]
+async fn a_measured_recipe_is_marked_and_shows_its_real_colour() {
+    let session = painter().await;
+    session.save("Knight").await;
+    let before = session.open("Knight").await;
+    assert!(!before.text.contains("(measured mix)"));
+    let all = recipes(&before.data);
+    let mixed = all.iter().position(|r| {
+        let parts = r["recommended"]["ingredients"].as_array();
+        parts.is_some_and(|p| p.len() > 1)
+    });
+    let mixed = mixed.unwrap();
+    let parts = all[mixed]["recommended"]["ingredients"].as_array().unwrap();
+    let part = |i: &Value| {
+        let paint = json!({ "vendor": i["paint"]["vendor"], "code": i["paint"]["code"] });
+        json!({ "paint": paint, "drops": i["drops"] })
+    };
+    let mix: Vec<_> = parts.iter().map(part).collect();
+    let photo = json!({
+        "photo": session.dir.path().join("knight.png"),
+        "references": [{ "colour": "#808080", "area": [0.6, 0.1, 0.9, 0.8] }],
+        "tiles": [{ "mix": mix, "area": [0.1, 0.1, 0.4, 0.8] }],
+    });
+    let saved = session.call("swatch_save", photo).await;
+    let real = &saved.data["mixes"][0]["colour"];
+
+    let after = session.open("Knight").await;
+    let recipe = &recipes(&after.data)[mixed]["recommended"];
+    assert_eq!(recipe["measured"], true);
+    assert_eq!(&recipe["predicted_hex"], real);
+    has(
+        &after.text,
+        &["(measured mix)", "with what is known about the paints now"],
+    );
+}
+
 // Names of areas
 
 #[tokio::test]

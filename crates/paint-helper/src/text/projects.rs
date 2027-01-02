@@ -185,7 +185,7 @@ fn shelf_change(view: &View, at: &StepAt, change: &ShelfChange) -> String {
         }
         ShelfChange::ColourMoved(by) => {
             format!(
-                "{at}: with the current paint colours, its recipe comes out delta E {by:.1} away from the saved colour"
+                "{at}: with what is known about the paints now, its recipe comes out delta E {by:.1} away from the saved colour"
             )
         }
     }

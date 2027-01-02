@@ -242,6 +242,45 @@ fn the_colour_sheet_compares_measured_and_chart_colour() {
     to_png(&svg).unwrap();
 }
 
+#[test]
+fn a_mix_is_compared_with_what_was_expected() {
+    let dir = tempfile::tempdir().unwrap();
+    let card = common::Card::new()
+        .patch(cell(1, 1), [190; 3])
+        .patch(cell(2, 1), [30, 90, 160])
+        .patch(cell(3, 1), [80, 120, 175])
+        .patch(cell(2, 2), [90, 140, 60]);
+    let path = card.save(dir.path(), "card.png");
+    let tiles = vec![
+        tile(cell(2, 1), "72.021"),
+        common::mix_tile(cell(3, 1), &[("72.021", 2), ("72.001", 1)]),
+        common::mix_tile(cell(2, 2), &[("72.005", 1), ("72.021", 1), ("72.096", 4)]),
+    ];
+    let references = vec![common::grey_reference(cell(1, 1), 190)];
+    let measured = common::store_in(dir.path())
+        .measure(&common::request(&path, references, tiles))
+        .unwrap();
+    let svg = colour_sheet_svg(&measured).unwrap();
+    let text = labels(&svg);
+    for expected in [
+        "expected",
+        "Mix",
+        "2 drops 72.021 Magic Blue",
+        "1 drop 72.001 Dead White",
+    ] {
+        assert!(text.contains(expected), "{expected} missing in {text}");
+    }
+    let mix = &measured.tiles[1];
+    for colour in [mix.colour, mix.mix.as_ref().unwrap().expected] {
+        assert!(svg.contains(&screen_hex(colour.unwrap())));
+    }
+    assert_eq!(svg.matches("url(#shade)").count(), 6);
+    to_png(&svg).unwrap();
+    let outlines = labels(&outlines_svg(&measured));
+    assert!(outlines.contains("2× 72.021 1× 72.001"), "{outlines}");
+    check_picture(&measured).unwrap();
+}
+
 // Pictures of a plan
 
 /// A picture with a cloak, a flat plate with a metallic on it, and a small belt.

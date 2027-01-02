@@ -16,7 +16,7 @@ use crate::{
     project::{OwnIngredient, two_series},
     sheet::found::{BoxState, FoundBox, FoundSheet, find_sheet},
     shelf::{ShelfError, ShelfStore, no_match},
-    solver::{MAX_DROPS, MAX_PAINTS},
+    solver::{MAX_DROPS, MAX_PAINTS, Verdict},
     swatches::{
         MixedReading, PaintId, Part, Photo, Reading, Reference, Source, Swatches, Truth, apply,
         mean, reference_name,
@@ -125,9 +125,14 @@ impl Tile {
         }
     }
 
-    /// How a mix differs from what was expected.
+    /// How a mix differs from what was expected. `None` if it does not.
     pub fn difference(&self) -> Option<Difference> {
-        Some(difference(self.mix.as_ref()?.expected?, self.colour?))
+        let mix = self.mix.as_ref()?;
+        let is_far = mix
+            .delta_e
+            .is_some_and(|d| Verdict::of(d) != Verdict::Close);
+        let (expected, colour) = (mix.expected?, self.colour?);
+        is_far.then(|| difference(expected, colour))
     }
 
     pub(crate) fn mixed_reading(&self) -> Option<MixedReading> {

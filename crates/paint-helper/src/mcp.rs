@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use paint_core::{
-    advice::{self, Recipe, Report, Suggestion, Target, TargetResult, Wanted},
+    advice::{self, Recipe, Report, Suggestion, Target, TargetResult, Wanted, is_measured},
     catalogue::{
         Lookup, PaintRef, ProductType, ResolvedPaint, built_in, in_use_only, look_up, search,
     },
@@ -30,7 +30,7 @@ use paint_core::{
     render,
     sheet::{self, SheetRequest, found::BoxState},
     shelf::{Details, NewPaint, PaintChange, ShelfStore, no_match},
-    swatches::{PaintId, PaintReadings, Photo, Reference, Removed},
+    swatches::{PaintId, PaintReadings, Part, Photo, Reference, Removed},
 };
 use rmcp::{
     ErrorData, ServerHandler,
@@ -299,6 +299,10 @@ struct SwatchTile {
     /// Leave it out when the code cannot be read. The tile is then listed as unsure.
     #[serde(default)]
     paint: Option<PaintRef>,
+    /// Instead of paint, if a mix is painted there: 2 or 3 paints with the whole drops that were
+    /// really mixed, at most 6 together. They need not be owned.
+    #[serde(default)]
+    mix: Vec<OwnIngredient>,
     /// Where the tile is or what can be read, for example "top left, smudged".
     #[serde(default)]
     label: Option<String>,
@@ -323,7 +327,7 @@ impl SwatchInput {
         let tiles = self.tiles.into_iter().enumerate().map(|(n, t)| {
             Ok(TileInput {
                 paint: t.paint,
-                mix: Vec::new(),
+                mix: t.mix,
                 label: t.label,
                 area: read_area(&t.area).map_err(|e| format!("tile {}: {e}", n + 1))?,
             })
@@ -627,7 +631,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Measure paint tiles in a photo of painted swatches. For a printed sheet of swatch_sheet, give only the photo: its boxes and paints are found. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, the same part in corrected colours, and the measured next to the chart colours. Show the images and ask the user before saving.",
+        description = "Measure paint tiles, or mixes, in a photo of painted swatches. For a printed sheet of swatch_sheet, give only the photo: its boxes and paints are found. Saves nothing. Returns the colour of each tile, warnings, the photo with every tile outlined, the same part in corrected colours, and the measured colours next to those of the chart, or for a mix to the expected one. Show the images and ask the user before saving.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn swatch_measure(
@@ -638,7 +642,7 @@ impl PaintServer {
     }
 
     #[tool(
-        description = "Save confirmed readings from a photo, so that recipes use them. Takes the same input as swatch_measure, with only the tiles the user confirmed. Replaces everything saved from this photo before, so always send all of its tiles, and its revision. For a printed sheet without changes, give only the photo.",
+        description = "Save confirmed readings from a photo, so that recipes use them. Takes the same input as swatch_measure, with only the tiles the user confirmed. Replaces everything saved from this photo before, so always send all of its tiles, and its revision. Recipes come closer to real mixes with each saved mix. For a printed sheet without changes, give only the photo.",
         annotations(
             destructive_hint = true,
             idempotent_hint = false,
@@ -662,11 +666,19 @@ impl PaintServer {
                 .save_photo(&request.read()?, revision.as_deref())
                 .map_err(|e| e.to_string())?;
             let readings = store.readings().map_err(|e| e.to_string())?;
+            let before = saved.before.as_ref().map(|former| {
+                let mut input = photo_input(&former.photo());
+                input["revision"] = json!(saved.revision);
+                input
+            });
             Ok(Answer::new(
                 text::photo_saved(&saved, &readings),
                 json!({
                     "revision": saved.revision,
                     "saved": saved.saved,
+                    "mixes": saved.mixes.iter().map(tile_data).collect::<Vec<_>>(),
+                    "learned": saved.learned.iter().map(|c| PaintId::of(&c.after)).collect::<Vec<_>>(),
+                    "before": before,
                     "removed": saved.removed,
                     "not_saved": saved.not_saved.iter().map(tile_data).collect::<Vec<_>>(),
                 }),
@@ -905,7 +917,10 @@ fn swatch_measure(store: &ShelfStore, input: SwatchInput) -> Result<Answer, Stri
         });
         let used = measurement.references.iter().map(|r| &r.reference);
         let tiles = measurement.with(Outcome::Measured);
-        let tiles = tiles.filter_map(|t| Some((PaintId::of(t.paint.as_ref()?), t.area)));
+        let tiles = tiles.filter_map(|t| {
+            let paint = PaintId::of(t.paint.as_ref()?);
+            Some(json!({ "paint": paint, "area": t.area }))
+        });
         data["input"] = swatch_input(used, tiles);
     }
     Ok(Answer {
@@ -919,6 +934,16 @@ fn tile_data(tile: &Tile) -> Value {
     let mut data = json!({ "outcome": tile.outcome, "warnings": tile.warnings });
     if let Some(paint) = &tile.paint {
         data["paint"] = json!(paint);
+    }
+    if let Some(mix) = &tile.mix {
+        data["mix"] = ingredients(&mix.ingredients);
+        if let (Some(expected), Some(delta_e)) = (mix.expected, mix.delta_e) {
+            data["expected"] = json!(screen_hex(expected));
+            data["delta_e"] = json!(round(delta_e));
+            data["difference"] = json!(tile.difference().as_ref().map(ToString::to_string));
+            data["fit"] = json!(mix.fit);
+            data["not_measured"] = json!(mix.not_measured);
+        }
     }
     if let Some(label) = &tile.label {
         data["label"] = json!(label);
@@ -1045,21 +1070,26 @@ fn photo_input(photo: &Photo) -> Value {
             vendor: r.vendor.clone(),
             code: r.code.clone(),
         };
-        (paint, r.area)
+        json!({ "paint": paint, "area": r.area })
     });
-    swatch_input(photo.references.iter(), tiles)
+    let mixes = photo.mixes.iter().map(|m| {
+        let part = |p: &Part| {
+            let paint = json!({ "vendor": p.vendor, "code": p.code });
+            json!({ "paint": paint, "drops": p.drops })
+        };
+        let parts: Vec<_> = m.paints.iter().map(part).collect();
+        json!({ "mix": parts, "area": m.area })
+    });
+    swatch_input(photo.references.iter(), tiles.chain(mixes))
 }
 
 /// References and tiles in the form `swatch_save` takes.
 fn swatch_input<'a>(
     references: impl Iterator<Item = &'a Reference>,
-    tiles: impl Iterator<Item = (PaintId, Area)>,
+    tiles: impl Iterator<Item = Value>,
 ) -> Value {
     let references: Vec<_> = references.map(|r| reference_data(r, true)).collect();
-    let tiles: Vec<_> = tiles
-        .map(|(paint, area)| json!({ "paint": paint, "area": area }))
-        .collect();
-    json!({ "references": references, "tiles": tiles })
+    json!({ "references": references, "tiles": tiles.collect::<Vec<_>>() })
 }
 
 fn reference_data(reference: &Reference, with_area: bool) -> Value {
@@ -1181,10 +1211,6 @@ fn mix_try(store: &ShelfStore, projects: &ProjectStore, input: MixInput) -> Resu
         }
         data
     };
-    let ingredients = |list: &[advice::Ingredient]| -> Value {
-        let one = |i: &advice::Ingredient| json!({ "paint": i.paint, "drops": i.drops });
-        list.iter().map(one).collect()
-    };
     let more = mix.one_more.iter().map(|more| {
         let mut data = result(more.predicted, &more.compared);
         data["paint"] = json!(more.paint.label());
@@ -1192,6 +1218,9 @@ fn mix_try(store: &ShelfStore, projects: &ProjectStore, input: MixInput) -> Resu
     });
     let mut data = result(mix.predicted, &mix.compared);
     data["ingredients"] = ingredients(&mix.ingredients);
+    if is_measured(&mix.ingredients) {
+        data["measured"] = json!(true);
+    }
     data["one_more_drop"] = more.collect();
     data["fewer_drops"] = json!(mix.with_fewer_drops().as_deref().map(ingredients));
     if let (Some(name), Some(colour)) = (&name, mix.wanted) {
@@ -1554,17 +1583,26 @@ fn closer_data(wanted: Lab, recipe: &Recipe) -> Value {
     })
 }
 
+fn ingredients(list: &[advice::Ingredient]) -> Value {
+    let one = |i: &advice::Ingredient| json!({ "paint": i.paint, "drops": i.drops });
+    list.iter().map(one).collect()
+}
+
 fn recipe_data(recipe: &Recipe) -> Value {
     let ingredients: Vec<_> = recipe
         .ingredients
         .iter()
         .map(|i| json!({ "paint": i.paint, "drops": i.drops, "colour_used": i.paint.colour_used }))
         .collect();
-    json!({
+    let mut data = json!({
         "ingredients": ingredients,
         "predicted_hex": screen_hex(recipe.predicted),
         "delta_e": round(recipe.delta_e),
-    })
+    });
+    if recipe.is_measured() {
+        data["measured"] = json!(true);
+    }
+    data
 }
 
 fn round(delta_e: f64) -> f64 {

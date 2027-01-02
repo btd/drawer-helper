@@ -6,13 +6,13 @@ use image::{RgbImage, codecs::jpeg::JpegEncoder, imageops};
 use resvg::{tiny_skia, usvg};
 
 use crate::{
-    advice::{Advice, Ingredient, Recipe, TargetResult, Wanted},
+    advice::{Advice, Ingredient, Recipe, TargetResult, Wanted, drops_of},
     catalogue::ResolvedPaint,
     colour::{Colour, Lab, fits_screen, screen_hex},
     effects::{Effect, HowMuch},
     highlights::Choices,
     look::{Look, field},
-    measure::{Measurement, Outcome, Tile},
+    measure::{Measurement, MixTile, Outcome, Tile},
     mix::{Compared, Mix},
     model::{Side, View},
     outline::drawn_lines,
@@ -70,16 +70,17 @@ fn recipe_item(title: String, recipe: &Recipe, result: &TargetResult) -> Item {
 fn ingredient_lines(ingredients: &[Ingredient]) -> Vec<String> {
     let mut lines = Vec::new();
     for i in ingredients {
-        let unit = if i.drops == 1 { "drop" } else { "drops" };
-        lines.extend(wrap(&format!(
-            "{} {unit} {} {}",
-            i.drops, i.paint.code, i.paint.name
-        )));
+        lines.extend(drop_lines(i));
         if !i.paint.owned {
             lines.push("(not owned)".into());
         }
     }
     lines
+}
+
+fn drop_lines(i: &Ingredient) -> Vec<String> {
+    let paint = format!("{} {}", i.paint.code, i.paint.name);
+    wrap(&drops_of(i.drops.into(), &paint))
 }
 
 fn items(result: &TargetResult, with_alternatives: bool) -> Vec<Item> {
@@ -819,19 +820,26 @@ pub fn outlines_svg(measurement: &Measurement) -> String {
         } else {
             r#" stroke-dasharray="9 6""#
         };
-        let name_width = 10 + 11 * name.chars().count();
-        let (middle, base) = (x + name_width as f64 / 2.0, y + 19.0);
-        let name = escape(name);
         writeln!(
             svg.body,
             r##"<g class="{class}">
 <rect x="{x:.1}" y="{y:.1}" width="{width:.1}" height="{height:.1}" fill="none" stroke="#000" stroke-width="5"/>
-<rect x="{x:.1}" y="{y:.1}" width="{width:.1}" height="{height:.1}" fill="none" stroke="{colour}" stroke-width="2.5"{dash}/>
-<rect x="{x:.1}" y="{y:.1}" width="{name_width}" height="25" fill="#000" fill-opacity="0.75"/>
-<text x="{middle:.1}" y="{base:.1}" font-size="19" fill="{colour}">{name}</text>
-</g>"##
+<rect x="{x:.1}" y="{y:.1}" width="{width:.1}" height="{height:.1}" fill="none" stroke="{colour}" stroke-width="2.5"{dash}/>"##
         )
         .expect("writing to a string");
+        for (n, line) in name.lines().enumerate() {
+            let name_width = 10 + 11 * line.chars().count();
+            let top = y + 25.0 * n as f64;
+            let (middle, base) = (x + name_width as f64 / 2.0, top + 19.0);
+            let line = escape(line);
+            writeln!(
+                svg.body,
+                r##"<rect x="{x:.1}" y="{top:.1}" width="{name_width}" height="25" fill="#000" fill-opacity="0.75"/>
+<text x="{middle:.1}" y="{base:.1}" font-size="19" fill="{colour}">{line}</text>"##
+            )
+            .expect("writing to a string");
+        }
+        svg.body.push_str("</g>\n");
     };
     for reference in &measurement.references {
         outline(
@@ -842,12 +850,18 @@ pub fn outlines_svg(measurement: &Measurement) -> String {
         );
     }
     for tile in &measurement.tiles {
-        let code = tile.paint.as_ref().map(|p| p.code.as_str());
+        let part = |i: &Ingredient| format!("{}× {}", i.drops, i.paint.code);
+        let mixed = |mix: &MixTile| {
+            let parts: Vec<_> = mix.ingredients.iter().map(part).collect();
+            parts.join("\n")
+        };
+        let code =
+            (tile.paint.as_ref().map(|p| p.code.clone())).or_else(|| tile.mix.as_ref().map(mixed));
         let (class, colour, name) = match tile.outcome {
-            Outcome::Measured => ("measured", "#FFFFFF", code.unwrap_or_default().to_owned()),
+            Outcome::Measured => ("measured", "#FFFFFF", code.unwrap_or_default()),
             Outcome::Unsure => ("unsure", "#FFD54A", format!("{}?", tile.number)),
             Outcome::NotMeasured => {
-                let name = code.map_or(format!("{}?", tile.number), str::to_owned);
+                let name = code.unwrap_or_else(|| format!("{}?", tile.number));
                 ("not-measured", "#FF8A80", format!("{name} not measured"))
             }
         };
@@ -903,7 +917,7 @@ fn to_jpeg(picture: &RgbImage) -> Result<Vec<u8>, RenderError> {
     Ok(jpeg)
 }
 
-/// Measured and chart colour of every tile on the same shaded sphere. `None` when no tile has a
+/// Measured and chart colour of every tile, or the expected one of a mix, on the same shaded sphere. `None` when no tile has a
 /// colour.
 pub fn colour_sheet_svg(measurement: &Measurement) -> Option<String> {
     const COLUMNS: usize = 5;
@@ -920,24 +934,25 @@ pub fn colour_sheet_svg(measurement: &Measurement) -> Option<String> {
         let mut lines = 0;
         for (column, (tile, item)) in row.iter().enumerate() {
             let x = MARGIN + column * CELL;
-            let chart = tile
-                .paint
-                .as_ref()
-                .and_then(|p| p.catalogue_colour())
-                .map(Colour::lab);
+            let of_paint = |p: &ResolvedPaint| p.catalogue_colour().map(Colour::lab);
+            let other = match &tile.mix {
+                Some(mix) => mix.expected,
+                None => tile.paint.as_ref().and_then(of_paint),
+            };
             let look = tile.paint.as_ref().map_or(Look::Flat, |p| p.look);
             let is_estimated = |p: &ResolvedPaint| p.estimated_colour.is_some();
-            let known = match tile.paint.as_ref().is_some_and(is_estimated) {
-                true => "estimated",
-                false => "chart",
+            let known = match &tile.paint {
+                None => "expected",
+                Some(paint) if is_estimated(paint) => "estimated",
+                Some(_) => "chart",
             };
             let mut ball = |at: usize, colour: Lab, caption: &str| {
                 svg.ball(x + at, y + BALL, BALL, colour, look);
                 svg.caption(x + at, y + CAPTION, caption);
             };
-            if let Some(chart) = chart {
+            if let Some(other) = other {
                 ball(CELL / 2 - BALL - 5, item.colour, "measured");
-                ball(CELL / 2 + BALL + 5, chart, known);
+                ball(CELL / 2 + BALL + 5, other, known);
             } else {
                 ball(CELL / 2, item.colour, "measured");
             }
@@ -953,17 +968,22 @@ pub fn colour_sheet_svg(measurement: &Measurement) -> Option<String> {
 fn sheet_item(tile: &Tile) -> Option<Item> {
     let colour = tile.colour?;
     let mut lines = Vec::new();
-    let title = match &tile.paint {
-        Some(paint) => {
+    let title = match (&tile.paint, &tile.mix) {
+        (Some(paint), _) => {
             lines.extend(wrap(&paint.name));
             paint.code.clone()
         }
-        None => {
+        (None, Some(mix)) => {
+            lines.extend(mix.ingredients.iter().flat_map(drop_lines));
+            "Mix".into()
+        }
+        (None, None) => {
             lines.extend(wrap(tile.label.as_deref().unwrap_or_default()));
             format!("{}? unsure", tile.number)
         }
     };
-    match (tile.catalogue_delta_e, &tile.paint) {
+    let of_mix = tile.mix.as_ref().and_then(|m| m.delta_e);
+    match (tile.catalogue_delta_e.or(of_mix), &tile.paint) {
         (Some(delta_e), _) => lines.push(format!("delta E {delta_e:.1}")),
         (None, Some(_)) => lines.push("no chart colour".into()),
         (None, None) => {}

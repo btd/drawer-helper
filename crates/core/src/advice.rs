@@ -92,7 +92,8 @@ pub fn in_drops(ingredients: &[Ingredient]) -> String {
     parts.join(" + ")
 }
 
-pub(crate) fn drops_of(drops: f64, paint: &str) -> String {
+/// The drops of one paint of a mix.
+pub fn drops_of(drops: f64, paint: &str) -> String {
     let unit = if drops == 1.0 { "drop" } else { "drops" };
     format!("{drops} {unit} {paint}")
 }
@@ -115,9 +116,14 @@ impl Recipe {
 
     /// Whether exactly this mix was painted and measured.
     pub fn is_measured(&self) -> bool {
-        let parts = self.ingredients.iter();
-        measured(parts.map(|i| (i.paint.learned.as_deref(), i.drops))).is_some()
+        is_measured(&self.ingredients)
     }
+}
+
+/// Whether exactly these drops were painted and measured.
+pub fn is_measured(ingredients: &[Ingredient]) -> bool {
+    let parts = ingredients.iter();
+    measured(parts.map(|i| (i.paint.learned.as_deref(), i.drops))).is_some()
 }
 
 /// The colour of these drops with the colours the paints have now. `None` if one has no colour.

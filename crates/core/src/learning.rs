@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use serde::Serialize;
+
 use crate::{
     colour::{Lab, delta_e},
     mixer::{KubelkaMunk, KubelkaMunkPigment, PigmentMixer, blend},
@@ -63,7 +65,8 @@ impl Learned {
 }
 
 /// How a measured mix fits what is known.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Fit {
     Fits,
     /// No strengths explain it. It counts only for its own recipe.
