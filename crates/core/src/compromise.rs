@@ -344,12 +344,12 @@ fn own_series<M: PigmentMixer>(mixer: &M, stock: &Stock<'_>, wanted: Lab) -> Opt
     let owned: Vec<_> = stock
         .usable
         .iter()
-        .map(|(paint, colour)| (*paint, mixer.pigment(*colour)))
+        .map(|(paint, colour)| (*paint, mixer.pigment(*colour, paint.learned.as_ref())))
         .collect();
     let ratios = ratios(2);
     let mut best: Option<(f64, Lab, Parts<'_>)> = None;
     for (new, colour) in stock.for_sale() {
-        let pigment = mixer.pigment(colour);
+        let pigment = mixer.pigment(colour, new.learned.as_ref());
         for (paint, own) in owned.iter().filter(|(p, _)| p.mixes_with(new)) {
             for drops in &ratios {
                 let mix = mixer.mix(&[(&pigment, drops[0]), (own, drops[1])]);

@@ -9,6 +9,7 @@ pub mod effects;
 mod file;
 pub mod ground;
 pub mod highlights;
+pub mod learning;
 pub mod look;
 pub mod measure;
 pub mod message;

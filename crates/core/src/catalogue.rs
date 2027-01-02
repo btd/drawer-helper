@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, hash_map::Entry},
     fs, io,
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
 };
 
 use schemars::JsonSchema;
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     colour::{Colour, Lab},
     file::{DataError, DataFile},
+    learning::Learned,
     look::Look,
 };
 
@@ -216,6 +217,9 @@ pub struct ResolvedPaint {
     pub in_use: bool,
     /// The user cannot get it.
     pub unavailable: bool,
+    /// What measured mixes say about it.
+    #[serde(skip)]
+    pub learned: Option<Arc<Learned>>,
 }
 
 /// Paints that are made to be mixed with each other: a maker and its range.
@@ -273,6 +277,15 @@ impl ResolvedPaint {
     /// Whether both can be in one mix.
     pub fn mixes_with(&self, other: &Self) -> bool {
         self.series().is_some_and(|own| other.series() == Some(own))
+    }
+
+    /// Whether both are equal apart from what measured mixes say.
+    pub(crate) fn is_equal_alone(&self, other: &Self) -> bool {
+        let alone = |paint: &Self| Self {
+            learned: None,
+            ..paint.clone()
+        };
+        self == other || alone(self) == alone(other)
     }
 
     pub fn can_be_bought(&self) -> bool {

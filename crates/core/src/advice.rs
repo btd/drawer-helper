@@ -11,6 +11,7 @@ use crate::{
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, Series, look_up},
     colour::{Lab, delta_e, describe_difference},
     compromise::add_closer,
+    learning::measured,
     look::Look,
     mixer::PigmentMixer,
     replacements::other_series,
@@ -99,11 +100,22 @@ impl Recipe {
             _ => Look::Flat,
         }
     }
+
+    /// Whether exactly this mix was painted and measured.
+    pub fn is_measured(&self) -> bool {
+        let parts = self.ingredients.iter();
+        measured(parts.map(|i| (i.paint.learned.as_deref(), i.drops))).is_some()
+    }
 }
 
 /// The colour of these drops with the colours the paints have now. `None` if one has no colour.
 pub fn predict<M: PigmentMixer>(mixer: &M, ingredients: &[Ingredient]) -> Option<Lab> {
-    let pigment = |i: &Ingredient| Some((mixer.pigment(i.paint.lab()?), i.drops));
+    let pigment = |i: &Ingredient| {
+        Some((
+            mixer.pigment(i.paint.lab()?, i.paint.learned.as_ref()),
+            i.drops,
+        ))
+    };
     let pigments: Vec<_> = ingredients.iter().map(pigment).collect::<Option<_>>()?;
     let parts: Vec<_> = pigments.iter().map(|(p, drops)| (p, *drops)).collect();
     (!parts.is_empty()).then(|| mixer.mix(&parts))
@@ -285,8 +297,9 @@ impl<'a> Stock<'a> {
             before.take_while(|(p, _)| !p.mixes_with(paint)).count()
         };
         let all = self.usable.iter().enumerate();
-        all.map(|(index, (_, colour))| Mixable {
+        all.map(|(index, (paint, colour))| Mixable {
             colour: *colour,
+            learned: paint.learned.clone(),
             series: first_of_series(index),
         })
         .collect()

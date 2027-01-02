@@ -11,7 +11,7 @@ use std::{
 use common::{
     Card, FAR, cell, grey_reference, lab, outline, painter_with_swatches, paints_with,
     photo_of::{self, Shot, photo_of_sheet},
-    picture, request, store_in, test_colours, tile, tones,
+    picture, request, store_in, store_with_mixes, test_colours, tile, tones,
 };
 use paint_core::{
     advice::{Target, Wanted, answer},
@@ -40,7 +40,7 @@ use paint_core::{
 };
 use serde_json::json;
 
-fn a_hundred_mixable_paints() -> Vec<ResolvedPaint> {
+fn a_hundred_codes() -> Vec<&'static str> {
     let codes: Vec<_> = built_in()
         .iter()
         .filter(|p| p.product_type.is_mixable() && p.chart_colour.is_some() && !p.discontinued)
@@ -48,21 +48,24 @@ fn a_hundred_mixable_paints() -> Vec<ResolvedPaint> {
         .take(100)
         .collect();
     assert_eq!(codes.len(), 100);
-    paints_with(&codes)
+    codes
+}
+
+fn a_hundred_mixable_paints() -> Vec<ResolvedPaint> {
+    paints_with(&a_hundred_codes())
 }
 
 /// As many mixable paints as the owner has.
 const OWNED: usize = 38;
 
-fn time_for(count: usize) -> Duration {
-    let paints = a_hundred_mixable_paints();
+fn time_for(paints: &[ResolvedPaint], count: usize) -> Duration {
     let colours = test_colours().into_iter().rev().take(count);
     let targets = colours
         .enumerate()
         .map(|(n, rgb)| Target::new(format!("colour {n}"), Wanted::Colour(lab(rgb))));
 
     let start = Instant::now();
-    let report = answer(&KubelkaMunk, &paints, targets.collect());
+    let report = answer(&KubelkaMunk, paints, targets.collect());
     if count > 1 {
         to_png(&overview_svg(&report.results).unwrap()).unwrap();
     }
@@ -77,8 +80,39 @@ fn time_for(count: usize) -> Duration {
 #[test]
 #[ignore = "needs a release build"]
 fn answers_in_time_with_100_mixable_paints() {
-    assert!(time_for(1) <= Duration::from_secs(2));
-    assert!(time_for(5) <= Duration::from_secs(5));
+    let paints = a_hundred_mixable_paints();
+    assert!(time_for(&paints, 1) <= Duration::from_secs(2));
+    assert!(time_for(&paints, 5) <= Duration::from_secs(5));
+}
+
+#[test]
+#[ignore = "needs a release build"]
+fn answers_in_time_with_50_measured_mixes() {
+    let codes = a_hundred_codes();
+    let plain = a_hundred_mixable_paints();
+    let paint = |code: &str| plain.iter().find(|p| p.code == code).unwrap();
+    let mut mixes = Vec::new();
+    for (index, first) in codes.iter().enumerate() {
+        let own = paint(first);
+        let others = codes[index + 1..]
+            .iter()
+            .filter(|c| paint(c).mixes_with(own));
+        // Somewhere between both paints, so that most can be explained.
+        mixes.extend(others.take(2).map(|second| {
+            let [a, b] = [first, second].map(|code| paint(code).lab().unwrap());
+            let colour = Lab::new((a.l + b.l) / 2.0, (a.a + b.a) / 2.0, (a.b + b.b) / 2.0);
+            (vec![(*first, 1), (*second, 2)], colour)
+        }));
+    }
+    mixes.truncate(50);
+    assert_eq!(mixes.len(), 50);
+    let (_dir, store) = store_with_mixes(&codes, &mixes);
+    let start = Instant::now();
+    let paints = store.paints().unwrap();
+    println!("paints with 50 mixes: {:?}", start.elapsed());
+    assert!(paints.iter().filter(|p| p.learned.is_some()).count() > 20);
+    assert!(time_for(&paints, 1) <= Duration::from_secs(2));
+    assert!(time_for(&paints, 5) <= Duration::from_secs(5));
 }
 
 #[test]

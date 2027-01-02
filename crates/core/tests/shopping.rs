@@ -25,6 +25,7 @@ fn paint(code: &str, lab: [f64; 3], owned: bool) -> ResolvedPaint {
         discontinued: false,
         in_use: true,
         unavailable: false,
+        learned: None,
     }
 }
 

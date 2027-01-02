@@ -81,8 +81,16 @@ fn open_armour(cx: &mut TestAppContext, knight: &Knight) -> Screen {
     screen
 }
 
+fn has_read_the_shelf(cx: &mut TestAppContext, screen: &Screen) {
+    screen.wait_until(cx, "reading the shelf", |screen, cx| {
+        let desk = &screen.desk;
+        desk.read_with(cx, |desk, _| matches!(desk.state.shelf.paints, Some(Ok(_))))
+    });
+}
+
 /// An own mix that starts with one drop of this paint.
 fn start_with(cx: &mut TestAppContext, screen: &Screen, code: &str) {
+    has_read_the_shelf(cx, screen);
     screen.update(cx, |window, cx| {
         screen.desk.update(cx, |desk, cx| {
             desk.start_mixing(window, cx);
@@ -512,6 +520,7 @@ fn nothing_is_added_to_a_paint_without_a_range(cx: &mut TestAppContext) {
     own_others(&knight);
     let screen = open_armour(cx, &knight);
     screen.reach_and_press(cx, "mix-own");
+    has_read_the_shelf(cx, &screen);
     screen.update(cx, |window, cx| {
         screen.desk.update(cx, |desk, cx| {
             let mixing = desk.state.step.as_mut().unwrap().mixing.as_mut().unwrap();

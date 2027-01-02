@@ -1,10 +1,13 @@
 mod common;
 
+use std::sync::Arc;
+
 use common::{SHELF, lab, paints_with, test_colours};
 use paint_core::{
     advice::{Advice, Confidence, Report, Target, TargetResult, Wanted, answer, predict},
     catalogue::{ProductType, ResolvedPaint},
     colour::{Colour, Lab},
+    learning::Learned,
     mixer::PigmentMixer,
     solver::{THIRD_PAINT_MARGIN, Verdict},
 };
@@ -34,6 +37,7 @@ fn paint(code: &str, l: f64, owned: bool) -> ResolvedPaint {
         discontinued: false,
         in_use: true,
         unavailable: false,
+        learned: None,
     }
 }
 
@@ -51,7 +55,7 @@ struct NoMixing;
 impl PigmentMixer for NoMixing {
     type Pigment = Lab;
 
-    fn pigment(&self, colour: Lab) -> Lab {
+    fn pigment(&self, colour: Lab, _: Option<&Arc<Learned>>) -> Lab {
         colour
     }
 

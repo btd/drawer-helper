@@ -1,9 +1,12 @@
 //! Predicts the colour of mixed paints.
 
+use std::sync::Arc;
+
 use palette::{IntoColor, Xyz, white_point::D65};
 
 use crate::{
     colour::{Lab, linear_rgb},
+    learning::{Learned, are_connected, measured},
     spectra::{BANDS, BASE, MATCHING},
 };
 
@@ -11,7 +14,8 @@ use crate::{
 pub trait PigmentMixer: Sync {
     type Pigment: Sync;
 
-    fn pigment(&self, colour: Lab) -> Self::Pigment;
+    /// `learned` is what measured mixes say about the paint.
+    fn pigment(&self, colour: Lab, learned: Option<&Arc<Learned>>) -> Self::Pigment;
 
     /// The colour of the given numbers of equal drops.
     fn mix(&self, parts: &[(&Self::Pigment, u8)]) -> Lab;
@@ -25,17 +29,19 @@ pub struct KubelkaMunkPigment {
     colour: Lab,
     absorption: [f64; BANDS],
     luminance: f64,
+    learned: Option<Arc<Learned>>,
 }
 
 impl PigmentMixer for KubelkaMunk {
     type Pigment = KubelkaMunkPigment;
 
-    fn pigment(&self, colour: Lab) -> KubelkaMunkPigment {
+    fn pigment(&self, colour: Lab, learned: Option<&Arc<Learned>>) -> KubelkaMunkPigment {
         let reflectance = reflectance(linear_rgb(colour).map(|v| v.clamp(0.0, 1.0)));
         KubelkaMunkPigment {
             colour,
             absorption: reflectance.map(|r| (1.0 - r).powi(2) / (2.0 * r)),
             luminance: sum(&MATCHING[1], &reflectance).max(f64::EPSILON),
+            learned: learned.cloned(),
         }
     }
 
@@ -43,22 +49,37 @@ impl PigmentMixer for KubelkaMunk {
         if let [(only, _)] = parts {
             return only.colour;
         }
-        let mut absorption = [0.0; BANDS];
-        let mut total = 0.0;
-        for (pigment, drops) in parts {
-            let concentration = f64::from(*drops).powi(2) * pigment.luminance;
-            total += concentration;
-            for (sum, own) in absorption.iter_mut().zip(&pigment.absorption) {
-                *sum += own * concentration;
-            }
+        let learned = parts
+            .iter()
+            .map(|(p, drops)| (p.learned.as_deref(), *drops));
+        if let Some(colour) = measured(learned.clone()) {
+            return colour;
         }
-        let reflectance = absorption.map(|sum| {
-            let ks = sum / total;
-            1.0 + ks - (ks * ks + 2.0 * ks).sqrt()
-        });
-        let [x, y, z] = MATCHING.each_ref().map(|row| sum(row, &reflectance));
-        Xyz::<D65, f64>::new(x, y, z).into_color()
+        let connected = are_connected(learned.map(|(learned, _)| learned));
+        blend(parts.iter().map(|(pigment, drops)| {
+            let learned = pigment.learned.as_ref().filter(|_| connected);
+            (*pigment, *drops, learned.map_or(1.0, |l| l.strength))
+        }))
     }
+}
+
+/// The colour of paints with their drops, where each drop counts as `strength` drops.
+pub(crate) fn blend<'a>(parts: impl Iterator<Item = (&'a KubelkaMunkPigment, u8, f64)>) -> Lab {
+    let mut absorption = [0.0; BANDS];
+    let mut total = 0.0;
+    for (pigment, drops, strength) in parts {
+        let concentration = f64::from(drops).powi(2) * pigment.luminance * strength.powi(2);
+        total += concentration;
+        for (sum, own) in absorption.iter_mut().zip(&pigment.absorption) {
+            *sum += own * concentration;
+        }
+    }
+    let reflectance = absorption.map(|sum| {
+        let ks = sum / total;
+        1.0 + ks - (ks * ks + 2.0 * ks).sqrt()
+    });
+    let [x, y, z] = MATCHING.each_ref().map(|row| sum(row, &reflectance));
+    Xyz::<D65, f64>::new(x, y, z).into_color()
 }
 
 fn sum(weights: &[f64; BANDS], values: &[f64; BANDS]) -> f64 {

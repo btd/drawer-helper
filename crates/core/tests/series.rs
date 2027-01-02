@@ -2,13 +2,14 @@
 
 mod common;
 
-use std::{collections::HashSet, fs, path::PathBuf};
+use std::{collections::HashSet, fs, path::PathBuf, sync::Arc};
 
 use common::{outline, painter, picture, test_colours, tones};
 use paint_core::{
     advice::{Report, Target, TargetResult, Wanted, answer},
     catalogue::{ProductType, ResolvedPaint, Series, built_in},
     colour::{Colour, Lab},
+    learning::Learned,
     mixer::{KubelkaMunk, PigmentMixer},
     plan::plan,
     shelf::Shelf,
@@ -212,7 +213,7 @@ struct OneSeries;
 impl PigmentMixer for OneSeries {
     type Pigment = f64;
 
-    fn pigment(&self, colour: Lab) -> f64 {
+    fn pigment(&self, colour: Lab, _: Option<&Arc<Learned>>) -> f64 {
         colour.l
     }
 
@@ -238,6 +239,7 @@ fn no_mix_of_two_series_is_even_tried() {
             });
             Mixable {
                 colour: Lab::new(series as f64, 0.0, 0.0),
+                learned: None,
                 series,
             }
         })

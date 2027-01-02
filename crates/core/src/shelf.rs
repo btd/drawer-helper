@@ -270,6 +270,7 @@ fn resolve(paint: Option<&CataloguePaint>, entry: Option<&ShelfEntry>) -> Resolv
         discontinued: paint.is_some_and(|p| p.discontinued),
         in_use: true,
         unavailable: entry.is_some_and(|e| e.unavailable),
+        learned: None,
     }
 }
 

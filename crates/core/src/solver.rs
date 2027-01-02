@@ -1,8 +1,11 @@
 //! Finds the closest whole-drop recipes and chooses which to offer.
 
+use std::sync::Arc;
+
 use crate::{
     colour::{Lab, delta_e},
     compromise::settle,
+    learning::Learned,
     mixer::PigmentMixer,
 };
 
@@ -62,9 +65,10 @@ impl Recipe {
 }
 
 /// A paint that recipes can use. Only paints of one series are mixed.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Mixable {
     pub colour: Lab,
+    pub learned: Option<Arc<Learned>>,
     pub series: usize,
 }
 
@@ -93,7 +97,8 @@ pub(crate) fn each_recipe<M: PigmentMixer>(
     paints: &[Mixable],
     mut offer: impl FnMut(Lab, &[(usize, u8)]),
 ) {
-    let pigments: Vec<_> = paints.iter().map(|p| mixer.pigment(p.colour)).collect();
+    let pigment = |p: &Mixable| mixer.pigment(p.colour, p.learned.as_ref());
+    let pigments: Vec<_> = paints.iter().map(pigment).collect();
     let same_series = |a: usize, b: usize| paints[a].series == paints[b].series;
     let ratios = [ratios(1), ratios(2), ratios(3)];
     for (a, first) in pigments.iter().enumerate() {

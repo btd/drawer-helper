@@ -10,7 +10,10 @@ use paint_core::{
 /// A plain search written separately from the solver: every drop count from 0 to 6 for every paint
 /// of every trio, without shortcuts.
 fn brute_force(shelf: &[Lab], target: Lab) -> [f64; 3] {
-    let pigments: Vec<_> = shelf.iter().map(|c| KubelkaMunk.pigment(*c)).collect();
+    let pigments: Vec<_> = shelf
+        .iter()
+        .map(|c| KubelkaMunk.pigment(*c, None))
+        .collect();
     let mut best = [f64::INFINITY; 3];
     for a in 0..pigments.len() {
         for b in 0..pigments.len() {

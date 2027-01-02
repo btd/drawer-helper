@@ -10,7 +10,7 @@ fn lab(hex: &str) -> Lab {
 fn mix(parts: &[(&str, u8)]) -> Lab {
     let pigments: Vec<_> = parts
         .iter()
-        .map(|(hex, drops)| (KubelkaMunk.pigment(lab(hex)), *drops))
+        .map(|(hex, drops)| (KubelkaMunk.pigment(lab(hex), None), *drops))
         .collect();
     let parts: Vec<_> = pigments.iter().map(|(p, drops)| (p, *drops)).collect();
     KubelkaMunk.mix(&parts)
@@ -25,7 +25,7 @@ fn matches_the_reference_mix() {
 #[test]
 fn one_paint_keeps_its_exact_colour() {
     let outside_the_screen = Lab::new(60.0, -90.0, 0.0);
-    let pigment = KubelkaMunk.pigment(outside_the_screen);
+    let pigment = KubelkaMunk.pigment(outside_the_screen, None);
     assert_eq!(KubelkaMunk.mix(&[(&pigment, 1)]), outside_the_screen);
     assert_eq!(mix(&[("#2F6F73", 1)]), lab("#2F6F73"));
 }

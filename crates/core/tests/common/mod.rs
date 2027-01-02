@@ -15,6 +15,8 @@ use paint_core::{
     shelf::{NewPaint, ShelfStore},
     solver::Mixable,
 };
+use serde_json::json;
+use tempfile::TempDir;
 
 /// Game Color paints the shelf tests use as the user's collection.
 pub const SHELF: [&str; 11] = [
@@ -96,6 +98,7 @@ pub fn lab(rgb: [u8; 3]) -> Lab {
 pub fn one_series(colours: &[Lab]) -> Vec<Mixable> {
     let mixable = |colour: &Lab| Mixable {
         colour: *colour,
+        learned: None,
         series: 0,
     };
     colours.iter().map(mixable).collect()
@@ -221,6 +224,44 @@ pub fn request(
         tiles,
         ..Default::default()
     }
+}
+
+/// A store with these paints on its shelf and a photo with these measured mixes.
+pub fn store_with_mixes(codes: &[&str], mixes: &[(Vec<(&str, u8)>, Lab)]) -> (TempDir, ShelfStore) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+    let new = |code: &&str| NewPaint {
+        paint: PaintRef {
+            code: Some((*code).into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    store.add(codes.iter().map(new).collect()).unwrap();
+    write_mixes(dir.path(), mixes);
+    (dir, store)
+}
+
+/// Writes a photo under even light that has only mixes, or no photo.
+pub fn write_mixes(dir: &Path, mixes: &[(Vec<(&str, u8)>, Lab)]) {
+    let vendor = |code: &str| match code.starts_with("WP") {
+        true => "The Army Painter",
+        false => "Vallejo",
+    };
+    let mix = |(parts, colour): &(Vec<(&str, u8)>, Lab)| {
+        let part = |(code, drops): &(&str, u8)| json!({ "vendor": vendor(code), "code": code, "drops": drops });
+        let hex = paint_core::colour::screen_hex(*colour);
+        let raw = [1, 3, 5].map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap());
+        json!({ "paints": parts.iter().map(part).collect::<Vec<_>>(), "area": cell(2, 2), "raw": raw })
+    };
+    let photo = json!({
+        "id": "a".repeat(64), "file": "mixes.jpg", "added": "2027-01-02",
+        "references": [{ "colour": "#C0C0C0", "area": cell(0, 0), "raw": [192, 192, 192] }],
+        "readings": [], "mixes": mixes.iter().map(mix).collect::<Vec<_>>(),
+    });
+    let photos: Vec<_> = (!mixes.is_empty()).then_some(photo).into_iter().collect();
+    let file = json!({ "version": 1, "photos": photos });
+    std::fs::write(dir.join("swatches.json"), file.to_string()).unwrap();
 }
 
 pub fn store_in(dir: &Path) -> ShelfStore {

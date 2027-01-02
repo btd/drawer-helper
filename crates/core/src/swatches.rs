@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::{
     catalogue::{ColourUsed, Lookup, PaintRef, ResolvedPaint, look_up},
     colour::{Colour, Lab, delta_e},
+    learning::{MeasuredMix, learn},
     measure::{
         MeasureRequest, Measurement, Outcome, ReferenceInput, Tile, TileInput, check_measured,
         measure, measure_picture, reasons,
@@ -653,17 +654,32 @@ impl<'a> Truth<'a> {
 
     /// One colour for each paint in the photo. Several tiles of a paint are averaged.
     fn colours(&self, photo: &Photo) -> BTreeMap<Key, Result<Lab, ReadingProblem>> {
+        let tiles = photo.readings.iter().map(|r| (r.key(), r.area, r.raw));
+        self.averaged(photo, tiles)
+    }
+
+    /// One colour for each mix in the photo.
+    fn mixed(&self, photo: &Photo) -> BTreeMap<MixKey, Result<Lab, ReadingProblem>> {
+        let places = photo.mixes.iter().map(|m| (m.key(), m.area, m.raw));
+        self.averaged(photo, places)
+    }
+
+    fn averaged<K: Ord>(
+        &self,
+        photo: &Photo,
+        places: impl Iterator<Item = (K, Area, [f64; 3])>,
+    ) -> BTreeMap<K, Result<Lab, ReadingProblem>> {
         let light = self.light(photo);
-        let mut tiles: BTreeMap<Key, Vec<&Reading>> = BTreeMap::new();
-        for reading in &photo.readings {
-            tiles.entry(reading.key()).or_default().push(reading);
+        let mut all: BTreeMap<K, Vec<_>> = BTreeMap::new();
+        for (what, area, raw) in places {
+            all.entry(what).or_default().push((area, raw));
         }
-        let colour = |tiles: Vec<&Reading>| {
+        let colour = |places: Vec<(Area, [f64; 3])>| {
             let light = light.as_ref().map_err(Clone::clone)?;
-            let colours = tiles.iter().map(|t| light.correct(&t.area, t.raw));
+            let colours = places.iter().map(|(area, raw)| light.correct(area, *raw));
             Ok(mean(&colours.collect::<Vec<_>>()))
         };
-        tiles.into_iter().map(|(p, t)| (p, colour(t))).collect()
+        all.into_iter().map(|(k, p)| (k, colour(p))).collect()
     }
 }
 
@@ -725,8 +741,7 @@ pub struct PaintReadings {
     pub readings: Vec<PhotoReading>,
 }
 
-fn all_readings(swatches: &Swatches, paints: &[ResolvedPaint]) -> Vec<PaintReadings> {
-    let truth = Truth::new(swatches, paints);
+fn all_readings(swatches: &Swatches, truth: &Truth<'_>) -> Vec<PaintReadings> {
     let mut readings: BTreeMap<Key, Vec<PhotoReading>> = BTreeMap::new();
     for photo in &swatches.photos {
         let rough = truth.is_rough(photo);
@@ -771,16 +786,69 @@ fn all_readings(swatches: &Swatches, paints: &[ResolvedPaint]) -> Vec<PaintReadi
         .collect()
 }
 
-/// Adds the colours from photos to paints that have only chart and hand-given colours.
+/// The best colour of each measured mix.
+fn mixed_colours(swatches: &Swatches, truth: &Truth<'_>) -> BTreeMap<MixKey, Lab> {
+    let mut all: BTreeMap<MixKey, Vec<(Lab, bool)>> = BTreeMap::new();
+    for photo in &swatches.photos {
+        let rough = truth.is_rough(photo);
+        for (mix, colour) in truth.mixed(photo) {
+            all.entry(mix)
+                .or_default()
+                .extend(colour.ok().map(|c| (c, rough)));
+        }
+    }
+    let colour = |(mix, colours): (MixKey, Vec<_>)| Some((mix, best(&colours)?.0));
+    all.into_iter().filter_map(colour).collect()
+}
+
+/// Adds what the mixes say. Mixes that cannot be made with the paints as they are now say nothing.
+fn teach(paints: &mut [ResolvedPaint], mixes: BTreeMap<MixKey, Lab>) {
+    let places: HashMap<_, _> = (paints.iter().enumerate())
+        .map(|(index, p)| (key(&p.vendor, &p.code), index))
+        .collect();
+    let mix = |(parts, colour): (MixKey, Lab)| {
+        let part = |(paint, drops): &(Key, u8)| {
+            let place = *places.get(paint)?;
+            let paint = &paints[place];
+            (paint.mixable && paint.lab().is_some()).then_some((place, *drops))
+        };
+        let parts: Vec<_> = parts.iter().map(part).collect::<Option<_>>()?;
+        let first = &paints[parts[0].0];
+        let one_series = parts[1..]
+            .iter()
+            .all(|(p, _)| first.mixes_with(&paints[*p]));
+        let colour = short(colour);
+        one_series.then_some(MeasuredMix { parts, colour })
+    };
+    let mixes: Vec<_> = mixes.into_iter().filter_map(mix).collect();
+    if mixes.is_empty() {
+        return;
+    }
+    let colours: Vec<_> = paints.iter().map(ResolvedPaint::lab).collect();
+    let taught = learn(&colours, &mixes);
+    for (paint, learned) in paints.iter_mut().zip(taught.paints) {
+        paint.learned = learned;
+    }
+}
+
+fn short(colour: Lab) -> Lab {
+    let short = |v: f64| (v * 100.0).round() / 100.0;
+    Lab::new(short(colour.l), short(colour.a), short(colour.b))
+}
+
+/// Adds the colours from photos to paints that have only chart and hand-given colours, and what
+/// the mixes in photos say.
 pub(crate) fn apply(swatches: &Swatches, paints: &mut [ResolvedPaint]) {
     if swatches.photos.is_empty() {
         return;
     }
-    let mut known: HashMap<_, _> = all_readings(swatches, paints)
+    let truth = Truth::new(swatches, paints);
+    let mixes = mixed_colours(swatches, &truth);
+    let mut known: HashMap<_, _> = all_readings(swatches, &truth)
         .into_iter()
         .map(|r| (key(&r.paint.vendor, &r.paint.code), r))
         .collect();
-    for paint in paints {
+    for paint in paints.iter_mut() {
         let Some(readings) = known.remove(&key(&paint.vendor, &paint.code)) else {
             continue;
         };
@@ -788,12 +856,13 @@ pub(crate) fn apply(swatches: &Swatches, paints: &mut [ResolvedPaint]) {
         if let Some(colour) = readings.colour
             && paint.measured_colour.is_none()
         {
-            let short = |v: f64| (v * 100.0).round() / 100.0;
-            paint.measured_colour = Some(Colour::Lab([colour.l, colour.a, colour.b].map(short)));
+            let colour = short(colour);
+            paint.measured_colour = Some(Colour::Lab([colour.l, colour.a, colour.b]));
             paint.colour_used = Some(ColourUsed::Photo);
             paint.rough = readings.readings.iter().any(|r| r.used && r.rough);
         }
     }
+    teach(paints, mixes);
 }
 
 // Edits
@@ -828,9 +897,10 @@ pub struct Restored {
     pub mixes_not_restored: Vec<MixedReading>,
 }
 
-/// Paints that are not the same in both lists. Both have the same paints in the same order.
+/// Paints that are not the same in both lists, apart from what mixes say about them. Both have the same paints in the same order.
 pub(crate) fn differences(before: &[ResolvedPaint], after: &[ResolvedPaint]) -> Vec<Change> {
-    let pairs = before.iter().zip(after).filter(|(b, a)| b != a);
+    let pairs = before.iter().zip(after);
+    let pairs = pairs.filter(|(b, a)| !b.is_equal_alone(a));
     pairs
         .map(|(before, after)| Change {
             before: before.clone(),
@@ -847,7 +917,8 @@ impl ShelfStore {
     pub fn readings(&self) -> Result<Vec<PaintReadings>, ShelfError> {
         let shelf = self.read()?;
         let swatches = self.read_swatches(&shelf)?;
-        Ok(all_readings(&swatches, &self.resolve(&shelf, &swatches)?))
+        let paints = self.resolve(&shelf, &swatches)?;
+        Ok(all_readings(&swatches, &Truth::new(&swatches, &paints)))
     }
 
     /// Changes the latest readings and saves them, or saves nothing at all. Returns the result
@@ -973,7 +1044,7 @@ impl ShelfStore {
                 result.saved.push(Change { before, after });
             } else if old.contains(&paint) {
                 result.removed.push(after);
-            } else if before != after {
+            } else if !before.is_equal_alone(&after) {
                 result.also_changed += 1;
             }
         }

@@ -538,6 +538,7 @@ impl SavedPaint {
             discontinued: false,
             in_use: true,
             unavailable: false,
+            learned: None,
         }
     }
 }
@@ -592,6 +593,19 @@ impl SavedRecipe {
             predicted: self.predicted.lab(),
             delta_e: self.delta_e,
         }
+    }
+
+    /// Takes the real colour, if exactly this mix was measured. Says whether it was.
+    fn take_measured(&mut self, aim: Lab, shelf: &Shelf<'_>) -> bool {
+        let recipe = self.on(shelf);
+        let Some(real) =
+            predict(&KubelkaMunk, &recipe.ingredients).filter(|_| recipe.is_measured())
+        else {
+            return false;
+        };
+        self.predicted = saved_colour(real);
+        self.delta_e = rounded(delta_e(aim, real));
+        true
     }
 
     fn is_same(&self, other: &Self) -> bool {
@@ -808,15 +822,38 @@ impl ProjectStep {
         self.choose_saved(SavedRecipe::of(recipe, None), from, shelf);
     }
 
+    /// Without buying anything.
+    fn advice_for(verdict: Verdict) -> Advice {
+        match verdict {
+            Verdict::Close => Advice::Mix,
+            Verdict::Near => Advice::UsableMix,
+            Verdict::OutOfReach => Advice::NotReachable,
+        }
+    }
+
+    /// Judges the recipes that were measured by their real colour.
+    fn take_measured(&mut self, shelf: &Shelf<'_>) {
+        let aim = self.aim();
+        for recipe in &mut self.alternatives {
+            recipe.take_measured(aim, shelf);
+        }
+        let Some(recipe) = &mut self.recipe else {
+            return;
+        };
+        if recipe.take_measured(aim, shelf) {
+            let verdict = Verdict::of(recipe.delta_e);
+            if self.verdict.map(Self::advice_for) == Some(self.advice) {
+                self.advice = Self::advice_for(verdict);
+            }
+            self.verdict = Some(verdict);
+        }
+    }
+
     fn choose_saved(&mut self, mut recipe: SavedRecipe, from: RecipeFrom, shelf: &Shelf<'_>) {
         recipe.from = Some(from);
         let verdict = Verdict::of(recipe.delta_e);
         self.verdict = Some(verdict);
-        self.advice = match verdict {
-            Verdict::Close => Advice::Mix,
-            Verdict::Near => Advice::UsableMix,
-            Verdict::OutOfReach => Advice::NotReachable,
-        };
+        self.advice = Self::advice_for(verdict);
         let predicted = recipe.predicted.lab();
         self.replace_recipe(recipe);
         let better = self.suggested.take().filter(|suggested| {
@@ -913,6 +950,7 @@ impl ProjectStep {
         let mut step = self.clone();
         if !step.done {
             step.use_bought(shelf);
+            step.take_measured(shelf);
         }
         let name = format!("{of} {}", step.step.name());
         let original = step.original_colour.as_ref().map(Colour::lab);

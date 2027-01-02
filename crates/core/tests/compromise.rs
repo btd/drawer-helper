@@ -2,12 +2,15 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use common::{far_colours, hex, painter_with_swatches};
 use paint_core::{
     advice::{Advice, Recipe, Target, TargetResult, Wanted, answer},
     catalogue::{ProductType, ResolvedPaint},
     colour::{Colour, Lab, large_difference},
     compromise::BestIn,
+    learning::Learned,
     mixer::{KubelkaMunk, PigmentMixer},
     solver::{MAX_DROPS, NEAR_LIMIT},
 };
@@ -47,7 +50,7 @@ struct NoMixing;
 impl PigmentMixer for NoMixing {
     type Pigment = Lab;
 
-    fn pigment(&self, colour: Lab) -> Lab {
+    fn pigment(&self, colour: Lab, _: Option<&Arc<Learned>>) -> Lab {
         colour
     }
 
@@ -81,6 +84,7 @@ fn paint(name: &str, colour: Lab, owned: bool) -> ResolvedPaint {
         discontinued: false,
         in_use: true,
         unavailable: false,
+        learned: None,
     }
 }
 

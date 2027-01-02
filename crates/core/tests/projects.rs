@@ -2,13 +2,20 @@ mod common;
 
 use std::fs;
 
-use common::knight::{ARMOUR, CLOAK, Knight, area, files_in, on};
+use common::{
+    SHELF,
+    knight::{ARMOUR, CLOAK, Knight, area, files_in, on},
+    store_with_mixes,
+};
 use paint_core::{
-    advice::Advice,
+    advice::{Advice, Recipe},
     catalogue::{ColourUsed, ResolvedPaint},
+    colour::{Lab, delta_e},
+    mixer::KubelkaMunk,
     plan::{PictureInput, PictureKind, Pictures, Step},
-    project::{Shelf, StepRef},
+    project::{Project, Shelf, ShelfChange, StepRef},
     projects::{ProjectShopping, Replace, Stored},
+    solver::Verdict,
 };
 use serde_json::{Value, json};
 
@@ -627,4 +634,103 @@ fn only_mixed_paints_of_open_steps_with_a_catalogue_colour_are_worth_a_swatch() 
         .save_change(&done, finished, &Pictures::default());
     saved.unwrap();
     assert_eq!(worth(&knight), []);
+}
+
+// Measured mixes
+
+/// The shelf of the knight with a measured mix.
+fn taught(parts: &[(String, u8)], colour: Lab) -> Vec<ResolvedPaint> {
+    let codes = [&SHELF[..], &["72.040", "72.045"]].concat();
+    let parts = parts.iter().map(|(code, drops)| (code.as_str(), *drops));
+    let (_dir, store) = store_with_mixes(&codes, &[(parts.collect(), colour)]);
+    store.paints().unwrap()
+}
+
+#[test]
+fn an_open_step_shows_the_real_colour_of_its_mix() {
+    let knight = Knight::new();
+    let stored = knight.save();
+    let view = |project: &Project, paints: &[ResolvedPaint]| {
+        project.view(&KubelkaMunk, &Shelf::new(paints), &[])
+    };
+    let before = view(&stored.project, &knight.paints);
+    let steps = before.plan.areas.iter().flat_map(|a| &a.steps);
+    let two = |s: &&paint_core::plan::PlanStep| {
+        let recipe = s.result.recommended.as_ref();
+        let is_near = s.result.verdict != Some(Verdict::OutOfReach);
+        is_near && recipe.is_some_and(|r| r.ingredients.len() == 2)
+    };
+    let step = steps.clone().find(two).unwrap();
+    let old = step.result.recommended.clone().unwrap();
+    let parts: Vec<_> = (old.ingredients.iter())
+        .map(|i| (i.paint.code.clone(), i.drops))
+        .collect();
+    let is_it = |recipe: &Recipe| {
+        let codes = recipe.ingredients.iter();
+        codes
+            .map(|i| (i.paint.code.clone(), i.drops))
+            .eq(parts.iter().cloned())
+    };
+    let recipe = |project: &Project, paints: &[ResolvedPaint]| {
+        let view = view(project, paints);
+        let steps = view.plan.areas.iter().flat_map(|a| &a.steps);
+        let mut results = steps.map(|s| s.result.clone());
+        let found = results.find(|r| r.recommended.as_ref().is_some_and(is_it));
+        (found.unwrap(), view.shelf_changes)
+    };
+
+    // Lighter than calculated. The program cannot know it from the saved step.
+    let real = Lab::new(old.predicted.l + 16.0, old.predicted.a, old.predicted.b);
+    let paints = taught(&parts, real);
+    let (now, changes) = recipe(&stored.project, &paints);
+    let shown = now.recommended.as_ref().unwrap();
+    assert!(shown.is_measured() && delta_e(shown.predicted, real) < 0.5);
+    let aim = now.target.lab().unwrap();
+    assert!((shown.delta_e - delta_e(aim, shown.predicted)).abs() < 0.01);
+    assert_eq!(now.verdict, Some(Verdict::of(shown.delta_e)));
+    assert_ne!(now.verdict, step.result.verdict);
+    assert_ne!(now.advice, step.result.advice);
+    assert!(now.difference.is_some());
+    assert!(matches!(changes[..], [(_, ShelfChange::ColourMoved(by)), ..] if by > 2.0));
+
+    // Nothing is written, and a painted step stays as it was.
+    assert_eq!(knight.store.find("Knight").unwrap().project, stored.project);
+    let mut done = stored.project.clone();
+    for area in &stored.project.areas {
+        let whole = StepRef::area(&area.input.name, None);
+        done.mark(&whole, true, &Shelf::new(&knight.paints))
+            .unwrap();
+    }
+    let (now, changes) = recipe(&done, &paints);
+    assert_eq!(now.recommended.unwrap().predicted, old.predicted);
+    assert!(changes.is_empty());
+
+    // Other drops of the same paints were measured: the step stays, and something new is offered.
+    let other: Vec<_> = [(0, 1), (1, 4)]
+        .map(|(part, drops): (usize, u8)| (parts[part].0.clone(), drops))
+        .to_vec();
+    let paints = taught(&other, Lab::new(real.l - 30.0, real.a, real.b));
+    let (now, changes) = recipe(&stored.project, &paints);
+    let shown = now.recommended.unwrap();
+    assert!(!shown.is_measured());
+    assert_eq!(shown.predicted, old.predicted);
+    assert!(
+        matches!(changes[..], [(_, ShelfChange::ColourMoved(_)), ..]),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn a_new_plan_uses_a_measured_mix() {
+    let mut knight = Knight::new();
+    let before = knight.project("Knight", &knight.simple());
+    let recipe = before.areas[0].steps.iter().find_map(|s| {
+        let recipe = s.recipe.as_ref()?;
+        (recipe.ingredients.len() > 1).then_some(recipe)
+    });
+    let parts: Vec<_> = (recipe.unwrap().ingredients.iter())
+        .map(|i| (i.paint.code.clone(), i.drops))
+        .collect();
+    knight.paints = taught(&parts, Lab::new(90.0, 5.0, 60.0));
+    assert_ne!(knight.project("Knight", &knight.simple()), before);
 }

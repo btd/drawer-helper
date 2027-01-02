@@ -132,6 +132,7 @@ fn owned(code: &str, lab: [f64; 3]) -> ResolvedPaint {
         discontinued: false,
         in_use: true,
         unavailable: false,
+        learned: None,
     }
 }
 
