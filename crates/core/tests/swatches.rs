@@ -888,3 +888,189 @@ fn a_photo_of_a_metallic_replaces_its_estimate() {
     assert!(close(gold.lab().unwrap(), lab([200, 30, 40])));
     assert!(gold.estimated_colour.is_some());
 }
+
+// Mixes
+
+fn mixed(parts: &[(&str, u8)], raw: [f64; 3]) -> Value {
+    let paints: Vec<_> = parts
+        .iter()
+        .map(|(code, drops)| json!({ "vendor": "Vallejo", "code": code, "drops": drops }))
+        .collect();
+    json!({ "paints": paints, "area": cell(3, 2), "raw": raw })
+}
+
+fn with_mixes(mut photo: Value, mixes: &[Value]) -> Value {
+    photo["mixes"] = json!(mixes);
+    photo
+}
+
+/// A photo with a paint and two mixes.
+fn mixed_photo(n: u32) -> Value {
+    let photo = saved(n, grey_card(), &[("72.021", grey(100.0))]);
+    let mixes = [
+        mixed(&[("72.021", 2), ("72.001", 1)], [61.2, 88.4, 131.9]),
+        mixed(&[("72.021", 1), ("72.001", 1), ("72.005", 4)], grey(70.0)),
+    ];
+    with_mixes(photo, &mixes)
+}
+
+#[test]
+fn reads_mixes_beside_and_without_readings() {
+    let only_mixes = with_mixes(
+        saved(2, grey_card(), &[]),
+        &[mixed(&[("72.021", 1), ("72.001", 1)], grey(90.0))],
+    );
+    let file = json!({ "version": 1, "photos": [mixed_photo(1), only_mixes] });
+    let swatches = read(&file.to_string()).unwrap();
+    let [first, second] = swatches.photos.as_slice() else {
+        panic!("{swatches:?}")
+    };
+    assert_eq!((first.readings.len(), first.mixes.len()), (1, 2));
+    assert_eq!((second.readings.len(), second.mixes.len()), (0, 1));
+    let mix = &first.mixes[0];
+    let parts: Vec<_> = mix.paints.iter().map(|p| (&*p.code, p.drops)).collect();
+    assert_eq!(parts, [("72.021", 2), ("72.001", 1)]);
+    assert_eq!(mix.raw, [61.2, 88.4, 131.9]);
+}
+
+#[test]
+fn a_reference_can_be_in_a_mix() {
+    let photo = with_mixes(
+        saved(1, primer(140.0), &[]),
+        &[mixed(&[(PRIMER, 1), ("72.021", 1)], grey(90.0))],
+    );
+    read(&json!({ "version": 1, "photos": [photo] }).to_string()).unwrap();
+}
+
+#[test]
+fn names_the_mix_with_a_problem() {
+    type Edit = fn(&mut Value);
+    let cases: [(&str, Edit); 14] = [
+        ("mixes", |p| p["mixes"] = json!("x")),
+        ("readings", |p| {
+            p["readings"] = json!([]);
+            p["mixes"] = json!([]);
+        }),
+        ("mix 2", |p| p["mixes"][1]["x"] = json!(1)),
+        ("mix 2", |p| p["mixes"][1]["paints"][0]["x"] = json!(1)),
+        (
+            "2 or 3 paints",
+            |p| {
+                p["mixes"][1]["paints"] =
+                    json!([{ "vendor": "Vallejo", "code": "72.021", "drops": 1 }])
+            },
+        ),
+        ("2 or 3 paints", |p| {
+            let parts = [("72.021", 1), ("72.001", 1), ("72.005", 1), ("72.008", 1)];
+            p["mixes"][1] = mixed(&parts, grey(70.0))
+        }),
+        ("twice", |p| {
+            p["mixes"][1] = mixed(&[("72.021", 1), ("72021", 1)], grey(70.0))
+        }),
+        ("99.999", |p| {
+            p["mixes"][1]["paints"][2]["code"] = json!("99.999")
+        }),
+        ("drop", |p| p["mixes"][1]["paints"][0]["drops"] = json!(0)),
+        ("mix 2", |p| {
+            p["mixes"][1]["paints"][0]["drops"] = json!(1.5)
+        }),
+        ("6 drops", |p| {
+            p["mixes"][1]["paints"][0]["drops"] = json!(2)
+        }),
+        ("mix 2", |p| p["mixes"][1]["area"] = json!([0, 0, 2, 1])),
+        ("mix 2", |p| p["mixes"][1]["raw"] = json!([-1, 0, 0])),
+        ("mix 2", |p| {
+            p["mixes"][1].as_object_mut().unwrap().remove("raw");
+        }),
+    ];
+    for (problem, edit) in cases {
+        let mut photo = mixed_photo(1);
+        edit(&mut photo);
+        let message = read(&json!({ "version": 1, "photos": [photo] }).to_string()).unwrap_err();
+        for part in ["swatches.json", "photo 1", problem] {
+            assert!(message.contains(part), "{part}: {message}");
+        }
+    }
+}
+
+#[test]
+fn mixes_are_written_only_if_there_are_any() {
+    let plain = saved(2, grey_card(), &[("72.008", grey(50.0))]);
+    let (dir, store) = with_photos(&[mixed_photo(1), plain]);
+    let read = store.swatches().unwrap();
+    // Any edit writes the file anew.
+    let removed = store.remove_readings("card-2.jpg", None).unwrap().removed;
+    store.restore_readings(&removed).unwrap();
+    assert_eq!(store.swatches().unwrap(), read);
+    let text = file(&store, &dir);
+    assert_eq!(text.matches("\"mixes\"").count(), 1, "{text}");
+    let line = r#"        {"paints":[{"vendor":"Vallejo","code":"72.021","drops":2},{"vendor":"Vallejo","code":"72.001","drops":1}],"area":["#;
+    assert!(text.contains(line), "{text}");
+
+    let id = id(2);
+    let plain = format!(
+        r##"    {{
+      "id": "{id}",
+      "file": "card-2.jpg",
+      "added": "2026-12-29",
+      "references": [
+        {{"colour":"#C0C0C0","area":[0.02,0.02,0.18,0.18],"raw":[192.0,192.0,192.0]}}
+      ],
+      "readings": [
+        {{"vendor":"Vallejo","code":"72.008","area":[0.42000000000000004,0.42000000000000004,0.5800000000000001,0.5800000000000001],"raw":[50.0,50.0,50.0]}}
+      ]
+    }}
+  ]
+}}
+"##
+    );
+    assert!(text.ends_with(&plain), "{text}");
+
+    let without = Value::to_string(&json!(read.photos[1]));
+    assert!(!without.contains("mixes") && !json!(removed).to_string().contains("mixes"));
+}
+
+#[test]
+fn the_revision_changes_with_a_mix() {
+    let (_dir, store) = with_photos(&[mixed_photo(1)]);
+    let photo = store.swatches().unwrap().photos.remove(0);
+    let mut other = photo.clone();
+    other.mixes[1].paints[0].drops = 2;
+    assert_ne!(photo.revision(), other.revision());
+}
+
+#[test]
+fn a_photo_with_mixes_can_be_put_back_exactly() {
+    let (dir, store) = with_photos(&[mixed_photo(1), mixed_photo(2)]);
+    // Any edit writes the file in its own form.
+    let removed = store.remove_readings("card-2.jpg", None).unwrap().removed;
+    let places: Vec<_> = removed.mixes.iter().map(|m| m.place).collect();
+    assert_eq!(places, [0, 1]);
+    store.restore_readings(&removed).unwrap();
+    let before = file(&store, &dir);
+
+    let whole = store.remove_readings("card-1.jpg", None).unwrap();
+    store.restore_readings(&whole.removed).unwrap();
+    assert_eq!(file(&store, &dir), before);
+
+    // Without its only paint the photo stays for its mixes.
+    let paint = store
+        .remove_readings("card-1.jpg", Some(&vallejo("72.021")))
+        .unwrap();
+    assert!(paint.removed.mixes.is_empty());
+    assert_eq!(store.swatches().unwrap().photos[0].mixes.len(), 2);
+    store.restore_readings(&paint.removed).unwrap();
+    assert_eq!(file(&store, &dir), before);
+
+    // The photo was saved again by now, with the first mix in other words and without the second.
+    let again = with_mixes(
+        saved(1, grey_card(), &[("72.008", grey(50.0))]),
+        &[mixed(&[("72.001", 2), ("72.021", 4)], grey(33.0))],
+    );
+    write(dir.path(), &[again]);
+    let restored = store.restore_readings(&whole.removed).unwrap();
+    assert_eq!(restored.mixes_not_restored.len(), 1);
+    let mixes = store.swatches().unwrap().photos.remove(0).mixes;
+    let raw: Vec<_> = mixes.iter().map(|m| m.raw[0]).collect();
+    assert_eq!(raw, [33.0, 70.0]);
+}

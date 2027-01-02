@@ -189,7 +189,7 @@ pub(crate) fn ratios(paints: usize) -> Vec<Vec<u8>> {
     all
 }
 
-fn gcd(a: u8, b: u8) -> u8 {
+pub(crate) fn gcd(a: u8, b: u8) -> u8 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 

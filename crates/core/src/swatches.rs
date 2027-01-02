@@ -20,6 +20,7 @@ use crate::{
     message::{Problem, ReadingProblem, ReferenceProblem},
     photo::{Area, Light, Picture, reference_problem, sha256},
     shelf::{Change, ShelfError, ShelfStore, key, no_match},
+    solver::{MAX_DROPS, MAX_PAINTS, gcd},
 };
 
 const VERSION: u64 = 1;
@@ -93,6 +94,42 @@ impl Reading {
     }
 }
 
+/// A paint with its drops.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    pub vendor: String,
+    pub code: String,
+    pub drops: u8,
+}
+
+/// A painted mix in a photo.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MixedReading {
+    /// In the order given.
+    pub paints: Vec<Part>,
+    pub area: Area,
+    pub raw: [f64; 3],
+}
+
+impl MixedReading {
+    fn key(&self) -> MixKey {
+        mix_key(&self.paints)
+    }
+}
+
+/// The same for every order of the paints, and for 2 and 2 drops as for 1 and 1.
+pub(crate) type MixKey = Vec<(Key, u8)>;
+
+pub(crate) fn mix_key(parts: &[Part]) -> MixKey {
+    let common = parts.iter().map(|p| p.drops).fold(0, gcd).max(1);
+    let part = |p: &Part| (key(&p.vendor, &p.code), p.drops / common);
+    let mut parts: Vec<_> = parts.iter().map(part).collect();
+    parts.sort();
+    parts
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Photo {
     pub id: String,
@@ -100,6 +137,8 @@ pub struct Photo {
     pub added: String,
     pub references: Vec<Reference>,
     pub readings: Vec<Reading>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mixes: Vec<MixedReading>,
 }
 
 impl Photo {
@@ -121,6 +160,8 @@ pub struct Removed {
     pub added: String,
     pub references: Vec<Reference>,
     pub readings: Vec<RemovedReading>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mixes: Vec<RemovedMix>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -134,10 +175,26 @@ pub struct RemovedReading {
     pub raw: [f64; 3],
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemovedMix {
+    /// Place in the mixes of the photo.
+    pub place: usize,
+    pub paints: Vec<Part>,
+    pub area: Area,
+    pub raw: [f64; 3],
+}
+
 impl Removed {
-    /// All readings of the photo that `own` says yes to.
-    fn new(place: usize, photo: &Photo, own: impl Fn(&Reading) -> bool) -> Self {
+    /// All readings and mixes of the photo that the functions say yes to.
+    fn new(
+        place: usize,
+        photo: &Photo,
+        own: impl Fn(&Reading) -> bool,
+        own_mix: impl Fn(&MixedReading) -> bool,
+    ) -> Self {
         let readings = photo.readings.iter().enumerate().filter(|(_, r)| own(r));
+        let mixes = photo.mixes.iter().enumerate();
         Self {
             place,
             id: photo.id.clone(),
@@ -153,12 +210,23 @@ impl Removed {
                     raw: r.raw,
                 })
                 .collect(),
+            mixes: mixes
+                .filter(|(_, m)| own_mix(m))
+                .map(|(place, m)| RemovedMix {
+                    place,
+                    paints: m.paints.clone(),
+                    area: m.area,
+                    raw: m.raw,
+                })
+                .collect(),
         }
     }
 
     fn photo(&self) -> Photo {
         let mut readings: Vec<_> = self.readings.iter().collect();
         readings.sort_by_key(|r| r.place);
+        let mut mixes: Vec<_> = self.mixes.iter().collect();
+        mixes.sort_by_key(|m| m.place);
         Photo {
             id: self.id.clone(),
             file: self.file.clone(),
@@ -171,6 +239,14 @@ impl Removed {
                     code: r.code.clone(),
                     area: r.area,
                     raw: r.raw,
+                })
+                .collect(),
+            mixes: mixes
+                .into_iter()
+                .map(|m| MixedReading {
+                    paints: m.paints.clone(),
+                    area: m.area,
+                    raw: m.raw,
                 })
                 .collect(),
         }
@@ -213,9 +289,34 @@ fn check_reference(reference: &Reference, known: &HashSet<Key>) -> Result<(), St
     check_place(&reference.area, reference.raw)
 }
 
+fn check_parts(parts: &[Part], known: &HashSet<Key>) -> Result<(), String> {
+    if !(2..=MAX_PAINTS).contains(&parts.len()) {
+        return Err(format!("a mix has 2 or {MAX_PAINTS} paints"));
+    }
+    let keys: Vec<_> = parts.iter().map(|p| key(&p.vendor, &p.code)).collect();
+    for (index, (part, key)) in parts.iter().zip(&keys).enumerate() {
+        let name = format!("{} {}", part.vendor, part.code);
+        if !known.contains(key) {
+            return Err(format!(
+                "the paint {name} is neither in the catalogue nor on the shelf"
+            ));
+        }
+        if keys[..index].contains(key) {
+            return Err(format!("the paint {name} is in the mix twice"));
+        }
+    }
+    let drops: u32 = parts.iter().map(|p| u32::from(p.drops)).sum();
+    if parts.iter().any(|p| p.drops == 0) || drops > u32::from(MAX_DROPS) {
+        return Err(format!(
+            "each paint needs at least 1 drop, and together at most {MAX_DROPS} drops"
+        ));
+    }
+    Ok(())
+}
+
 fn parse_photo(value: &Value, known: &HashSet<Key>) -> Result<Photo, String> {
     let photo = value.as_object().ok_or("it must be a JSON object")?;
-    const FIELDS: [&str; 5] = ["id", "file", "added", "references", "readings"];
+    const FIELDS: [&str; 6] = ["id", "file", "added", "references", "readings", "mixes"];
     if let Some(field) = photo.keys().find(|k| !FIELDS.contains(&k.as_str())) {
         return Err(format!("unknown field {field}"));
     }
@@ -226,9 +327,9 @@ fn parse_photo(value: &Value, known: &HashSet<Key>) -> Result<Photo, String> {
     };
     let list = |field: &str| {
         let list = value.get(field).and_then(Value::as_array);
-        list.filter(|l| !l.is_empty())
-            .ok_or_else(|| format!("{field} must be a list with at least one entry"))
+        list.ok_or_else(|| format!("{field} must be a list"))
     };
+    let filled = |field: &str| format!("{field} must be a list with at least one entry");
 
     let id = text("id")?;
     let is_hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
@@ -254,6 +355,9 @@ fn parse_photo(value: &Value, known: &HashSet<Key>) -> Result<Photo, String> {
         }
         references.push(reference);
     }
+    if references.is_empty() {
+        return Err(filled("references"));
+    }
     let mut readings = Vec::new();
     for (index, value) in list("readings")?.iter().enumerate() {
         let part = |field| value.get(field).and_then(Value::as_str).unwrap_or("?");
@@ -273,12 +377,25 @@ fn parse_photo(value: &Value, known: &HashSet<Key>) -> Result<Photo, String> {
         check_place(&reading.area, reading.raw).map_err(place)?;
         readings.push(reading);
     }
+    let mut mixes = Vec::new();
+    let saved = photo.get("mixes").map(|_| list("mixes")).transpose()?;
+    for (index, value) in saved.into_iter().flatten().enumerate() {
+        let place = |e| format!("mix {}: {e}", index + 1);
+        let mix: MixedReading = item(value).map_err(place)?;
+        check_parts(&mix.paints, known).map_err(place)?;
+        check_place(&mix.area, mix.raw).map_err(place)?;
+        mixes.push(mix);
+    }
+    if readings.is_empty() && mixes.is_empty() {
+        return Err(format!("{}, or there must be mixes", filled("readings")));
+    }
     Ok(Photo {
         id,
         file,
         added,
         references,
         readings,
+        mixes,
     })
 }
 
@@ -316,29 +433,37 @@ impl Swatches {
         Ok(swatches)
     }
 
-    /// JSON with one line for each reference and reading.
+    /// JSON with one line for each reference, reading and mix.
     pub(crate) fn to_json(&self) -> String {
         fn line(value: &impl Serialize) -> String {
             serde_json::to_string(value).expect("always valid JSON")
         }
-        fn lines(values: &[impl Serialize]) -> String {
+        fn list(values: &[impl Serialize]) -> String {
+            if values.is_empty() {
+                return "[]".into();
+            }
             let lines: Vec<_> = values
                 .iter()
                 .map(|v| format!("        {}", line(v)))
                 .collect();
-            lines.join(",\n")
+            format!("[\n{}\n      ]", lines.join(",\n"))
         }
         let photos: Vec<_> = self
             .photos
             .iter()
             .map(|p| {
+                let mixes = if p.mixes.is_empty() {
+                    String::new()
+                } else {
+                    format!(",\n      \"mixes\": {}", list(&p.mixes))
+                };
                 format!(
-                    "    {{\n      \"id\": {},\n      \"file\": {},\n      \"added\": {},\n      \"references\": [\n{}\n      ],\n      \"readings\": [\n{}\n      ]\n    }}",
+                    "    {{\n      \"id\": {},\n      \"file\": {},\n      \"added\": {},\n      \"references\": {},\n      \"readings\": {}{mixes}\n    }}",
                     line(&p.id),
                     line(&p.file),
                     line(&p.added),
-                    lines(&p.references),
-                    lines(&p.readings)
+                    list(&p.references),
+                    list(&p.readings)
                 )
             })
             .collect();
@@ -699,6 +824,8 @@ pub struct Restored {
     /// Paints that were left as they are, because the photo has another reading of them by now or
     /// uses them as reference.
     pub not_restored: Vec<ResolvedPaint>,
+    /// Mixes that were left as they are, because the photo has them again by now.
+    pub mixes_not_restored: Vec<MixedReading>,
 }
 
 /// Paints that are not the same in both lists. Both have the same paints in the same order.
@@ -816,6 +943,7 @@ impl ShelfStore {
                     .map(|r| r.reference)
                     .collect(),
                 readings,
+                mixes: Vec::new(),
             };
             swatches.photos.push(new.clone());
             Ok((new, old, not_saved))
@@ -865,7 +993,7 @@ impl ShelfStore {
             let place = place.expect("found above");
             let Some(wanted) = paint else {
                 let photo = swatches.photos.remove(place);
-                return Ok(Removed::new(place, &photo, |_| true));
+                return Ok(Removed::new(place, &photo, |_| true, |_| true));
             };
             let paint = match look_up(paints, wanted) {
                 Lookup::One(paint) => paint,
@@ -887,9 +1015,11 @@ impl ShelfStore {
                     codes.join(", ")
                 ))));
             }
-            let removed = Removed::new(place, photo, |r| r.key() == own);
+            let removed = Removed::new(place, photo, |r| r.key() == own, |_| false);
             photo.readings.retain(|r| r.key() != own);
-            swatches.photos.retain(|p| !p.readings.is_empty());
+            swatches
+                .photos
+                .retain(|p| !p.readings.is_empty() || !p.mixes.is_empty());
             Ok(removed)
         })?;
         Ok(RemovedReadings {
@@ -911,7 +1041,7 @@ impl ShelfStore {
             let Some(photo) = swatches.photos.iter_mut().find(|p| p.id == old.id) else {
                 let place = removed.place.min(swatches.photos.len());
                 swatches.photos.insert(place, old);
-                return Ok(Vec::new());
+                return Ok((Vec::new(), Vec::new()));
             };
             let own = |photo: &Photo, paint: &Key| -> Vec<Reading> {
                 let readings = photo.readings.iter().filter(|r| r.key() == *paint);
@@ -932,13 +1062,36 @@ impl ShelfStore {
                 }
             }
             let left = taken.into_iter().filter(|k| own(photo, k) != own(&old, k));
-            Ok(left.collect::<Vec<_>>())
+            let left: Vec<_> = left.collect();
+
+            let own = |photo: &Photo, mix: &MixKey| -> Vec<MixedReading> {
+                let mixes = photo.mixes.iter().filter(|m| m.key() == *mix);
+                mixes.cloned().collect()
+            };
+            let (missing, taken): (Vec<_>, Vec<_>) = (old.mixes.iter())
+                .map(MixedReading::key)
+                .partition(|k| own(photo, k).is_empty());
+            let mixes_left = (old.mixes.iter())
+                .filter(|m| taken.contains(&m.key()) && own(photo, &m.key()) != own(&old, &m.key()))
+                .cloned()
+                .collect();
+            let mut places: Vec<_> = removed.mixes.iter().map(|m| m.place).collect();
+            places.sort_unstable();
+            for (place, mix) in places.into_iter().zip(&old.mixes) {
+                if missing.contains(&mix.key()) {
+                    let place = place.min(photo.mixes.len());
+                    photo.mixes.insert(place, mix.clone());
+                }
+            }
+            Ok((left, mixes_left))
         })?;
+        let (left, mixes_not_restored) = left;
         let left = after
             .iter()
             .filter(|p| left.contains(&key(&p.vendor, &p.code)));
         Ok(Restored {
             not_restored: left.cloned().collect(),
+            mixes_not_restored,
             changed: differences(&before, &after),
         })
     }
