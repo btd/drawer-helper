@@ -2,7 +2,7 @@
 
 **Created**: 2027-01-02
 
-**Status**: Draft
+**Status**: Implemented
 
 **Input**: "Mixer is only an estimation, and in practice probably a mix will be different from the estimation. What is important is that the difference would not be drastic, or we have the ability to correct or calibrate the mixer." "Do we have a way to calibrate the mixer?" On saved recipes: "this helps to train mix skill".
 
